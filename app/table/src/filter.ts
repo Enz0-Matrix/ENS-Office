@@ -189,8 +189,11 @@ function apply(f: SheetFilter): void {
   extend(f);
   // Строки, что выпали из таблицы (стали отделены пустой строкой), — показать.
   if (before > f.r2) m.setRowsHidden(s, f.r2 + 1, before, false);
+  // Решения по строкам собираются в серии и уходят в движок одной пачкой: на длинном списке
+  // это тысячи серий, а по одной каждая была бы отдельным шагом отмены и пересчётом.
+  const runs: number[] = [];
   let runStart = 0, runHidden = false;
-  const flush = (end: number) => { if (runStart) m.setRowsHidden(s, runStart, end, runHidden); };
+  const flush = (end: number) => { if (runStart) runs.push(runStart, end, runHidden ? 1 : 0); };
   for (let r = f.r1 + 1; r <= f.r2; r++) {
     let show = true;
     for (const [c, allowed] of f.criteria) {
@@ -200,6 +203,7 @@ function apply(f: SheetFilter): void {
     if (runHidden !== !show) { flush(r - 1); runStart = r; runHidden = !show; }
   }
   flush(f.r2);
+  if (runs.length) m.setRowsHiddenRuns(s, Int32Array.from(runs));
   persist(s);
   host.changed();
 }
