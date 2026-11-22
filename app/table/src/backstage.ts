@@ -1,9 +1,9 @@
 // Меню «Файл» (Backstage), как в Office 2021–2024: слева разделы, справа содержимое.
 
-import { run } from './commands';
-import { FONTS, icon } from './ribbon';
-import { settings, saveSettings } from './settings';
-import { isDesktop } from './platform';
+import { run } from '../../shared/src/commands';
+import { FONTS, icon } from '../../shared/src/ribbon';
+import { settings, saveSettings } from '../../shared/src/settings';
+import { isDesktop } from '../../shared/src/platform';
 import { DONATE_URL } from './modules';
 import { DEFAULT_PRINT, FOOTER_PRESETS, HEADER_PRESETS, marginsOf, resetPreviewPage, type PrintOptions } from './print';
 
@@ -51,7 +51,7 @@ type Section = 'info' | 'new' | 'open' | 'print' | 'options';
 
 import { showCredits } from './eggs';
 import { APP_VERSION } from './version';
-import logoUrl from './assets/logo-128.png?inline';
+import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 
 const root = document.createElement('div');
 root.className = 'backstage';

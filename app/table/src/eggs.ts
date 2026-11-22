@@ -3,7 +3,7 @@
 //  2) конфетти при первом сохранении книги на 1000+ строк;
 //  3) семь щелчков по логотипу в «Файле» — экран авторов.
 
-import { saveSettings, settings } from './settings';
+import { saveSettings, settings } from '../../shared/src/settings';
 import { APP_VERSION } from './version';
 
 export const ensMessage = () => `ENS-Office · ENS-Table ${APP_VERSION}. Спасибо, что пользуетесь! Вы делаете этот проект осмысленным.`;

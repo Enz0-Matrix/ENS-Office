@@ -1,6 +1,6 @@
 // ENS-Text: текстовый редактор ENS-Office. Лента, команды, файлы, восстановление.
 
-import '../../table/src/styles.css';
+import '../../shared/src/styles.css';
 import './text.css';
 import './icons';
 import { EditorState } from 'prosemirror-state';
@@ -12,10 +12,10 @@ import {
   addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable, isInTable, mergeCells, splitCell,
 } from 'prosemirror-tables';
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
-import { register, run, handleKey } from '../../table/src/commands';
-import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../table/src/ribbon';
-import { fontStack, loadFonts, OFFICE_FONTS } from '../../table/src/fonts';
-import { ICONS } from '../../table/src/icons';
+import { register, run, handleKey } from '../../shared/src/commands';
+import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
+import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
 import { schema } from './schema';
 import {
@@ -27,9 +27,9 @@ import { clearRecovery, listRecovery, saveRecovery, type RecoveryRecord } from '
 import * as desktop from './desktop';
 import * as V from './versions';
 import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './history-ui';
-import { saveSettings, settings } from '../../table/src/settings';
-import { osUserName } from '../../table/src/platform';
-import { copyText, readText } from '../../table/src/platform';
+import { saveSettings, settings } from '../../shared/src/settings';
+import { osUserName } from '../../shared/src/platform';
+import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
@@ -56,7 +56,7 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
-import { allCommands, matchScore } from '../../table/src/commands';
+import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
 import { placeFloats, type Float } from './floats';
@@ -67,7 +67,7 @@ import { tabsPlugin, tabShifts } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
 import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
-import { attachFontPicker } from '../../table/src/font-picker';
+import { attachFontPicker } from '../../shared/src/font-picker';
 import { formulasPlugin } from './table-formulas';
 import { isSpreadsheetHtml, parseSpreadsheetHtml, parseTsv, tableNode, type PastedTable } from './paste-special';
 import { guessTotals, readXlsx } from './xlsx-import';

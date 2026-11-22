@@ -5,7 +5,7 @@
 // (по «отпечаткам» содержимого листов).
 
 import { columnName, type Model } from './engine';
-import { saveSettings, settings } from './settings';
+import { saveSettings, settings } from '../../shared/src/settings';
 import { APP_VERSION } from './version';
 
 export interface LogEntry {

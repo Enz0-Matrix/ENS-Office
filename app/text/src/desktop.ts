@@ -5,9 +5,9 @@
 import {
   ask, beaconClose, inspectFile, isDesktop, isTauri, openTarget, openWindow, pickOpen, pickSave, readFile, recovery, saveFile,
   setDialogProfile, startupFile, type RecoverableDoc,
-} from '../../table/src/platform';
+} from '../../shared/src/platform';
 import { choose, dialog, el, toast } from './ui';
-import { historyStore } from '../../table/src/platform';
+import { historyStore } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 
 export { isDesktop, openTarget };

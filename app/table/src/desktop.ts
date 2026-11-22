@@ -6,8 +6,8 @@ import { fromBytes, openCsv, openOtherFormat, openXlsx, type Model } from './eng
 import { APP_VERSION } from './version';
 import { maybeConfetti } from './eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
-import { ask, beaconClose, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from './platform';
-import { localeId, saveSettings, settings, updateShared } from './settings';
+import { ask, beaconClose, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
+import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
 export interface Doc {
   /** Идентификатор для папки восстановления: латиница, цифры, дефис. */
