@@ -2,7 +2,7 @@
 // и саркастичный социофоб: подсказывает по ошибкам формул и больше всего любит, когда
 // его кладут. Живёт в углу окна, не трогает данные книги. Рисунок — свой (SVG + CSS).
 
-import { saveSettings, settings } from './settings';
+import { saveSettings, settings } from '../../shared/src/settings';
 
 /** Что делать с ошибкой в ячейке: «что это» и «как чинить». */
 const ERRORS: [RegExp, string][] = [

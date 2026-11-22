@@ -1,6 +1,6 @@
 // Значки ENS-Text: Fluent UI System Icons (MIT). Добавляются к набору ENS-Table (ICONS).
 
-import { ICONS } from '../../table/src/icons';
+import { ICONS } from '../../shared/src/icons';
 import { CRISP } from './icons-crisp';
 import bullets20 from '@fluentui/svg-icons/icons/text_bullet_list_ltr_20_regular.svg?raw';
 import numbers20 from '@fluentui/svg-icons/icons/text_number_list_ltr_20_regular.svg?raw';

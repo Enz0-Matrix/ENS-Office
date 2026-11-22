@@ -3,7 +3,7 @@
 
 import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
-import { fontStack } from '../../table/src/fonts';
+import { fontStack } from '../../shared/src/fonts';
 import { FLOAT_CLASS, floatStyle, type Float } from './floats';
 
 /** Рамка надписи: линия и поля внутри. */

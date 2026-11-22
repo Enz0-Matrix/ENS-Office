@@ -1,13 +1,13 @@
 // Темы оформления ENS-Text — те же, что в ENS-Table (CSS и список общие, настройки общие): меняют вид программы
 // и цвет листа на экране; печать и файл остаются как есть.
 
-import '../../table/src/themes.css';
-import '../../table/src/themes2.css';
+import '../../shared/src/themes.css';
+import '../../shared/src/themes2.css';
 import {
   THEMES, allThemes, applyTheme, parseThemeFile, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
-} from '../../table/src/themes';
-import { copyText } from '../../table/src/platform';
-import { saveSettings, settings } from '../../table/src/settings';
+} from '../../shared/src/themes';
+import { copyText } from '../../shared/src/platform';
+import { saveSettings, settings } from '../../shared/src/settings';
 import { dialog, el, toast } from './ui';
 
 const BUILTIN = new Set(THEMES.map((t) => t.id));
