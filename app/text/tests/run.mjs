@@ -4098,11 +4098,17 @@ await test('РЕД ОС 7, закрытие окна: со свежим сним
   for (let i = 0; i < 40 && !calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')); i++) await p.waitForTimeout(100);
   ok(calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')), 'снимок записан');
   // Закрытие окна: события те же, что шлёт браузер; письмо помощнику перехватываем в самой странице.
-  const r = await p.evaluate(() => {
+  const r = await p.evaluate(async () => {
     const sent = [];
     navigator.sendBeacon = (url, body) => { sent.push({ url: String(url), body }); return true; };
-    const bu = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(bu);
+    // Снимок отмечается записанным, когда помощник ответил; под нагрузкой ответ доходит до страницы не сразу.
+    let bu;
+    for (let i = 0; i < 30; i++) {
+      bu = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(bu);
+      if (!bu.defaultPrevented) break;
+      await new Promise((res) => setTimeout(res, 100));
+    }
     window.dispatchEvent(new Event('pagehide'));
     return Promise.all(sent.map(async (x) => ({ url: x.url, body: await x.body.text() }))).then((list) => ({ prompted: bu.defaultPrevented, list }));
   });
