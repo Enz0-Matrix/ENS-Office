@@ -36,6 +36,26 @@ ENS-Office использует свободные компоненты с ра�
 | fflate | 0.8.3 | упаковка ZIP для docx | MIT | Arjun Barrett |
 | @fontsource/roboto-condensed | 5.3.0 | инженерный шрифт (аналог Bahnschrift) | OFL-1.1 (шрифт), MIT (упаковка) | Google Inc.; Fontsource |
 
+## Шрифты, вложенные в редакторы (добавлено 23.11.2026)
+
+Общий код `app/shared/src/fonts.ts` (ENS-Table, ENS-Text, позже ENS-Slides): частые в документах и презентациях свободные шрифты
+ставятся вместе с программой и рисуются как есть. В сборку входят только кириллица и латиница, обычный и полужирный; файлы
+шрифтов не изменяются (OFL 1.1 разрешает распространение вместе с программой, имена шрифтов сохраняются).
+
+| Компонент | Версия | Лицензия | Авторы |
+|---|---|---|---|
+| @fontsource/open-sans | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Open Sans Project Authors; Fontsource |
+| @fontsource/commissioner | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Commissioner Project Authors (Kostas Bartsokas); Fontsource |
+| @fontsource/play | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | Jonas Hecksher, Playtypes, e-types AS (зарезервированное имя шрифта «Play»); Fontsource |
+| @fontsource/roboto | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Roboto Project Authors (Google); Fontsource |
+| @fontsource/montserrat | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Montserrat Project Authors (Julieta Ulanovsky); Fontsource |
+| @fontsource/pt-sans | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | ParaType Ltd.; Fontsource |
+| @fontsource/pt-serif | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | ParaType Ltd.; Fontsource |
+| @fontsource/fira-sans | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | Mozilla Foundation, Telefonica S.A. (Carrois); Fontsource |
+| @fontsource/noto-sans | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Noto Project Authors (Google); Fontsource |
+| @fontsource/source-sans-3 | 5.3.1 | OFL-1.1 (шрифт), MIT (упаковка) | Adobe; Fontsource |
+| @fontsource/inter | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Inter Project Authors (Rasmus Andersson); Fontsource |
+
 ## Инструменты сборки (в распространяемые копии не входят)
 
 | Компонент | Версия | Лицензия |
