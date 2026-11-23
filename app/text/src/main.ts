@@ -17,6 +17,10 @@ import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonT
 import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
 import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
+import appIconUrl from '../src-tauri/icons/128x128.png?inline';
+
+// Значок окна. На РЕД ОС 7 окно — Chromium в режиме приложения: без значка страницы на панели задач был значок Chrome.
+document.head.append(Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/png', href: appIconUrl }));
 import { schema } from './schema';
 import {
   clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertColumnBreak, insertTable, linkAt,
