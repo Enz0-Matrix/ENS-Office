@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Модель презентации ENS-Slides (docs/09-ens-slides-plan.md, раздел 1, вариант A): дерево объектов в JSON.
+// Единицы — EMU, как в PPTX (914 400 на дюйм, 12 700 на пункт); 16:9 = 12 192 000 × 6 858 000 EMU = 1280 × 720 px.
+
+export const EMU_PER_PX = 9525;
+export const EMU_PER_PT = 12700;
+export const SLIDE_W = 12192000;
+export const SLIDE_H = 6858000;
+
+export interface Run {
+  text: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  /** Кегль, пт. */
+  size?: number;
+  /** #RRGGBB */
+  color?: string;
+  font?: string;
+  /** Адрес гиперссылки. */
+  href?: string;
+}
+
+export type Align = 'l' | 'ctr' | 'r' | 'just';
+
+export interface Para {
+  runs: Run[];
+  align?: Align;
+  /** Маркер: символ («•») или схема нумерации PowerPoint («arabicPeriod»); null — без маркера. */
+  bullet?: string | null;
+  level?: number;
+  /** Кегль пустого абзаца (у абзаца без текста нет фрагментов, а высота строки нужна). */
+  endSize?: number;
+}
+
+export interface TextBody {
+  paras: Para[];
+  anchor?: 't' | 'ctr' | 'b';
+  /** shape — фигура по размеру текста; norm — сжать текст при переполнении; none — без автоподбора. */
+  autofit?: 'shape' | 'norm' | 'none';
+  /** Масштаб шрифта при «сжать текст» (0..1). */
+  fontScale?: number;
+  /** Поля надписи, EMU: [слева, сверху, справа, снизу]. */
+  insets?: [number, number, number, number];
+  wrap?: boolean;
+  /** Кегль по умолчанию для фрагментов без своего (из макета/образца), пт. */
+  defSize?: number;
+  defColor?: string;
+  defFont?: string;
+  defBold?: boolean;
+}
+
+export interface Gradient { angle: number; stops: { pos: number; color: string }[] }
+export type Fill = string | Gradient | null;
+
+export interface Line { color: string; width: number; dash?: string }
+
+export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
+export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean }
+
+export interface Series { name: string; values: number[]; color?: string; /** Цвета отдельных точек (секторов), по индексу. */ points?: (string | undefined)[] }
+export interface Chart {
+  kind: 'bar' | 'col' | 'line' | 'pie' | 'doughnut'; title?: string; cats: string[]; series: Series[]; labels?: boolean; legend?: boolean;
+  /** Область построения, доли рамки (c:manualLayout): x, y, ширина, высота. */
+  plot?: [number, number, number, number];
+  /** Размер отверстия кольца, % (c:holeSize). */
+  hole?: number;
+  /** Фон диаграммы: цвет или null — без заливки (по умолчанию без заливки). */
+  bg?: string | null;
+  /** Цвет подписей значений. */
+  labelColor?: string;
+}
+
+export type Kind = 'text' | 'shape' | 'pic' | 'table' | 'chart' | 'group' | 'other';
+
+export interface Obj {
+  id: number;
+  kind: Kind;
+  name?: string;
+  x: number; y: number; w: number; h: number;
+  rot?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  /** Фигура PowerPoint (prstGeom): rect, roundRect, ellipse, triangle, rightArrow, line… */
+  geom?: string;
+  fill?: Fill;
+  line?: Line | null;
+  shadow?: boolean;
+  text?: TextBody;
+  /** Ключ картинки в Pres.media. */
+  media?: string;
+  /** Обрезка картинки, доли: [слева, сверху, справа, снизу]. */
+  crop?: [number, number, number, number];
+  table?: Table;
+  chart?: Chart;
+  children?: Obj[];
+  /** Заполнитель макета: title, ctrTitle, subTitle, body… */
+  ph?: string;
+  /** Что это за объект, если ENS-Slides его не понимает (SmartArt, видео…): показываем рамку с подписью. */
+  note?: string;
+}
+
+/** Шаг показа (щелчок): какие объекты появляются и какие исчезают. */
+export interface Step { show: number[]; hide: number[] }
+
+export interface Slide {
+  id: string;
+  objs: Obj[];
+  notes: string;
+  bg?: Fill;
+  /** Переход: fade, push, cut, wipe… (имя элемента PowerPoint). */
+  transition?: string;
+  steps?: Step[];
+}
+
+export interface Pres {
+  w: number;
+  h: number;
+  slides: Slide[];
+  /** Картинки: ключ → data:URL. Не входят в снимки отмены (только добавляются). */
+  media: Record<string, string>;
+  meta: { lossy: string[]; title: string; source?: 'pptx' | 'new' };
+}
+
+let seq = 0;
+export const newSlideId = (): string => `s${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+export function nextObjId(slide: Slide): number {
+  let max = 1;
+  const walk = (list: Obj[]) => { for (const o of list) { max = Math.max(max, o.id); if (o.children) walk(o.children); } };
+  walk(slide.objs);
+  return max + 1;
+}
+
+export const para = (text: string, extra: Partial<Para> = {}, run: Partial<Run> = {}): Para => ({ runs: text ? [{ text, ...run }] : [], ...extra });
+
+export function titleSlide(): Slide {
+  return {
+    id: newSlideId(), notes: '',
+    objs: [
+      { id: 2, kind: 'text', ph: 'ctrTitle', name: 'Заголовок', x: 1524000, y: 1122363, w: 9144000, h: 2387600,
+        text: { paras: [para('', { align: 'ctr' })], anchor: 'b', defSize: 54, autofit: 'norm' } },
+      { id: 3, kind: 'text', ph: 'subTitle', name: 'Подзаголовок', x: 1524000, y: 3602038, w: 9144000, h: 1655762,
+        text: { paras: [para('', { align: 'ctr' })], anchor: 't', defSize: 24, autofit: 'norm' } },
+    ],
+  };
+}
+
+export function contentSlide(): Slide {
+  return {
+    id: newSlideId(), notes: '',
+    objs: [
+      { id: 2, kind: 'text', ph: 'title', name: 'Заголовок', x: 838200, y: 365125, w: 10515600, h: 1325563,
+        text: { paras: [para('')], anchor: 'ctr', defSize: 44, autofit: 'norm' } },
+      { id: 3, kind: 'text', ph: 'body', name: 'Текст', x: 838200, y: 1825625, w: 10515600, h: 4351338,
+        text: { paras: [para('', { bullet: '•' })], anchor: 't', defSize: 28, autofit: 'norm' } },
+    ],
+  };
+}
+
+export function newPres(): Pres {
+  return { w: SLIDE_W, h: SLIDE_H, slides: [titleSlide()], media: {}, meta: { lossy: [], title: 'Презентация1', source: 'new' } };
+}
+
+/** Подсказка в пустом заполнителе, как в PowerPoint. */
+export function placeholderHint(o: Obj): string {
+  switch (o.ph) {
+    case 'ctrTitle': case 'title': return 'Заголовок слайда';
+    case 'subTitle': return 'Подзаголовок слайда';
+    case 'body': return 'Текст слайда';
+    default: return '';
+  }
+}
+
+export const isEmptyText = (t?: TextBody): boolean => !t || t.paras.every((p) => p.runs.every((r) => !r.text));
+
+/** Все шрифты презентации (для предупреждения о недостающих). */
+export function presFonts(p: Pres): Set<string> {
+  const out = new Set<string>();
+  const body = (t?: TextBody) => { if (!t) return; if (t.defFont) out.add(t.defFont); for (const pa of t.paras) for (const r of pa.runs) if (r.font) out.add(r.font); };
+  const walk = (list: Obj[]) => { for (const o of list) { body(o.text); o.table?.rows.forEach((r) => r.cells.forEach((c) => body(c.text))); if (o.children) walk(o.children); } };
+  for (const s of p.slides) walk(s.objs);
+  return out;
+}
+
+/** Слайды без картинок — для снимка отмены (картинки лежат в Pres.media и не меняются). */
+export const snapshot = (p: Pres): string => JSON.stringify(p.slides);
