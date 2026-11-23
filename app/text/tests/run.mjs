@@ -224,6 +224,30 @@ await test('открытие через окно «Открыть»; не-docx �
   await p.context().close();
 });
 
+await test('шрифты: нет в системе — предупреждение «показан шрифтом…», вложенные Open Sans и аналоги не предупреждают', async () => {
+  const p = await page();
+  const bytes = await p.evaluate(() => {
+    const { schema: s, exportDocx, getMeta } = window.ens;
+    const run = (text, font) => s.text(text, [s.marks.textStyle.create({ font })]);
+    const doc = s.node('doc', null, [s.node('paragraph', null, [run('Нет шрифта. ', 'ENS Шрифт Которого Нет'), run('Open Sans. ', 'Open Sans'), run('Calibri.', 'Calibri')])]);
+    return [...exportDocx(doc, getMeta(), 'шрифты')];
+  });
+  await p.setInputFiles('#file-input', { name: 'шрифты.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
+  await p.waitForFunction(() => document.querySelector('#notice:not([hidden])')?.textContent.includes('Возможно нарушение отображения'), null, { timeout: 5000 });
+  const note = await p.textContent('#notice');
+  ok(note.includes('«ENS Шрифт Которого Нет»') && note.includes('показан шрифтом «Carlito»'), `текст предупреждения: ${note}`);
+  ok(!note.includes('Open Sans') && !note.includes('Calibri'), 'вложенный шрифт и шрифт с аналогом не названы');
+  ok(await p.evaluate(() => document.fonts.load('16px "Open Sans"', 'Жж').then((f) => f.length > 0)), 'Open Sans вложен в программу');
+  ok(await p.$eval('select[data-command="format.fontName"]', (s) => [...s.options].some((o) => o.value === 'Open Sans')), 'Open Sans в списке шрифтов ленты');
+  const fonts = await p.evaluate(() => {
+    const out = [];
+    window.ens.importDocx(window.ens.exportDocx(window.ens.view.state.doc, window.ens.getMeta(), 'x')).doc.descendants((n) => { for (const m of n.marks) if (m.attrs.font) out.push(m.attrs.font); });
+    return out;
+  });
+  ok(fonts.includes('ENS Шрифт Которого Нет') && fonts.includes('Open Sans'), `имена шрифтов в файле не меняются: ${fonts}`);
+  await p.context().close();
+});
+
 await test('сохранение: скачивается docx, который читается обратно', async () => {
   const p = await page();
   await p.click('.ProseMirror');
