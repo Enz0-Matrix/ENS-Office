@@ -19,9 +19,13 @@
 //!   XLOOKUP...) is an ordinary formula here, and if it starts to spill the
 //!   evaluation is redone in full,
 //! * anything but cell contents changed: sheets, defined names, tables,
-//!   locale, hidden rows or columns (SUBTOTAL),
+//!   locale,
 //! * a large share of the formulas would have to run anyway,
 //! * a circular reference among the formulas that ran.
+//!
+//! Hidden rows and columns do not force a full evaluation: only the formulas
+//! that looked at whether a row is hidden (SUBTOTAL) run again, with what
+//! depends on them — the autofilter hides thousands of rows on long lists.
 //!
 //! Volatile functions (NOW, TODAY, RAND..., CELL, INFO) run on every
 //! evaluation, as in Excel.
@@ -80,6 +84,10 @@ pub(crate) struct DepGraph {
     /// not run again within the pass, so what it reads is not known: it runs
     /// on every incremental evaluation, like a volatile one.
     pub(crate) circular: HashSet<CellKey, KeyBuild>,
+    /// Formulas whose result depends on which rows are hidden (SUBTOTAL).
+    pub(crate) hidden_readers: HashSet<CellKey, KeyBuild>,
+    /// Fingerprint of the hidden rows and columns.
+    hidden: u64,
     /// Fingerprint of every cell, in the order the sheets give their cells
     /// (sheet, row, column): compared by merging, without hashing.
     fingerprints: Vec<(CellKey, u64)>,
@@ -111,6 +119,7 @@ impl DepGraph {
         self.rev_rects.clear();
         self.volatile.clear();
         self.circular.clear();
+        self.hidden_readers.clear();
     }
 
     /// Moves the recorded reads of the last run of each formula into the
@@ -224,6 +233,13 @@ impl Model<'_> {
         }
     }
 
+    /// The formula on top of the stack looked at whether a row is hidden.
+    pub(crate) fn record_hidden_reader(&mut self) {
+        if let Some(top) = self.top_formula() {
+            self.deps.hidden_readers.insert(top);
+        }
+    }
+
     /// A formula is about to run (again): what it read before no longer counts.
     pub(crate) fn reset_reads(&mut self, formula: CellKey) {
         if self.deps.recording {
@@ -256,6 +272,15 @@ impl Model<'_> {
             ws.name.hash(&mut h);
             ws.sheet_id.hash(&mut h);
             format!("{:?}", ws.state).hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// Which rows and columns are hidden.
+    fn hidden_fingerprint(&self) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (sheet, ws) in self.workbook.worksheets.iter().enumerate() {
+            sheet.hash(&mut h);
             for row in ws.rows.iter().filter(|r| r.hidden) {
                 row.r.hash(&mut h);
             }
@@ -352,6 +377,7 @@ impl Model<'_> {
         let scan = self.scan_cells(true);
         self.deps.valid = !scan.has_arrays;
         self.deps.structure = self.structure_fingerprint();
+        self.deps.hidden = self.hidden_fingerprint();
         self.deps.rev_cells.clear();
         self.deps.rev_rects.clear();
         self.deps.last = LastEvaluation::Full;
@@ -377,15 +403,23 @@ impl Model<'_> {
 
         let mut volatile = std::mem::take(&mut self.deps.volatile);
         let mut circular = std::mem::take(&mut self.deps.circular);
+        let mut hidden_readers = std::mem::take(&mut self.deps.hidden_readers);
         // Cells that are no longer formulas are neither volatile nor circular.
         volatile.retain(|k| self.is_formula(*k));
         circular.retain(|k| self.is_formula(*k));
+        hidden_readers.retain(|k| self.is_formula(*k));
         let mut queue = scan.changed;
         queue.extend(scan.unevaluated.iter().copied());
         queue.extend(volatile.iter().copied());
         queue.extend(circular.iter().copied());
+        let hidden = self.hidden_fingerprint();
+        if hidden != self.deps.hidden {
+            queue.extend(hidden_readers.iter().copied());
+            self.deps.hidden = hidden;
+        }
         self.deps.volatile = volatile;
         self.deps.circular = circular;
+        self.deps.hidden_readers = hidden_readers;
 
         let limit = (scan.formula_count / 2).max(1000);
         let mut dirty: HashSet<CellKey, KeyBuild> = HashSet::default();

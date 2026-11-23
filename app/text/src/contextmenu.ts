@@ -8,7 +8,7 @@
 import { NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
-import { command, keyLabel, run } from '../../table/src/commands';
+import { command, keyLabel, run } from '../../shared/src/commands';
 import { schema } from './schema';
 import { addWords, isKnownWord, wordAt } from './dict';
 

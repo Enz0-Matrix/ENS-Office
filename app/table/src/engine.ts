@@ -128,6 +128,8 @@ export interface Model {
   pasteValues(sourceSheet: number, source: [number, number, number, number], transpose: boolean): void;
   onPasteStyles(styles: CellStyle[][]): void;
   setRowsHidden(sheet: number, rowStart: number, rowEnd: number, hidden: boolean): void;
+  /** Серии строк [первая, последняя, скрыть 0/1, …] одной пачкой: одна отмена, один пересчёт. */
+  setRowsHiddenRuns(sheet: number, runs: Int32Array): void;
   setColumnsHidden(sheet: number, columnStart: number, columnEnd: number, hidden: boolean): void;
   /** Отбор фильтров листа (JSON), сохраняется в xlsx. */
   getFilterCriteria(sheet: number): string;
