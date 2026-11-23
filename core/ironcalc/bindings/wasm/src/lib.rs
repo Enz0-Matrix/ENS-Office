@@ -838,6 +838,12 @@ impl Model {
         self.model.set_default_font(name, size);
     }
 
+    /// ENS-Office: шрифты книги (оформление ячеек и оформленного текста), без повторов.
+    #[wasm_bindgen(js_name = "usedFontNames")]
+    pub fn used_font_names(&self) -> Vec<String> {
+        self.model.used_font_names()
+    }
+
     /// ENS-Office: новые книги — по центру по вертикали (формат по умолчанию).
     #[wasm_bindgen(js_name = "setDefaultVerticalCenter")]
     pub fn set_default_vertical_center(&mut self) {

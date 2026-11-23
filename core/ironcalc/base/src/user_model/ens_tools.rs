@@ -385,6 +385,34 @@ impl UserModel<'_> {
         }
     }
 
+    /// ENS-Office: names of the fonts the book uses — fonts of cell styles and of rich text runs,
+    /// without repeats, in order of first use. For the «шрифта нет в системе» warning on opening a file.
+    pub fn used_font_names(&self) -> Vec<String> {
+        let wb = &self.model.workbook;
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |name: &str| {
+            let name = name.trim();
+            if !name.is_empty() && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        };
+        for xf in &wb.styles.cell_xfs {
+            if let Some(font) = usize::try_from(xf.font_id).ok().and_then(|i| wb.styles.fonts.get(i)) {
+                add(&font.name);
+            }
+        }
+        let mut keys: Vec<&i32> = wb.ens_rich.keys().collect();
+        keys.sort();
+        for k in keys {
+            for run in &wb.ens_rich[k] {
+                if let Some(name) = &run.name {
+                    add(name);
+                }
+            }
+        }
+        out
+    }
+
     /// Position in the undo history, for [`Self::merge_undo_since`].
     pub fn undo_mark(&self) -> usize {
         self.history.undo_stack.len()
@@ -1406,6 +1434,19 @@ mod tests {
         m.set_default_font("Times New Roman", 12);
         let font = m.get_cell_style(0, 1, 1).unwrap().font;
         assert_eq!((font.name.as_str(), font.sz), ("Times New Roman", 12));
+    }
+
+    #[test]
+    fn ens_used_font_names() {
+        let mut m = model();
+        m.set_default_font("Calibri", 11);
+        let area = Area { sheet: 0, row: 2, column: 2, width: 1, height: 1 };
+        m.update_range_style(&area, "font.name", "Open Sans").unwrap();
+        m.update_range_style(&area, "font.b", "true").unwrap();
+        let names = m.used_font_names();
+        assert_eq!(names.first().map(String::as_str), Some("Calibri"));
+        assert!(names.iter().any(|n| n == "Open Sans"));
+        assert_eq!(names.iter().filter(|n| *n == "Open Sans").count(), 1, "без повторов: {names:?}");
     }
 
     #[test]
