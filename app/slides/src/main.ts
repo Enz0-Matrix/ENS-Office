@@ -768,6 +768,14 @@ async function offerRecovery(): Promise<void> {
 }
 
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); } });
+// В оболочке Tauri beforeunload не спрашивает: перед закрытием окна с несохранёнными изменениями — свой вопрос.
+// Копия для восстановления после сбоя остаётся в любом случае (scheduleRecovery).
+if (platform.isTauri) {
+  void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
+    if (!dirty) return;
+    if (!(await platform.ask('Есть несохранённые изменения. Закрыть ENS-Slides без сохранения?', 'Закрыть', 'Отмена'))) ev.preventDefault();
+  })).catch(() => { /* окно без API Tauri */ });
+}
 
 // ---------- окна ----------
 
