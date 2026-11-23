@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Отрисовка слайда: DOM + SVG в координатах слайда (1 px = 9525 EMU), масштаб — transform: scale() у контейнера.
+// Текст — настоящий DOM (выделение, IME, проверка орфографии), фигуры — SVG. Тот же код рисует миниатюры,
+// показ и печать, поэтому они не расходятся (docs/09-ens-slides-plan.md, раздел 1).
+
+import { fontStack } from '../../shared/src/fonts';
+import { drawChart } from './charts';
+import { shapePath } from './geometry';
+import { EMU_PER_PT, EMU_PER_PX, isEmptyText, placeholderHint, type Fill, type Obj, type Para, type Pres, type Run, type Slide, type TextBody } from './model';
+
+const px = (emu: number) => emu / EMU_PER_PX;
+const ptPx = (pt: number) => (pt * 96) / 72;
+/** Поля надписи PowerPoint по умолчанию: 0,25 см слева и справа, 0,13 см сверху и снизу. */
+export const DEFAULT_INSETS: [number, number, number, number] = [91440, 45720, 91440, 45720];
+
+const NS = 'http://www.w3.org/2000/svg';
+const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] => {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+};
+
+let gradSeq = 0;
+/** Заливка для SVG (цвет или ссылка на градиент, который добавляется в defs). */
+function svgFill(fill: Fill | undefined, defs: SVGDefsElement): string {
+  if (!fill) return 'none';
+  if (typeof fill === 'string') return fill;
+  const id = `g${++gradSeq}`;
+  const rad = (fill.angle * Math.PI) / 180;
+  const g = svg('linearGradient', { id, x1: n(0.5 - Math.cos(rad) / 2), y1: n(0.5 - Math.sin(rad) / 2), x2: n(0.5 + Math.cos(rad) / 2), y2: n(0.5 + Math.sin(rad) / 2) });
+  for (const s of fill.stops) g.append(svg('stop', { offset: s.pos, 'stop-color': s.color }));
+  defs.append(g);
+  return `url(#${id})`;
+}
+const n = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Заливка для CSS (фон слайда, ячейки таблицы). */
+export function cssFill(fill: Fill | undefined): string {
+  if (!fill) return 'transparent';
+  if (typeof fill === 'string') return fill;
+  return `linear-gradient(${fill.angle + 90}deg, ${fill.stops.map((s) => `${s.color} ${Math.round(s.pos * 100)}%`).join(', ')})`;
+}
+
+const DASH: Record<string, string> = { dash: '8 4', sysDash: '6 2', dot: '2 3', sysDot: '2 2', dashDot: '8 3 2 3', lgDash: '14 5' };
+
+export interface RenderOpts {
+  /** Подсказки в пустых заполнителях («Заголовок слайда»): только в редакторе. */
+  hints?: boolean;
+  /** Объекты, скрытые в начале показа (появятся по щелчку). */
+  hidden?: Set<number>;
+  /** Объект, который сейчас редактируется: его текст рисует ProseMirror. */
+  editing?: number;
+}
+
+export function renderSlide(pres: Pres, slide: Slide, opts: RenderOpts = {}): HTMLElement {
+  const root = document.createElement('div');
+  root.className = 'slide';
+  root.style.width = `${px(pres.w)}px`;
+  root.style.height = `${px(pres.h)}px`;
+  root.style.background = slide.bg ? cssFill(slide.bg) : '#ffffff';
+  for (const o of slide.objs) root.append(renderObj(pres, o, opts));
+  return root;
+}
+
+export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElement {
+  const el = document.createElement('div');
+  el.className = `obj obj-${o.kind}`;
+  el.dataset.id = String(o.id);
+  const s = el.style;
+  s.left = `${px(o.x)}px`;
+  s.top = `${px(o.y)}px`;
+  s.width = `${px(o.w)}px`;
+  s.height = `${px(o.h)}px`;
+  const tf: string[] = [];
+  if (o.rot) tf.push(`rotate(${o.rot}deg)`);
+  if (o.flipH) tf.push('scaleX(-1)');
+  if (o.flipV) tf.push('scaleY(-1)');
+  if (tf.length) s.transform = tf.join(' ');
+  if (opts.hidden?.has(o.id)) s.visibility = 'hidden';
+  if (o.shadow) s.filter = 'drop-shadow(2px 3px 3px rgba(0,0,0,.4))';
+
+  if (o.kind === 'group' && o.children) {
+    // Дети группы хранятся в координатах слайда: снимаем сдвиг группы.
+    for (const c of o.children) {
+      const ce = renderObj(pres, { ...c, x: c.x - o.x, y: c.y - o.y }, opts);
+      el.append(ce);
+    }
+    return el;
+  }
+  if (o.kind === 'shape' || (o.kind === 'text' && (o.fill || o.line))) el.append(shapeSvg(o));
+  if (o.kind === 'pic') el.append(picture(pres, o));
+  if (o.kind === 'table' && o.table) el.append(table(o));
+  if (o.kind === 'chart' && o.chart) el.append(drawChart(o.chart, px(o.w), px(o.h)));
+  if (o.kind === 'other') {
+    el.classList.add('obj-unknown');
+    el.textContent = o.note ?? 'Объект';
+  }
+  if (o.text && o.kind !== 'table' && opts.editing !== o.id) el.append(textBox(o.text, opts.hints && isEmptyText(o.text) ? placeholderHint(o) : ''));
+  return el;
+}
+
+function shapeSvg(o: Obj): SVGSVGElement {
+  const w = Math.max(px(o.w), 0.5), h = Math.max(px(o.h), 0.5);
+  const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h);
+  const root = svg('svg', { class: 'shape', width: w, height: h, viewBox: `0 0 ${w} ${h}`, overflow: 'visible' });
+  const defs = svg('defs');
+  root.append(defs);
+  const path = svg('path', { d, fill: open ? 'none' : svgFill(o.fill, defs) });
+  if (o.line) {
+    path.setAttribute('stroke', o.line.color);
+    path.setAttribute('stroke-width', String(Math.max(px(o.line.width), 0.75)));
+    if (o.line.dash && DASH[o.line.dash]) path.setAttribute('stroke-dasharray', DASH[o.line.dash]);
+  }
+  root.append(path);
+  return root;
+}
+
+function picture(pres: Pres, o: Obj): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'pic';
+  const img = document.createElement('img');
+  img.alt = o.name ?? '';
+  img.draggable = false;
+  img.src = (o.media && pres.media[o.media]) || '';
+  const [l, t, r, b] = o.crop ?? [0, 0, 0, 0];
+  // Обрезка как в PowerPoint: видимая часть растянута на рамку; картинка целиком — больше рамки.
+  const fw = 1 - l - r || 1, fh = 1 - t - b || 1;
+  img.style.width = `${100 / fw}%`;
+  img.style.height = `${100 / fh}%`;
+  img.style.left = `${(-l / fw) * 100}%`;
+  img.style.top = `${(-t / fh) * 100}%`;
+  box.append(img);
+  return box;
+}
+
+function table(o: Obj): HTMLElement {
+  const t = o.table!;
+  const el = document.createElement('table');
+  el.className = 'tbl';
+  const cg = document.createElement('colgroup');
+  for (const w of t.cols) { const c = document.createElement('col'); c.style.width = `${px(w)}px`; cg.append(c); }
+  el.append(cg);
+  t.rows.forEach((row, ri) => {
+    const tr = document.createElement('tr');
+    tr.style.height = `${px(row.h)}px`;
+    row.cells.forEach((cell) => {
+      if (cell.hMerge || cell.vMerge) return;
+      const td = document.createElement('td');
+      if (cell.gridSpan && cell.gridSpan > 1) td.colSpan = cell.gridSpan;
+      if (cell.rowSpan && cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
+      const head = t.firstRow && ri === 0;
+      td.style.background = cell.fill !== undefined ? cssFill(cell.fill) : head ? '#4472C4' : t.bandRow && ri % 2 === 1 ? '#CFD5EA' : '#E9EBF5';
+      td.style.verticalAlign = cell.text.anchor === 'ctr' ? 'middle' : cell.text.anchor === 'b' ? 'bottom' : 'top';
+      const body = { ...cell.text, defColor: cell.text.defColor ?? (head ? '#FFFFFF' : undefined), defBold: cell.text.defBold ?? head };
+      td.append(paragraphs(body));
+      tr.append(td);
+    });
+    el.append(tr);
+  });
+  return el;
+}
+
+/** Текст надписи: поля, вертикальное выравнивание, «сжать текст» (fontScale). */
+export function textBox(t: TextBody, hint = ''): HTMLElement {
+  const box = document.createElement('div');
+  box.className = `txt anchor-${t.anchor ?? 't'}`;
+  const [l, tp, r, b] = t.insets ?? DEFAULT_INSETS;
+  box.style.padding = `${px(tp)}px ${px(r)}px ${px(b)}px ${px(l)}px`;
+  if (t.wrap === false) box.style.whiteSpace = 'nowrap';
+  const inner = paragraphs(t, hint);
+  box.append(inner);
+  return box;
+}
+
+export function paragraphs(t: TextBody, hint = ''): HTMLElement {
+  const inner = document.createElement('div');
+  inner.className = 'paras';
+  const scale = t.autofit === 'norm' && t.fontScale ? t.fontScale : 1;
+  const counters: number[] = [];
+  if (hint) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = hint;
+    p.style.textAlign = alignCss(t.paras[0]?.align);
+    p.style.fontSize = `${ptPx((t.defSize ?? 18) * scale)}px`;
+    inner.append(p);
+    return inner;
+  }
+  for (const pa of t.paras) inner.append(paragraph(pa, t, scale, counters));
+  return inner;
+}
+
+const alignCss = (a?: string) => (a === 'ctr' ? 'center' : a === 'r' ? 'right' : a === 'just' ? 'justify' : 'left');
+
+function paragraph(pa: Para, t: TextBody, scale: number, counters: number[]): HTMLElement {
+  const p = document.createElement('p');
+  p.style.textAlign = alignCss(pa.align);
+  const lvl = pa.level ?? 0;
+  const size = (pa.runs.find((r) => r.size)?.size ?? pa.endSize ?? t.defSize ?? 18) * scale;
+  p.style.fontSize = `${ptPx(size)}px`;
+  if (pa.bullet) {
+    const indent = 0.3 + lvl * 0.5;
+    p.style.paddingLeft = `${indent * 96}px`;
+    p.style.textIndent = `${-0.3 * 96}px`;
+    const mark = document.createElement('span');
+    mark.className = 'bullet';
+    mark.style.display = 'inline-block';
+    mark.style.width = `${0.3 * 96}px`;
+    mark.style.textIndent = '0';
+    counters.length = Math.max(counters.length, lvl + 1);
+    for (let i = lvl + 1; i < counters.length; i++) counters[i] = 0;
+    if (/^[a-z]/i.test(pa.bullet) && pa.bullet.length > 1) {
+      counters[lvl] = (counters[lvl] ?? 0) + 1;
+      mark.textContent = numberLabel(pa.bullet, counters[lvl]);
+    } else {
+      counters[lvl] = 0;
+      mark.textContent = pa.bullet;
+    }
+    p.append(mark);
+  } else {
+    counters.length = 0;
+  }
+  if (!pa.runs.length || pa.runs.every((r) => !r.text)) p.append(document.createElement('br'));
+  for (const r of pa.runs) p.append(runEl(r, t, scale));
+  return p;
+}
+
+function runEl(r: Run, t: TextBody, scale: number): HTMLElement {
+  const el = document.createElement(r.href ? 'a' : 'span');
+  if (r.href) (el as HTMLAnchorElement).href = r.href;
+  el.textContent = r.text;
+  const st = el.style;
+  const size = r.size ?? t.defSize;
+  if (size) st.fontSize = `${ptPx(size * scale)}px`;
+  const font = r.font ?? t.defFont;
+  if (font) st.fontFamily = fontStack(font);
+  const color = r.color ?? t.defColor;
+  if (color) st.color = color;
+  if (r.b ?? t.defBold) st.fontWeight = 'bold';
+  if (r.i) st.fontStyle = 'italic';
+  if (r.u || r.href) st.textDecoration = 'underline';
+  return el;
+}
+
+const ROMAN: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+const roman = (v: number) => ROMAN.reduce((s, [k, r]) => { while (v >= k) { s += r; v -= k; } return s; }, '');
+const RU = 'абвгдежзиклмнопрстуфхцчшщэюя';
+
+/** Номер по схеме PowerPoint: arabicPeriod → «1.», alphaLcParenR → «a)», romanUcPeriod → «I.». */
+export function numberLabel(scheme: string, i: number): string {
+  const m = /^(arabic|alphaLc|alphaUc|romanLc|romanUc|ea1Jpn|hebrew2Minus|thaiAlpha)?(ParenBoth|ParenR|Period|Plain)?/.exec(scheme) ?? [];
+  const kind = m[1] ?? 'arabic', tail = m[2] ?? 'Period';
+  let v = String(i);
+  if (kind === 'alphaLc') v = 'abcdefghijklmnopqrstuvwxyz'[(i - 1) % 26];
+  if (kind === 'alphaUc') v = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[(i - 1) % 26];
+  if (kind === 'romanLc') v = roman(i).toLowerCase();
+  if (kind === 'romanUc') v = roman(i);
+  if (scheme.startsWith('ens-ru')) v = RU[(i - 1) % RU.length];
+  return tail === 'ParenBoth' ? `(${v})` : tail === 'ParenR' ? `${v})` : tail === 'Plain' ? v : `${v}.`;
+}
+
+export { px, ptPx, EMU_PER_PT };

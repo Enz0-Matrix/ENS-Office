@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Презентация1 — ENS-Slides</title>
+</head>
+<body>
+  <header class="titlebar" data-tauri-drag-region>
+    <span class="app-mark" data-tauri-drag-region>ENS</span>
+    <span class="quick-access">
+      <button id="qa-save" class="qa" title="Сохранить (Ctrl+S)" aria-label="Сохранить"></button>
+      <button id="qa-undo" class="qa" title="Отменить (Ctrl+Z)" aria-label="Отменить"></button>
+      <button id="qa-redo" class="qa" title="Повторить (Ctrl+Y)" aria-label="Повторить"></button>
+      <button id="qa-show" class="qa" title="С начала (F5)" aria-label="Показ с начала"></button>
+    </span>
+    <span id="doc-name" class="doc-name" data-tauri-drag-region></span>
+    <label class="search"><input id="search" placeholder="Поиск команд (Alt+Q)" autocomplete="off"></label>
+  </header>
+  <nav id="tabs" class="tabs"></nav>
+  <section id="ribbon" class="ribbon"></section>
+  <div id="notice" class="notice" hidden></div>
+  <div id="work" class="work">
+    <aside id="thumbs" class="thumbs" aria-label="Слайды"></aside>
+    <div class="center">
+      <main id="stage" class="stage"><div id="canvas" class="canvas"></div></main>
+      <div class="notes-pane"><textarea id="notes" placeholder="Заметки к слайду" aria-label="Заметки к слайду"></textarea></div>
+    </div>
+  </div>
+  <footer>
+    <div class="statusbar"><span><span id="status-slide"></span>  ·  <span id="status-saved"></span></span><span class="status-right"><span id="status-sel"></span>
+      <span class="zoom-box"><button id="zoom-out" title="Уменьшить масштаб" aria-label="Уменьшить масштаб">−</button><button id="zoom-val" title="Масштаб (щелчок — по размеру окна)">100%</button><button id="zoom-in" title="Увеличить масштаб" aria-label="Увеличить масштаб">+</button></span></span></div>
+  </footer>
+  <div id="toast" class="toast" hidden></div>
+  <div id="dialog" class="overlay" hidden></div>
+  <div id="print-area" class="print-area"></div>
+  <input id="file-input" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
+  <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
