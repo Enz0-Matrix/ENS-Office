@@ -12,8 +12,8 @@
 - Тесты Playwright гоняй на Chromium 128, если возможно, а не только на новом браузере.
 
 ## Устройство репозитория
-- `core/` движок (`core/ironcalc` форк IronCalc, `core/ens-bench`), `app/text`, `app/table`: приложения, `docs/` документация, `tools/` скрипты, `prototypes/` замеры (`grid-bench`).
-- Общий код интерфейса лежит в `app/table` и используется в других приложениях. Правки общего кода делай отдельным PR и проверяй все редакторы.
+- `core/` движок (`core/ironcalc` форк IronCalc, `core/ens-bench`), `app/text`, `app/table`: приложения, `app/shared`: общий код интерфейса, `docs/` документация, `tools/` скрипты, `prototypes/` замеры (`grid-bench`).
+- Общий код интерфейса (лента, команды, платформа, настройки, шрифты, значки, темы, стили) лежит в `app/shared/src` (ADR-016) и используется всеми редакторами. Правки общего кода делай отдельным PR и проверяй все редакторы.
 - Реальный стек (ADR-001, ADR-004, ADR-009 в `docs/02-decisions.md`): оболочка Tauri 2 (Rust), на РЕД ОС 7 помощник `redos7` с окном на системном Chromium; интерфейс на TypeScript + Vite; текст на ProseMirror, таблицы на форке IronCalc (Rust, в WebAssembly); тесты Playwright. Концепция в `docs/00-concept.md` могла устареть (Rust-движок вёрстки): при расхождении верь `docs/02-decisions.md` и коду.
 
 ## Как работать

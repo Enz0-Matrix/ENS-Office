@@ -933,6 +933,17 @@ impl Model {
             .map_err(to_js_error)
     }
 
+    /// ENS-Office: hides or shows runs of rows at once: `runs` is
+    /// `[first, last, hidden(0/1), first, last, hidden, ...]`. One undo step,
+    /// one recalculation (the autofilter on long lists).
+    #[wasm_bindgen(js_name = "setRowsHiddenRuns")]
+    pub fn set_rows_hidden_runs(&mut self, sheet: u32, runs: Vec<i32>) -> Result<(), JsError> {
+        let runs: Vec<(i32, i32, bool)> = runs.chunks_exact(3).map(|c| (c[0], c[1], c[2] != 0)).collect();
+        self.model
+            .set_rows_hidden_runs(sheet, &runs)
+            .map_err(to_js_error)
+    }
+
     #[wasm_bindgen(js_name = "getRowHeight")]
     pub fn get_row_height(&mut self, sheet: u32, row: i32) -> Result<f64, JsError> {
         self.model.get_row_height(sheet, row).map_err(to_js_error)
