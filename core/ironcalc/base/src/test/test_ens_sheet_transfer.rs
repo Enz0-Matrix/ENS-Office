@@ -91,3 +91,32 @@ fn ens_imported_sheet_replays_from_journal() {
     assert_eq!(r.get_formatted_cell_value(0, 2, 2).unwrap(), "68520");
     assert!(r.get_cell_style(0, 1, 1).unwrap().font.b);
 }
+
+#[test]
+fn ens_sheets_moved_together_keep_links_between_them() {
+    let mut src = source();
+    let a = src.ens_export_sheet(0, "Цены.xlsx", r"C:\Работа\Цены.xlsx").unwrap();
+    let b = src.ens_export_sheet(1, "Цены.xlsx", r"C:\Работа\Цены.xlsx").unwrap();
+
+    let mut m = UserModel::new_empty("Отчёт", "ru", "UTC", "ru").unwrap();
+    m.rename_sheet(0, "Склад").unwrap(); // имя занято — «Склад» придёт как «Склад (2)»
+    m.set_user_input(0, 1, 1, "999").unwrap();
+    let i = m.ens_import_sheet(&a, 1).unwrap();
+    let j = m.ens_import_sheet(&b, i + 1).unwrap();
+    assert_eq!(m.get_cell_content(i, 2, 2).unwrap(), "=B1*'[Цены.xlsx]Склад'!A1");
+    let moved = vec![("Цены".to_string(), "Цены".to_string()), ("Склад".to_string(), "Склад (2)".to_string())];
+    assert_eq!(m.ens_relink_moved_sheets("Цены.xlsx", &moved).unwrap(), 2);
+    // ссылки ведут на пришедший лист, а не на свой «Склад» и не на книгу-источник
+    assert_eq!(m.get_cell_content(i, 2, 2).unwrap(), "=B1*'Склад (2)'!A1");
+    assert_eq!(m.get_cell_content(i, 3, 2).unwrap(), "=СУММ('Склад (2)'!A1:A2)+Цены!B1");
+    assert_eq!(m.get_formatted_cell_value(i, 2, 2).unwrap(), "68520");
+    // теперь связь живая: правка пришедшего листа меняет результат
+    m.set_user_input(j, 1, 1, "10").unwrap();
+    assert_eq!(m.get_formatted_cell_value(i, 2, 2).unwrap(), "571");
+    m.undo().unwrap();
+    // отмена перепривязки возвращает внешние ссылки
+    m.undo().unwrap();
+    assert_eq!(m.get_cell_content(i, 2, 2).unwrap(), "=B1*'[Цены.xlsx]Склад'!A1");
+    // свой лист не тронут
+    assert_eq!(m.get_formatted_cell_value(0, 1, 1).unwrap(), "999");
+}
