@@ -288,6 +288,8 @@ export interface Model {
   hasMacros?(): boolean;
   /** Что было в открытом файле и не будет сохранено (по-русски). */
   lostFeatures?(): string[];
+  /** Шрифты книги (оформление ячеек и оформленного текста), без повторов. */
+  usedFontNames?(): string[];
   /** Лист в CSV (значения, как видны; UTF-8 с BOM). */
   sheetToCsv?(sheet: number): Uint8Array;
   /** Книги-источники внешних ссылок: [{ file: «Цены.xlsx», target: путь как записан }]. */
