@@ -1602,6 +1602,7 @@ impl<'a> Model<'a> {
             }
         }
         worksheet.rows = new_rows;
+        worksheet.normalize_rows();
 
         // Re-attach the moved links, discarding any link the rebuild auto-created
         let worksheet = self.workbook.worksheet_mut(sheet)?;

@@ -16,7 +16,8 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5175;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+// Явно 127.0.0.1: версию для РЕД ОС 7 открывает именно этот адрес (на CI «localhost» у Vite — только IPv6 ::1).
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
@@ -3281,6 +3282,520 @@ await test('новый документ не считается изменённ
   await p.context().close();
 });
 
+// --- Список литературы (ГОСТ Р 7.0.100-2018)
+const SRC = [
+  { id: 1, kind: 'book', authors: ['Иванов И. И.', 'Петров П. П.'], title: 'Основы делопроизводства', info: 'учебник', edition: '2-е изд., перераб.', city: 'Москва', publisher: 'Юрайт', year: '2024', pages: '256 с.', isbn: '978-5-534-00000-1' },
+  { id: 2, kind: 'article', authors: ['Сидорова А. В.'], title: 'Электронный документооборот в муниципалитетах', container: 'Делопроизводство', year: '2023', issue: '3', pages: '15–20' },
+  { id: 3, kind: 'web', authors: [], title: 'Портал госуслуг', info: 'официальный сайт', url: 'https://www.gosuslugi.ru', accessed: '18.11.2026' },
+  { id: 4, kind: 'book', authors: ['Андреев А. А.', 'Борисов Б. Б.', 'Васильев В. В.', 'Григорьев Г. Г.'], title: 'Архивное дело', city: 'Санкт-Петербург', publisher: 'Питер', year: '2022', pages: '320' },
+];
+await test('литература: записи по ГОСТ Р 7.0.100-2018, номера по первому упоминанию, [N, с. …], источник без ссылок отмечен', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema, cite = (ids, page = '') => s.nodes.cite.create({ ids, page });
+    const doc = s.nodes.doc.create({ sources: src }, [
+      s.nodes.paragraph.create(null, [s.text('Как показано в работе '), cite([2], '17'), s.text(', а также '), cite([1, 3])]),
+      s.nodes.paragraph.create(null, [s.text('Повторно '), cite([2])]),
+      s.nodes.biblio.create(),
+    ]);
+    E.loadDoc(doc, E.getMeta(), 'lit');
+    return { list: E.biblio(), cites: [...document.querySelectorAll('.ProseMirror span.cite')].map((e) => e.dataset.label), rows: [...document.querySelectorAll('.ProseMirror .biblio-row')].map((e) => [e.textContent, e.classList.contains('uncited')]) };
+  }, SRC);
+  eq(r.cites, ['[1, с. 17]', '[2; 3]', '[1]'], 'ссылки нумеруются по первому упоминанию');
+  eq(r.rows.map((x) => x[0]), [
+    '1. Сидорова, А. В. Электронный документооборот в муниципалитетах / А. В. Сидорова // Делопроизводство. – 2023. – № 3. – С. 15–20.',
+    '2. Иванов, И. И. Основы делопроизводства : учебник / И. И. Иванов, П. П. Петров. – 2-е изд., перераб. – Москва : Юрайт, 2024. – 256 с. – ISBN 978-5-534-00000-1.',
+    '3. Портал госуслуг : официальный сайт. – URL: https://www.gosuslugi.ru (дата обращения: 18.11.2026).',
+    '4. Архивное дело / А. А. Андреев, Б. Б. Борисов, В. В. Васильев [и др.]. – Санкт-Петербург : Питер, 2022. – 320 с.',
+  ], 'записи по ГОСТ');
+  eq(r.rows.map((x) => x[1]), [false, false, false, true], 'источник без ссылок в тексте отмечен');
+  await p.context().close();
+});
+await test('литература: окно «Источники» — карточка, ссылка с.страницей, список вставляется и обновляется сам, удаление источника → [?]', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Текст со ссылкой');
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog .src-add');
+  await p.fill('.sources-dialog textarea[aria-label="Авторы"]', 'Иванов И. И.');
+  await p.fill('.sources-dialog input[aria-label="Заглавие"]', 'Кадры');
+  await p.fill('.sources-dialog input[aria-label="Город"]', 'Москва');
+  await p.fill('.sources-dialog input[aria-label="Издательство"]', 'Наука');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2020');
+  eq(await p.textContent('.sources-dialog .src-preview'), 'Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.', 'предпросмотр записи');
+  await p.fill('.sources-dialog input[aria-label="Страница"]', '25');
+  await p.click('.sources-dialog button:has-text("Вставить ссылку")');
+  await p.waitForSelector('.ProseMirror span.cite');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'ссылка в тексте');
+  await p.evaluate(() => window.ens.run('biblio.insert'));
+  await p.waitForSelector('.ProseMirror .biblio-row');
+  eq(await p.$$eval('.ProseMirror .biblio-row', (r) => r.map((e) => e.textContent)), ['1. Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.'], 'список вставлен');
+  ok((await text(p)).includes('СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ'), 'заголовок списка');
+  // Правка карточки — список и ссылки обновляются сами.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2021');
+  await p.click('.sources-dialog button:has-text("Сохранить карточки")');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  ok((await p.textContent('.ProseMirror .biblio-row')).includes('2021'), 'список обновился');
+  // Удаление источника: ссылка становится «[?]», отмена возвращает.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog button:has-text("Удалить источник")');
+  ok((await p.textContent('.sources-dialog .src-status')).includes('[?]'), 'предупреждение');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[?]', 'ссылка без источника');
+  await p.evaluate(() => window.ens.view.focus());
+  await p.keyboard.press('Control+KeyZ');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'отмена возвращает источник');
+  await p.context().close();
+});
+await test('литература в docx: карточки, ссылки и список туда и обратно, в файле — готовый текст', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema;
+    const doc = s.nodes.doc.create({ sources: src }, [s.nodes.paragraph.create(null, [s.text('См. '), s.nodes.cite.create({ ids: [2], page: '17' })]), s.nodes.biblio.create()]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    return { xml: dec('word/document.xml'), item: dec('customXml/item2.xml'), same: back.doc.eq(doc), sources: back.doc.attrs.sources, lossy: back.meta.lossy };
+  }, SRC);
+  ok(r.xml.includes('<w:tag w:val="ens-cite:2|17"/>') && r.xml.includes('[1, с. 17]'), 'ссылка: тег и текст');
+  ok(r.xml.includes('<w:tag w:val="ens-biblio"/>') && r.xml.includes('1. Сидорова, А. В.'), 'список: тег и строки');
+  ok(r.item.includes('urn:ens-office:text:sources'), 'карточки в customXml');
+  eq(r.sources, SRC, 'карточки после круга');
+  eq(r.lossy, [], 'без потерь');
+  ok(r.same, 'документ тот же');
+  await p.context().close();
+});
+// --- Панель «Структура»
+const OL_SETUP = () => {
+  const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, t ? s.text(t) : null);
+  E.loadDoc(s.nodes.doc.create(null, [H(1, 'Введение'), P('текст введения'), H(1, 'Методы'), P('текст методов'), H(2, 'Опрос'), P('текст опроса'), H(1, 'Итоги'), H(3, 'Деталь'), P('х'), H(1, '')]), E.getMeta(), 'ol');
+};
+const olRows = (p) => p.$$eval('.outline-pane .ol-row', (r) => r.map((e) => [Number(e.dataset.level), e.querySelector('.ol-text').textContent, !!e.querySelector('.ol-warn')]));
+const tops = (p) => p.evaluate(() => { const out = []; window.ens.view.state.doc.forEach((n) => out.push(n.textContent)); return out.join('|'); });
+await test('структура: дерево заголовков, переход, замечания (пропуск уровня, пустой, без текста)', async () => {
+  const p = await page();
+  await p.evaluate(OL_SETUP);
+  await p.keyboard.press('Control+Alt+KeyN');
+  await p.waitForSelector('.outline-pane .ol-row');
+  eq(await olRows(p), [[1, 'Введение', false], [1, 'Методы', false], [2, 'Опрос', false], [1, 'Итоги', false], [3, 'Деталь', true], [1, '(пустой заголовок)', true]], 'дерево и замечания');
+  const titles = await p.$$eval('.outline-pane .ol-row', (r) => r.map((e) => e.title));
+  ok(titles[4].includes('пропущен уровень') && titles[5].includes('пустой заголовок') && titles[5].includes('раздел без текста'), JSON.stringify(titles));
+  ok((await p.textContent('.ol-summary')).includes('Замечаний'), 'сводка замечаний');
+  await p.click('.outline-pane .ol-row >> nth=2');
+  eq(await p.evaluate(() => window.ens.view.state.selection.$from.parent.textContent), 'Опрос', 'переход');
+  ok(await p.$('.outline-pane .ol-row.current >> text=Опрос'), 'текущая глава подсвечена');
+  // Правка заголовка видна в панели сразу.
+  await p.keyboard.press('End');
+  await p.keyboard.type(' граждан');
+  await p.waitForFunction(() => [...document.querySelectorAll('.outline-pane .ol-text')].some((e) => e.textContent === 'Опрос граждан'));
+  await p.context().close();
+});
+await test('структура: глава переносится целиком кнопками и перетаскиванием, отмена возвращает', async () => {
+  const p = await page();
+  await p.evaluate(OL_SETUP);
+  await p.evaluate(() => window.ens.run('view.outline'));
+  await p.waitForSelector('.outline-pane .ol-row');
+  const start = await tops(p);
+  // «Методы» (с подглавой «Опрос») — выше «Введения».
+  await p.hover('.outline-pane .ol-row >> nth=1');
+  await p.click('.outline-pane .ol-row >> nth=1 >> button:has-text("↑")');
+  eq(await tops(p), 'Методы|текст методов|Опрос|текст опроса|Введение|текст введения|Итоги|Деталь|х|', 'глава с подглавой поднялась');
+  // Перетаскиванием «Итоги» (с «Деталью») — перед «Введением».
+  await p.dragAndDrop('.outline-pane .ol-row:has-text("Итоги")', '.outline-pane .ol-row:has-text("Введение")');
+  eq(await tops(p), 'Методы|текст методов|Опрос|текст опроса|Итоги|Деталь|х|Введение|текст введения|', 'перетаскивание');
+  // ↓ у «Методы»: встаёт после «Итогов».
+  await p.hover('.outline-pane .ol-row >> nth=0');
+  await p.click('.outline-pane .ol-row >> nth=0 >> button:has-text("↓")');
+  eq(await tops(p), 'Итоги|Деталь|х|Методы|текст методов|Опрос|текст опроса|Введение|текст введения|', 'вниз');
+  for (let i = 0; i < 3; i++) await p.keyboard.press('Control+KeyZ');
+  eq(await tops(p), start, 'отмена возвращает исходный порядок');
+  await p.context().close();
+});
+// --- Примечания
+await test('примечания: создать (Ctrl+Alt+M), текст в панели, ответ, «решено», переход и удаление', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Срок исполнения десять дней');
+  // Курсор в слове «десять» без выделения — примечание на слово.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 20))); });
+  await p.keyboard.press('Control+Alt+KeyM');
+  await p.waitForSelector('.comments-pane .cmt-card textarea');
+  await p.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA');
+  await p.keyboard.type('Уточнить срок');
+  await p.keyboard.press('Control+Enter');
+  let t = await p.evaluate(() => window.ens.listThreads());
+  eq(t.map((x) => [x.quote, x.text, x.done]), [['десять', 'Уточнить срок', false]], 'примечание на слово');
+  ok(t[0].author.length > 0, 'автор');
+  ok(await p.$('.ProseMirror span.cmt'), 'текст подсвечен');
+  // Ответ.
+  await p.fill('.comments-pane .cmt-card textarea', 'Согласовано: 10 рабочих дней');
+  await p.click('.comments-pane .cmt-card button:has-text("Ответить")');
+  t = await p.evaluate(() => window.ens.listThreads());
+  eq(t[0].replies.map((r) => r.text), ['Согласовано: 10 рабочих дней'], 'ответ');
+  // Решено.
+  await p.click('.comments-pane .cmt-card button:has-text("Решено")');
+  eq((await p.evaluate(() => window.ens.listThreads()))[0].done, true, 'решено');
+  ok(await p.$('.ProseMirror span.cmt.cmt-done'), 'решённое — серым');
+  ok((await p.textContent('.cmt-pane-head')).includes('открытых 0'), 'счётчик открытых');
+  // Второе примечание на выделение и переход между ними.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 5))); });
+  await p.evaluate(() => window.ens.run('comment.new'));
+  await p.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA');
+  await p.keyboard.type('Второе');
+  await p.keyboard.press('Control+Enter');
+  eq((await p.evaluate(() => window.ens.listThreads())).map((x) => x.quote), ['Срок', 'десять'], 'по порядку в тексте');
+  await p.evaluate(() => window.ens.run('comment.next'));
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return window.ens.view.state.doc.textBetween(from, to); }), 'десять', 'переход к следующему');
+  // Щелчок по карточке выделяет текст.
+  await p.click('.comments-pane .cmt-card >> nth=0 >> .cmt-quote');
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return window.ens.view.state.doc.textBetween(from, to); }), 'Срок', 'щелчок по карточке');
+  // Удалить и отменить.
+  await p.evaluate(() => window.ens.run('comment.delete'));
+  eq((await p.evaluate(() => window.ens.listThreads())).length, 1, 'удалено');
+  await p.keyboard.press('Control+KeyZ');
+  eq((await p.evaluate(() => window.ens.listThreads())).length, 2, 'отмена возвращает');
+  eq(await text(p), 'Срок исполнения десять дней', 'текст документа не изменился');
+  await p.context().close();
+});
+await test('примечания в docx: comments.xml и commentsExtended.xml (ответы, «решено») туда и обратно', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const c1 = s.marks.comment.create({ id: 1, author: 'Иванов И.', date: '2026-11-18T09:00:00Z', text: 'Проверить\nдва абзаца', replies: [{ author: 'Петров П.', date: '2026-11-18T10:00:00Z', text: 'Проверил' }], done: true });
+    const c2 = s.marks.comment.create({ id: 2, author: 'Сидорова', date: '2026-11-18T11:00:00Z', text: 'Через абзац', replies: [], done: false });
+    const doc = s.nodes.doc.create(null, [
+      s.nodes.paragraph.create(null, [s.text('Начало '), s.text('отмечено', [c1]), s.text(' и '), s.text('здесь', [c2])]),
+      s.nodes.paragraph.create(null, [s.text('продолжение', [c2]), s.text(' конец')]),
+    ]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    E.loadDoc(back.doc, back.meta, 'b');
+    return { doc: dec('word/document.xml'), cm: dec('word/comments.xml'), ex: dec('word/commentsExtended.xml'), ct: dec('[Content_Types].xml'), rels: dec('word/_rels/document.xml.rels'),
+      lossy: back.meta.lossy, threads: E.listThreads().map((t) => [t.author, t.text, t.replies.map((x) => x.author + ':' + x.text), t.done, t.quote]), text: back.doc.textBetween(0, back.doc.content.size, '|') };
+  });
+  ok(r.doc.includes('<w:commentRangeStart w:id="0"/><w:commentRangeStart w:id="1"/>'), 'диапазон ветки и ответа');
+  ok(/<w:commentRangeEnd w:id="2"\/><w:r><w:commentReference w:id="2"\/><\/w:r>/.test(r.doc), 'конец диапазона во втором абзаце');
+  ok(r.cm.includes('w:author="Иванов И."') && r.cm.includes('<w:annotationRef/>') && r.cm.includes('два абзаца'), 'comments.xml');
+  ok(r.ex.includes('w15:paraIdParent=') && r.ex.includes('w15:done="1"'), 'commentsExtended.xml: ответ и «решено»');
+  ok(r.ct.includes('/word/comments.xml') && r.rels.includes('comments.xml'), 'типы и связи');
+  eq(r.lossy, [], 'без потерь');
+  eq(r.threads, [['Иванов И.', 'Проверить\nдва абзаца', ['Петров П.:Проверил'], true, 'отмечено'], ['Сидорова', 'Через абзац', [], false, 'здесьпродолжение']], 'ветки после круга');
+  eq(r.text, 'Начало отмечено и здесь|продолжение конец', 'текст');
+  await p.context().close();
+});
+// --- Сноски
+await test('сноски: Ctrl+Alt+F вставляет сноску с текстом, номера по порядку, подсказка при наведении, правка двойным щелчком', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Первое утверждение');
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog .note-editor .ProseMirror');
+  await p.keyboard.type('Источник первый');
+  await p.keyboard.press('Control+Enter');
+  await p.keyboard.type(' и второе');
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog .note-editor .ProseMirror');
+  await p.keyboard.type('Источник второй');
+  await p.click('.note-dialog button:has-text("Готово")');
+  const nums = () => p.$$eval('.ProseMirror sup.fn', (s) => s.map((e) => [e.dataset.n, e.dataset.tip]));
+  eq(await nums(), [['1', 'Источник первый'], ['2', 'Источник второй']], 'номера и тексты');
+  eq(await text(p), 'Первое утверждение и второе', 'основной текст без текста сносок');
+  // Новая сноска в начале — номера сдвигаются.
+  await p.keyboard.press('Home');
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 7))); });
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type('Новая');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums()).map((x) => x.join(':')), ['1:Новая', '2:Источник первый', '3:Источник второй'], 'перенумерация');
+  // Подсказка при наведении.
+  await p.hover('.ProseMirror sup.fn >> nth=1');
+  const tip = await p.$eval('.ProseMirror sup.fn >> nth=1', (e) => getComputedStyle(e, '::before').content);
+  ok(tip.includes('Источник первый'), `подсказка: ${tip}`);
+  // Двойной щелчок — правка.
+  await p.dblclick('.ProseMirror sup.fn >> nth=1');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type(', с. 25');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums())[1][1], 'Источник первый, с. 25', 'текст изменён');
+  // Концевая сноска — римские номера (курсор в конец абзаца).
+  await p.evaluate(() => { const E = window.ens, d = E.view.state.doc; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.atEnd(d))); });
+  await p.keyboard.press('Control+Alt+KeyD');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type('Концевая');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums()).slice(-1)[0], ['i', 'Концевая'], 'концевая сноска');
+  // Отмена убирает сноску вместе с текстом.
+  const before = (await nums()).length;
+  await p.keyboard.press('Control+KeyZ');
+  await p.keyboard.press('Control+KeyZ');
+  ok((await nums()).length < before, 'отмена');
+  await p.context().close();
+});
+await test('сноски в docx: footnotes.xml и endnotes.xml туда и обратно, текст с форматированием, без потерь', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const note = (t, end = false) => s.nodes.footnote.create({ end, content: [s.nodes.paragraph.create(null, [s.text('См. '), s.text(t, [s.marks.em.create()])]).toJSON()] });
+    const doc = s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст'), note('Иванов И. И.'), s.text(' дальше'), note('второй'), note('конец', true)])]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    return { doc: dec('word/document.xml'), fn: dec('word/footnotes.xml'), en: dec('word/endnotes.xml'), rels: dec('word/_rels/document.xml.rels'), ct: dec('[Content_Types].xml'),
+      same: back.doc.eq(doc), back: JSON.stringify(back.doc.toJSON()).slice(0, 400), lossy: back.meta.lossy };
+  });
+  ok(r.doc.includes('<w:footnoteReference w:id="1"/>') && r.doc.includes('<w:footnoteReference w:id="2"/>') && r.doc.includes('<w:endnoteReference w:id="1"/>'), 'ссылки в тексте');
+  ok(r.fn.includes('w:type="separator" w:id="-1"') && r.fn.includes('<w:footnote w:id="2">'), 'часть сносок с разделителями');
+  ok(/<w:footnote w:id="1"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"\/><\/w:rPr><w:footnoteRef\/><\/w:r>/.test(r.fn), 'номер в начале текста сноски');
+  ok(r.fn.includes('<w:i/>'), 'курсив в сноске');
+  ok(r.en.includes('<w:endnoteRef/>'), 'концевые');
+  ok(r.rels.includes('/footnotes" Target="footnotes.xml"') && r.ct.includes('/word/footnotes.xml'), 'связи и типы');
+  eq(r.lossy, [], 'без потерь');
+  ok(r.same, `документ тот же после круга: ${r.back}`);
+  await p.context().close();
+});
+// --- Оглавление
+const tocRows = (p) => p.evaluate(() => [...document.querySelectorAll('.ProseMirror .toc-row')].map((r) => [Number(r.dataset.level), r.querySelector('.toc-text').textContent, r.querySelector('.toc-page').textContent]));
+await test('оглавление: строится по заголовкам, номера страниц и строки обновляются сами, щелчок ведёт к заголовку', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, s.text(t));
+    const filler = Array.from({ length: 45 }, (_, i) => P('Строка текста номер ' + i));
+    E.loadDoc(s.nodes.doc.create(null, [P('Титул'), H(1, 'Введение'), P('Текст'), H(2, 'Цели'), H(4, 'Глубокий уровень'), ...filler, H(1, 'Основная часть')]), E.getMeta(), 'toc');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1)));
+  });
+  await p.click('#tabs button.tab:text-is("Вставка")');
+  await p.selectOption('select[data-command="insert.toc"]', '3');
+  await p.waitForSelector('.ProseMirror .toc-row');
+  await p.waitForTimeout(300);
+  const rows = await tocRows(p);
+  eq(rows.map((r) => r.slice(0, 2)), [[1, 'Введение'], [2, 'Цели'], [1, 'Основная часть']], 'уровни 1–3, четвёртый не входит');
+  eq(await p.evaluate(() => window.ens.view.state.doc.child(0).textContent), 'СОДЕРЖАНИЕ', 'заголовок «СОДЕРЖАНИЕ»');
+  ok(rows[0][2] === '1' && Number(rows[2][2]) >= 2, `номера страниц: ${JSON.stringify(rows)}`);
+  // Новый заголовок появляется в оглавлении сам.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.insert(E.view.state.doc.content.size, s.nodes.heading.create({ level: 1 }, s.text('Заключение')))); });
+  await p.waitForTimeout(200);
+  eq((await tocRows(p)).map((r) => r[1]), ['Введение', 'Цели', 'Основная часть', 'Заключение'], 'новая строка');
+  // Правка текста заголовка.
+  await p.evaluate(() => { const E = window.ens; let at = 0; E.view.state.doc.forEach((n, pos) => { if (n.textContent === 'Цели') at = pos; }); E.view.dispatch(E.view.state.tr.insertText(' и задачи', at + 5)); });
+  await p.waitForTimeout(200);
+  eq((await tocRows(p))[1][1], 'Цели и задачи', 'текст строки обновлён');
+  // Номер страницы сдвигается, если выше вставить разрыв страницы.
+  const before = Number((await tocRows(p))[2][2]);
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.insert(4 + 13, s.nodes.paragraph.create({ pageBreakBefore: true }, s.text('Новая страница')))); });
+  await p.waitForFunction((b) => Number(document.querySelectorAll('.ProseMirror .toc-row')[2]?.querySelector('.toc-page').textContent) === b + 1, before, { timeout: 5000 });
+  // Щелчок по строке — переход к заголовку.
+  await p.click('.ProseMirror .toc-row:nth-child(3) .toc-text');
+  const at = await p.evaluate(() => { const { $from } = window.ens.view.state.selection; return $from.parent.textContent; });
+  eq(at, 'Основная часть', 'курсор в заголовке');
+  // Повторная команда меняет уровни, а не вставляет второе оглавление.
+  await p.evaluate(() => window.ens.run('insert.toc', '1'));
+  await p.waitForTimeout(200);
+  eq(await p.evaluate(() => { let n = 0; window.ens.view.state.doc.forEach((x) => { if (x.type.name === 'toc') n++; }); return n; }), 1, 'одно оглавление');
+  eq((await tocRows(p)).map((r) => r[1]), ['Введение', 'Основная часть', 'Заключение'], 'только уровень 1');
+  await p.context().close();
+});
+await test('оглавление в docx: поле TOC с готовыми строками туда и обратно, оглавление Word читается', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, s.text(t));
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.toc.create({ levels: 2 }), H(1, 'Первый'), P('текст'), H(2, 'Второй')]), E.getMeta(), 'toc');
+  });
+  await p.waitForSelector('.ProseMirror .toc-row');
+  await p.waitForTimeout(200);
+  const r = await p.evaluate(() => {
+    const E = window.ens;
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    return { xml, same: back.doc.eq(E.view.state.doc), back: back.doc.toJSON(), lossy: back.meta.lossy };
+  });
+  ok(r.xml.includes('<w:docPartGallery w:val="Table of Contents"/>'), 'блок оглавления Word');
+  ok(r.xml.includes('<w:instrText xml:space="preserve"> TOC \\o "1-2" \\u </w:instrText>'), 'поле TOC с уровнями');
+  ok(/Первый<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t>1<\/w:t>/.test(r.xml), 'строка с номером страницы');
+  ok(r.xml.includes('w:leader="dot"'), 'точки до номера');
+  ok(r.same, `документ тот же после круга: ${JSON.stringify(r.back).slice(0, 300)}`);
+  eq(r.lossy, [], 'без потерь');
+  await p.context().close();
+});
+// --- Подписи (названия) рисунков и таблиц
+const shownCaptions = (p) => p.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].filter((e) => e.querySelector('span.seq'))
+  .map((e) => [...e.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.classList?.contains('seq') ? n.getAttribute('data-n') : n.textContent).join('')));
+await test('подписи: «Таблица N» над таблицей, «Рисунок N» под рисунком, номера пересчитываются сами', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const T = s.nodes.table.create(null, [s.nodes.table_row.create(null, [cell('А'), cell('Б')])]);
+    const img = s.nodes.paragraph.create(null, s.nodes.image.create({ src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', width: 40, height: 40 }));
+    E.loadDoc(s.nodes.doc.create(null, [P('Текст'), T, img, P('Конец')]), E.getMeta(), 'cap');
+    // Курсор в таблице.
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 11)));
+  });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  eq(await p.$eval('.caption-dialog select[aria-label="Подпись"]', (s) => s.value), 'Таблица', 'в таблице — «Таблица»');
+  eq(await p.$eval('.caption-dialog select[aria-label="Положение"]', (s) => s.value), 'above', 'над таблицей (ГОСТ)');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Исходные данные');
+  eq(await p.textContent('.caption-preview'), 'Таблица 1 – Исходные данные', 'предпросмотр');
+  await p.click('.caption-dialog button.primary');
+  // Курсор у рисунка.
+  await p.evaluate(() => { const E = window.ens, d = E.view.state.doc; let at = 0; d.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(d, at))); });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  eq(await p.$eval('.caption-dialog select[aria-label="Положение"]', (s) => s.value), 'below', 'под рисунком');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Схема');
+  await p.keyboard.press('Enter');
+  eq(await shownCaptions(p), ['Таблица 1 – Исходные данные', 'Рисунок 1 – Схема'], 'подписи вставлены');
+  const r = await p.evaluate(() => { const d = window.ens.view.state.doc; return [d.child(1).type.name, d.child(1).attrs.align, d.child(2).type.name, d.child(4).type.name, d.child(4).attrs.align]; });
+  eq(r, ['paragraph', null, 'table', 'paragraph', 'center'], 'место и выравнивание по ГОСТ');
+  // Ещё одна таблица выше первой — номера ниже сдвигаются сами.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  await p.selectOption('.caption-dialog select[aria-label="Подпись"]', 'Таблица');
+  await p.selectOption('.caption-dialog select[aria-label="Положение"]', 'above');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Новая');
+  await p.click('.caption-dialog button.primary');
+  eq(await shownCaptions(p), ['Таблица 1 – Новая', 'Таблица 2 – Исходные данные', 'Рисунок 1 – Схема'], 'номера пересчитаны');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await shownCaptions(p), ['Таблица 1 – Исходные данные', 'Рисунок 1 – Схема'], 'отмена возвращает номера');
+  await p.context().close();
+});
+await test('подписи в docx: поле SEQ с числом туда и обратно, поля SEQ из Word читаются', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const cap = (name, t) => s.nodes.paragraph.create(null, [s.text(name + ' '), s.nodes.seq.create({ name }), s.text(' – ' + t)]);
+    const doc = s.nodes.doc.create(null, [cap('Рисунок', 'один'), cap('Таблица', 'первая'), cap('Рисунок', 'два')]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    // Сложное поле из Word: begin / instr / separate / результат / end.
+    const files = E.unzip(bytes);
+    files['word/document.xml'] = new TextEncoder().encode(xml.replace('<w:fldSimple w:instr=" SEQ Рисунок \\* ARABIC "><w:r><w:t>1</w:t></w:r></w:fldSimple>',
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> SEQ Рисунок \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'));
+    const word = E.importDocx(E.zip(files));
+    E.loadDoc(word.doc, word.meta, 'w');
+    return { xml, same: back.doc.eq(doc), lossy: back.meta.lossy, wordLossy: word.meta.lossy, caps: E.listCaptions().map((c) => [c.name, c.n, c.text]) };
+  });
+  ok(r.xml.includes('<w:fldSimple w:instr=" SEQ Рисунок \\* ARABIC "><w:r><w:t>2</w:t>'), 'второй рисунок записан с числом 2');
+  ok(r.xml.includes('SEQ Таблица'), 'таблица');
+  ok(r.same, 'документ тот же после круга');
+  eq([r.lossy, r.wordLossy], [[], []], 'без потерь');
+  eq(r.caps, [['Рисунок', 1, 'один'], ['Таблица', 1, 'первая'], ['Рисунок', 2, 'два']], 'сложное поле SEQ → номер, число пересчитано');
+  await p.context().close();
+});
+// --- Закладки
+const BM_SETUP = () => {
+  const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
+  E.loadDoc(s.nodes.doc.create(null, [P('Введение к документу'), P('Глава первая: цели'), P('Заключение и выводы')]), E.getMeta(), 'bm');
+};
+const caret = (p) => p.evaluate(() => window.ens.view.state.selection.from);
+await test('закладки: добавить из окна, перейти, ссылка «Место в документе», Ctrl+щелчок ведёт к закладке', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  // Выделяем «Глава первая» и вставляем закладку: имя подсказано из текста.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 23, 35))); });
+  await p.keyboard.press('Control+Shift+F5');
+  await p.waitForSelector('.bookmark-dialog');
+  eq(await p.$eval('.bookmark-dialog input[type=text]', (i) => i.value), 'Глава_первая', 'имя по выделению');
+  await p.fill('.bookmark-dialog input[type=text]', 'Цели');
+  await p.click('.bookmark-dialog button:has-text("Добавить")');
+  const bms = await p.evaluate(() => window.ens.listBookmarks());
+  eq(bms.map((b) => [b.name, b.context]), [['Цели', 'Глава первая: цели']], 'закладка в начале выделения');
+  // Неверное имя.
+  await p.evaluate(() => window.ens.run('insert.bookmark'));
+  await p.fill('.bookmark-dialog input[type=text]', '1 неверное');
+  await p.click('.bookmark-dialog button:has-text("Добавить")');
+  ok((await p.textContent('.bookmark-dialog .bm-status')).includes('начинается с буквы'), 'проверка имени');
+  // Перейти из списка.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.selectOption('.bookmark-dialog .bm-list', 'Цели');
+  await p.click('.bookmark-dialog button:has-text("Перейти")');
+  eq(await caret(p), bms[0].pos + 1, 'курсор у закладки');
+  // Ссылка на закладку из окна «Гиперссылка».
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 9))); });
+  await p.keyboard.press('Control+KeyK');
+  await p.selectOption('select[aria-label="Место в документе"]', '#Цели');
+  await p.click('#dialog button:has-text("Применить")');
+  const href = await p.evaluate(() => { const n = window.ens.view.state.doc.nodeAt(2); return n.marks.find((m) => m.type.name === 'link')?.attrs.href; });
+  eq(href, '#Цели', 'ссылка на закладку');
+  // Ctrl+щелчок по ссылке — переход к закладке.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 50))); });
+  const box = await p.$eval('.ProseMirror a[href="#Цели"]', (a) => { const r = a.getBoundingClientRect(); return { x: r.x + 5, y: r.y + r.height / 2 }; });
+  await p.keyboard.down('Control');
+  await p.mouse.click(box.x, box.y);
+  await p.keyboard.up('Control');
+  eq(await caret(p), bms[0].pos + 1, 'Ctrl+щелчок перешёл к закладке');
+  await p.context().close();
+});
+await test('закладки: переименование обновляет ссылки, удаление предупреждает и показывает ссылки без цели', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, st = E.view.state;
+    const tr = st.tr.insert(23, s.nodes.bookmark.create({ name: 'Цели' }));
+    tr.addMark(1, 9, s.marks.link.create({ href: '#Цели' }));
+    E.view.dispatch(tr.setMeta('addToHistory', false));
+  });
+  await p.evaluate(() => window.ens.run('insert.bookmark'));
+  await p.selectOption('.bookmark-dialog .bm-list', 'Цели');
+  ok((await p.$eval('.bookmark-dialog .bm-list option', (o) => o.textContent)).includes('ссылок: 1'), 'в списке видно число ссылок');
+  await p.fill('.bookmark-dialog input[type=text]', 'Задачи');
+  await p.click('.bookmark-dialog button:has-text("Переименовать")');
+  const r = await p.evaluate(() => ({ names: window.ens.listBookmarks().map((b) => b.name), href: window.ens.view.state.doc.nodeAt(2).marks.find((m) => m.type.name === 'link').attrs.href }));
+  eq(r, { names: ['Задачи'], href: '#Задачи' }, 'ссылка переименована вместе с закладкой');
+  await p.selectOption('.bookmark-dialog .bm-list', 'Задачи');
+  await p.click('.bookmark-dialog button:has-text("Удалить")');
+  await p.waitForSelector('#dialog button:has-text("Отмена")');
+  ok((await p.textContent('#dialog')).includes('ведут ссылки: 1'), 'предупреждение о ссылках');
+  await p.click('#dialog button.danger:has-text("Удалить")');
+  await p.waitForSelector('.bookmark-dialog');
+  eq(await p.evaluate(() => window.ens.listBookmarks().length), 0, 'удалена');
+  ok((await p.textContent('.bookmark-dialog .bm-broken')).includes('Ссылки без цели: 1'), 'список ссылок без цели');
+  await p.click('.bookmark-dialog .bm-broken-item');
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return [from, to]; }), [1, 9], 'переход к битой ссылке');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await p.evaluate(() => window.ens.listBookmarks().map((b) => b.name)), ['Задачи'], 'отмена возвращает закладку');
+  await p.context().close();
+});
+await test('закладки: docx туда и обратно, _GoBack не переносится, повтор имени при вставке убирается', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.view.dispatch(E.view.state.tr.insert(23, s.nodes.bookmark.create({ name: 'Цели' })).insert(1, s.nodes.bookmark.create({ name: '_Toc1' })).addMark(2, 10, s.marks.link.create({ href: '#Цели' })));
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    let xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    // Файл из Word: служебная закладка _GoBack.
+    const files = E.unzip(bytes);
+    files['word/document.xml'] = new TextEncoder().encode(xml.replace('<w:bookmarkStart w:id="0" w:name="_Toc1"/>', '<w:bookmarkStart w:id="0" w:name="_GoBack"/>'));
+    const zipped = E.zip(files);
+    return { xml, names: [], back: back.doc.toJSON(), now: E.view.state.doc.toJSON(), lossy: back.meta.lossy, goBack: E.importDocx(zipped).doc.toJSON() };
+  });
+  ok(/<w:bookmarkStart w:id="\d+" w:name="Цели"\/><w:bookmarkEnd w:id="\d+"\/>/.test(r.xml), 'w:bookmarkStart/End');
+  ok(r.xml.includes('<w:hyperlink w:anchor="Цели"'), 'ссылка на закладку — w:anchor');
+  eq(r.back, r.now, 'документ тот же после круга');
+  eq(r.lossy, [], 'без потерь');
+  ok(!JSON.stringify(r.goBack).includes('_GoBack'), '_GoBack не переносится');
+  // Повтор имени: вставка копии абзаца с закладкой.
+  const names = await p.evaluate(() => {
+    const E = window.ens, st = E.view.state, para = st.doc.child(1);
+    E.view.dispatch(st.tr.insert(st.doc.content.size, para));
+    return window.ens.listBookmarks().map((b) => b.name);
+  });
+  eq(names, ['_Toc1', 'Цели'], 'одна закладка на имя');
+  await p.context().close();
+});
+
 // --- Сравнение документов и исправления
 const REV_SETUP = () => {
   const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, t ? s.text(t) : null);
@@ -3525,6 +4040,101 @@ await test('иллюстрации: схема-процесс и оргстру�
   ok(back.hyper, 'в docx обложка внутри гиперссылки');
   eq(back.out[1], ['Видео: Инструкция — https://rutube.ru/video/abc/', 'https://rutube.ru/video/abc/'], 'ссылка и описание после круга');
   eq(back.lossy, [], 'без потерь');
+  await p.context().close();
+});
+// Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
+async function localApp(query, helper) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  const calls = [];
+  // Перехват на уровне контекста: письмо помощнику при закрытии уходит, когда страницы уже нет.
+  await ctx.route('**/api/**', async (route) => {
+    const cmd = new URL(route.request().url()).pathname.split('/').pop();
+    const body = route.request().postDataBuffer();
+    calls.push({ cmd, body: body ? body.toString() : '' });
+    const r = helper?.(cmd, body);
+    if (r instanceof Uint8Array || Buffer.isBuffer(r)) return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(r) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r ?? null) });
+  });
+  await p.goto(`http://127.0.0.1:${PORT}/?t=k${query}`);
+  await p.waitForSelector('.ProseMirror');
+  await p.waitForFunction(() => window.ens);
+  return { p, calls };
+}
+await test('РЕД ОС 7, закрытие окна: со свежим снимком браузер не спрашивает — «Сохранить изменения?» спросит помощник', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Важный текст');
+  await p.waitForFunction(() => true);
+  // Снимок пишется через 1,5 с после правки.
+  for (let i = 0; i < 40 && !calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')); i++) await p.waitForTimeout(100);
+  ok(calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')), 'снимок записан');
+  // Закрытие окна: события те же, что шлёт браузер; письмо помощнику перехватываем в самой странице.
+  const r = await p.evaluate(() => {
+    const sent = [];
+    navigator.sendBeacon = (url, body) => { sent.push({ url: String(url), body }); return true; };
+    const bu = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(bu);
+    window.dispatchEvent(new Event('pagehide'));
+    return Promise.all(sent.map(async (x) => ({ url: x.url, body: await x.body.text() }))).then((list) => ({ prompted: bu.defaultPrevented, list }));
+  });
+  ok(!r.prompted, 'окно браузера «Покинуть сайт?» не нужно: все правки уже в снимке');
+  const closed = r.list.find((x) => x.url.includes('/api/window_closed'));
+  ok(closed, 'помощнику сообщили о закрытии');
+  const b = JSON.parse(closed.body);
+  eq([b.clean, b.ask, b.title], [false, true, 'Документ1'], 'помощник спросит «Сохранить изменения?»');
+  await p.context().close();
+});
+await test('РЕД ОС 7, закрытие окна: правка ещё не в снимке — запасной путь, окно браузера не даёт закрыть молча', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Свежая правка');
+  let dialogShown = false;
+  p.on('dialog', (d) => { dialogShown = true; void d.dismiss(); });
+  await p.close({ runBeforeUnload: true });
+  for (let i = 0; i < 20 && !dialogShown; i++) await new Promise((r) => setTimeout(r, 100));
+  ok(dialogShown, 'браузер спросил, закрывать ли окно');
+  ok(!calls.some((c) => c.cmd === 'window_closed' && JSON.parse(c.body).ask), 'помощник не спрашивает о снимке, которого нет');
+});
+await test('РЕД ОС 7, после вопроса помощника: окно снова открывает тот же документ, прежний снимок удаляется после нового', async () => {
+  const p0 = await page();
+  const snap = await p0.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    return JSON.stringify({ doc: s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Возвращённый текст'))]).toJSON(), meta: E.getMeta(), name: 'Отчёт' });
+  });
+  await p0.context().close();
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const helper = (cmd) => {
+    if (cmd === 'recovery_list') return [];
+    if (cmd === 'recovery_meta') return { source_path: '', title: 'Отчёт', source_modified_ms: 0, snapshot_ms: 1, journal_entries: 0, format: version };
+    if (cmd === 'recovery_load_snapshot') return Buffer.from(snap);
+    if (cmd === 'recovery_load_journal') return Buffer.alloc(0);
+    return null;
+  };
+  const { p, calls } = await localApp('&recover=S1/D1&title=%D0%9E%D1%82%D1%87%D1%91%D1%82&reopen=1', helper);
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Возвращённый текст'));
+  for (let i = 0; i < 30 && !calls.some((c) => c.cmd === 'recovery_discard'); i++) await p.waitForTimeout(100);
+  const order = calls.map((c) => c.cmd).filter((c) => c === 'recovery_snapshot' || c === 'recovery_discard');
+  eq(order.slice(0, 2), ['recovery_snapshot', 'recovery_discard'], 'прежний снимок удалён после записи нового');
+  eq(JSON.parse(calls.find((c) => c.cmd === 'recovery_discard').body), { session: 'S1', id: 'D1' }, 'удалён именно прежний снимок');
+  ok(!(await p.title()).includes('восстановлено'), `заголовок без «(восстановлено)»: ${await p.title()}`);
+  await p.context().close();
+});
+await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
+  const p = await page();
+  const href = await p.$eval('link[rel="icon"]', (l) => l.href);
+  const size = await p.evaluate((h) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.width, i.height]); i.onerror = () => res(null); i.src = h; }), href);
+  eq(size, [128, 128], `значок ${href} загружается`);
+  await p.context().close();
+});
+await test('окно, закрытое при построении (опустевший список восстановления), не оставляет пустую плашку поверх текста', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.dialog((box, close) => { close(); }, false));
+  ok(await p.$eval('#dialog', (d) => d.hidden && d.childElementCount === 0), 'оверлей скрыт и пуст');
+  // Обычное окно по-прежнему показывается.
+  await p.evaluate(() => window.ens.dialog((box) => { box.append('Проверка'); }));
+  ok(await p.$eval('#dialog', (d) => !d.hidden && d.textContent.includes('Проверка')), 'обычное окно видно');
   await p.context().close();
 });
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);

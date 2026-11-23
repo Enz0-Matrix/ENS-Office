@@ -3,10 +3,10 @@
 // Вид и классы общие с ENS-Table (styles.css: .backstage, .bs-*), содержимое своё: документы, шаблоны, параметры
 // текстового редактора. Общий код ENS-Table не меняется.
 
-import { command, run } from '../../table/src/commands';
-import { icon } from '../../table/src/ribbon';
-import { saveSettings, settings } from '../../table/src/settings';
-import logoUrl from '../../table/src/assets/logo-128.png?inline';
+import { command, run } from '../../shared/src/commands';
+import { icon } from '../../shared/src/ribbon';
+import { saveSettings, settings } from '../../shared/src/settings';
+import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 import { builtInTemplates } from './templates';
 import { APP_VERSION } from './version';
 
