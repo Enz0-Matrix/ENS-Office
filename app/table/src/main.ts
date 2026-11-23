@@ -27,7 +27,7 @@ import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
 import { icon, onRibbonDrawn, pickColor, renderRibbon } from '../../shared/src/ribbon';
-import { attachFontPicker } from '../../shared/src/font-picker';
+import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
 import { localeId, refreshShared, saveSettings, settings } from '../../shared/src/settings';
@@ -3187,9 +3187,22 @@ function setModel(next: Model, nextDoc: desk.Doc): void {
   model.setRecognizeDates(settings.recognizeDates);
   syncDocTitle();
   setSheet(0);
+  void warnMissingFonts(next);
   if (nextDoc.path) {
     desk.rememberRecent(nextDoc.path, nextDoc.title.replace(/ \(восстановлено\)$/, ''));
   }
+}
+
+/** Предупредить о шрифтах книги, которых нет ни в системе, ни в программе (и нет аналога с теми же размерами букв):
+ *  «…показан шрифтом Y. Возможно нарушение отображения». Книга не меняется: имена шрифтов в файле остаются. */
+async function warnMissingFonts(m: Model): Promise<void> {
+  let names: string[] = [];
+  try { names = m.usedFontNames?.() ?? []; } catch { return; /* старый движок */ }
+  const list = await missingFonts(names);
+  if (m !== model || !list.length) return;
+  const t = $('toast');
+  const text = missingFontsText(list, 'книге');
+  showToast(t.hidden ? text : `${t.textContent} ${text}`, 12000);
 }
 
 function syncDocTitle(): void {
@@ -4043,12 +4056,12 @@ function showPicker(items: { label: string; hint?: string; run: () => void }[], 
 }
 
 let toastTimer = 0;
-function showToast(text: string): void {
+function showToast(text: string, ms = 6000): void {
   const t = $('toast');
   t.textContent = text.replace(/^(Uncaught )?Error: /, "");
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (t.hidden = true), 6000);
+  toastTimer = window.setTimeout(() => (t.hidden = true), ms);
 }
 
 function hidePicker(): void {
