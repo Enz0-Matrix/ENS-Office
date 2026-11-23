@@ -280,8 +280,7 @@ async function restore(session: string, id: string, title: string): Promise<void
 async function offerRecovery(): Promise<void> {
   const list = await recovery.list().catch(() => [] as RecoverableDoc[]);
   if (!list.length) return;
-  const render = (docs: RecoverableDoc[]) => dialog((box, close) => {
-    if (!docs.length) { close(); return; }
+  const render = (docs: RecoverableDoc[]) => docs.length && dialog((box, close) => {
     box.append(
       el('h2', { textContent: 'Восстановление документов' }),
       el('p', { textContent: 'Программа была закрыта аварийно. Эти документы можно восстановить на момент сбоя. Исходные файлы не изменялись — откройте обе версии и сохраните нужную.' }),
