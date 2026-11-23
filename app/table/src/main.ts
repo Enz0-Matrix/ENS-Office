@@ -9,8 +9,9 @@ import { newShape, SHAPE_NAMES } from './shapes';
 import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
-import { boltApply, boltCell, setOnBoltLay } from './bolt';
-import { ensMessage, isEnsEgg } from './eggs';
+import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
+import { boltCell } from './bolt-table';
+import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
 import { exampleFor, type FunctionExample } from './examples';
@@ -32,6 +33,9 @@ import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, set
 import { localeId, refreshShared, saveSettings, settings } from '../../shared/src/settings';
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
+import { APP_VERSION } from './version';
+
+configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: ['Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс'] });
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const LAST_ROW = 1_048_576;
