@@ -286,6 +286,14 @@ impl Recovery {
         Ok(out)
     }
 
+    /// Сведения о документе любого сеанса, в том числе текущего (list() свой сеанс пропускает).
+    /// Нужны окну, которое заново открывает документ после вопроса «Сохранить изменения?» (РЕД ОС 7).
+    pub fn meta(&self, session: String, id: String) -> Result<DocMeta, String> {
+        let dir = self.doc_dir(&session, &id)?;
+        let bytes = fs::read(dir.join("meta.json")).map_err(io_err)?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    }
+
     pub fn load_snapshot(&self, session: String, id: String) -> Result<Vec<u8>, String> {
         let state = self;
         let dir = state.doc_dir(&session, &id)?;
