@@ -1,28 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
 //! ENS-Office: расхождения с Excel, найденные на большой реальной книге пользователя.
+//! (ПРОСМОТРX с пустым ключом не трогаем: Excel находит пустую ячейку, см. XLOOKUP.xlsx.)
 
 use crate::UserModel;
 
 fn text(m: &UserModel, row: i32, column: i32) -> String {
     m.get_formatted_cell_value(0, row, column).unwrap()
-}
-
-#[test]
-fn ens_xlookup_empty_key_is_not_found() {
-    let mut m = UserModel::new_empty("model", "en", "UTC", "en").unwrap();
-    // B:B — ключи с пропусками, J — значения; в строке 1 ключа нет, а значение есть.
-    m.set_user_input(0, 1, 10, "header without key").unwrap();
-    m.set_user_input(0, 2, 2, "A1").unwrap();
-    m.set_user_input(0, 2, 10, "found A1").unwrap();
-    m.set_user_input(0, 1, 5, "=XLOOKUP(D1,B:B,J:J)").unwrap(); // D1 пустая
-    m.set_user_input(0, 2, 5, "=XLOOKUP(\"\",B:B,J:J)").unwrap();
-    m.set_user_input(0, 3, 5, "=XLOOKUP(\"A1\",B:B,J:J)").unwrap();
-    m.set_user_input(0, 4, 5, "=XLOOKUP(D1,B:B,J:J,\"нет\")").unwrap();
-    assert_eq!(text(&m, 1, 5), "#N/A");
-    assert_eq!(text(&m, 2, 5), "#N/A");
-    assert_eq!(text(&m, 3, 5), "found A1");
-    assert_eq!(text(&m, 4, 5), "нет");
 }
 
 #[test]

@@ -35,10 +35,6 @@ fn linear_search(
     match_mode: MatchMode,
 ) -> Option<usize> {
     let length = array.len();
-    // ENS-Office: as in Excel, an empty lookup value (empty cell or "") does not match the
-    // empty cells of the lookup array: XLOOKUP over B:B with an empty key is #N/A.
-    let blank_lookup = matches!(lookup_value, CalcResult::EmptyCell | CalcResult::EmptyArg)
-        || matches!(lookup_value, CalcResult::String(s) if s.is_empty());
 
     match match_mode {
         MatchMode::ExactMatch => {
@@ -51,9 +47,6 @@ fn linear_search(
                 };
 
                 let value = &array[index];
-                if blank_lookup && matches!(value, CalcResult::EmptyCell) {
-                    continue;
-                }
                 if compare_values(value, lookup_value) == 0 {
                     return Some(index);
                 }
