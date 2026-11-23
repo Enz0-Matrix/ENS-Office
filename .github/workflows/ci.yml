@@ -3,19 +3,24 @@
 #   ens-table-linux   — AppImage (без установки), rpm (РЕД ОС, Альт, Fedora), deb
 #   ens-table-windows — установщик NSIS и exe
 #   ens-text-linux / ens-text-windows — то же для ENS-Text (плюс ens-text-r7 для РЕД ОС 7)
+#   ens-slides-linux / ens-slides-windows — то же для ENS-Slides (помощника РЕД ОС 7 пока нет)
 name: CI
 
 on:
   # Ветки проверяются через pull request; push — только для main.
   push:
     branches: [main]
-    # Тег vX.Y.Z — выпуск ENS-Table, тег text-vX.Y.Z — выпуск ENS-Text (см. задания release и release-text).
-    tags: ['v*', 'text-v*']
+    # Тег vX.Y.Z — выпуск ENS-Table, text-vX.Y.Z — ENS-Text, slides-vX.Y.Z — ENS-Slides (задания release, release-text, release-slides).
+    tags: ['v*', 'text-v*', 'slides-v*']
   pull_request:
   workflow_dispatch:
     inputs:
       release_text:
         description: 'Выпустить ENS-Text: тег, например text-v0.0.2 (создастся сам на выбранной ветке; пусто — обычная проверка)'
+        required: false
+        default: ''
+      release_slides:
+        description: 'Выпустить ENS-Slides: тег, например slides-v0.0.1 (создастся сам на выбранной ветке; пусто — обычная проверка)'
         required: false
         default: ''
 
@@ -46,8 +51,8 @@ jobs:
   desktop:
     name: Сборка ${{ matrix.name }}
     needs: engine
-    # Тег text-v* — выпуск ENS-Text: сборки ENS-Table для него не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_text == '' }}
+    # Теги text-v* и slides-v* — выпуски ENS-Text и ENS-Slides: сборки ENS-Table для них не нужны.
+    if: ${{ !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_text == '' && inputs.release_slides == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -351,4 +356,124 @@ jobs:
             [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Text $ver" --notes-file "$notes"
           else
             gh release create "$tag" release/* --title "ENS-Text $ver" --notes-file "$notes" $target --prerelease
+          fi
+
+  slides:
+    name: ENS-Slides (типы, сборка, тесты)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/slides/package-lock.json
+      - name: Зависимости (общий код — app/shared, ADR-016)
+        working-directory: app/slides
+        run: npm ci
+      - name: Проверка типов
+        working-directory: app/slides
+        run: npm run check
+      - name: Сборка
+        working-directory: app/slides
+        run: npm run build
+      - name: Chromium для проверок
+        working-directory: app/slides
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Проверки в браузере
+        working-directory: app/slides
+        run: npm test
+
+  desktop-slides:
+    name: Сборка ENS-Slides ${{ matrix.name }}
+    needs: slides
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            bundles: appimage,rpm,deb
+          - name: windows
+            os: windows-latest
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Библиотеки Linux для окна (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/slides/src-tauri -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/slides/package-lock.json
+      - name: Зависимости интерфейса
+        working-directory: app/slides
+        run: npm ci
+      - name: Проверка типов
+        working-directory: app/slides
+        run: npm run check
+      - name: Тесты оболочки (общий код файлов и восстановления)
+        working-directory: app/slides/src-tauri
+        run: cargo test --release
+      - name: Сборка приложения
+        working-directory: app/slides
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ens-slides-${{ matrix.name }}
+          path: |
+            app/slides/src-tauri/target/release/bundle/**/*.AppImage
+            app/slides/src-tauri/target/release/bundle/**/*.rpm
+            app/slides/src-tauri/target/release/bundle/**/*.deb
+            app/slides/src-tauri/target/release/bundle/**/*.exe
+            app/slides/src-tauri/target/release/ens-slides.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release-slides:
+    name: Выпуск ENS-Slides на GitHub
+    needs: desktop-slides
+    # По тегу slides-v* или по кнопке «Run workflow» с заполненным полем release_slides (тег создастся сам).
+    if: ${{ startsWith(github.ref, 'refs/tags/slides-v') || inputs.release_slides != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ens-slides-*
+          path: artifacts
+      - name: Собрать файлы выпуска и контрольные суммы
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Создать выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ inputs.release_slides }}
+        run: |
+          tag="$RELEASE_INPUT"
+          target=""
+          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; target="--verify-tag"; else target="--target ${GITHUB_SHA}"; fi
+          case "$tag" in slides-v*) ;; *) echo "Тег должен начинаться с slides-v"; exit 1;; esac
+          ver="${tag#slides-v}"
+          notes="docs/releases/${tag}.md"
+          [ -f "$notes" ] || notes=/dev/null
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+            [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Slides $ver" --notes-file "$notes"
+          else
+            gh release create "$tag" release/* --title "ENS-Slides $ver" --notes-file "$notes" $target --prerelease
           fi

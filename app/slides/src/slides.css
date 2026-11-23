@@ -1,0 +1,113 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* ENS-Slides: рабочая область (миниатюры, слайд, заметки), слайд, показ, окно докладчика, печать. */
+
+.notice { margin: 6px 8px 0; padding: 6px 10px; background: #fff4ce; color: #3b3000; border: 1px solid #e6c200; border-radius: 4px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.notice[hidden] { display: none; }
+.notice span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; user-select: text; }
+.notice button { border: 1px solid #c9a800; background: #fff; border-radius: 3px; font: inherit; cursor: pointer; padding: 2px 8px; }
+.titlebar .search { margin: 0 auto; }
+
+.work { flex: 1; display: flex; min-height: 0; margin: 6px 8px 0; gap: 6px; }
+.thumbs { width: 190px; flex: none; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 6px; }
+.thumb { display: flex; gap: 4px; margin-bottom: 10px; cursor: pointer; align-items: flex-start; }
+.thumb .num { width: 18px; text-align: right; font-size: 11px; color: var(--muted); padding-top: 2px; flex: none; }
+.thumb .frame { position: relative; overflow: hidden; border: 2px solid transparent; border-radius: 3px; box-shadow: 0 0 0 1px #c8c8c8; background: #fff; }
+.thumb.active .frame { border-color: #c43e1c; }
+.thumb .frame .slide { transform-origin: 0 0; pointer-events: none; }
+.thumb .frame .mark { position: absolute; right: 3px; bottom: 2px; font-size: 10px; color: var(--muted); }
+.thumb.drop-before .frame { box-shadow: 0 -3px 0 0 #c43e1c; }
+
+.center { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.stage { flex: 1; overflow: auto; background: #e6e6e6; border: 1px solid var(--border); border-radius: 6px; position: relative; }
+.canvas { position: relative; margin: 24px auto; }
+.canvas > .slide { transform-origin: 0 0; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.notes-pane { height: 84px; flex: none; }
+.notes-pane textarea { width: 100%; height: 100%; box-sizing: border-box; resize: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font: 13px "Segoe UI", Carlito, sans-serif; background: var(--panel); color: inherit; }
+
+/* Слайд: размеры в пикселях слайда (1280 × 720 для 16:9), масштаб — transform у контейнера. */
+.slide { position: relative; overflow: hidden; background: #fff; color: #000; font-family: Carlito, Calibri, Arimo, sans-serif; }
+.canvas > .slide { overflow: visible; }
+.canvas > .slide::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: 0 0 0 99999px rgba(230,230,230,.72); }
+.obj { position: absolute; box-sizing: border-box; transform-origin: 50% 50%; }
+.obj > svg.shape { position: absolute; left: 0; top: 0; overflow: visible; }
+.obj .txt { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow-wrap: break-word; white-space: pre-wrap; }
+.obj .txt.anchor-ctr { justify-content: center; }
+.obj .txt.anchor-b { justify-content: flex-end; }
+.obj-text > .txt, .obj-shape > .txt { pointer-events: none; }
+.paras p, .ProseMirror p { margin: 0; line-height: 1.2; }
+.paras p.hint { color: #8a8a8a; }
+.obj .pic { position: absolute; inset: 0; overflow: hidden; }
+.obj .pic img { position: absolute; display: block; max-width: none; }
+.obj table.tbl { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 18px; }
+.obj table.tbl td { border: 1px solid #fff; padding: 0; position: relative; overflow: hidden; }
+.obj table.tbl td .paras { padding: 4px 8px; }
+.obj svg.chart { position: absolute; inset: 0; }
+.obj-unknown { border: 1px dashed #a6a6a6; background: #f2f2f2; color: #595959; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+
+/* Правка: выделение и ручки. */
+.sel-box { position: absolute; border: 1px solid #5b9bd5; pointer-events: none; box-sizing: border-box; z-index: 5; }
+.sel-box.multi { border-style: dashed; }
+.handle { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff; border: 1px solid #5b9bd5; border-radius: 50%; pointer-events: auto; z-index: 6; box-sizing: border-box; }
+.handle[data-h="n"], .handle[data-h="s"] { cursor: ns-resize; }
+.handle[data-h="e"], .handle[data-h="w"] { cursor: ew-resize; }
+.handle[data-h="nw"], .handle[data-h="se"] { cursor: nwse-resize; }
+.handle[data-h="ne"], .handle[data-h="sw"] { cursor: nesw-resize; }
+.obj.editing .ProseMirror { outline: none; position: absolute; inset: 0; white-space: pre-wrap; overflow-wrap: break-word; cursor: text; }
+.obj.editing .ProseMirror p[data-mark]::before { content: attr(data-mark); display: inline-block; width: 28.8px; text-indent: 0; }
+.obj.editing { z-index: 4; }
+.marquee { position: absolute; border: 1px dashed #5b9bd5; background: rgba(91,155,213,.12); pointer-events: none; z-index: 7; }
+.canvas.insert-mode { cursor: crosshair; }
+
+/* Показ. */
+.show { position: fixed; inset: 0; z-index: 100; background: #000; cursor: none; outline: none; }
+.show:hover { cursor: default; }
+.show-stage { position: absolute; inset: 0; }
+.show-slide { position: absolute; left: 50%; top: 50%; transform-origin: 50% 50%; }
+.show[data-cover="black"]::after, .show[data-cover="white"]::after { content: ''; position: absolute; inset: 0; z-index: 2; }
+.show[data-cover="black"]::after { background: #000; }
+.show[data-cover="white"]::after { background: #fff; }
+.show-end { position: absolute; top: 12px; left: 0; right: 0; text-align: center; color: #fff; font: 16px "Segoe UI", Carlito, sans-serif; }
+.tr-fade { animation: ens-fade .5s ease-out; }
+.tr-push { animation: ens-push .5s ease-out; }
+.fx-in { animation: ens-fade .5s ease-out; }
+.fx-out { animation: ens-fade .5s ease-in reverse forwards; }
+@keyframes ens-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ens-push { from { margin-top: 720px; } to { margin-top: 0; } }
+@media (prefers-reduced-motion: reduce) { .tr-fade, .tr-push, .fx-in, .fx-out { animation: none; } }
+
+/* Окно докладчика. */
+body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlito, sans-serif; display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; }
+.pv-top { display: flex; gap: 12px; align-items: center; padding: 8px 12px; background: #2b2b2b; }
+.pv-top #pv-timer { font-size: 22px; font-variant-numeric: tabular-nums; }
+.pv-top #pv-num { flex: 1; color: #bbb; }
+.pv-top button { background: #3c3c3c; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 6px 12px; font: inherit; cursor: pointer; }
+.pv-main { flex: 1; display: flex; gap: 12px; padding: 12px; min-height: 0; }
+.pv-cur { flex: 2; position: relative; overflow: hidden; background: #000; align-self: flex-start; }
+.pv-side { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pv-next { position: relative; overflow: hidden; background: #000; }
+.pv-label { color: #aaa; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.pv-notes { flex: 1; overflow: auto; font-size: 20px; line-height: 1.4; white-space: pre-wrap; background: #2b2b2b; padding: 10px; border-radius: 4px; }
+
+/* Печать и PDF: каждый слайд — страница своего размера. */
+.print-area { display: none; }
+@media print {
+  body > *:not(.print-area) { display: none !important; }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body { display: block; }
+  .print-area { display: block; }
+  .print-area .slide { break-after: page; page-break-after: always; overflow: hidden; }
+  .print-area .slide:last-child { break-after: auto; page-break-after: auto; }
+}
+
+/* Меню «Файл». */
+.file-menu { position: fixed; inset: 36px auto 0 0; width: 260px; background: var(--brand-bg); color: #fff; z-index: 60; padding: 12px 0; display: flex; flex-direction: column; box-shadow: 4px 0 12px rgba(0,0,0,.25); }
+.file-menu button { background: none; border: 0; color: inherit; text-align: left; padding: 10px 22px; font: 15px "Segoe UI", Carlito, sans-serif; cursor: pointer; }
+.file-menu button:hover { background: rgba(255,255,255,.15); }
+.file-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.3); margin: 6px 16px; }
+.dlg-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.dlg-row label { min-width: 110px; }
+.dlg-row input { height: 26px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font: inherit; width: 80px; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.shape-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; display: grid; grid-template-columns: repeat(4, 40px); gap: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.shape-menu button { width: 40px; height: 36px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; padding: 4px; }
+.shape-menu button:hover { border-color: var(--border); background: #f3f3f3; }

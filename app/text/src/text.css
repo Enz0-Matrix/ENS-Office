@@ -483,6 +483,16 @@ svg.ic-l, svg.ic-m { display: none; }
 .math-templates { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
 .math-templates button { min-width: 36px; }
 .math-preview { min-height: 48px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; margin: 6px 0; font-size: 18px; text-align: center; background: #fff; color: #000; }
+/* Конструктор и макет таблиц: поля ячеек, автоподбор, направление текста, сетка, перо и ластик, повтор заголовка. */
+.ProseMirror table.padded td, .ProseMirror table.padded th { padding: var(--cell-pad); }
+.ProseMirror table.autofit { table-layout: auto; width: auto; }
+.ProseMirror td.dir-btLr > *, .ProseMirror td.dir-tbRl > * { writing-mode: vertical-rl; }
+.ProseMirror td.dir-btLr > * { transform: rotate(180deg); }
+:root[data-hide-grid] .ProseMirror table.plain td, :root[data-hide-grid] .ProseMirror table.plain th { border-color: transparent; }
+.ProseMirror.pen-draw td, .ProseMirror.pen-draw th { cursor: crosshair; }
+.ProseMirror.pen-erase td, .ProseMirror.pen-erase th { cursor: cell; }
+.ProseMirror tr[data-header] > td:first-child::after { content: "⟳"; position: absolute; left: -16px; top: 2px; font-size: 10px; color: #7a8ca5; }
+@media print { .ProseMirror tr[data-header] > td:first-child::after { display: none; } }
 /* Ссылка на источник «[1, с. 25]» (текст из data-label) и список литературы. */
 .ProseMirror span.cite::after { content: attr(data-label); }
 .ProseMirror span.cite { border-radius: 2px; }
