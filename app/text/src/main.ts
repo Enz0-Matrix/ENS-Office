@@ -17,6 +17,9 @@ import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonT
 import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
 import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
+import { boltApply } from '../../shared/src/bolt';
+import { configureEggs, maybeConfetti } from '../../shared/src/eggs';
+import { boltTextPlugin } from './bolt-text';
 import { schema } from './schema';
 import {
   clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertColumnBreak, insertTable, linkAt,
@@ -187,6 +190,8 @@ function rollbackSave(): void {
 
 /** Файл записан: отметка «когда сохранено», «последнее открытие» для вопроса «что изменилось». */
 function afterSaved(key: string): void {
+  // Пасхалка: первый сохранённый документ на 100+ страниц — конфетти (один раз навсегда).
+  maybeConfetti(pageCount(view), 100);
   saveToken = null;
   lastSavedAt = Date.now();
   dirtySince = 0;
@@ -570,7 +575,7 @@ setBiblioResize(() => replan(view));
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
 const view = new EditorView($('sheet'), {
-  state: createState(emptyDoc(), [paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]),
+  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
@@ -2359,7 +2364,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
   docName = name;
-  view.updateState(createState(doc, [paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]));
+  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]));
   applyPage();
   savedDoc = dirty ? emptyDoc() : doc;
   savedMeta = dirty ? '' : metaKey();
@@ -2636,7 +2641,7 @@ initFileMenu({
   },
   liveQuotes: () => liveQuotesOn,
   setLiveQuotes: (on) => { if (on !== liveQuotesOn) run('typo.live'); },
-  applySettings: () => { updateUi(); refreshRibbon(); },
+  applySettings: () => { updateUi(); refreshRibbon(); boltApply(); },
 });
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
 // Лента перерисована (другая вкладка): заново выставить значения списков (шрифт, размер, стиль…) по курсору.
@@ -2685,6 +2690,10 @@ if (desktop.isDesktop) {
 }
 
 // Для автоматических проверок (Playwright): доступ к редактору из консоли.
+// Помощник «У. Болт» (по настройке) и пасхалки — общие с ENS-Table (app/shared).
+configureEggs({ name: 'ENS-Text', version: APP_VERSION, credits: ['Редактор текста: ProseMirror (MIT), DOCX — свой разбор и запись'] });
+boltApply();
+
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
