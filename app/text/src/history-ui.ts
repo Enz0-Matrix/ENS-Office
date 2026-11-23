@@ -2,7 +2,7 @@
 // или отдельного фрагмента, именные версии, копии на диске (предыдущие сохранения и закрытое без сохранения).
 
 import type { Node as PMNode } from 'prosemirror-model';
-import { historyList, isDesktop, type HistoryEntry } from '../../table/src/platform';
+import { historyList, isDesktop, type HistoryEntry } from '../../shared/src/platform';
 import { dialog, el, toast } from './ui';
 import {
   blockText, diffBlocks, emptyHistory, nodeFromBlock, storeBlocks, wordDiff,

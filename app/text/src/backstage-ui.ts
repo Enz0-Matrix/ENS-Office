@@ -3,12 +3,13 @@
 // Вид и классы общие с ENS-Table (styles.css: .backstage, .bs-*), содержимое своё: документы, шаблоны, параметры
 // текстового редактора. Общий код ENS-Table не меняется.
 
-import { command, run } from '../../table/src/commands';
-import { icon } from '../../table/src/ribbon';
-import { saveSettings, settings } from '../../table/src/settings';
-import logoUrl from '../../table/src/assets/logo-128.png?inline';
+import { command, run } from '../../shared/src/commands';
+import { icon } from '../../shared/src/ribbon';
+import { saveSettings, settings } from '../../shared/src/settings';
+import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 import { builtInTemplates } from './templates';
 import { APP_VERSION } from './version';
+import { showCredits } from '../../shared/src/eggs';
 
 export interface FileMenuHost {
   info(): { title: string; path: string; dirty: boolean; words: number; pages: number; versions: number };
@@ -93,6 +94,11 @@ export function showFileMenu(section: Section = 'info'): void {
     </nav>
     <section class="bs-body"></section>`;
   root.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go!)));
+  // Пасхалка: семь щелчков по логотипу — экран авторов.
+  let taps = 0;
+  root.querySelector('.bs-logo')?.addEventListener('click', () => {
+    if (++taps >= 7) { taps = 0; hideFileMenu(); showCredits(); }
+  });
   root.hidden = false;
   document.dispatchEvent(new CustomEvent('ens-file-menu', { detail: true }));
   render(section);
@@ -246,6 +252,8 @@ function render(section: Section): void {
       if (!c) continue;
       row(label, check(id, !!c.checked?.(), () => run(id)));
     }
+    h2('Помощник');
+    row('«У. Болт»: замечает огрехи набора в абзаце с курсором (скептик, но добрый)', check('helper', settings.helper, (v) => { settings.helper = v; saveSettings(); }));
     actions(wide('document', 'Словарь: слова, которые не подчёркиваются…', 'review.dictionary'), wide('paint_brush', 'Тема оформления…', 'view.theme'));
     p('Параметры хранятся на этом компьютере.');
   }

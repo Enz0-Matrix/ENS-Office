@@ -1,6 +1,6 @@
 // ENS-Text: текстовый редактор ENS-Office. Лента, команды, файлы, восстановление.
 
-import '../../table/src/styles.css';
+import '../../shared/src/styles.css';
 import './text.css';
 import './icons';
 import { EditorState } from 'prosemirror-state';
@@ -12,11 +12,14 @@ import {
   addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable, isInTable, mergeCells, splitCell,
 } from 'prosemirror-tables';
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
-import { register, run, handleKey } from '../../table/src/commands';
-import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../table/src/ribbon';
-import { fontStack, loadFonts, OFFICE_FONTS } from '../../table/src/fonts';
-import { ICONS } from '../../table/src/icons';
+import { register, run, handleKey } from '../../shared/src/commands';
+import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
+import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
+import { boltApply } from '../../shared/src/bolt';
+import { configureEggs, maybeConfetti } from '../../shared/src/eggs';
+import { boltTextPlugin } from './bolt-text';
 import { schema } from './schema';
 import {
   clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertColumnBreak, insertTable, linkAt,
@@ -27,13 +30,17 @@ import { clearRecovery, listRecovery, saveRecovery, type RecoveryRecord } from '
 import * as desktop from './desktop';
 import * as V from './versions';
 import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './history-ui';
-import { saveSettings, settings } from '../../table/src/settings';
-import { osUserName } from '../../table/src/platform';
-import { copyText, readText } from '../../table/src/platform';
+import { saveSettings, settings } from '../../shared/src/settings';
+import { osUserName } from '../../shared/src/platform';
+import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
+import { biblioViews, numbering, refreshBiblio, setBiblioResize, formatSource } from './biblio';
+import { insertBiblio, sourcesDialog } from './biblio-ui';
+import { outlineOpen, renderOutline, sections, toggleOutline } from './outline';
+import { addComment, closeComments, deleteThread, gotoThread, listThreads, openComments, panelOpen, renderComments, threadAt } from './comments';
 import { gotoNote, insertNote, listNotes, renderNote } from './footnotes';
 import { findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
 import { captionDialog } from './captions-ui';
@@ -54,7 +61,7 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
-import { allCommands, matchScore } from '../../table/src/commands';
+import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
 import { placeFloats, type Float } from './floats';
@@ -65,7 +72,7 @@ import { tabsPlugin, tabShifts } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
 import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
-import { attachFontPicker } from '../../table/src/font-picker';
+import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { formulasPlugin } from './table-formulas';
 import { isSpreadsheetHtml, parseSpreadsheetHtml, parseTsv, tableNode, type PastedTable } from './paste-special';
 import { guessTotals, readXlsx } from './xlsx-import';
@@ -179,6 +186,8 @@ function rollbackSave(): void {
 
 /** Файл записан: отметка «когда сохранено», «последнее открытие» для вопроса «что изменилось». */
 function afterSaved(key: string): void {
+  // Пасхалка: первый сохранённый документ на 100+ страниц — конфетти (один раз навсегда).
+  maybeConfetti(pageCount(view), 100);
   saveToken = null;
   lastSavedAt = Date.now();
   dirtySince = 0;
@@ -565,12 +574,13 @@ let lastSecSig = '';
 let liveQuotesOn = (() => { try { return localStorage.getItem('ens-text.liveQuotes') !== '0'; } catch { return true; } })();
 const quotesPlugin = liveQuotes(() => liveQuotesOn);
 
+setBiblioResize(() => replan(view));
 // Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
 const view = new EditorView($('sheet'), {
-  state: createState(emptyDoc(), [paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin]),
-  nodeViews: { ...frameViews, ...tocViews },
+  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin]),
+  nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
   dispatchTransaction(tr) {
@@ -819,6 +829,9 @@ function openHref(href: string): void {
 }
 
 function afterChange(docChanged: boolean): void {
+  if (docChanged) refreshBiblio();
+  renderOutline();
+  renderComments();
   if (docChanged) refreshTocs();
   // Меню закрывается только при правке документа: служебные транзакции (пересчёт страниц) его не трогают.
   if (docChanged) hideContextMenu();
@@ -947,6 +960,8 @@ register(
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'insert.excel', label: 'Таблица из Excel (.xlsx) с формулами', keywords: ['excel', 'xlsx', 'эксель', 'формулы', 'импорт'], run: () => $('xlsx-input').click() },
   { id: 'insert.link', label: 'Гиперссылка', keys: ['Ctrl+KeyK'], run: () => linkDialog() },
+  { id: 'biblio.sources', label: 'Источники и ссылка на источник…', keywords: ['литература', 'источник', 'библиография', 'гост 7.0.100', 'ссылка', 'цитата', 'список литературы'], keys: ['Ctrl+Alt+KeyL'], run: () => sourcesDialog(view) },
+  { id: 'biblio.insert', label: 'Список литературы', keywords: ['список литературы', 'библиография', 'источники', 'гост'], run: () => insertBiblio(view) },
   { id: 'insert.footnote', label: 'Вставить сноску', keywords: ['сноска', 'footnote', 'примечание внизу страницы'], keys: ['Ctrl+Alt+KeyF'], run: () => insertNote(view, false) },
   { id: 'insert.endnote', label: 'Вставить концевую сноску', keywords: ['концевая сноска', 'endnote', 'примечание в конце'], keys: ['Ctrl+Alt+KeyD'], run: () => insertNote(view, true) },
   { id: 'note.next', label: 'Следующая сноска', keywords: ['сноска', 'перейти'], run: () => { if (!gotoNote(view, 1)) toast('Сносок нет.'); } },
@@ -1013,6 +1028,7 @@ register(
   { id: 'page.size', label: 'Размер страницы', run: (v) => setPageSize(v ?? 'a4') },
   { id: 'page.orientation', label: 'Ориентация', run: (v) => setOrientation(v === 'landscape') },
   { id: 'page.margins', label: 'Поля', run: (v) => setMargins(v ?? 'normal') },
+  { id: 'view.outline', label: 'Структура (область навигации)', keywords: ['структура', 'навигация', 'заголовки', 'главы', 'оглавление', 'переместить главу'], keys: ['Ctrl+Alt+KeyN'], checked: () => outlineOpen(), run: () => { toggleOutline(view); updateUi(); } },
   { id: 'view.zoomIn', label: 'Увеличить масштаб', run: () => setZoom(zoom + 0.1) },
   { id: 'view.zoomOut', label: 'Уменьшить масштаб', run: () => setZoom(zoom - 0.1) },
   { id: 'view.zoomReset', label: 'Масштаб 100%', run: () => setZoom(1) },
@@ -1064,6 +1080,27 @@ register(
   },
   { id: 'review.findFormat', label: 'Поиск по форматированию', keywords: ['найти', 'шрифт', 'размер', 'курсив', 'жирный', 'стиль', 'формат'], run: () => formatSearchDialog(inspectorSource) },
   { id: 'review.mergeCopies', label: 'Объединить копии без сети', keywords: ['слияние', 'конфликт', 'основа', 'коллега', 'копии'], run: () => mergeDialog({ create: (doc, m, name) => { void guardUnsaved(() => { desktop.detach(); newFromWizard(doc, m, name); }); } }) },
+  {
+    id: 'comment.new', label: 'Создать примечание', keywords: ['примечание', 'комментарий', 'comment', 'рецензирование', 'замечание'], keys: ['Ctrl+Alt+KeyM'],
+    run: () => {
+      const tr = addComment(view.state, me());
+      if (!tr) { toast('Выделите текст, к которому относится примечание.'); return; }
+      view.dispatch(tr);
+      const id = listThreads(view.state.doc).reduce((m, t) => Math.max(m, t.id), 0);
+      openComments(view, me, id);
+    },
+  },
+  { id: 'comment.next', label: 'Следующее примечание', keywords: ['примечание', 'комментарий'], run: () => { if (!gotoThread(view, 1)) toast('Примечаний нет.'); else openComments(view, me); view.focus(); } },
+  { id: 'comment.prev', label: 'Предыдущее примечание', keywords: ['примечание', 'комментарий'], run: () => { if (!gotoThread(view, -1)) toast('Примечаний нет.'); else openComments(view, me); view.focus(); } },
+  {
+    id: 'comment.delete', label: 'Удалить примечание', keywords: ['примечание', 'комментарий', 'удалить'],
+    run: () => { const t = threadAt(view.state); if (!t) { toast('Курсор не в тексте с примечанием.'); return; } const tr = deleteThread(view.state, t.id); if (tr) view.dispatch(tr); view.focus(); },
+  },
+  {
+    id: 'comment.deleteAll', label: 'Удалить все примечания', keywords: ['примечания', 'комментарии', 'удалить все'],
+    run: () => { const n = listThreads(view.state.doc).length; const tr = deleteThread(view.state, 'all'); if (tr) { view.dispatch(tr); toast(`Удалено примечаний: ${n}. Отменить — Ctrl+Z.`); } else toast('Примечаний нет.'); view.focus(); },
+  },
+  { id: 'comment.pane', label: 'Панель примечаний', keywords: ['примечания', 'комментарии', 'показать'], checked: () => panelOpen(), run: () => { if (panelOpen()) closeComments(); else openComments(view, me); updateUi(); } },
   { id: 'review.compare', label: 'Сравнить документы…', keywords: ['сравнение', 'сравнить', 'различия', 'было', 'стало', 'исправления', 'редакции', 'версии'], run: () => openCompare() },
   { id: 'rev.next', label: 'Следующее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), 1); active().focus(); } },
   { id: 'rev.prev', label: 'Предыдущее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), -1); active().focus(); } },
@@ -1358,6 +1395,7 @@ const TABS: RibbonTab[] = [
           { type: 'medium', command: 'note.next', icon: 'arrow_down', label: 'Следующая' },
         ],
       },
+      { name: 'Литература', items: [{ type: 'large', command: 'biblio.sources', icon: 'book_open', label: 'Источники' }, { type: 'large', command: 'biblio.insert', icon: 'document_text', label: 'Список' }] },
       {
         name: 'По-русски',
         items: [
@@ -1452,6 +1490,16 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'mark.green', icon: 'checkmark', label: 'Готово' },
           { type: 'large', command: 'mark.next', icon: 'arrow_redo', label: 'Следующая' },
           { type: 'large', command: 'mark.list', icon: 'book_open', label: 'Список меток' },
+        ],
+      },
+      {
+        name: 'Примечания',
+        items: [
+          { type: 'large', command: 'comment.new', icon: 'comment_add', label: 'Создать' },
+          { type: 'medium', command: 'comment.prev', icon: 'arrow_up', label: 'Назад' },
+          { type: 'medium', command: 'comment.next', icon: 'arrow_down', label: 'Далее' },
+          { type: 'medium', command: 'comment.delete', icon: 'comment_dismiss', label: 'Удалить' },
+          { type: 'large', command: 'comment.pane', icon: 'comment_edit', label: 'Показать' },
         ],
       },
       {
@@ -1611,6 +1659,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'view.pageWidth', icon: 'page_width', label: 'По ширине' },
         ],
       },
+      { name: 'Показ', items: [{ type: 'large', command: 'view.outline', icon: 'text_bullet_list_tree', label: 'Структура' }] },
       { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }, { type: 'large', command: 'view.ruler', icon: 'grid', label: 'Линейка' }] },
     ],
   },
@@ -2230,7 +2279,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
   docName = name;
-  view.updateState(createState(doc, [paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin]));
+  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin]));
   applyPage();
   savedDoc = dirty ? emptyDoc() : doc;
   savedMeta = dirty ? '' : metaKey();
@@ -2248,10 +2297,40 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   }
   if (hn) { notes.push(hn.text); buttons.unshift(...hn.buttons); }
   if (notes.length) showNotice(notes.join(' '), buttons);
+  void warnMissingFonts(doc, meta);
   replan(view);
   updateStats();
   updateUi();
   view.focus();
+}
+
+/** Шрифты документа: прямое оформление текста, шрифт по умолчанию и колонтитулы (JSON ProseMirror). */
+function docFonts(doc: PMNode, m: DocMeta): Set<string> {
+  const out = new Set<string>([m.defaults.font]);
+  doc.descendants((n) => { for (const mk of n.marks) if (mk.type.name === 'textStyle' && mk.attrs.font) out.add(mk.attrs.font as string); });
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if (o.type === 'textStyle' && o.attrs && typeof (o.attrs as Record<string, unknown>).font === 'string') out.add((o.attrs as Record<string, string>).font);
+      Object.values(o).forEach(walk);
+    }
+  };
+  walk(m.hf);
+  return out;
+}
+
+/** Предупредить о шрифтах, которых нет ни в системе, ни в программе (и нет аналога): «…показан шрифтом Y. Возможно
+ *  нарушение отображения». Документ не меняется: в файле остаются прежние имена шрифтов. */
+let fontCheck = 0;
+async function warnMissingFonts(doc: PMNode, m: DocMeta): Promise<void> {
+  const token = ++fontCheck;
+  const list = await missingFonts(docFonts(doc, m));
+  if (token !== fontCheck || !list.length) return;
+  const text = missingFontsText(list);
+  const n = $('notice');
+  if (!n.hidden) n.firstElementChild?.append(' ' + text);
+  else showNotice(text, [{ label: 'Понятно', run: hideNotice }]);
 }
 
 function newDocument(): void {
@@ -2507,7 +2586,7 @@ initFileMenu({
   },
   liveQuotes: () => liveQuotesOn,
   setLiveQuotes: (on) => { if (on !== liveQuotesOn) run('typo.live'); },
-  applySettings: () => { updateUi(); refreshRibbon(); },
+  applySettings: () => { updateUi(); refreshRibbon(); boltApply(); },
 });
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
 // Лента перерисована (другая вкладка): заново выставить значения списков (шрифт, размер, стиль…) по курсору.
@@ -2556,8 +2635,12 @@ if (desktop.isDesktop) {
 }
 
 // Для автоматических проверок (Playwright): доступ к редактору из консоли.
+// Помощник «У. Болт» (по настройке) и пасхалки — общие с ENS-Table (app/shared).
+configureEggs({ name: 'ENS-Text', version: APP_VERSION, credits: ['Редактор текста: ProseMirror (MIT), DOCX — свой разбор и запись'] });
+boltApply();
+
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
-    view, schema, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, listNotes: () => listNotes(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }

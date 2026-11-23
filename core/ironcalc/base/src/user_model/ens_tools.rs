@@ -313,6 +313,63 @@ impl UserModel<'_> {
         Ok(())
     }
 
+    /// ENS-Office: листы пришли пачкой из книги `file` («Переместить или скопировать» нескольких
+    /// листов): ссылки одного на другой при вставке стали внешними `'[file]Лист'!A1`. Как в Excel,
+    /// они снова ведут на пришедшие листы этой книги. `moved` — (имя в источнике, имя здесь).
+    /// Один шаг отмены (в интерфейсе — вместе со вставкой). Возвращает число исправленных формул.
+    pub fn ens_relink_moved_sheets(&mut self, file: &str, moved: &[(String, String)]) -> Result<usize, String> {
+        use crate::expressions::utils::quote_name;
+        use crate::external::quoted_internal;
+        let pairs: Vec<(String, String)> = moved
+            .iter()
+            .map(|(old, new)| (format!("{}!", quoted_internal(file, old)), format!("{}!", quote_name(new))))
+            .collect();
+        let mut edits: Vec<(u32, i32, i32, String)> = Vec::new();
+        for (_, new) in moved {
+            let Some(sheet) = self.model.get_sheet_index_by_name(new) else { continue };
+            let cells: Vec<(i32, i32)> = self
+                .model
+                .workbook
+                .worksheet(sheet)?
+                .sheet_data
+                .cells()
+                .filter(|(_, _, c)| c.get_formula().is_some())
+                .map(|(r, c, _)| (r, c))
+                .collect();
+            for (row, column) in cells {
+                let content = self.model.get_localized_cell_content(sheet, row, column)?;
+                let mut next = content.clone();
+                for (needle, to) in &pairs {
+                    if next.contains(needle.as_str()) {
+                        next = next.replace(needle.as_str(), to);
+                    }
+                }
+                if next != content {
+                    edits.push((sheet, row, column, next));
+                }
+            }
+        }
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let paused = self.pause_evaluation;
+        let mark = self.undo_mark();
+        self.pause_evaluation();
+        let mut result = Ok(());
+        for (sheet, row, column, formula) in &edits {
+            if let Err(e) = self.set_user_input(*sheet, *row, *column, formula) {
+                result = Err(e);
+                break;
+            }
+        }
+        self.merge_undo_since(mark);
+        if !paused {
+            self.resume_evaluation();
+            self.evaluate();
+        }
+        result.map(|_| edits.len())
+    }
+
     /// ENS-Office: книги-источники внешних ссылок: (имя файла, путь как записан).
     pub fn external_books(&self) -> Vec<(String, String)> {
         self.model
@@ -383,6 +440,34 @@ impl UserModel<'_> {
             font.name = name.to_string();
             font.sz = size;
         }
+    }
+
+    /// ENS-Office: names of the fonts the book uses — fonts of cell styles and of rich text runs,
+    /// without repeats, in order of first use. For the «шрифта нет в системе» warning on opening a file.
+    pub fn used_font_names(&self) -> Vec<String> {
+        let wb = &self.model.workbook;
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |name: &str| {
+            let name = name.trim();
+            if !name.is_empty() && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        };
+        for xf in &wb.styles.cell_xfs {
+            if let Some(font) = usize::try_from(xf.font_id).ok().and_then(|i| wb.styles.fonts.get(i)) {
+                add(&font.name);
+            }
+        }
+        let mut keys: Vec<&i32> = wb.ens_rich.keys().collect();
+        keys.sort();
+        for k in keys {
+            for run in &wb.ens_rich[k] {
+                if let Some(name) = &run.name {
+                    add(name);
+                }
+            }
+        }
+        out
     }
 
     /// Position in the undo history, for [`Self::merge_undo_since`].
@@ -1406,6 +1491,19 @@ mod tests {
         m.set_default_font("Times New Roman", 12);
         let font = m.get_cell_style(0, 1, 1).unwrap().font;
         assert_eq!((font.name.as_str(), font.sz), ("Times New Roman", 12));
+    }
+
+    #[test]
+    fn ens_used_font_names() {
+        let mut m = model();
+        m.set_default_font("Calibri", 11);
+        let area = Area { sheet: 0, row: 2, column: 2, width: 1, height: 1 };
+        m.update_range_style(&area, "font.name", "Open Sans").unwrap();
+        m.update_range_style(&area, "font.b", "true").unwrap();
+        let names = m.used_font_names();
+        assert_eq!(names.first().map(String::as_str), Some("Calibri"));
+        assert!(names.iter().any(|n| n == "Open Sans"));
+        assert_eq!(names.iter().filter(|n| *n == "Open Sans").count(), 1, "без повторов: {names:?}");
     }
 
     #[test]

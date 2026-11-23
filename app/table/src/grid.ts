@@ -4,7 +4,7 @@
 //  §2 «перекрестие» (фокус ячейки) до активной ячейки, настраиваемое.
 
 import { columnName, type BorderItem, type CellBorder, type CellStyle, type Chart, type ExtendedStyle, type ImageInfo, type MergedCell, type Model, type RichRun, type Shape } from './engine';
-import { fontStack } from './fonts';
+import { fontStack } from '../../shared/src/fonts';
 import { drawChart, readChartData, type ChartData } from './chart';
 import { drawShape } from './shapes';
 import { PALETTE } from './numfmt';
@@ -29,7 +29,7 @@ export interface FocusCellOptions {
   color: string;
 }
 
-import { CLASSIC_GRID, type GridTheme } from './gridtheme';
+import { CLASSIC_GRID, type GridTheme } from '../../shared/src/gridtheme';
 export { CLASSIC_GRID, type GridTheme };
 
 const ROW_H = 22;
@@ -366,6 +366,8 @@ export class Grid {
     this.ctx = this.canvas.getContext('2d')!;
 
     this.scroller.addEventListener('scroll', () => this.render());
+    // Вложенный шрифт (fonts.ts) догрузился — перерисовать текст им, а не запасным.
+    document.fonts?.addEventListener?.('loadingdone', () => this.render());
     // Ctrl + колесо: масштаб листа, а не всей страницы (лента и панели остаются как есть).
     this.scroller.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
