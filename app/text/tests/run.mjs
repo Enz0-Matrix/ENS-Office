@@ -4022,6 +4022,46 @@ await test('сравнение: версия из истории против т
   eq(r, [['ins', ' с дополнением']], 'вставка относительно версии');
   await p.context().close();
 });
+await test('помощник «У. Болт»: выключен по умолчанию, включается в «Параметрах», замечает двойной пробел', async () => {
+  const p = await page();
+  ok(!(await p.$('.bolt')), 'по умолчанию помощника нет');
+  await p.click('.ProseMirror');
+  await p.keyboard.press('Alt+KeyF');
+  await p.click('.text-backstage [data-go="options"]');
+  await p.check('.text-backstage input[data-set="helper"]');
+  await p.waitForSelector('.bolt');
+  await p.keyboard.press('Escape');
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Сумма  договора');
+  await p.waitForFunction(() => /Два пробела/.test(document.querySelector('.bolt-bubble')?.textContent ?? ''));
+  ok(await p.$eval('.bolt-bubble', (b) => !b.hidden), 'облачко видно');
+  // Убрать помощника крестиком — настройка выключается и переживает перезапуск.
+  await p.click('.bolt-x');
+  ok(!(await p.$('.bolt')), 'помощник убран');
+  await p.reload();
+  await p.waitForFunction(() => window.ens);
+  ok(!(await p.$('.bolt')), 'после перезапуска выключен');
+  await p.context().close();
+});
+await test('пасхалки: =ENS() и Enter — версия без следа в документе, семь щелчков по логотипу — авторы', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('=ENS()');
+  await p.keyboard.press('Enter');
+  ok(/ENS-Text \d+\.\d+\.\d+/.test(await p.$eval('#toast', (t) => t.textContent)), 'сообщение с версией ENS-Text');
+  eq(await text(p), '', 'набранное «=ENS()» убрано, новый абзац не создан');
+  await p.keyboard.type('Обычный текст');
+  await p.keyboard.press('Enter');
+  eq(await text(p), 'Обычный текст|', 'обычный Enter работает как раньше');
+  await p.keyboard.press('Alt+KeyF');
+  await p.waitForSelector('.text-backstage .bs-logo');
+  for (let i = 0; i < 7; i++) await p.click('.text-backstage .bs-logo');
+  await p.waitForSelector('.credits');
+  ok((await p.textContent('.credits')).includes('ENS-Text'), 'экран авторов про ENS-Text');
+  await p.click('.credits');
+  ok(!(await p.$('.credits')), 'закрывается щелчком');
+  await p.context().close();
+});
 // Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
 async function localApp(query, helper) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
