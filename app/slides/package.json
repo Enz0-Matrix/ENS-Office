@@ -1,0 +1,50 @@
+{
+  "name": "ens-slides",
+  "private": true,
+  "version": "0.0.1",
+  "description": "ENS-Slides — презентации ENS-Office (веб-интерфейс в оболочке Tauri)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5176 --strictPort",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "node tests/run.mjs",
+    "demo": "python3 tests/make_demo.py",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@fluentui/svg-icons": "1.1.343",
+    "@tauri-apps/cli": "2.12.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.2"
+  },
+  "dependencies": {
+    "@fontsource/arimo": "5.3.0",
+    "@fontsource/caladea": "5.3.0",
+    "@fontsource/carlito": "5.3.0",
+    "@fontsource/commissioner": "5.3.0",
+    "@fontsource/cousine": "5.3.0",
+    "@fontsource/fira-sans": "5.3.0",
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/montserrat": "5.3.0",
+    "@fontsource/noto-sans": "5.3.0",
+    "@fontsource/open-sans": "5.3.0",
+    "@fontsource/play": "5.3.0",
+    "@fontsource/pt-sans": "5.3.0",
+    "@fontsource/pt-serif": "5.3.0",
+    "@fontsource/roboto": "5.3.0",
+    "@fontsource/roboto-condensed": "5.3.0",
+    "@fontsource/source-sans-3": "5.3.1",
+    "@fontsource/tinos": "5.3.0",
+    "@tauri-apps/api": "2.12.1",
+    "@tauri-apps/plugin-clipboard-manager": "2.4.1",
+    "@tauri-apps/plugin-dialog": "2.8.1",
+    "fflate": "0.8.3",
+    "prosemirror-commands": "1.7.1",
+    "prosemirror-history": "1.5.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.4",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-view": "1.41.3"
+  }
+}

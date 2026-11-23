@@ -1,0 +1,1035 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// ENS-Slides 0.0.1: редактор презентаций. Слева миниатюры, в центре слайд, снизу заметки; лента и команды — общий код
+// (app/shared, ADR-003, ADR-016). Модель — model.ts, вид — render.ts, текст — textedit.ts (ProseMirror), PPTX — pptx-*.ts.
+
+import '../../shared/src/styles.css';
+import './slides.css';
+import './icons';
+import { allCommands, handleKey, matchScore, register, run } from '../../shared/src/commands';
+import { configureEggs, confetti, showCredits } from '../../shared/src/eggs';
+import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
+import { loadFonts } from '../../shared/src/fonts';
+import * as platform from '../../shared/src/platform';
+import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { GEOMS, shapePath } from './geometry';
+import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
+import { exportPptx } from './pptx-write';
+import { importPptx } from './pptx-read';
+import { clearRecovery, listRecovery, saveRecovery } from './recovery';
+import { renderObj, renderSlide } from './render';
+import { presenterView, startShow, type Show } from './show';
+import { currentStyle, markActive, marks, paragraphAttr, pmRedo, pmUndo, setParagraph, setStyle, startEditing, toggle, type TextSession } from './textedit';
+import { APP_VERSION } from './version';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+if (new URLSearchParams(location.search).has('presenter')) {
+  presenterView();
+  throw new Error('окно докладчика'); // дальше — код главного окна
+}
+
+configureEggs({ name: 'ENS-Slides', version: APP_VERSION });
+platform.setDialogProfile({ app: 'ENS-Slides', open: 'Открыть презентацию', filters: [{ name: 'Презентации PowerPoint', extensions: ['pptx'] }, { name: 'Все файлы', extensions: ['*'] }] });
+
+// ---------- состояние ----------
+
+let pres: Pres = newPres();
+let cur = 0;
+const sel = new Set<number>();
+let undoStack: { slides: string; cur: number }[] = [];
+let redoStack: { slides: string; cur: number }[] = [];
+let dirty = false;
+let docId = `d${Date.now().toString(36)}`;
+/** Путь файла на диске (настольная версия) и его время изменения при открытии. */
+let file: { path?: string; modified?: number; name: string } = { name: 'Презентация1.pptx' };
+let zoom: number | 'fit' = 'fit';
+let editing: { id: number; session: TextSession; slide: number } | null = null;
+let show: Show | null = null;
+let insertMode: { kind: 'text' } | { kind: 'shape'; geom: string } | null = null;
+let clipboard: Obj[] = [];
+
+const slide = (): Slide => pres.slides[cur];
+const findObj = (id: number, list: Obj[] = slide().objs): Obj | undefined => list.find((o) => o.id === id);
+
+/** Запомнить состояние для отмены (до изменения). */
+function checkpoint(): void {
+  undoStack.push({ slides: snapshot(pres), cur });
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+}
+
+function changed(): void {
+  dirty = true;
+  scheduleRecovery();
+  renderAll();
+}
+
+/** Изменить презентацию одним шагом отмены. */
+function edit(fn: () => void): void {
+  finishEditing();
+  checkpoint();
+  fn();
+  changed();
+}
+
+function restore(s: { slides: string; cur: number }): void {
+  pres.slides = JSON.parse(s.slides);
+  cur = Math.min(s.cur, pres.slides.length - 1);
+  sel.clear();
+}
+
+function undo(): void {
+  if (editing) { finishEditing(); }
+  const s = undoStack.pop();
+  if (!s) return;
+  redoStack.push({ slides: snapshot(pres), cur });
+  restore(s);
+  changed();
+}
+
+function redo(): void {
+  finishEditing();
+  const s = redoStack.pop();
+  if (!s) return;
+  undoStack.push({ slides: snapshot(pres), cur });
+  restore(s);
+  changed();
+}
+
+// ---------- отрисовка ----------
+
+const stage = $('stage');
+const canvas = $('canvas');
+let scale = 1;
+
+function fitScale(): number {
+  const w = stage.clientWidth - 48, h = stage.clientHeight - 48;
+  return Math.max(0.1, Math.min(w / (pres.w / EMU_PER_PX), h / (pres.h / EMU_PER_PX)));
+}
+
+function renderAll(): void {
+  renderThumbs();
+  renderCanvas();
+  renderStatus();
+}
+
+function renderCanvas(): void {
+  if (!slide()) return;
+  scale = zoom === 'fit' ? fitScale() : zoom;
+  const el = renderSlide(pres, slide(), { hints: true, editing: editing?.id });
+  el.style.transform = `scale(${scale})`;
+  canvas.style.width = `${(pres.w / EMU_PER_PX) * scale}px`;
+  canvas.style.height = `${(pres.h / EMU_PER_PX) * scale}px`;
+  canvas.replaceChildren(el);
+  if (editing) {
+    const o = findObj(editing.id);
+    const host = el.querySelector<HTMLElement>(`:scope > .obj[data-id="${editing.id}"]`);
+    if (o && host) {
+      host.classList.add('editing');
+      const box = document.createElement('div');
+      box.className = 'txt';
+      host.append(box);
+      // Переставить живой редактор в новый DOM слайда (тот же EditorView, его состояние не теряется).
+      box.append(editing.session.view.dom);
+      const ins = o.text?.insets ?? [91440, 45720, 91440, 45720];
+      box.style.padding = `${ins[1] / EMU_PER_PX}px ${ins[2] / EMU_PER_PX}px ${ins[3] / EMU_PER_PX}px ${ins[0] / EMU_PER_PX}px`;
+      box.classList.add(`anchor-${o.text?.anchor ?? 't'}`);
+      box.style.pointerEvents = 'auto';
+    }
+  }
+  drawSelection();
+  $('zoom-val').textContent = `${Math.round(scale * 100)}%`;
+  ($('notes') as HTMLTextAreaElement).value = slide().notes;
+}
+
+function drawSelection(): void {
+  canvas.querySelectorAll('.sel-box, .handle').forEach((e) => e.remove());
+  const one = sel.size === 1;
+  for (const id of sel) {
+    const o = findObj(id);
+    if (!o) continue;
+    const box = document.createElement('div');
+    box.className = `sel-box${one ? '' : ' multi'}`;
+    const k = scale / EMU_PER_PX;
+    Object.assign(box.style, { left: `${o.x * k}px`, top: `${o.y * k}px`, width: `${o.w * k}px`, height: `${o.h * k}px`, transform: o.rot ? `rotate(${o.rot}deg)` : '' });
+    canvas.append(box);
+    if (one && !editing) {
+      for (const [h, fx, fy] of [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]] as const) {
+        const d = document.createElement('div');
+        d.className = 'handle';
+        d.dataset.h = h;
+        d.style.left = `${(o.x + o.w * fx) * k}px`;
+        d.style.top = `${(o.y + o.h * fy) * k}px`;
+        canvas.append(d);
+      }
+    }
+  }
+}
+
+function renderThumbs(): void {
+  const host = $('thumbs');
+  const tw = 150, k = tw / (pres.w / EMU_PER_PX);
+  host.replaceChildren(...pres.slides.map((s, i) => {
+    const t = document.createElement('div');
+    t.className = `thumb${i === cur ? ' active' : ''}`;
+    t.draggable = true;
+    t.dataset.i = String(i);
+    const num = document.createElement('div');
+    num.className = 'num';
+    num.textContent = String(i + 1);
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    frame.style.width = `${tw}px`;
+    frame.style.height = `${(pres.h / EMU_PER_PX) * k}px`;
+    const el = renderSlide(pres, s);
+    el.style.transform = `scale(${k})`;
+    frame.append(el);
+    if (s.steps?.length || s.transition) {
+      const m = document.createElement('span');
+      m.className = 'mark';
+      m.textContent = '★';
+      m.title = 'На слайде есть анимации или переход';
+      frame.append(m);
+    }
+    t.append(num, frame);
+    t.addEventListener('click', () => { goSlide(i); });
+    t.addEventListener('dragstart', (e) => { e.dataTransfer?.setData('text/x-ens-slide', String(i)); });
+    t.addEventListener('dragover', (e) => { e.preventDefault(); t.classList.add('drop-before'); });
+    t.addEventListener('dragleave', () => t.classList.remove('drop-before'));
+    t.addEventListener('drop', (e) => {
+      e.preventDefault();
+      t.classList.remove('drop-before');
+      const from = Number(e.dataTransfer?.getData('text/x-ens-slide'));
+      if (Number.isFinite(from) && from !== i) moveSlide(from, i > from ? i - 1 : i);
+    });
+    return t;
+  }));
+  host.querySelector('.thumb.active')?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderStatus(): void {
+  $('status-slide').textContent = `Слайд ${cur + 1} из ${pres.slides.length}`;
+  $('status-saved').textContent = dirty ? 'Есть несохранённые изменения' : 'Сохранено';
+  const n = sel.size;
+  $('status-sel').textContent = n ? `Выделено объектов: ${n}` : '';
+  const mark = dirty ? ' *' : '';
+  const title = file.name.replace(/\.pptx$/i, '');
+  $('doc-name').textContent = `${title}${mark}`;
+  document.title = `${title}${mark} — ENS-Slides`;
+  refreshRibbon();
+}
+
+function goSlide(i: number): void {
+  finishEditing();
+  cur = Math.max(0, Math.min(i, pres.slides.length - 1));
+  sel.clear();
+  renderAll();
+}
+
+// ---------- слайды ----------
+
+function addSlide(after = cur, s: Slide = contentSlide()): void {
+  edit(() => { pres.slides.splice(after + 1, 0, s); cur = after + 1; sel.clear(); });
+}
+
+function duplicateSlide(): void {
+  const copy: Slide = { ...JSON.parse(JSON.stringify(slide())), id: newSlideId() };
+  addSlide(cur, copy);
+}
+
+function deleteSlide(): void {
+  if (pres.slides.length === 1) { edit(() => { pres.slides[0] = titleSlide(); sel.clear(); }); return; }
+  edit(() => { pres.slides.splice(cur, 1); cur = Math.min(cur, pres.slides.length - 1); sel.clear(); });
+}
+
+function moveSlide(from: number, to: number): void {
+  if (to < 0 || to >= pres.slides.length || from === to) return;
+  edit(() => { const [s] = pres.slides.splice(from, 1); pres.slides.splice(to, 0, s); cur = to; });
+}
+
+// ---------- объекты ----------
+
+const DEFAULT_W = 3048000, DEFAULT_H = 1524000;
+
+function center(w: number, h: number) { return { x: Math.round((pres.w - w) / 2), y: Math.round((pres.h - h) / 2) }; }
+
+function addObj(o: Omit<Obj, 'id'>, startEdit = false): void {
+  let id = 0;
+  edit(() => { id = nextObjId(slide()); slide().objs.push({ ...o, id } as Obj); sel.clear(); sel.add(id); });
+  if (startEdit) beginEditing(id, false);
+}
+
+function insertTextBox(at?: { x: number; y: number; w: number; h: number }): void {
+  const w = at?.w ?? 4572000, h = at?.h ?? 461665;
+  const p = at ?? { ...center(w, h), w, h };
+  addObj({ kind: 'text', name: 'Надпись', x: p.x, y: p.y, w: Math.max(w, 457200), h, text: { paras: [para('')], autofit: 'shape', defSize: 18, wrap: true } }, true);
+}
+
+function insertShape(geom: string, at?: { x: number; y: number; w: number; h: number }): void {
+  const line = geom === 'line';
+  const w = at?.w ?? DEFAULT_W, h = at?.h ?? (line ? 0 : DEFAULT_H);
+  const p = at ?? { ...center(w, h), w, h };
+  const label = GEOMS.find((g) => g.id === geom)?.label ?? 'Фигура';
+  addObj({
+    kind: 'shape', geom, name: label, x: p.x, y: p.y, w, h,
+    fill: line ? null : '#4472C4', line: { color: line ? '#4472C4' : '#2F528F', width: line ? 19050 : 12700 },
+    ...(line ? {} : { text: { paras: [para('', { align: 'ctr' })], anchor: 'ctr' as const, defSize: 18, defColor: '#FFFFFF' } }),
+  });
+}
+
+function insertPictureFile(f: File): void {
+  const r = new FileReader();
+  r.onload = () => {
+    const url = String(r.result);
+    const img = new Image();
+    img.onload = () => {
+      const key = `img${Date.now().toString(36)}`;
+      pres.media[key] = url;
+      let w = img.naturalWidth * EMU_PER_PX, h = img.naturalHeight * EMU_PER_PX;
+      const k = Math.min(1, (pres.w * 0.8) / w, (pres.h * 0.8) / h);
+      w *= k; h *= k;
+      addObj({ kind: 'pic', name: f.name, media: key, ...center(w, h), w: Math.round(w), h: Math.round(h) });
+    };
+    img.onerror = () => toast(`Не удалось прочитать рисунок «${f.name}».`);
+    img.src = url;
+  };
+  r.readAsDataURL(f);
+}
+
+function insertTable(rows: number, cols: number): void {
+  const w = Math.round(pres.w * 0.8), rh = 370840;
+  const colW = Math.round(w / cols);
+  addObj({
+    kind: 'table', name: 'Таблица', ...center(w, rh * rows), w, h: rh * rows,
+    table: { cols: Array(cols).fill(colW), firstRow: true, bandRow: true, rows: Array.from({ length: rows }, () => ({ h: rh, cells: Array.from({ length: cols }, () => ({ text: { paras: [para('')], defSize: 18 } })) })) },
+  });
+}
+
+function deleteSelection(): void {
+  if (!sel.size) return;
+  edit(() => { slide().objs = slide().objs.filter((o) => !sel.has(o.id)); sel.clear(); });
+}
+
+function copySelection(cut = false): void {
+  clipboard = slide().objs.filter((o) => sel.has(o.id)).map((o) => JSON.parse(JSON.stringify(o)));
+  if (cut) deleteSelection();
+}
+
+function paste(): void {
+  if (!clipboard.length) return;
+  edit(() => {
+    sel.clear();
+    for (const o of clipboard) {
+      const id = nextObjId(slide());
+      const copy: Obj = { ...JSON.parse(JSON.stringify(o)), id, x: o.x + 182880, y: o.y + 182880 };
+      slide().objs.push(copy);
+      sel.add(id);
+    }
+    clipboard = clipboard.map((o) => ({ ...o, x: o.x + 182880, y: o.y + 182880 }));
+  });
+}
+
+function arrange(front: boolean): void {
+  if (!sel.size) return;
+  edit(() => {
+    const picked = slide().objs.filter((o) => sel.has(o.id));
+    const rest = slide().objs.filter((o) => !sel.has(o.id));
+    slide().objs = front ? [...rest, ...picked] : [...picked, ...rest];
+  });
+}
+
+function setFill(color: string): void {
+  if (editing) return;
+  const list = slide().objs.filter((o) => sel.has(o.id) && (o.kind === 'shape' || o.kind === 'text'));
+  if (!list.length) { toast('Выделите фигуру или надпись.'); return; }
+  edit(() => list.forEach((o) => { o.fill = color || null; }));
+}
+
+// ---------- текст ----------
+
+const canHaveText = (o: Obj) => (o.kind === 'text' || (o.kind === 'shape' && o.geom !== 'line'));
+
+function beginEditing(id: number, selectAll: boolean, typed?: string): void {
+  const o = findObj(id);
+  if (!o || !canHaveText(o)) return;
+  finishEditing();
+  o.text ??= { paras: [para('', { align: 'ctr' })], anchor: 'ctr', defSize: 18 };
+  sel.clear();
+  sel.add(id);
+  const host = document.createElement('div');
+  const session = startEditing(host, o.text, { selectAll, onChange: () => { if (!dirty) { dirty = true; renderStatus(); } } });
+  editing = { id, session, slide: cur };
+  renderCanvas();
+  session.view.focus();
+  if (typed) session.view.dispatch(session.view.state.tr.insertText(typed));
+  refreshRibbon();
+}
+
+function finishEditing(): void {
+  if (!editing) return;
+  const { id, session, slide: si } = editing;
+  editing = null;
+  const paras = session.finish();
+  if (paras) {
+    const s = pres.slides[si];
+    const o = s && findObj(id, s.objs);
+    if (o?.text) {
+      undoStack.push({ slides: snapshot(pres), cur: si });
+      redoStack = [];
+      o.text.paras = paras;
+      if (o.text.autofit === 'norm') delete o.text.fontScale;
+      dirty = true;
+      scheduleRecovery();
+    }
+  }
+  renderAll();
+}
+
+/** Применить к тексту: если идёт правка — к выделенному тексту, иначе — ко всему тексту выделенных объектов. */
+function textCmd(inEdit: (v: TextSession['view']) => void, whole: (o: Obj) => void): void {
+  if (editing) { inEdit(editing.session.view); return; }
+  const list = slide().objs.filter((o) => sel.has(o.id) && o.text);
+  if (!list.length) return;
+  edit(() => list.forEach(whole));
+}
+
+const allRuns = (o: Obj) => (o.text?.paras ?? []).flatMap((p) => p.runs);
+
+function toggleWhole(o: Obj, key: 'b' | 'i' | 'u'): void {
+  const runs = allRuns(o);
+  const on = runs.length > 0 && runs.every((r) => r[key] ?? (key === 'b' && o.text?.defBold));
+  runs.forEach((r) => { r[key] = !on; });
+  if (!runs.length && o.text) { if (key === 'b') o.text.defBold = !o.text.defBold; }
+}
+
+// ---------- мышь на слайде ----------
+
+function slidePoint(e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const r = canvas.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / scale) * EMU_PER_PX, y: ((e.clientY - r.top) / scale) * EMU_PER_PX };
+}
+
+function topObjAt(target: EventTarget | null): Obj | undefined {
+  const el = (target as HTMLElement | null)?.closest?.('.slide > .obj') as HTMLElement | null;
+  return el ? findObj(Number(el.dataset.id)) : undefined;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement;
+  if (editing && target.closest('.obj.editing')) return; // курсор в тексте — работает ProseMirror
+  const start = slidePoint(e);
+  if (insertMode) { e.preventDefault(); dragCreate(e, start); return; }
+  const handle = target.closest<HTMLElement>('.handle');
+  if (handle) { e.preventDefault(); dragResize(e, handle.dataset.h!, start); return; }
+  const o = topObjAt(target);
+  finishEditing();
+  if (!o) {
+    if (!e.shiftKey && !e.ctrlKey) sel.clear();
+    drawSelection();
+    renderStatus();
+    marquee(e, start);
+    return;
+  }
+  if (e.shiftKey || e.ctrlKey) { if (sel.has(o.id)) sel.delete(o.id); else sel.add(o.id); }
+  else if (!sel.has(o.id)) { sel.clear(); sel.add(o.id); }
+  drawSelection();
+  renderStatus();
+  dragMove(e, start);
+});
+
+canvas.addEventListener('dblclick', (e) => {
+  const o = topObjAt(e.target);
+  if (o && canHaveText(o)) beginEditing(o.id, false);
+});
+
+function track(e: PointerEvent, move: (p: { x: number; y: number }, ev: PointerEvent) => void, up: (moved: boolean) => void): void {
+  const start = { x: e.clientX, y: e.clientY };
+  let moved = false;
+  const onMove = (ev: PointerEvent) => {
+    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 3) return;
+    moved = true;
+    move(slidePoint(ev), ev);
+  };
+  const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); up(moved); };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
+function dragMove(e: PointerEvent, start: { x: number; y: number }): void {
+  const picked = slide().objs.filter((o) => sel.has(o.id));
+  const orig = picked.map((o) => ({ o, x: o.x, y: o.y, kids: o.children?.map((c) => ({ c, x: c.x, y: c.y })) }));
+  let before: string | null = null;
+  track(e, (p, ev) => {
+    before ??= snapshot(pres);
+    let dx = p.x - start.x, dy = p.y - start.y;
+    if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+    for (const r of orig) {
+      r.o.x = Math.round(r.x + dx); r.o.y = Math.round(r.y + dy);
+      r.kids?.forEach((k) => { k.c.x = Math.round(k.x + dx); k.c.y = Math.round(k.y + dy); });
+    }
+    renderCanvas();
+  }, (moved) => {
+    if (!moved || !before) return;
+    undoStack.push({ slides: before, cur });
+    redoStack = [];
+    changed();
+  });
+}
+
+function dragResize(e: PointerEvent, h: string, start: { x: number; y: number }): void {
+  const o = findObj([...sel][0]);
+  if (!o) return;
+  const r0 = { x: o.x, y: o.y, w: o.w, h: o.h };
+  const ratio = r0.h ? r0.w / r0.h : 1;
+  let before: string | null = null;
+  track(e, (p, ev) => {
+    before ??= snapshot(pres);
+    const dx = p.x - start.x, dy = p.y - start.y;
+    let { x, y, w, h: hh } = r0;
+    if (h.includes('e')) w = r0.w + dx;
+    if (h.includes('s')) hh = r0.h + dy;
+    if (h.includes('w')) { x = r0.x + dx; w = r0.w - dx; }
+    if (h.includes('n')) { y = r0.y + dy; hh = r0.h - dy; }
+    if ((ev.shiftKey || o.kind === 'pic') && h.length === 2 && ratio) {
+      if (Math.abs(w / ratio) > Math.abs(hh)) { const nh = w / ratio; if (h.includes('n')) y += hh - nh; hh = nh; }
+      else { const nw = hh * ratio; if (h.includes('w')) x += w - nw; w = nw; }
+    }
+    const line = o.geom === 'line';
+    if (!line) { if (w < 0) { x += w; w = -w; } if (hh < 0) { y += hh; hh = -hh; } }
+    if (o.kind === 'group' && o.children) {
+      const sx = r0.w ? w / r0.w : 1, sy = r0.h ? hh / r0.h : 1;
+      const base = (before ? JSON.parse(before)[cur].objs.find((q: Obj) => q.id === o.id) : o) as Obj;
+      o.children = base.children!.map((c) => ({ ...c, x: Math.round(x + (c.x - r0.x) * sx), y: Math.round(y + (c.y - r0.y) * sy), w: Math.round(c.w * sx), h: Math.round(c.h * sy) }));
+    }
+    Object.assign(o, { x: Math.round(x), y: Math.round(y), w: Math.round(Math.max(line ? w : 9525, w)), h: Math.round(line ? hh : Math.max(9525, hh)) });
+    if (o.text?.autofit === 'norm') delete o.text.fontScale;
+    renderCanvas();
+  }, (moved) => {
+    if (!moved || !before) return;
+    undoStack.push({ slides: before, cur });
+    redoStack = [];
+    changed();
+  });
+}
+
+function dragCreate(e: PointerEvent, start: { x: number; y: number }): void {
+  const mode = insertMode!;
+  insertMode = null;
+  canvas.classList.remove('insert-mode');
+  let rect: { x: number; y: number; w: number; h: number } | undefined;
+  const box = document.createElement('div');
+  box.className = 'marquee';
+  canvas.append(box);
+  track(e, (p) => {
+    rect = mode.kind === 'shape' && mode.geom === 'line'
+      ? { x: start.x, y: start.y, w: p.x - start.x, h: p.y - start.y }
+      : { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
+    const k = scale / EMU_PER_PX;
+    Object.assign(box.style, { left: `${Math.min(start.x, p.x) * k}px`, top: `${Math.min(start.y, p.y) * k}px`, width: `${Math.abs(p.x - start.x) * k}px`, height: `${Math.abs(p.y - start.y) * k}px` });
+  }, (moved) => {
+    box.remove();
+    const at = moved && rect && (Math.abs(rect.w) > 20000 || Math.abs(rect.h) > 20000) ? rect : undefined;
+    const fallback = { x: start.x, y: start.y, w: mode.kind === 'text' ? 4572000 : DEFAULT_W, h: mode.kind === 'text' ? 461665 : mode.geom === 'line' ? 0 : DEFAULT_H };
+    if (mode.kind === 'text') insertTextBox(at ?? fallback);
+    else insertShape(mode.geom, at ?? fallback);
+  });
+}
+
+function marquee(e: PointerEvent, start: { x: number; y: number }): void {
+  const box = document.createElement('div');
+  box.className = 'marquee';
+  canvas.append(box);
+  track(e, (p) => {
+    const k = scale / EMU_PER_PX;
+    Object.assign(box.style, { left: `${Math.min(start.x, p.x) * k}px`, top: `${Math.min(start.y, p.y) * k}px`, width: `${Math.abs(p.x - start.x) * k}px`, height: `${Math.abs(p.y - start.y) * k}px` });
+    const x1 = Math.min(start.x, p.x), x2 = Math.max(start.x, p.x), y1 = Math.min(start.y, p.y), y2 = Math.max(start.y, p.y);
+    sel.clear();
+    for (const o of slide().objs) if (o.x >= x1 && o.y >= y1 && o.x + o.w <= x2 && o.y + o.h <= y2) sel.add(o.id);
+    drawSelection();
+    canvas.append(box);
+  }, () => { box.remove(); renderStatus(); });
+}
+
+// ---------- клавиатура ----------
+
+document.addEventListener('keydown', (e) => {
+  if (show) return;
+  // Esc — выйти из надписи (у ProseMirror Esc занят «выделить родителя», поэтому раньше проверки ниже).
+  if (editing && e.key === 'Escape') { e.preventDefault(); const id = editing.id; finishEditing(); sel.add(id); drawSelection(); return; }
+  if (e.defaultPrevented) return; // клавишу уже обработал редактор текста (ProseMirror)
+  const t = e.target as HTMLElement;
+  const inField = t.matches('input, textarea, select') || (!!t.closest('.ProseMirror'));
+  if (e.key === 'Escape' && insertMode) { insertMode = null; canvas.classList.remove('insert-mode'); return; }
+  if (!inField && (e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = e.code;
+    if (k === 'KeyZ' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+    if (k === 'KeyY' || (k === 'KeyZ' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+  }
+  // В тексте и полях ввода Ctrl+A/C/X/V/Z/Y работают как обычно (текст, а не объекты слайда).
+  const textKey = (e.ctrlKey || e.metaKey) && ['KeyA', 'KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY', 'KeyD'].includes(e.code);
+  if (inField && textKey) return;
+  if (t.matches('input, textarea, select') && !e.ctrlKey && !e.metaKey && !/^F\d+$/.test(e.key)) return;
+  if (handleKey(e)) return;
+  if (inField) return;
+  const one = sel.size === 1 ? findObj([...sel][0]) : undefined;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); deleteSelection(); return; }
+  if ((e.key === 'Delete') && !sel.size && document.activeElement?.closest('#thumbs')) { deleteSlide(); return; }
+  if (e.key.startsWith('Arrow') && sel.size) {
+    e.preventDefault();
+    const step = e.ctrlKey ? 9525 : 76200;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    edit(() => slide().objs.filter((o) => sel.has(o.id)).forEach((o) => { o.x += dx; o.y += dy; o.children?.forEach((c) => { c.x += dx; c.y += dy; }); }));
+    return;
+  }
+  if (!sel.size && (e.key === 'PageDown' || e.key === 'ArrowDown')) { e.preventDefault(); goSlide(cur + 1); return; }
+  if (!sel.size && (e.key === 'PageUp' || e.key === 'ArrowUp')) { e.preventDefault(); goSlide(cur - 1); return; }
+  if (one && canHaveText(one) && (e.key === 'F2' || e.key === 'Enter')) { e.preventDefault(); beginEditing(one.id, e.key === 'F2'); return; }
+  if (one && canHaveText(one) && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); beginEditing(one.id, false, e.key); }
+});
+
+window.addEventListener('resize', () => { if (zoom === 'fit') renderCanvas(); });
+$('notes').addEventListener('change', () => { const v = ($('notes') as HTMLTextAreaElement).value; if (v !== slide().notes) edit(() => { slide().notes = v; }); });
+
+// ---------- файлы ----------
+
+function toast(text: string, ms = 6000): void {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout((t as HTMLElement & { timer?: number }).timer);
+  (t as HTMLElement & { timer?: number }).timer = window.setTimeout(() => { t.hidden = true; }, ms);
+}
+
+function showNotice(text: string, actions: { label: string; run: () => void }[] = [{ label: 'Понятно', run: hideNotice }]): void {
+  const n = $('notice');
+  const span = document.createElement('span');
+  span.textContent = text;
+  n.replaceChildren(span, ...actions.map((a) => { const b = document.createElement('button'); b.textContent = a.label; b.onclick = a.run; return b; }));
+  n.hidden = false;
+}
+function hideNotice(): void { $('notice').hidden = true; }
+
+/** Предупредить о шрифтах, которых нет ни в системе, ни в программе (общий font-picker.ts). */
+async function warnFonts(p: Pres): Promise<void> {
+  const list = await missingFonts(presFonts(p));
+  if (p !== pres || !list.length) return;
+  const text = missingFontsText(list, 'презентации');
+  const n = $('notice');
+  if (!n.hidden) n.firstElementChild?.append(` ${text}`);
+  else showNotice(text);
+}
+
+function load(next: Pres, name: string, path?: string, modified?: number): void {
+  finishEditing();
+  if (show) { show.stop(); show = null; }
+  void clearRecovery(docId);
+  docId = `d${Date.now().toString(36)}`;
+  pres = next;
+  cur = 0;
+  sel.clear();
+  undoStack = [];
+  redoStack = [];
+  dirty = false;
+  file = { name, path, modified };
+  hideNotice();
+  if (pres.meta.lossy.length) {
+    showNotice(`ENS-Slides ${APP_VERSION} пока не переносит из этого файла: ${pres.meta.lossy.join('; ')}. Исходный файл не изменится: «Сохранить» запишет новый файл рядом.`);
+  } else if (pres.meta.source === 'pptx') {
+    showNotice('Презентация открыта. Эта версия ENS-Slides записывает файл заново, поэтому «Сохранить» создаёт новый файл, а исходный не трогает.');
+  }
+  renderAll();
+  void warnFonts(pres);
+}
+
+function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: number): void {
+  try {
+    const { pres: p } = importPptx(bytes, name.replace(/\.pptx$/i, ''));
+    load(p, name, path, modified);
+  } catch (err) {
+    alertDialog('Не удалось открыть файл', `«${name}»: ${err instanceof Error ? err.message : String(err)}. Открытая презентация не изменилась.`);
+  }
+}
+
+async function confirmDiscard(): Promise<boolean> {
+  if (!dirty) return true;
+  return platform.isDesktop ? platform.ask('Есть несохранённые изменения. Продолжить без сохранения?', 'Продолжить', 'Отмена') : confirm('Есть несохранённые изменения. Продолжить без сохранения?');
+}
+
+async function openFile(): Promise<void> {
+  if (!(await confirmDiscard())) return;
+  if (platform.isDesktop) {
+    const path = await platform.pickOpen();
+    if (!path) return;
+    try {
+      const info = await platform.inspectFile(path);
+      if (info.kind !== 'pptx') { alertDialog('Не удалось открыть файл', `«${info.name}» — не презентация PowerPoint (.pptx).`); return; }
+      openBytes(await platform.readFile(path), info.name, path, info.modified_ms);
+    } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
+    return;
+  }
+  $('file-input').click();
+}
+
+$('file-input').addEventListener('change', async () => {
+  const input = $('file-input') as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = '';
+  if (f) openBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+});
+$('image-input').addEventListener('change', () => {
+  const input = $('image-input') as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = '';
+  if (f) insertPictureFile(f);
+});
+
+/** Имя нового файла рядом с исходным: «Отчёт (ENS-Slides).pptx» — исходный файл не перезаписывается. */
+const copyName = (name: string) => (pres.meta.source === 'pptx' ? name.replace(/(\.pptx)?$/i, ' (ENS-Slides).pptx') : name);
+
+async function save(as = false): Promise<void> {
+  finishEditing();
+  let bytes: Uint8Array;
+  try {
+    bytes = exportPptx(pres);
+    importPptx(bytes); // проверка: собранный файл читается обратно (ADR-005)
+  } catch (err) {
+    alertDialog('Не удалось сохранить', `Файл не собран: ${err instanceof Error ? err.message : String(err)}. Презентация не потеряна — попробуйте ещё раз или сохраните копию.`);
+    return;
+  }
+  const opened = pres.meta.source === 'pptx' && !!file.path && !as;
+  if (platform.isDesktop) {
+    const target = !as && file.path && pres.meta.source !== 'pptx' ? file.path : await platform.pickSave(copyName(file.path ?? file.name));
+    if (!target) return;
+    if (opened && target === file.path) { alertDialog('Сохранение', 'Поверх исходного файла эта версия не сохраняет: выберите другое имя.'); return; }
+    try {
+      const m = await platform.saveFile(target, bytes, target === file.path ? (file.modified ?? 0) : 0);
+      file = { path: target, modified: m, name: target.split(/[\\/]/).pop() ?? target };
+      pres.meta.source = 'new';
+    } catch (err) {
+      alertDialog('Не удалось сохранить', `${String(err)}. Попробуйте «Сохранить как…» в другую папку.`);
+      return;
+    }
+  } else {
+    const name = copyName(file.name);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    file.name = name;
+    pres.meta.source = 'new';
+  }
+  dirty = false;
+  void clearRecovery(docId);
+  renderStatus();
+  toast(`Сохранено: ${file.name}`);
+  if (!localStorage.getItem('ens-slides.firstSave')) { try { localStorage.setItem('ens-slides.firstSave', '1'); } catch { /* без хранилища */ } confetti(); }
+}
+
+async function newFile(): Promise<void> {
+  if (!(await confirmDiscard())) return;
+  load(newPres(), 'Презентация1.pptx');
+}
+
+function printPdf(): void {
+  finishEditing();
+  const area = $('print-area');
+  const w = pres.w / EMU_PER_PX, h = pres.h / EMU_PER_PX;
+  area.replaceChildren(...pres.slides.map((s) => renderSlide(pres, s)));
+  let st = document.getElementById('print-page') as HTMLStyleElement | null;
+  if (!st) { st = document.createElement('style'); st.id = 'print-page'; document.head.append(st); }
+  st.textContent = `@page { size: ${w}px ${h}px; margin: 0; }`;
+  const done = () => { area.replaceChildren(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
+}
+
+// ---------- восстановление после сбоя ----------
+
+let recoveryTimer = 0;
+function scheduleRecovery(): void {
+  clearTimeout(recoveryTimer);
+  recoveryTimer = window.setTimeout(() => { if (dirty) void saveRecovery({ id: docId, name: file.name, savedAt: Date.now(), pres }); }, 1500);
+}
+
+async function offerRecovery(): Promise<void> {
+  const list = (await listRecovery()).sort((a, b) => b.savedAt - a.savedAt);
+  if (!list.length) return;
+  const r = list[0];
+  const when = new Date(r.savedAt).toLocaleString('ru-RU');
+  showNotice(`Найдена несохранённая презентация «${r.name.replace(/\.pptx$/i, '')}» (${when}). Восстановить её?`, [
+    { label: 'Восстановить', run: () => { const old = r.id; load(r.pres, r.name); dirty = true; docId = old; renderStatus(); hideNotice(); } },
+    { label: 'Удалить копию', run: () => { list.forEach((x) => void clearRecovery(x.id)); hideNotice(); } },
+  ]);
+}
+
+window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); } });
+// В оболочке Tauri beforeunload не спрашивает: перед закрытием окна с несохранёнными изменениями — свой вопрос.
+// Копия для восстановления после сбоя остаётся в любом случае (scheduleRecovery).
+if (platform.isTauri) {
+  void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
+    if (!dirty) return;
+    if (!(await platform.ask('Есть несохранённые изменения. Закрыть ENS-Slides без сохранения?', 'Закрыть', 'Отмена'))) ev.preventDefault();
+  })).catch(() => { /* окно без API Tauri */ });
+}
+
+// ---------- окна ----------
+
+function dialog(build: (box: HTMLElement, close: () => void) => void): void {
+  const ov = $('dialog');
+  const box = document.createElement('div');
+  box.className = 'modal small';
+  const close = () => { ov.hidden = true; ov.replaceChildren(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  build(box, close);
+  ov.replaceChildren(box);
+  ov.hidden = false;
+  box.querySelector<HTMLElement>('input, button.primary')?.focus();
+}
+
+function alertDialog(title: string, text: string): void {
+  dialog((box, close) => {
+    box.innerHTML = `<h3></h3><p></p><div class="dlg-actions"><button class="primary">Понятно</button></div>`;
+    box.querySelector('h3')!.textContent = title;
+    box.querySelector('p')!.textContent = text;
+    box.querySelector('button')!.onclick = close;
+  });
+}
+
+function tableDialog(): void {
+  dialog((box, close) => {
+    box.innerHTML = `<h3>Вставка таблицы</h3><div class="dlg-row"><label for="t-cols">Число столбцов</label><input id="t-cols" type="number" min="1" max="20" value="5"></div>
+      <div class="dlg-row"><label for="t-rows">Число строк</label><input id="t-rows" type="number" min="1" max="50" value="4"></div><div class="dlg-actions"><button class="primary">ОК</button><button>Отмена</button></div>`;
+    const [ok, cancel] = box.querySelectorAll('button');
+    ok.onclick = () => {
+      const c = Math.max(1, Math.min(20, Number((box.querySelector('#t-cols') as HTMLInputElement).value) || 1));
+      const r = Math.max(1, Math.min(50, Number((box.querySelector('#t-rows') as HTMLInputElement).value) || 1));
+      close();
+      insertTable(r, c);
+    };
+    cancel.onclick = close;
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+  });
+}
+
+function aboutDialog(): void {
+  dialog((box, close) => {
+    box.innerHTML = `<h3>О программе</h3><p><b>ENS-Office · ENS-Slides ${APP_VERSION}</b> — пробная версия редактора презентаций.</p>
+      <p>© Н. Едренников, ENS-Office. Лицензия AGPL-3.0-or-later. Сторонние компоненты — в THIRD_PARTY_NOTICES.md.</p>
+      <p>Открывает .pptx, сохраняет новый .pptx (исходный файл не перезаписывается), показ во весь экран и режим докладчика.</p>
+      <div class="dlg-actions"><button class="credits">Авторы</button><button class="primary">Закрыть</button></div>`;
+    box.querySelector<HTMLButtonElement>('.primary')!.onclick = close;
+    box.querySelector<HTMLButtonElement>('.credits')!.onclick = () => { close(); showCredits(); };
+  });
+}
+
+function shapeMenu(at: string | undefined): void {
+  const [x, y] = (at ?? '200,160').split(',').map(Number);
+  const menu = document.createElement('div');
+  menu.className = 'shape-menu';
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  for (const g of GEOMS) {
+    const b = document.createElement('button');
+    b.title = g.label;
+    const { d, open } = shapePath(g.id, 30, g.id === 'line' ? 24 : 22);
+    b.innerHTML = `<svg width="30" height="24" viewBox="-1 -1 32 26"><path d="${d}" fill="${open ? 'none' : '#DDEBF7'}" stroke="#2F75B5" stroke-width="1.2"/></svg>`;
+    b.onclick = () => { menu.remove(); startInsert({ kind: 'shape', geom: g.id }); };
+    menu.append(b);
+  }
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target as Node)) menu.remove(); }, { once: true }), 0);
+}
+
+function startInsert(mode: NonNullable<typeof insertMode>): void {
+  finishEditing();
+  insertMode = mode;
+  canvas.classList.add('insert-mode');
+  toast(mode.kind === 'text' ? 'Щёлкните или растяните рамку на слайде, чтобы вставить надпись.' : 'Щёлкните или растяните фигуру на слайде.', 3000);
+}
+
+function startShowAt(i: number, presenter = false): void {
+  finishEditing();
+  if (presenter) {
+    const w = window.open(`${location.pathname}?presenter=1`, 'ens-slides-presenter', 'width=1100,height=700');
+    if (!w) toast('Окно докладчика не открылось: разрешите всплывающие окна для ENS-Slides.');
+  }
+  show = startShow(pres, i, (last) => { show = null; cur = last; renderAll(); }, { presenter: false });
+}
+
+function fileMenu(): void {
+  const old = document.querySelector('.file-menu');
+  if (old) { old.remove(); return; }
+  const m = document.createElement('div');
+  m.className = 'file-menu';
+  const items: [string, string][] = [['file.new', 'Создать'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.about', 'О программе']];
+  for (const [id, label] of items) {
+    if (!id) { m.append(document.createElement('hr')); continue; }
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = () => { m.remove(); run(id); };
+    m.append(b);
+  }
+  document.body.append(m);
+  setTimeout(() => document.addEventListener('mousedown', (e) => { if (!m.contains(e.target as Node)) m.remove(); }, { once: true }), 0);
+}
+
+// ---------- команды и лента ----------
+
+const view = () => editing?.session.view;
+
+register(
+  { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], run: () => void newFile() },
+  { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], run: () => void openFile() },
+  { id: 'file.save', label: 'Сохранить', keys: ['Ctrl+KeyS'], run: () => void save() },
+  { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
+  { id: 'file.print', label: 'Печать и PDF', keywords: ['pdf', 'экспорт'], keys: ['Ctrl+KeyP'], run: printPdf },
+  { id: 'help.about', label: 'О программе', run: aboutDialog },
+  { id: 'edit.undo', label: 'Отменить', run: () => { const v = view(); if (v && pmUndo(v.state, v.dispatch)) return; undo(); } },
+  { id: 'edit.redo', label: 'Повторить', run: () => { const v = view(); if (v && pmRedo(v.state, v.dispatch)) return; redo(); } },
+  { id: 'edit.copy', label: 'Копировать', keys: ['Ctrl+KeyC'], run: () => copySelection() },
+  { id: 'edit.cut', label: 'Вырезать', keys: ['Ctrl+KeyX'], run: () => copySelection(true) },
+  { id: 'edit.paste', label: 'Вставить', keys: ['Ctrl+KeyV'], run: paste },
+  { id: 'edit.duplicate', label: 'Дублировать', keys: ['Ctrl+KeyD'], run: () => { copySelection(); paste(); } },
+  { id: 'edit.selectAll', label: 'Выделить все', keys: ['Ctrl+KeyA'], run: () => { if (editing) return; sel.clear(); slide().objs.forEach((o) => sel.add(o.id)); drawSelection(); renderStatus(); } },
+  { id: 'slide.new', label: 'Создать слайд', keys: ['Ctrl+KeyM'], run: () => addSlide() },
+  { id: 'slide.duplicate', label: 'Дублировать слайд', run: duplicateSlide },
+  { id: 'slide.delete', label: 'Удалить слайд', run: deleteSlide },
+  { id: 'slide.up', label: 'Слайд выше', run: () => moveSlide(cur, cur - 1) },
+  { id: 'slide.down', label: 'Слайд ниже', run: () => moveSlide(cur, cur + 1) },
+  { id: 'format.bold', label: 'Полужирный', keys: ['Ctrl+KeyB'], run: () => textCmd((v) => toggle(v, 'strong'), (o) => toggleWhole(o, 'b')), checked: () => !!view() && markActive(view()!, marks.strong) },
+  { id: 'format.italic', label: 'Курсив', keys: ['Ctrl+KeyI'], run: () => textCmd((v) => toggle(v, 'em'), (o) => toggleWhole(o, 'i')), checked: () => !!view() && markActive(view()!, marks.em) },
+  { id: 'format.underline', label: 'Подчёркнутый', keys: ['Ctrl+KeyU'], run: () => textCmd((v) => toggle(v, 'underline'), (o) => toggleWhole(o, 'u')), checked: () => !!view() && markActive(view()!, marks.underline) },
+  { id: 'format.fontName', label: 'Шрифт', run: (f) => { if (f) textCmd((v) => setStyle(v, { font: f }), (o) => { allRuns(o).forEach((r) => { r.font = f; }); if (o.text) o.text.defFont = f; }); } },
+  { id: 'format.fontSize', label: 'Размер шрифта', run: (s) => { const n = Number(s); if (n > 0) textCmd((v) => setStyle(v, { size: n }), (o) => { allRuns(o).forEach((r) => { r.size = n; }); if (o.text) { o.text.defSize = n; delete o.text.fontScale; } }); } },
+  { id: 'format.fontColor', label: 'Цвет текста', run: (c) => textCmd((v) => setStyle(v, { color: c || undefined }), (o) => { allRuns(o).forEach((r) => { if (c) r.color = c; else delete r.color; }); }) },
+  { id: 'format.fill', label: 'Заливка фигуры', run: (c) => setFill(c ?? '') },
+  ...(['l', 'ctr', 'r', 'just'] as const).map((a) => ({
+    id: `para.align.${a}`, label: { l: 'По левому краю', ctr: 'По центру', r: 'По правому краю', just: 'По ширине' }[a], keys: [{ l: 'Ctrl+KeyL', ctr: 'Ctrl+KeyE', r: 'Ctrl+KeyR', just: 'Ctrl+KeyJ' }[a]],
+    run: () => textCmd((v) => setParagraph(v, { align: a === 'l' ? null : a }), (o) => o.text?.paras.forEach((p) => { if (a === 'l') delete p.align; else p.align = a; })),
+    checked: () => !!view() && (paragraphAttr<string>(view()!, 'align') ?? 'l') === a,
+  })),
+  { id: 'para.bullets', label: 'Маркеры', run: () => textCmd((v) => setParagraph(v, { bullet: paragraphAttr(v, 'bullet') === '•' ? null : '•' }), (o) => { const on = o.text?.paras.every((p) => p.bullet === '•'); o.text?.paras.forEach((p) => { p.bullet = on ? null : '•'; }); }), checked: () => !!view() && paragraphAttr(view()!, 'bullet') === '•' },
+  { id: 'para.numbers', label: 'Нумерация', run: () => textCmd((v) => setParagraph(v, { bullet: paragraphAttr(v, 'bullet') === 'arabicPeriod' ? null : 'arabicPeriod' }), (o) => { const on = o.text?.paras.every((p) => p.bullet === 'arabicPeriod'); o.text?.paras.forEach((p) => { p.bullet = on ? null : 'arabicPeriod'; }); }), checked: () => !!view() && paragraphAttr(view()!, 'bullet') === 'arabicPeriod' },
+  { id: 'insert.text', label: 'Надпись', run: () => startInsert({ kind: 'text' }) },
+  { id: 'insert.shape', label: 'Фигуры', run: () => startInsert({ kind: 'shape', geom: 'rect' }) },
+  { id: 'insert.shape:menu', label: 'Фигуры: выбрать', run: (at) => shapeMenu(at) },
+  ...GEOMS.map((g) => ({ id: `insert.shape.${g.id}`, label: `Фигура: ${g.label}`, run: () => insertShape(g.id) })),
+  { id: 'insert.picture', label: 'Рисунок', run: () => $('image-input').click() },
+  { id: 'insert.table', label: 'Таблица', run: tableDialog },
+  { id: 'arrange.front', label: 'На передний план', run: () => arrange(true) },
+  { id: 'arrange.back', label: 'На задний план', run: () => arrange(false) },
+  { id: 'show.start', label: 'С начала', keys: ['F5'], run: () => startShowAt(0) },
+  { id: 'show.current', label: 'С текущего слайда', keys: ['Shift+F5'], run: () => startShowAt(cur) },
+  { id: 'show.presenter', label: 'Режим докладчика', keys: ['Alt+F5'], run: () => startShowAt(cur, true) },
+  { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
+  { id: 'view.zoomOut', label: 'Уменьшить', run: () => { zoom = Math.max(0.1, (zoom === 'fit' ? scale : zoom) / 1.2); renderCanvas(); } },
+  { id: 'view.fit', label: 'По размеру окна', run: () => { zoom = 'fit'; renderCanvas(); } },
+);
+
+const TABS: RibbonTab[] = [
+  { id: 'home', label: 'Главная', groups: [
+    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
+    { name: 'Слайды', items: [{ type: 'large', command: 'slide.new', icon: 'slide_add', label: 'Создать слайд' }, { type: 'small', command: 'slide.duplicate', icon: 'slide_dup' }, { type: 'small', command: 'slide.delete', icon: 'delete' }, { type: 'small', command: 'slide.up', icon: 'up' }, { type: 'small', command: 'slide.down', icon: 'down' }] },
+    { name: 'Шрифт', items: [{ type: 'select', command: 'format.fontName', options: FONTS, width: 150 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 }, { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' }] },
+    { name: 'Абзац', items: [{ type: 'small', command: 'para.bullets', icon: 'bullets' }, { type: 'small', command: 'para.numbers', icon: 'numbers' }, { type: 'small', command: 'para.align.l', icon: 'text_align_left' }, { type: 'small', command: 'para.align.ctr', icon: 'text_align_center' }, { type: 'small', command: 'para.align.r', icon: 'text_align_right' }, { type: 'small', command: 'para.align.just', icon: 'text_align_justify' }] },
+    { name: 'Рисование', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }, { type: 'small', command: 'arrange.front', icon: 'arrange_front' }, { type: 'small', command: 'arrange.back', icon: 'arrange_back' }] },
+  ] },
+  { id: 'insert', label: 'Вставка', groups: [
+    { name: 'Слайды', items: [{ type: 'large', command: 'slide.new', icon: 'slide_add', label: 'Создать слайд' }] },
+    { name: 'Таблицы', items: [{ type: 'large', command: 'insert.table', icon: 'table', label: 'Таблица' }] },
+    { name: 'Изображения', items: [{ type: 'large', command: 'insert.picture', icon: 'image', label: 'Рисунок' }] },
+    { name: 'Иллюстрации', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }] },
+    { name: 'Текст', items: [{ type: 'large', command: 'insert.text', icon: 'text_box', label: 'Надпись' }] },
+  ] },
+  { id: 'show', label: 'Слайд-шоу', groups: [
+    { name: 'Начать слайд-шоу', items: [{ type: 'large', command: 'show.start', icon: 'play', label: 'С начала' }, { type: 'large', command: 'show.current', icon: 'slide_text', label: 'С текущего слайда' }] },
+    { name: 'Мониторы', items: [{ type: 'large', command: 'show.presenter', icon: 'presenter', label: 'Режим докладчика' }] },
+  ] },
+  { id: 'view', label: 'Вид', groups: [
+    { name: 'Масштаб', items: [{ type: 'large', command: 'view.fit', icon: 'zoom_fit', label: 'По размеру окна' }] },
+    { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }] },
+  ] },
+];
+
+let refreshRibbonToggles: () => void = () => {};
+function refreshRibbon(): void {
+  refreshRibbonToggles();
+  const v = view();
+  const o = sel.size === 1 ? findObj([...sel][0]) : undefined;
+  let font: string | null = null, size: number | null = null;
+  if (v) ({ font, size } = currentStyle(v));
+  const first = o?.text?.paras.flatMap((p) => p.runs)[0];
+  font ??= first?.font ?? o?.text?.defFont ?? null;
+  size ??= first?.size ?? o?.text?.defSize ?? null;
+  const setSel = (cmd: string, value: string | null) => {
+    const s = document.querySelector<HTMLSelectElement>(`select[data-command="${cmd}"]`);
+    if (!s || value == null) return;
+    if (![...s.options].some((x) => x.value === value)) s.add(new Option(value, value));
+    s.value = value;
+  };
+  setSel('format.fontName', font);
+  setSel('format.fontSize', size != null ? String(Math.round(size * 10) / 10) : null);
+}
+
+refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
+onRibbonDrawn(() => { refreshRibbon(); attachFontPicker({ recentKey: 'ens-slides.recentFonts' }); });
+document.addEventListener('selectionchange', () => { if (editing) refreshRibbon(); });
+
+$('qa-save').innerHTML = icon('save', 20);
+$('qa-undo').innerHTML = icon('arrow_undo', 20);
+$('qa-redo').innerHTML = icon('arrow_redo', 20);
+$('qa-show').innerHTML = icon('play', 20) || '▶';
+$('qa-save').onclick = () => run('file.save');
+$('qa-undo').onclick = () => run('edit.undo');
+$('qa-redo').onclick = () => run('edit.redo');
+$('qa-show').onclick = () => run('show.start');
+$('zoom-in').onclick = () => run('view.zoomIn');
+$('zoom-out').onclick = () => run('view.zoomOut');
+$('zoom-val').onclick = () => run('view.fit');
+
+// Поиск команд (Alt+Q).
+const search = $('search') as HTMLInputElement;
+search.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const q = search.value.trim();
+  const best = allCommands().map((c) => ({ c, s: Math.max(matchScore(q, c.label), ...(c.keywords ?? []).map((k) => matchScore(q, k))) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0];
+  if (best) { search.value = ''; search.blur(); best.c.run(); }
+});
+register({ id: 'ui.search', label: 'Поиск команд', keys: ['Alt+KeyQ'], run: () => search.focus() });
+
+// Перетаскивание файла .pptx или рисунка в окно.
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  const f = e.dataTransfer?.files?.[0];
+  if (!f) return;
+  e.preventDefault();
+  if (/\.pptx$/i.test(f.name)) void confirmDiscard().then(async (ok) => { if (ok) openBytes(new Uint8Array(await f.arrayBuffer()), f.name); });
+  else if (f.type.startsWith('image/')) insertPictureFile(f);
+});
+
+// ---------- запуск ----------
+
+await loadFonts();
+renderAll();
+new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
+void offerRecovery();
+if (platform.isTauri) {
+  void platform.startupFile().then(async (path) => {
+    if (!path) return;
+    try { const info = await platform.inspectFile(path); openBytes(await platform.readFile(path), info.name, path, info.modified_ms); } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
+  });
+}
+
+// Для автоматических проверок (Playwright).
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).ens = {
+    pres: () => pres, cur: () => cur, sel: () => [...sel], importPptx, exportPptx, load, run, editing: () => editing?.id ?? null,
+    isDirty: () => dirty, undoDepth: () => undoStack.length, goSlide, renderObj,
+  };
+}

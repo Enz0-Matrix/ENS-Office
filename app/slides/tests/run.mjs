@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Проверка ENS-Slides в Chromium (Playwright): правка слайдов, текст, фигуры, таблица, PPTX туда и обратно,
+// демо-презентация, показ и режим докладчика, восстановление, предупреждение о шрифтах.
+// Запуск: npm test (Playwright должен быть доступен). ENS_CHROMIUM=путь — свой Chromium (например, 128 для РЕД ОС 7).
+
+import { spawn, execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..');
+let pw;
+try {
+  pw = createRequire(import.meta.url)('playwright');
+} catch {
+  pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
+}
+const PORT = 5177;
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+await new Promise((res, rej) => {
+  server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
+  server.on('exit', () => rej(new Error('vite не запустился')));
+  setTimeout(() => rej(new Error('vite: таймаут запуска')), 30000);
+});
+
+const browser = await pw.chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM } : {});
+if (process.env.ENS_CHROMIUM) console.log(`Chromium ${browser.version()}`);
+let failed = 0;
+const errors = [];
+const DEMO = join(here, 'fixtures', 'ens-slides-demo.pptx');
+
+async function page() {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(`http://localhost:${PORT}/`);
+  await p.waitForFunction(() => window.ens && document.querySelector('.canvas .slide'));
+  return p;
+}
+function eq(a, b, what) {
+  const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
+  if (x !== y) throw new Error(`${what}: ожидалось ${y}, получено ${x}`);
+}
+function ok(c, what) { if (!c) throw new Error(what); }
+async function test(name, f) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  const before = errors.length;
+  try {
+    await f();
+    if (errors.length > before) throw new Error(`ошибки страницы: ${errors.slice(before).join('; ')}`);
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`  ✗ ${name}\n      ${e.message}`);
+  } finally {
+    await Promise.all(browser.contexts().map((ctx) => ctx.close()));
+  }
+}
+const pres = (p) => p.evaluate(() => window.ens.pres());
+const texts = (s) => s.objs.map((o) => (o.text?.paras ?? []).map((pa) => pa.runs.map((r) => r.text).join('')).join('/'));
+const objCenter = async (p, id) => {
+  const b = await p.locator(`.canvas .slide > .obj[data-id="${id}"]`).boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+
+console.log('ENS-Slides');
+
+await test('новая презентация: титульный слайд, подсказки в заполнителях, версия в «О программе»', async () => {
+  const p = await page();
+  const s = await pres(p);
+  eq(s.slides.length, 1, 'один слайд');
+  ok((await p.textContent('.canvas')).includes('Заголовок слайда'), 'подсказка заголовка');
+  await p.evaluate(() => window.ens.run('help.about'));
+  ok((await p.textContent('#dialog')).includes('ENS-Slides 0.0.1'), 'версия в «О программе»');
+});
+
+await test('текст: двойной щелчок по заголовку, ввод, полужирный; отмена одним шагом', async () => {
+  const p = await page();
+  const id = (await pres(p)).slides[0].objs[0].id;
+  const c = await objCenter(p, id);
+  await p.mouse.dblclick(c.x, c.y);
+  await p.waitForSelector('.obj.editing .ProseMirror');
+  await p.keyboard.type('Годовой отчёт');
+  await p.keyboard.press('Control+a');
+  await p.keyboard.press('Control+b');
+  await p.keyboard.press('Escape');
+  const s = await pres(p);
+  eq(texts(s.slides[0])[0], 'Годовой отчёт', 'текст заголовка');
+  ok(s.slides[0].objs[0].text.paras[0].runs.every((r) => r.b), 'полужирный');
+  ok(!(await p.textContent('.canvas')).includes('Заголовок слайда'), 'подсказка исчезла');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq(texts((await pres(p)).slides[0])[0], '', 'отмена вернула пустой заголовок');
+});
+
+await test('слайды: создать, дублировать, переставить, удалить — с отменой', async () => {
+  const p = await page();
+  await p.keyboard.press('Control+m');
+  await p.evaluate(() => window.ens.run('slide.duplicate'));
+  eq((await pres(p)).slides.length, 3, 'три слайда');
+  eq(await p.locator('.thumb').count(), 3, 'три миниатюры');
+  await p.evaluate(() => window.ens.run('slide.up'));
+  eq(await p.evaluate(() => window.ens.cur()), 1, 'слайд поднят');
+  await p.evaluate(() => window.ens.run('slide.delete'));
+  eq((await pres(p)).slides.length, 2, 'удалён');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await pres(p)).slides.length, 3, 'отмена удаления');
+});
+
+await test('фигура: вставить щелчком, перетащить мышью, изменить размер ручкой, удалить, отменить', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('insert.shape.ellipse'));
+  let s = await pres(p);
+  const o = s.slides[0].objs.at(-1);
+  eq([o.kind, o.geom], ['shape', 'ellipse'], 'эллипс');
+  const c = await objCenter(p, o.id);
+  await p.mouse.move(c.x, c.y);
+  await p.mouse.down();
+  await p.mouse.move(c.x + 60, c.y + 30, { steps: 5 });
+  await p.mouse.up();
+  s = await pres(p);
+  const moved = s.slides[0].objs.at(-1);
+  ok(moved.x > o.x && moved.y > o.y, `фигура сдвинулась: ${o.x},${o.y} → ${moved.x},${moved.y}`);
+  const h = await p.locator('.handle[data-h="se"]').boundingBox();
+  await p.mouse.move(h.x + 5, h.y + 5);
+  await p.mouse.down();
+  await p.mouse.move(h.x + 45, h.y + 25, { steps: 5 });
+  await p.mouse.up();
+  const resized = (await pres(p)).slides[0].objs.at(-1);
+  ok(resized.w > moved.w && resized.h > moved.h, 'размер увеличен');
+  await p.keyboard.press('Delete');
+  eq((await pres(p)).slides[0].objs.length, 2, 'удалена');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await pres(p)).slides[0].objs.length, 3, 'отмена удаления');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await pres(p)).slides[0].objs.at(-1).w, moved.w, 'отмена изменения размера одним шагом');
+});
+
+await test('надпись: вставка рамкой, ввод текста, маркеры; таблица 3×2', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('insert.text'));
+  const box = await p.locator('.canvas').boundingBox();
+  await p.mouse.move(box.x + 100, box.y + 100);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 400, box.y + 160, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForSelector('.obj.editing .ProseMirror');
+  await p.keyboard.type('Первый');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('Второй');
+  await p.evaluate(() => window.ens.run('para.bullets'));
+  await p.keyboard.press('Escape');
+  const t = (await pres(p)).slides[0].objs.at(-1);
+  eq(texts({ objs: [t] })[0], 'Первый/Второй', 'текст надписи');
+  eq(t.text.paras.map((x) => x.bullet ?? null), [null, '•'], 'маркер у второго абзаца');
+  await p.evaluate(() => window.ens.run('insert.table'));
+  await p.fill('#t-cols', '3');
+  await p.fill('#t-rows', '2');
+  await p.click('#dialog button.primary');
+  const tb = (await pres(p)).slides[0].objs.at(-1);
+  eq([tb.kind, tb.table.rows.length, tb.table.cols.length], ['table', 2, 3], 'таблица 2×3');
+});
+
+await test('PPTX туда и обратно: текст, фигуры, рисунок, таблица, заметки, фон, шаги показа', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const { importPptx, exportPptx, pres } = window.ens;
+    const pr = pres();
+    pr.slides[0].objs[0].text.paras = [{ runs: [{ text: 'Заголовок ', b: true }, { text: 'жирный и курсив', i: true, color: '#C00000', font: 'Open Sans', size: 40 }], align: 'ctr' }];
+    pr.slides[0].notes = 'Строка заметок 1\nСтрока 2';
+    pr.slides[0].bg = { angle: 90, stops: [{ pos: 0, color: '#FFFFFF' }, { pos: 1, color: '#DDEBF7' }] };
+    pr.media.k1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8AARAwM/xkYAEXwB/k1nJ9iAAAAAElFTkSuQmCC';
+    pr.slides[0].objs.push(
+      { id: 10, kind: 'shape', geom: 'roundRect', x: 100000, y: 200000, w: 3000000, h: 1000000, fill: '#70AD47', line: { color: '#000000', width: 25400, dash: 'dash' }, rot: 15, text: { paras: [{ runs: [{ text: 'В фигуре' }], align: 'ctr' }], anchor: 'ctr', defSize: 20 } },
+      { id: 11, kind: 'pic', media: 'k1', x: 5000000, y: 3000000, w: 952500, h: 952500, crop: [0.1, 0, 0.2, 0] },
+      { id: 12, kind: 'table', x: 600000, y: 4000000, w: 6000000, h: 740000, table: { cols: [3000000, 3000000], firstRow: true, rows: [{ h: 370000, cells: [{ text: { paras: [{ runs: [{ text: 'A' }] }] }, gridSpan: 2 }, { text: { paras: [{ runs: [] }] }, hMerge: true }] }, { h: 370000, cells: [{ text: { paras: [{ runs: [{ text: '1' }] }] }, fill: '#FFC000' }, { text: { paras: [{ runs: [{ text: '2' }] }] } }] }] } },
+      { id: 13, kind: 'chart', x: 7000000, y: 300000, w: 4000000, h: 3000000, chart: { kind: 'doughnut', cats: ['а', 'б'], series: [{ name: 'Ряд', values: [3, 7] }], labels: true } },
+    );
+    pr.slides[0].steps = [{ show: [10], hide: [] }, { show: [], hide: [10] }];
+    pr.slides[0].transition = 'fade';
+    const back = importPptx(exportPptx(pr)).pres;
+    return { before: pr.slides[0], after: back.slides[0], media: back.media };
+  });
+  const a = r.after, b = r.before;
+  eq(a.objs.length, b.objs.length, 'число объектов');
+  const t0 = a.objs[0].text.paras[0];
+  eq(t0.runs.map((x) => [x.text, !!x.b, !!x.i, x.color ?? null, x.font ?? null, x.size ?? null]), [['Заголовок ', true, false, null, null, null], ['жирный и курсив', false, true, '#C00000', 'Open Sans', 40]], 'фрагменты заголовка');
+  eq(t0.align, 'ctr', 'выравнивание');
+  eq(a.notes, b.notes, 'заметки');
+  eq(a.bg, b.bg, 'градиентный фон');
+  const sh = a.objs.find((o) => o.id === 10);
+  eq([sh.geom, sh.fill, sh.line, sh.rot, sh.x, sh.y, sh.w, sh.h], ['roundRect', '#70AD47', { color: '#000000', width: 25400, dash: 'dash' }, 15, 100000, 200000, 3000000, 1000000], 'фигура');
+  const pic = a.objs.find((o) => o.id === 11);
+  ok(pic.kind === 'pic' && r.media[pic.media]?.startsWith('data:image/png'), 'рисунок');
+  eq(pic.crop.map((v) => Math.round(v * 100)), [10, 0, 20, 0], 'обрезка');
+  const tb = a.objs.find((o) => o.id === 12).table;
+  eq([tb.rows[0].cells[0].gridSpan, tb.rows[0].cells[1].hMerge, tb.rows[1].cells[0].fill, tb.cols], [2, true, '#FFC000', [3000000, 3000000]], 'таблица');
+  const ch = a.objs.find((o) => o.id === 13).chart;
+  eq([ch.kind, ch.cats, ch.series[0].values], ['doughnut', ['а', 'б'], [3, 7]], 'диаграмма');
+  eq(a.steps, b.steps, 'шаги показа');
+  eq(a.transition, 'fade', 'переход');
+});
+
+await test('демо-презентация: 11 слайдов, предупреждения о потерях и шрифтах, объекты на местах', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', DEMO);
+  await p.waitForFunction(() => window.ens.pres().slides.length === 11);
+  const s = await pres(p);
+  const note = await p.textContent('#notice');
+  ok(note.includes('пока не переносит') && note.includes('Исходный файл не изменится'), 'уведомление о потерях');
+  await p.waitForFunction(() => document.querySelector('#notice').textContent.includes('Возможно нарушение отображения'), null, { timeout: 5000 });
+  ok((await p.textContent('#notice')).includes('«ENS Шрифт Которого Нет»'), 'предупреждение о шрифте');
+  ok(!(await p.textContent('#notice')).includes('«Open Sans»'), 'вложенный шрифт не назван');
+  eq(s.slides[3].objs.filter((o) => o.kind === 'shape' && o.geom).length >= 8, true, 'фигуры слайда 4');
+  ok(s.slides[3].objs.some((o) => o.kind === 'group' && o.children.length === 2), 'группа из двух фигур');
+  eq(s.slides[4].objs.filter((o) => o.kind === 'pic').length, 3, 'три рисунка');
+  ok(s.slides[4].objs.some((o) => o.crop), 'обрезка рисунка');
+  const tbl = s.slides[5].objs.find((o) => o.kind === 'table').table;
+  eq([tbl.rows.length, tbl.cols.length, tbl.rows[1].cells[4].rowSpan], [6, 5, 3], 'таблица с объединением');
+  eq(s.slides[6].objs.filter((o) => o.kind === 'chart').map((o) => o.chart.kind), ['doughnut', 'col', 'line'], 'три диаграммы');
+  eq(s.slides[9].steps.length, 3, 'три щелчка анимации');
+  eq(s.slides[9].steps.map((x) => [x.show.length, x.hide.length]), [[3, 0], [1, 0], [0, 1]], 'состав шагов');
+  ok(s.slides[0].notes.startsWith('Слайд 1.'), 'заметки');
+  eq(s.slides[0].transition, 'fade', 'переход слайда 1');
+  ok(s.slides.every((x) => x.objs.length > 0), 'на всех слайдах есть объекты');
+});
+
+await test('демо: «Сохранить» пишет новый файл, который читается обратно (исходный не трогается)', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', DEMO);
+  await p.waitForFunction(() => window.ens.pres().slides.length === 11);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.keyboard.press('Control+s')]);
+  ok(dl.suggestedFilename() === 'ens-slides-demo (ENS-Slides).pptx', `имя нового файла: ${dl.suggestedFilename()}`);
+  const bytes = [...readFileSync(await dl.path())];
+  const back = await p.evaluate((b) => { const r = window.ens.importPptx(new Uint8Array(b)).pres; return { n: r.slides.length, notes: r.slides.map((s) => s.notes.slice(0, 8)), steps: r.slides[9].steps?.length, objs: r.slides.map((s) => s.objs.length) }; }, bytes);
+  const orig = await pres(p);
+  eq(back.n, 11, 'слайдов');
+  eq(back.notes, orig.slides.map((s) => s.notes.slice(0, 8)), 'заметки на месте');
+  eq(back.steps, 3, 'шаги анимации сохранены');
+  eq(back.objs, orig.slides.map((s) => s.objs.length), 'число объектов на слайдах');
+});
+
+await test('показ: F5, шаги анимации на слайде 10 как в PowerPoint, Esc — выход на текущий слайд', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', DEMO);
+  await p.waitForFunction(() => window.ens.pres().slides.length === 11);
+  await p.evaluate(() => window.ens.goSlide(9));
+  await p.keyboard.press('Shift+F5');
+  await p.waitForSelector('.show .show-slide');
+  const visible = () => p.$$eval('.show .show-slide > .obj', (els) => els.filter((e) => getComputedStyle(e).visibility !== 'hidden').length);
+  const all = await p.$$eval('.show .show-slide > .obj', (els) => els.length);
+  eq(await visible(), all - 4, 'до щелчков четыре фигуры скрыты');
+  await p.keyboard.press('ArrowRight');
+  eq(await visible(), all - 1, 'первый щелчок: три фигуры');
+  await p.keyboard.press('ArrowRight');
+  eq(await visible(), all, 'второй щелчок: все');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForTimeout(600);
+  eq(await visible(), all - 1, 'третий щелчок: первая исчезла');
+  await p.keyboard.press('ArrowRight');
+  eq(await p.evaluate(() => document.querySelector('.show-slide') && [...document.querySelectorAll('.thumb')].length), 11, 'следующий слайд');
+  await p.keyboard.press('Escape');
+  ok(!(await p.$('.show')), 'показ закрыт');
+  eq(await p.evaluate(() => window.ens.cur()), 10, 'текущий слайд — последний показанный');
+});
+
+await test('режим докладчика: второе окно получает слайд, заметки и переключает показ', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', DEMO);
+  await p.waitForFunction(() => window.ens.pres().slides.length === 11);
+  const [pv] = await Promise.all([p.waitForEvent('popup'), p.evaluate(() => window.ens.run('show.presenter'))]);
+  await pv.waitForFunction(() => document.getElementById('pv-notes')?.textContent.startsWith('Слайд 1.'));
+  ok((await pv.textContent('#pv-num')).includes('Слайд 1 из 11'), 'номер слайда у докладчика');
+  await pv.click('#pv-next');
+  await pv.waitForFunction(() => document.getElementById('pv-num').textContent.includes('Слайд 2 из 11'));
+  await p.waitForFunction(() => document.querySelector('.show .show-slide'));
+  await pv.click('#pv-end');
+  await p.waitForFunction(() => !document.querySelector('.show'));
+});
+
+await test('восстановление: после перезагрузки окна предлагается несохранённая презентация', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('slide.new'));
+  await p.evaluate(() => window.ens.run('slide.new'));
+  await p.waitForTimeout(2000);
+  await p.reload();
+  await p.waitForFunction(() => window.ens && !document.getElementById('notice').hidden);
+  ok((await p.textContent('#notice')).includes('несохранённая презентация'), 'предложение восстановить');
+  await p.click('#notice button:has-text("Восстановить")');
+  eq((await pres(p)).slides.length, 3, 'восстановлены три слайда');
+});
+
+await test('печать и PDF: каждый слайд — своя страница размера слайда', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.run('slide.new'); window.print = () => { window.__printed = document.querySelectorAll('#print-area .slide').length; }; window.ens.run('file.print'); });
+  await p.waitForFunction(() => window.__printed !== undefined);
+  eq(await p.evaluate(() => window.__printed), 2, 'два слайда в печати');
+  ok((await p.evaluate(() => document.getElementById('print-page').textContent)).includes('1280px 720px'), 'страница 1280×720');
+});
+
+await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+  eq(conf.version, '../package.json', 'tauri.conf.json берёт версию из package.json');
+  const cargo = /\nversion = "([^"]+)"/.exec(readFileSync(join(root, 'src-tauri', 'Cargo.toml'), 'utf8'))?.[1];
+  eq(cargo, pkg, 'Cargo.toml');
+});
+
+await browser.close();
+server.kill();
+console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
+process.exit(failed ? 1 : 0);
