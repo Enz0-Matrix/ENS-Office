@@ -138,6 +138,8 @@ impl<'a> UserModel<'a> {
                     old_value,
                 } => {
                     self.model.set_row_hidden(*sheet, *row, *old_value)?;
+                    // ENS-Office: SUBTOTAL follows hidden rows (only its readers run again).
+                    needs_evaluation = true;
                 }
                 Diff::SetRowOutline { sheet, row, new_value: _, old_value } => {
                     self.model.workbook.worksheet_mut(*sheet)?.set_row_outline(*row, old_value.0, old_value.1)?;
@@ -324,7 +326,7 @@ impl<'a> UserModel<'a> {
                     for (i, row_data) in old_data.iter().enumerate() {
                         let r = *row + i as i32;
                         if let Some(row_style) = row_data.row.clone() {
-                            worksheet.rows.push(row_style);
+                            worksheet.put_row_record(row_style);
                         }
                         worksheet.sheet_data.set_row(r, row_data.data.clone());
                     }
@@ -498,6 +500,7 @@ impl<'a> UserModel<'a> {
                         worksheet.update_cell(row, column, cell.into_owned())?;
                     }
                     worksheet.rows = old_data.rows.clone();
+                    worksheet.normalize_rows();
                     worksheet.cols = old_data.cols.clone();
                     worksheet.show_grid_lines = old_data.show_grid_lines;
                     worksheet.frozen_columns = old_data.frozen_columns;
@@ -770,6 +773,8 @@ impl<'a> UserModel<'a> {
                     old_value: _,
                 } => {
                     self.model.set_row_hidden(*sheet, *row, *new_value)?;
+                    // ENS-Office: SUBTOTAL follows hidden rows (only its readers run again).
+                    needs_evaluation = true;
                 }
                 Diff::SetRowOutline { sheet, row, new_value, old_value: _ } => {
                     self.model.workbook.worksheet_mut(*sheet)?.set_row_outline(*row, new_value.0, new_value.1)?;

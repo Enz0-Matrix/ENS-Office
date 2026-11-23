@@ -54,19 +54,14 @@ impl<'a> Model<'a> {
     }
 
     fn cell_hidden_status(
-        &self,
+        &mut self,
         sheet_index: u32,
         row: i32,
         column: i32,
     ) -> Result<CellTableStatus, String> {
-        let worksheet = self.workbook.worksheet(sheet_index)?;
-        let mut hidden = false;
-        for row_style in &worksheet.rows {
-            if row_style.r == row {
-                hidden = row_style.hidden;
-                break;
-            }
-        }
+        // ENS-Office: the result depends on which rows are hidden.
+        self.record_hidden_reader();
+        let hidden = self.workbook.worksheet(sheet_index)?.is_row_hidden(row)?;
         if !hidden {
             return Ok(CellTableStatus::Normal);
         }

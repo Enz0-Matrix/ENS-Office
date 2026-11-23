@@ -5,7 +5,7 @@
 import type { BorderItem, CellStyle, Model } from './engine';
 import { drawChart, readChartData } from './chart';
 import { drawShape } from './shapes';
-import { fontStack } from './fonts';
+import { fontStack } from '../../shared/src/fonts';
 
 export type Paper = 'A4' | 'A3' | 'A5' | 'Letter';
 type Margins = 'normal' | 'narrow' | 'wide' | 'custom';
