@@ -4,7 +4,7 @@
 
 import { fromBytes, openCsv, openOtherFormat, openXlsx, type Model } from './engine';
 import { APP_VERSION } from './version';
-import { maybeConfetti } from './eggs';
+import { maybeConfetti } from '../../shared/src/eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
@@ -408,7 +408,9 @@ function pickSources(books: { file: string; target: string }[]): Promise<void> {
 export async function save(): Promise<boolean> {
   const doc = host.doc();
   if (!isDesktop) return download();
-  if (!doc.path) return saveAs();
+  // Восстановленная книга: первое сохранение — через «Сохранить как» (рядом с исходным файлом, если он был, иначе
+  // в «Документах»), а не молча поверх исходного файла.
+  if (!doc.path || doc.recoveredFrom) return saveAs();
   if (doc.lost?.length) {
     // ADR-005: поверх исходного файла с потерями не пишем — только «Сохранить как».
     const act = await choose(`Сохранить «${doc.title}» в новый файл?`,
@@ -425,7 +427,9 @@ export async function saveAs(): Promise<boolean> {
   if (!isDesktop) return download();
   const macros = hasMacros(host.model());
   const ext = macros ? '.xlsm' : '.xlsx';
-  const picked = await pickSave(`${doc.title.replace(/ \(восстановлено\)$/, '')}${ext}`);
+  const name = `${doc.title.replace(/ \(восстановлено\)$/, '')}${ext}`;
+  const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const picked = await pickSave(dir ? `${dir}${doc.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!picked) return false;
   if (/\.csv$/i.test(picked)) return exportCsv(picked);
   // в старые форматы ENS-Table не пишет: .xls и .ods → .xlsx

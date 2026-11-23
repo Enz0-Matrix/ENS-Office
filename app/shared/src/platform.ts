@@ -86,10 +86,22 @@ export async function pickOpen(dir?: string): Promise<string | null> {
   return typeof path === 'string' ? path : null;
 }
 
+/**
+ * Окно «Сохранить как». defaultName — имя файла (тогда окно открывается в папке «Документы» пользователя)
+ * или полный путь (например, рядом с исходным файлом восстановленного документа). Без папки окно открывалось
+ * там, где было удобно системе, вплоть до папки автосохранений.
+ */
 export async function pickSave(defaultName: string): Promise<string | null> {
   if (isLocalApp) return call<string | null>('pick_save', { title: 'Сохранить как', name: defaultName });
   const { save } = await import('@tauri-apps/plugin-dialog');
-  return save({ defaultPath: defaultName, filters: profile.filters.slice(0, 1), title: 'Сохранить как' });
+  let defaultPath = defaultName;
+  if (!/[\\/]/.test(defaultName)) {
+    try {
+      const { documentDir, join } = await import('@tauri-apps/api/path');
+      defaultPath = await join(await documentDir(), defaultName);
+    } catch { /* нет папки «Документы» — система выберет сама */ }
+  }
+  return save({ defaultPath, filters: profile.filters.slice(0, 1), title: 'Сохранить как' });
 }
 
 export async function ask(message: string, ok: string, cancel: string): Promise<boolean> {

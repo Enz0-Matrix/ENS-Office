@@ -49,7 +49,7 @@ export interface BackstageHost {
 
 type Section = 'info' | 'new' | 'open' | 'print' | 'options';
 
-import { showCredits } from './eggs';
+import { showCredits } from '../../shared/src/eggs';
 import { APP_VERSION } from './version';
 import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 

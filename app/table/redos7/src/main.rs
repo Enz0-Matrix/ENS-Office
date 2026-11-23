@@ -64,6 +64,15 @@ fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
+/// Папка «Документы» пользователя (xdg-user-dir DOCUMENTS; иначе ~/Документы или ~/Documents; иначе домашняя).
+fn documents_dir() -> PathBuf {
+    if let Ok(o) = Command::new("xdg-user-dir").arg("DOCUMENTS").output() {
+        let p = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+        if o.status.success() && p.is_dir() && p != home() { return p; }
+    }
+    ["Документы", "Documents"].iter().map(|n| home().join(n)).find(|p| p.is_dir()).unwrap_or_else(home)
+}
+
 fn data_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -197,6 +206,12 @@ fn ask_on_close(app: &App, id: &str, title: &str) {
     }
 }
 
+/// Путь, предлагаемый в окне «Сохранить как»: имя без папки — в «Документах».
+fn save_target(name: &str) -> PathBuf {
+    let p = Path::new(name);
+    if p.is_absolute() { p.to_path_buf() } else { documents_dir().join(p) }
+}
+
 /// Окна выбора файлов: zenity (MATE/GNOME), иначе kdialog (KDE).
 fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, String> {
     let filters = [ident::ZENITY_FILTER, "--file-filter=Все файлы | *"];
@@ -204,7 +219,8 @@ fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, St
     z.current_dir(home()).arg("--file-selection").arg(format!("--title={title}"));
     match kind {
         "open" => { z.args(filters); }
-        "save" => { z.args(["--save", "--confirm-overwrite"]).arg(format!("--filename={name}")).arg(filters[0]); }
+        // Только имя файла — окно открывается в «Документах»; полный путь (рядом с исходным файлом) — как есть.
+        "save" => { z.args(["--save", "--confirm-overwrite"]).arg(format!("--filename={}", save_target(name).display())).arg(filters[0]); }
         _ => { z.arg("--directory"); }
     }
     let out = match z.output() {
@@ -214,7 +230,7 @@ fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, St
             k.current_dir(home()).arg(format!("--title={title}"));
             match kind {
                 "open" => { k.args(["--getopenfilename", ".", ident::KDE_OPEN]); }
-                "save" => { k.args(["--getsavefilename"]).arg(name).arg(ident::KDE_SAVE); }
+                "save" => { k.args(["--getsavefilename"]).arg(save_target(name)).arg(ident::KDE_SAVE); }
                 _ => { k.args(["--getexistingdirectory", "."]); }
             }
             k.output().map_err(|_| "Не найдено окно выбора файлов: установите пакет zenity".to_string())?
