@@ -1,7 +1,7 @@
 # ENS-Slides (в разработке: стадия проектирования)
 
 Состояние: версия 0.0.1 (пробная). Стек: TypeScript + Vite, ProseMirror в надписях, PPTX своим кодом (`fflate`), общий код
-из `app/shared` (ADR-016), решения — ADR-017. Модули: `model.ts`, `render.ts`, `geometry.ts`, `charts.ts`, `textedit.ts`,
+из `app/shared` (ADR-016), решения — ADR-018. Модули: `model.ts`, `render.ts`, `geometry.ts`, `charts.ts`, `textedit.ts`,
 `pptx-read.ts`, `pptx-write.ts`, `show.ts`, `main.ts`. Тесты: `npm test` (`tests/run.mjs`), демо для эталонов — `npm run demo`.
 
 ## Известные ограничения 0.0.1
