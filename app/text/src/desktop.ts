@@ -150,12 +150,16 @@ export async function openCopy(path: string): Promise<void> {
 // --- Сохранение ---
 
 export async function save(asNew = false): Promise<boolean> {
-  if (!file.path || asNew) return saveAs();
+  // Восстановленный документ: первое сохранение — всегда через «Сохранить как» (рядом с исходным файлом, если он был,
+  // иначе в «Документах»). Молча записать поверх исходного файла или в папку автосохранений нельзя.
+  if (!file.path || asNew || file.recoveredFrom) return saveAs();
   return writeTo(file.path, false);
 }
 
 async function saveAs(): Promise<boolean> {
-  const path = await pickSave(`${host.name().replace(/ \(восстановлено\)$/, '')}.docx`);
+  const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
+  const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
   return writeTo(/\.docx$/i.test(path) ? path : `${path}.docx`, true);
 }
@@ -280,8 +284,7 @@ async function restore(session: string, id: string, title: string): Promise<void
 async function offerRecovery(): Promise<void> {
   const list = await recovery.list().catch(() => [] as RecoverableDoc[]);
   if (!list.length) return;
-  const render = (docs: RecoverableDoc[]) => dialog((box, close) => {
-    if (!docs.length) { close(); return; }
+  const render = (docs: RecoverableDoc[]) => docs.length && dialog((box, close) => {
     box.append(
       el('h2', { textContent: 'Восстановление документов' }),
       el('p', { textContent: 'Программа была закрыта аварийно. Эти документы можно восстановить на момент сбоя. Исходные файлы не изменялись — откройте обе версии и сохраните нужную.' }),

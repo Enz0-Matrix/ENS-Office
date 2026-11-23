@@ -3916,6 +3916,22 @@ await test('пасхалки: =ENS() и Enter — версия без следа
   ok(!(await p.$('.credits')), 'закрывается щелчком');
   await p.context().close();
 });
+await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
+  const p = await page();
+  const href = await p.$eval('link[rel="icon"]', (l) => l.href);
+  const size = await p.evaluate((h) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.width, i.height]); i.onerror = () => res(null); i.src = h; }), href);
+  eq(size, [128, 128], `значок ${href} загружается`);
+  await p.context().close();
+});
+await test('окно, закрытое при построении (опустевший список восстановления), не оставляет пустую плашку поверх текста', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.dialog((box, close) => { close(); }, false));
+  ok(await p.$eval('#dialog', (d) => d.hidden && d.childElementCount === 0), 'оверлей скрыт и пуст');
+  // Обычное окно по-прежнему показывается.
+  await p.evaluate(() => window.ens.dialog((box) => { box.append('Проверка'); }));
+  ok(await p.$eval('#dialog', (d) => !d.hidden && d.textContent.includes('Проверка')), 'обычное окно видно');
+  await p.context().close();
+});
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
 await browser.close();
 server.kill();
