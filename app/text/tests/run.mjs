@@ -16,7 +16,8 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5175;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+// Явно 127.0.0.1: версию для РЕД ОС 7 открывает именно этот адрес (на CI «localhost» у Vite — только IPv6 ::1).
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
@@ -3338,6 +3339,94 @@ await test('формулы в docx: OMML (дробь, корень, степен
   eq(r.b, r.a, `формулы те же после круга: ${JSON.stringify(r.texBack)}`);
   await p.context().close();
 });
+// --- Список литературы (ГОСТ Р 7.0.100-2018)
+const SRC = [
+  { id: 1, kind: 'book', authors: ['Иванов И. И.', 'Петров П. П.'], title: 'Основы делопроизводства', info: 'учебник', edition: '2-е изд., перераб.', city: 'Москва', publisher: 'Юрайт', year: '2024', pages: '256 с.', isbn: '978-5-534-00000-1' },
+  { id: 2, kind: 'article', authors: ['Сидорова А. В.'], title: 'Электронный документооборот в муниципалитетах', container: 'Делопроизводство', year: '2023', issue: '3', pages: '15–20' },
+  { id: 3, kind: 'web', authors: [], title: 'Портал госуслуг', info: 'официальный сайт', url: 'https://www.gosuslugi.ru', accessed: '18.11.2026' },
+  { id: 4, kind: 'book', authors: ['Андреев А. А.', 'Борисов Б. Б.', 'Васильев В. В.', 'Григорьев Г. Г.'], title: 'Архивное дело', city: 'Санкт-Петербург', publisher: 'Питер', year: '2022', pages: '320' },
+];
+await test('литература: записи по ГОСТ Р 7.0.100-2018, номера по первому упоминанию, [N, с. …], источник без ссылок отмечен', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema, cite = (ids, page = '') => s.nodes.cite.create({ ids, page });
+    const doc = s.nodes.doc.create({ sources: src }, [
+      s.nodes.paragraph.create(null, [s.text('Как показано в работе '), cite([2], '17'), s.text(', а также '), cite([1, 3])]),
+      s.nodes.paragraph.create(null, [s.text('Повторно '), cite([2])]),
+      s.nodes.biblio.create(),
+    ]);
+    E.loadDoc(doc, E.getMeta(), 'lit');
+    return { list: E.biblio(), cites: [...document.querySelectorAll('.ProseMirror span.cite')].map((e) => e.dataset.label), rows: [...document.querySelectorAll('.ProseMirror .biblio-row')].map((e) => [e.textContent, e.classList.contains('uncited')]) };
+  }, SRC);
+  eq(r.cites, ['[1, с. 17]', '[2; 3]', '[1]'], 'ссылки нумеруются по первому упоминанию');
+  eq(r.rows.map((x) => x[0]), [
+    '1. Сидорова, А. В. Электронный документооборот в муниципалитетах / А. В. Сидорова // Делопроизводство. – 2023. – № 3. – С. 15–20.',
+    '2. Иванов, И. И. Основы делопроизводства : учебник / И. И. Иванов, П. П. Петров. – 2-е изд., перераб. – Москва : Юрайт, 2024. – 256 с. – ISBN 978-5-534-00000-1.',
+    '3. Портал госуслуг : официальный сайт. – URL: https://www.gosuslugi.ru (дата обращения: 18.11.2026).',
+    '4. Архивное дело / А. А. Андреев, Б. Б. Борисов, В. В. Васильев [и др.]. – Санкт-Петербург : Питер, 2022. – 320 с.',
+  ], 'записи по ГОСТ');
+  eq(r.rows.map((x) => x[1]), [false, false, false, true], 'источник без ссылок в тексте отмечен');
+  await p.context().close();
+});
+await test('литература: окно «Источники» — карточка, ссылка с.страницей, список вставляется и обновляется сам, удаление источника → [?]', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Текст со ссылкой');
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog .src-add');
+  await p.fill('.sources-dialog textarea[aria-label="Авторы"]', 'Иванов И. И.');
+  await p.fill('.sources-dialog input[aria-label="Заглавие"]', 'Кадры');
+  await p.fill('.sources-dialog input[aria-label="Город"]', 'Москва');
+  await p.fill('.sources-dialog input[aria-label="Издательство"]', 'Наука');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2020');
+  eq(await p.textContent('.sources-dialog .src-preview'), 'Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.', 'предпросмотр записи');
+  await p.fill('.sources-dialog input[aria-label="Страница"]', '25');
+  await p.click('.sources-dialog button:has-text("Вставить ссылку")');
+  await p.waitForSelector('.ProseMirror span.cite');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'ссылка в тексте');
+  await p.evaluate(() => window.ens.run('biblio.insert'));
+  await p.waitForSelector('.ProseMirror .biblio-row');
+  eq(await p.$$eval('.ProseMirror .biblio-row', (r) => r.map((e) => e.textContent)), ['1. Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.'], 'список вставлен');
+  ok((await text(p)).includes('СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ'), 'заголовок списка');
+  // Правка карточки — список и ссылки обновляются сами.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2021');
+  await p.click('.sources-dialog button:has-text("Сохранить карточки")');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  ok((await p.textContent('.ProseMirror .biblio-row')).includes('2021'), 'список обновился');
+  // Удаление источника: ссылка становится «[?]», отмена возвращает.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog button:has-text("Удалить источник")');
+  ok((await p.textContent('.sources-dialog .src-status')).includes('[?]'), 'предупреждение');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[?]', 'ссылка без источника');
+  await p.evaluate(() => window.ens.view.focus());
+  await p.keyboard.press('Control+KeyZ');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'отмена возвращает источник');
+  await p.context().close();
+});
+await test('литература в docx: карточки, ссылки и список туда и обратно, в файле — готовый текст', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema;
+    const doc = s.nodes.doc.create({ sources: src }, [s.nodes.paragraph.create(null, [s.text('См. '), s.nodes.cite.create({ ids: [2], page: '17' })]), s.nodes.biblio.create()]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    return { xml: dec('word/document.xml'), item: dec('customXml/item2.xml'), same: back.doc.eq(doc), sources: back.doc.attrs.sources, lossy: back.meta.lossy };
+  }, SRC);
+  ok(r.xml.includes('<w:tag w:val="ens-cite:2|17"/>') && r.xml.includes('[1, с. 17]'), 'ссылка: тег и текст');
+  ok(r.xml.includes('<w:tag w:val="ens-biblio"/>') && r.xml.includes('1. Сидорова, А. В.'), 'список: тег и строки');
+  ok(r.item.includes('urn:ens-office:text:sources'), 'карточки в customXml');
+  eq(r.sources, SRC, 'карточки после круга');
+  eq(r.lossy, [], 'без потерь');
+  ok(r.same, 'документ тот же');
+  await p.context().close();
+});
 // --- Панель «Структура»
 const OL_SETUP = () => {
   const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, t ? s.text(t) : null);
@@ -3931,6 +4020,85 @@ await test('сравнение: версия из истории против т
   await p.waitForFunction(() => window.ens.listRevisions().length > 0);
   const r = await p.evaluate(() => window.ens.listRevisions().map((x) => [x.kind, window.ens.view.state.doc.textBetween(x.from, x.to)]));
   eq(r, [['ins', ' с дополнением']], 'вставка относительно версии');
+  await p.context().close();
+});
+// Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
+async function localApp(query, helper) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  const calls = [];
+  // Перехват на уровне контекста: письмо помощнику при закрытии уходит, когда страницы уже нет.
+  await ctx.route('**/api/**', async (route) => {
+    const cmd = new URL(route.request().url()).pathname.split('/').pop();
+    const body = route.request().postDataBuffer();
+    calls.push({ cmd, body: body ? body.toString() : '' });
+    const r = helper?.(cmd, body);
+    if (r instanceof Uint8Array || Buffer.isBuffer(r)) return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(r) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r ?? null) });
+  });
+  await p.goto(`http://127.0.0.1:${PORT}/?t=k${query}`);
+  await p.waitForSelector('.ProseMirror');
+  await p.waitForFunction(() => window.ens);
+  return { p, calls };
+}
+await test('РЕД ОС 7, закрытие окна: со свежим снимком браузер не спрашивает — «Сохранить изменения?» спросит помощник', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Важный текст');
+  await p.waitForFunction(() => true);
+  // Снимок пишется через 1,5 с после правки.
+  for (let i = 0; i < 40 && !calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')); i++) await p.waitForTimeout(100);
+  ok(calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')), 'снимок записан');
+  // Закрытие окна: события те же, что шлёт браузер; письмо помощнику перехватываем в самой странице.
+  const r = await p.evaluate(() => {
+    const sent = [];
+    navigator.sendBeacon = (url, body) => { sent.push({ url: String(url), body }); return true; };
+    const bu = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(bu);
+    window.dispatchEvent(new Event('pagehide'));
+    return Promise.all(sent.map(async (x) => ({ url: x.url, body: await x.body.text() }))).then((list) => ({ prompted: bu.defaultPrevented, list }));
+  });
+  ok(!r.prompted, 'окно браузера «Покинуть сайт?» не нужно: все правки уже в снимке');
+  const closed = r.list.find((x) => x.url.includes('/api/window_closed'));
+  ok(closed, 'помощнику сообщили о закрытии');
+  const b = JSON.parse(closed.body);
+  eq([b.clean, b.ask, b.title], [false, true, 'Документ1'], 'помощник спросит «Сохранить изменения?»');
+  await p.context().close();
+});
+await test('РЕД ОС 7, закрытие окна: правка ещё не в снимке — запасной путь, окно браузера не даёт закрыть молча', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Свежая правка');
+  let dialogShown = false;
+  p.on('dialog', (d) => { dialogShown = true; void d.dismiss(); });
+  await p.close({ runBeforeUnload: true });
+  for (let i = 0; i < 20 && !dialogShown; i++) await new Promise((r) => setTimeout(r, 100));
+  ok(dialogShown, 'браузер спросил, закрывать ли окно');
+  ok(!calls.some((c) => c.cmd === 'window_closed' && JSON.parse(c.body).ask), 'помощник не спрашивает о снимке, которого нет');
+});
+await test('РЕД ОС 7, после вопроса помощника: окно снова открывает тот же документ, прежний снимок удаляется после нового', async () => {
+  const p0 = await page();
+  const snap = await p0.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    return JSON.stringify({ doc: s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Возвращённый текст'))]).toJSON(), meta: E.getMeta(), name: 'Отчёт' });
+  });
+  await p0.context().close();
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const helper = (cmd) => {
+    if (cmd === 'recovery_list') return [];
+    if (cmd === 'recovery_meta') return { source_path: '', title: 'Отчёт', source_modified_ms: 0, snapshot_ms: 1, journal_entries: 0, format: version };
+    if (cmd === 'recovery_load_snapshot') return Buffer.from(snap);
+    if (cmd === 'recovery_load_journal') return Buffer.alloc(0);
+    return null;
+  };
+  const { p, calls } = await localApp('&recover=S1/D1&title=%D0%9E%D1%82%D1%87%D1%91%D1%82&reopen=1', helper);
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Возвращённый текст'));
+  for (let i = 0; i < 30 && !calls.some((c) => c.cmd === 'recovery_discard'); i++) await p.waitForTimeout(100);
+  const order = calls.map((c) => c.cmd).filter((c) => c === 'recovery_snapshot' || c === 'recovery_discard');
+  eq(order.slice(0, 2), ['recovery_snapshot', 'recovery_discard'], 'прежний снимок удалён после записи нового');
+  eq(JSON.parse(calls.find((c) => c.cmd === 'recovery_discard').body), { session: 'S1', id: 'D1' }, 'удалён именно прежний снимок');
+  ok(!(await p.title()).includes('восстановлено'), `заголовок без «(восстановлено)»: ${await p.title()}`);
   await p.context().close();
 });
 await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
