@@ -1819,7 +1819,11 @@ impl<'a> Model<'a> {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn from_workbook(workbook: Workbook, language_id: &str) -> Result<Model<'_>, String> {
+    pub fn from_workbook(mut workbook: Workbook, language_id: &str) -> Result<Model<'_>, String> {
+        // ENS-Office: row records sorted by row number (binary search, see Worksheet::row_position).
+        for worksheet in workbook.worksheets.iter_mut() {
+            worksheet.normalize_rows();
+        }
         let parsed_formulas = Vec::new();
         let worksheets = &workbook.worksheets;
 
@@ -3450,13 +3454,9 @@ impl<'a> Model<'a> {
         match cell {
             Some(cell) => Ok(cell.get_style()),
             None => {
-                let rows = &self.workbook.worksheet(sheet)?.rows;
-                for r in rows {
-                    if r.r == row {
-                        if r.custom_format {
-                            return Ok(r.s);
-                        }
-                        break;
+                if let Some(r) = self.workbook.worksheet(sheet)?.row_record(row) {
+                    if r.custom_format {
+                        return Ok(r.s);
                     }
                 }
                 let cols = &self.workbook.worksheet(sheet)?.cols;

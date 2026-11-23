@@ -1,5 +1,7 @@
 // Ядро редактирования: состояние ProseMirror, плагины и команды форматирования.
 
+import { biblioPlugin } from './biblio';
+import { footnotesPlugin } from './footnotes';
 import { captionsPlugin } from './captions';
 import { uniqueBookmarks } from './bookmarks';
 import { baseKeymap, chainCommands, exitCode, joinBackward, selectParentNode, setBlockType, toggleMark, lift } from 'prosemirror-commands';
@@ -605,6 +607,8 @@ export function createState(doc: PMNode, extra: Plugin[] = []): EditorState {
       findPlugin,
       numberingPlugin,
       focusPlugin,
+      biblioPlugin,
+      footnotesPlugin,
       captionsPlugin,
       uniqueBookmarks,
     ],

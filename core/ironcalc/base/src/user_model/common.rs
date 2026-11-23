@@ -252,7 +252,7 @@ pub struct UserModel<'a> {
     pub(crate) model: Model<'a>,
     pub(crate) history: History,
     pub(super) send_queue: Vec<QueueDiffs>,
-    pause_evaluation: bool,
+    pub(super) pause_evaluation: bool,
     /// ENS-Office: what changed since the book was opened or saved (change log).
     pub(crate) ens_changes: super::ens_changes::ChangeTracker,
 }
@@ -1256,13 +1256,7 @@ impl<'a> UserModel<'a> {
         let mut old_data = Vec::new();
         // Collect data for all rows to be deleted
         for r in row..row + row_count {
-            let mut row_data = None;
-            for rd in &worksheet.rows {
-                if rd.r == r {
-                    row_data = Some(rd.clone());
-                    break;
-                }
-            }
+            let row_data = worksheet.row_record(r).cloned();
             // SpillCells are transient; save their style as EmptyCell so undo can
             // restore the style index, letting evaluate() recreate the SpillCell correctly.
             let data = worksheet
@@ -1642,6 +1636,36 @@ impl<'a> UserModel<'a> {
         }
         self.push_diff_list(diff_list);
         // ENS-Office: as in Excel, SUBTOTAL(1xx) follows hidden rows at once.
+        self.evaluate_if_not_paused();
+        Ok(())
+    }
+
+    /// ENS-Office: hides or shows several runs of rows `(first, last, hidden)` at
+    /// once — one undo step and one recalculation (the autofilter applies
+    /// thousands of runs on a long list). Rows already in the wanted state
+    /// are left out of the undo step.
+    pub fn set_rows_hidden_runs(&mut self, sheet: u32, runs: &[(i32, i32, bool)]) -> Result<(), String> {
+        self.guard_perm(sheet, "formatRows")?;
+        let mut diff_list = Vec::new();
+        for &(row_start, row_end, hidden) in runs {
+            for row in row_start..=row_end {
+                let old_value = self.model.workbook.worksheet(sheet)?.is_row_hidden(row)?;
+                if old_value == hidden {
+                    continue;
+                }
+                diff_list.push(Diff::SetRowHidden {
+                    sheet,
+                    row,
+                    new_value: hidden,
+                    old_value,
+                });
+                self.model.set_row_hidden(sheet, row, hidden)?;
+            }
+        }
+        if diff_list.is_empty() {
+            return Ok(());
+        }
+        self.push_diff_list(diff_list);
         self.evaluate_if_not_paused();
         Ok(())
     }

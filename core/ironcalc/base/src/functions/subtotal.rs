@@ -50,23 +50,26 @@ impl<'a> Model<'a> {
                 }
             }
         }
-        false
+        // ENS-Office: a hidden row inside the sheet's autofilter (`_xlnm._FilterDatabase`) was
+        // hidden by the filter: as in Excel, SUBTOTAL 1–11 leave it out too.
+        let sheet_id = worksheet.sheet_id;
+        self.workbook
+            .defined_names
+            .iter()
+            .filter(|d| d.sheet_id == Some(sheet_id) && d.name.eq_ignore_ascii_case(crate::user_model::FILTER_DATABASE))
+            .filter_map(|d| crate::user_model::parse_filter_range(&d.formula))
+            .any(|(r1, c1, r2, c2)| (r1..=r2).contains(&row) && (c1..=c2).contains(&column))
     }
 
     fn cell_hidden_status(
-        &self,
+        &mut self,
         sheet_index: u32,
         row: i32,
         column: i32,
     ) -> Result<CellTableStatus, String> {
-        let worksheet = self.workbook.worksheet(sheet_index)?;
-        let mut hidden = false;
-        for row_style in &worksheet.rows {
-            if row_style.r == row {
-                hidden = row_style.hidden;
-                break;
-            }
-        }
+        // ENS-Office: the result depends on which rows are hidden.
+        self.record_hidden_reader();
+        let hidden = self.workbook.worksheet(sheet_index)?.is_row_hidden(row)?;
         if !hidden {
             return Ok(CellTableStatus::Normal);
         }

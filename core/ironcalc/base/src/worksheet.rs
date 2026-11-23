@@ -23,6 +23,70 @@ pub enum NavigationDirection {
 }
 
 impl Worksheet {
+    /// ENS-Office: `rows` is kept sorted by row number, so a row record is
+    /// found by binary search: the autofilter hides tens of thousands of rows,
+    /// and a linear search made hiding, SUBTOTAL and painting quadratic.
+    /// `Ok(i)` — the record of `row` is `rows[i]`; `Err(i)` — none, it would go at `i`.
+    pub fn row_position(&self, row: i32) -> Result<usize, usize> {
+        self.rows.binary_search_by_key(&row, |r| r.r)
+    }
+
+    /// ENS-Office: the record of `row`, if the row has one.
+    pub fn row_record(&self, row: i32) -> Option<&Row> {
+        self.row_position(row).ok().map(|i| &self.rows[i])
+    }
+
+    /// ENS-Office: the record of `row`, created with default values (at its
+    /// sorted place) when the row has none.
+    fn row_record_mut(&mut self, row: i32) -> &mut Row {
+        let i = match self.row_position(row) {
+            Ok(i) => i,
+            Err(i) => {
+                self.rows.insert(
+                    i,
+                    Row {
+                        height: constants::DEFAULT_ROW_HEIGHT / constants::ROW_HEIGHT_FACTOR,
+                        r: row,
+                        custom_format: false,
+                        custom_height: false,
+                        s: 0,
+                        hidden: false,
+                        outline_level: 0,
+                        collapsed: false,
+                    },
+                );
+                i
+            }
+        };
+        &mut self.rows[i]
+    }
+
+    /// ENS-Office: puts a whole row record back (undo), replacing the one of
+    /// the same row, at its sorted place.
+    pub fn put_row_record(&mut self, record: Row) {
+        match self.row_position(record.r) {
+            Ok(i) => self.rows[i] = record,
+            Err(i) => self.rows.insert(i, record),
+        }
+    }
+
+    /// ENS-Office: restores the order of `rows` after code that rebuilt it
+    /// (inserting, deleting or moving rows, import). Duplicates keep the last.
+    pub fn normalize_rows(&mut self) {
+        if self.rows.windows(2).all(|w| w[0].r < w[1].r) {
+            return;
+        }
+        self.rows.sort_by_key(|r| r.r);
+        let mut out: Vec<Row> = Vec::with_capacity(self.rows.len());
+        for r in std::mem::take(&mut self.rows) {
+            match out.last_mut() {
+                Some(last) if last.r == r.r => *last = r,
+                _ => out.push(r),
+            }
+        }
+        self.rows = out;
+    }
+
     pub fn get_name(&self) -> String {
         self.name.clone()
     }
@@ -63,13 +127,9 @@ impl Worksheet {
 
     // See: get_style_for_cell
     fn get_row_column_style(&self, row_index: i32, column_index: i32) -> i32 {
-        let rows = &self.rows;
-        for row in rows {
-            if row.r == row_index {
-                if row.custom_format {
-                    return row.s;
-                }
-                break;
+        if let Some(row) = self.row_record(row_index) {
+            if row.custom_format {
+                return row.s;
             }
         }
         let cols = &self.cols;
@@ -115,35 +175,14 @@ impl Worksheet {
     pub fn set_row_style(&mut self, row: i32, style_index: i32) -> Result<(), String> {
         // FIXME: This is a HACK
         let custom_format = style_index != 0;
-        for r in self.rows.iter_mut() {
-            if r.r == row {
-                r.s = style_index;
-                r.custom_format = custom_format;
-                return Ok(());
-            }
-        }
-        self.rows.push(Row {
-            height: constants::DEFAULT_ROW_HEIGHT / constants::ROW_HEIGHT_FACTOR,
-            r: row,
-            custom_format,
-            custom_height: false,
-            s: style_index,
-            hidden: false,
-            outline_level: 0,
-            collapsed: false,
-        });
+        let r = self.row_record_mut(row);
+        r.s = style_index;
+        r.custom_format = custom_format;
         Ok(())
     }
 
     pub fn delete_row_style(&mut self, row: i32) -> Result<(), String> {
-        let mut index = None;
-        for (i, r) in self.rows.iter().enumerate() {
-            if r.r == row {
-                index = Some(i);
-                break;
-            }
-        }
-        if let Some(i) = index {
+        if let Ok(i) = self.row_position(row) {
             if let Some(r) = self.rows.get_mut(i) {
                 r.s = 0;
                 r.custom_format = false;
@@ -406,31 +445,16 @@ impl Worksheet {
             return Err(format!("Row number '{row}' is not valid."));
         }
 
-        let rows = &mut self.rows;
-        for r in rows.iter_mut() {
-            if r.r == row {
-                r.hidden = hidden;
-                return Ok(());
-            }
+        if !hidden && self.row_position(row).is_err() {
+            return Ok(());
         }
-        rows.push(Row {
-            height: constants::DEFAULT_ROW_HEIGHT / constants::ROW_HEIGHT_FACTOR,
-            r: row,
-            custom_format: false,
-            custom_height: false,
-            s: 0,
-            hidden,
-            outline_level: 0,
-            collapsed: false,
-        });
+        self.row_record_mut(row).hidden = hidden;
         Ok(())
     }
 
     /// ENS-Office: outline (grouping) level and "collapsed" flag of a row.
     pub fn row_outline(&self, row: i32) -> (u8, bool) {
-        self.rows
-            .iter()
-            .find(|r| r.r == row)
+        self.row_record(row)
             .map(|r| (r.outline_level, r.collapsed))
             .unwrap_or((0, false))
     }
@@ -441,24 +465,12 @@ impl Worksheet {
             return Err(format!("Row number '{row}' is not valid."));
         }
         let level = level.min(7);
-        if let Some(r) = self.rows.iter_mut().find(|r| r.r == row) {
-            r.outline_level = level;
-            r.collapsed = collapsed;
+        if level == 0 && !collapsed && self.row_position(row).is_err() {
             return Ok(());
         }
-        if level == 0 && !collapsed {
-            return Ok(());
-        }
-        self.rows.push(Row {
-            height: constants::DEFAULT_ROW_HEIGHT / constants::ROW_HEIGHT_FACTOR,
-            r: row,
-            custom_format: false,
-            custom_height: false,
-            s: 0,
-            hidden: false,
-            outline_level: level,
-            collapsed,
-        });
+        let r = self.row_record_mut(row);
+        r.outline_level = level;
+        r.collapsed = collapsed;
         Ok(())
     }
 
@@ -506,25 +518,9 @@ impl Worksheet {
         if height < 0.0 {
             return Err(format!("Can not set a negative height: {height}"));
         }
-        let hidden = self.is_row_hidden(row)?;
-        let rows = &mut self.rows;
-        for r in rows.iter_mut() {
-            if r.r == row {
-                r.height = height / constants::ROW_HEIGHT_FACTOR;
-                r.custom_height = true;
-                return Ok(());
-            }
-        }
-        rows.push(Row {
-            height: height / constants::ROW_HEIGHT_FACTOR,
-            r: row,
-            custom_format: false,
-            custom_height: true,
-            s: 0,
-            hidden,
-            outline_level: 0,
-            collapsed: false,
-        });
+        let r = self.row_record_mut(row);
+        r.height = height / constants::ROW_HEIGHT_FACTOR;
+        r.custom_height = true;
         Ok(())
     }
 
@@ -703,13 +699,7 @@ impl Worksheet {
         if !is_valid_row(row) {
             return Err(format!("Row number '{row}' is not valid."));
         }
-        let rows = &self.rows;
-        for r in rows {
-            if r.r == row {
-                return Ok(r.hidden);
-            }
-        }
-        Ok(false)
+        Ok(self.row_record(row).is_some_and(|r| r.hidden))
     }
 
     /// Returns the column style index if present
@@ -762,16 +752,11 @@ impl Worksheet {
             return Err(format!("Row number '{row}' is not valid."));
         }
 
-        let rows = &self.rows;
-        for r in rows {
-            if r.r == row {
-                if r.hidden {
-                    return Ok(0.0);
-                }
-                return Ok(r.height * constants::ROW_HEIGHT_FACTOR);
-            }
+        match self.row_record(row) {
+            Some(r) if r.hidden => Ok(0.0),
+            Some(r) => Ok(r.height * constants::ROW_HEIGHT_FACTOR),
+            None => Ok(constants::DEFAULT_ROW_HEIGHT),
         }
-        Ok(constants::DEFAULT_ROW_HEIGHT)
     }
 
     /// Calculates dimension of the sheet. This function isn't cheap to calculate.

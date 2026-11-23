@@ -20,6 +20,8 @@ mod ident {
     pub const ZENITY_FILTER: &str = "--file-filter=Книги Excel | *.xlsx *.xlsm *.XLSX";
     pub const KDE_OPEN: &str = "*.xlsx *.xlsm|Книги Excel";
     pub const KDE_SAVE: &str = "*.xlsx|Книга Excel";
+    /// Расширение запасной копии (snapshot.xlsx) для «Копий на диске».
+    pub const EXT: &str = ".xlsx";
 }
 #[cfg(feature = "text")]
 mod ident {
@@ -29,6 +31,7 @@ mod ident {
     pub const ZENITY_FILTER: &str = "--file-filter=Документы Word | *.docx *.DOCX";
     pub const KDE_OPEN: &str = "*.docx|Документы Word";
     pub const KDE_SAVE: &str = "*.docx|Документ Word";
+    pub const EXT: &str = ".docx";
 }
 
 #[path = "../../src-tauri/src/files.rs"]
@@ -59,6 +62,15 @@ fn now_ms() -> u64 {
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// Папка «Документы» пользователя (xdg-user-dir DOCUMENTS; иначе ~/Документы или ~/Documents; иначе домашняя).
+fn documents_dir() -> PathBuf {
+    if let Ok(o) = Command::new("xdg-user-dir").arg("DOCUMENTS").output() {
+        let p = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+        if o.status.success() && p.is_dir() && p != home() { return p; }
+    }
+    ["Документы", "Documents"].iter().map(|n| home().join(n)).find(|p| p.is_dir()).unwrap_or_else(home)
 }
 
 fn data_dir() -> PathBuf {
@@ -144,6 +156,62 @@ fn message(text: &str) {
     let _ = Command::new("zenity").args(["--error", "--no-wrap", &format!("--title={}", ident::NAME), &format!("--text={text}")]).status();
 }
 
+#[derive(PartialEq, Debug)]
+enum CloseChoice { Save, Discard, Cancel }
+
+/// Вопрос «Сохранить изменения?» с тремя кнопками: zenity, иначе kdialog. Не удалось спросить — «Отмена»
+/// (окно откроется снова, ничего не теряется).
+fn close_question(title: &str) -> CloseChoice {
+    let text = format!("Сохранить изменения в «{title}»?\n\nЕсли не сохранить, изменения будут потеряны (копия останется в «Копиях на диске»).");
+    if let Ok(o) = Command::new("zenity")
+        .args(["--question", "--no-wrap", "--ok-label=Сохранить", "--cancel-label=Отмена", "--extra-button=Не сохранять"])
+        .arg(format!("--title={}", ident::NAME)).arg(format!("--text={text}"))
+        .output()
+    {
+        if o.status.success() { return CloseChoice::Save; }
+        // Дополнительная кнопка: zenity пишет её название в вывод и завершается с кодом 1.
+        if String::from_utf8_lossy(&o.stdout).trim() == "Не сохранять" { return CloseChoice::Discard; }
+        return CloseChoice::Cancel;
+    }
+    match Command::new("kdialog")
+        .arg(format!("--title={}", ident::NAME))
+        .args(["--yes-label", "Сохранить", "--no-label", "Не сохранять", "--cancel-label", "Отмена", "--yesnocancel"])
+        .arg(&text)
+        .status()
+    {
+        Ok(st) if st.code() == Some(0) => CloseChoice::Save,
+        Ok(st) if st.code() == Some(1) => CloseChoice::Discard,
+        _ => CloseChoice::Cancel,
+    }
+}
+
+/// Окно закрыто с несохранёнными изменениями. «Сохранить» и «Отмена» открывают документ снова из снимка
+/// (при «Сохранить» окно сразу сохраняет его); «Не сохранять» кладёт запасную копию в «Копии на диске»
+/// и только потом удаляет снимок.
+fn ask_on_close(app: &App, id: &str, title: &str) {
+    let choice = close_question(title);
+    let session = app.recovery.session.clone();
+    if choice == CloseChoice::Discard {
+        // Нет запасной копии или её не удалось положить в «Копии на диске» — снимок не трогаем:
+        // документ предложат восстановить при следующем запуске. Удаляем только то, что сохранено.
+        let Ok(bytes) = app.recovery.load_snapshot_xlsx(session, id.to_string()) else { return };
+        if app.history.store("discarded", &format!("{title}{}", ident::EXT), &bytes).is_err() { return; }
+        let _ = app.recovery.forget(id.to_string());
+        return;
+    }
+    let save = if choice == CloseChoice::Save { "&save=1" } else { "" };
+    let query = format!("recover={}/{}&title={}&reopen=1{save}", app.recovery.session, encode(id), encode(title));
+    if open_app_window(&app.browser, &app.app_url(&query)).is_err() {
+        message("Не удалось снова открыть окно. Документ не потерян: его предложат восстановить при следующем запуске.");
+    }
+}
+
+/// Путь, предлагаемый в окне «Сохранить как»: имя без папки — в «Документах».
+fn save_target(name: &str) -> PathBuf {
+    let p = Path::new(name);
+    if p.is_absolute() { p.to_path_buf() } else { documents_dir().join(p) }
+}
+
 /// Окна выбора файлов: zenity (MATE/GNOME), иначе kdialog (KDE).
 fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, String> {
     let filters = [ident::ZENITY_FILTER, "--file-filter=Все файлы | *"];
@@ -151,7 +219,8 @@ fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, St
     z.current_dir(home()).arg("--file-selection").arg(format!("--title={title}"));
     match kind {
         "open" => { z.args(filters); }
-        "save" => { z.args(["--save", "--confirm-overwrite"]).arg(format!("--filename={name}")).arg(filters[0]); }
+        // Только имя файла — окно открывается в «Документах»; полный путь (рядом с исходным файлом) — как есть.
+        "save" => { z.args(["--save", "--confirm-overwrite"]).arg(format!("--filename={}", save_target(name).display())).arg(filters[0]); }
         _ => { z.arg("--directory"); }
     }
     let out = match z.output() {
@@ -161,7 +230,7 @@ fn file_dialog(kind: &str, title: &str, name: &str) -> Result<Option<String>, St
             k.current_dir(home()).arg(format!("--title={title}"));
             match kind {
                 "open" => { k.args(["--getopenfilename", ".", ident::KDE_OPEN]); }
-                "save" => { k.args(["--getsavefilename"]).arg(name).arg(ident::KDE_SAVE); }
+                "save" => { k.args(["--getsavefilename"]).arg(save_target(name)).arg(ident::KDE_SAVE); }
                 _ => { k.args(["--getexistingdirectory", "."]); }
             }
             k.output().map_err(|_| "Не найдено окно выбора файлов: установите пакет zenity".to_string())?
@@ -178,6 +247,8 @@ struct App {
     recovery: recovery::Recovery,
     history: history::History,
     last_request: AtomicU64,
+    /// Открытые вопросы «Сохранить изменения?»: пока они есть, помощник не завершается.
+    asking: AtomicU64,
 }
 
 impl App {
@@ -206,7 +277,7 @@ fn arg(v: &Value, name: &str) -> Result<String, String> {
 }
 
 /// Команды — те же, что у настольной версии (см. src/platform.ts).
-fn api(app: &App, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -> Reply {
+fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -> Reply {
     let header = |n: &str| headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone());
     let j = || -> Value { serde_json::from_slice(&body).unwrap_or(Value::Null) };
     let rec = &app.recovery;
@@ -248,6 +319,7 @@ fn api(app: &App, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -> Rep
         "recovery_forget" => json_reply(json!(rec.forget(arg(&j(), "id")?)?)),
         "recovery_end_session" => json_reply(json!(rec.end_session()?)),
         "recovery_list" => json_reply(json!(rec.list()?)),
+        "recovery_meta" => { let v = j(); json_reply(json!(rec.meta(arg(&v, "session")?, arg(&v, "id")?)?)) }
         "recovery_load_snapshot" => { let v = j(); bytes_reply(rec.load_snapshot(arg(&v, "session")?, arg(&v, "id")?)?) }
         "recovery_load_journal" => { let v = j(); bytes_reply(rec.load_journal(arg(&v, "session")?, arg(&v, "id")?)?) }
         "recovery_discard" => { let v = j(); json_reply(json!(rec.discard(arg(&v, "session")?, arg(&v, "id")?)?)) }
@@ -259,10 +331,22 @@ fn api(app: &App, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -> Rep
             json_reply(json!(null))
         }
         "window_closed" => {
-            // Окно закрыли без несохранённых изменений — временные файлы не нужны.
             let v = j();
+            let id = arg(&v, "id")?;
             if v.get("clean").and_then(Value::as_bool) == Some(true) {
-                let _ = rec.forget(arg(&v, "id")?);
+                // Окно закрыли без несохранённых изменений — временные файлы не нужны.
+                let _ = rec.forget(id);
+            } else if v.get("ask").and_then(Value::as_bool) == Some(true) {
+                // Окно с несохранёнными изменениями закрыто, свежий снимок уже на диске: спрашиваем,
+                // как в настольной версии. Отдельный поток — другие окна не ждут, пока открыт вопрос.
+                let title = arg(&v, "title").unwrap_or_else(|_| ident::NAME.to_string());
+                let app = app.clone();
+                app.asking.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    ask_on_close(&app, &id, &title);
+                    app.last_request.store(now_ms(), Ordering::SeqCst);
+                    app.asking.fetch_sub(1, Ordering::SeqCst);
+                });
             }
             json_reply(json!(null))
         }
@@ -292,7 +376,8 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
     let host_ok = format!("127.0.0.1:{}", app.port);
     loop {
         // Окно закрыто и минуту нет запросов — работа окончена.
-        if browser_done.load(Ordering::SeqCst) && now_ms() - app.last_request.load(Ordering::SeqCst) > 60_000 {
+        if browser_done.load(Ordering::SeqCst) && app.asking.load(Ordering::SeqCst) == 0
+            && now_ms() - app.last_request.load(Ordering::SeqCst) > 60_000 {
             break;
         }
         let Ok(Some(mut req)) = server.recv_timeout(Duration::from_secs(2)) else { continue };
@@ -386,6 +471,7 @@ fn main() {
         recovery: recovery::Recovery::new(data_dir().join("recovery")),
         history: history::History::new(data_dir().join("history")),
         last_request: AtomicU64::new(now_ms()),
+        asking: AtomicU64::new(0),
     });
     let instance = json!({ "pid": std::process::id(), "port": port, "token": app.token });
     let _ = fs::write(data_dir().join("instance.json"), instance.to_string());

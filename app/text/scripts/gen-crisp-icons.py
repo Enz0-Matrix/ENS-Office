@@ -7,7 +7,7 @@ import os, re
 
 D = 'node_modules/@fluentui/svg-icons/icons/'
 keys = {}
-for f in ['../table/src/icons.ts', 'src/icons.ts']:
+for f in ['../shared/src/icons.ts', 'src/icons.ts']:
     s = open(f, encoding='utf-8').read()
     imp = dict(re.findall(r"import (\w+) from '@fluentui/svg-icons/icons/(\w+)\.svg\?raw'", s))
     for k, v in re.findall(r"'?(\w+_(?:20|24))'?\s*:\s*(\w+)", s):
