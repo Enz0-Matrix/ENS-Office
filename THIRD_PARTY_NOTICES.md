@@ -56,6 +56,14 @@ ENS-Office использует свободные компоненты с ра�
 | @fontsource/source-sans-3 | 5.3.1 | OFL-1.1 (шрифт), MIT (упаковка) | Adobe; Fontsource |
 | @fontsource/inter | 5.3.0 | OFL-1.1 (шрифт), MIT (упаковка) | The Inter Project Authors (Rasmus Andersson); Fontsource |
 
+## Компоненты ENS-Slides (добавлено 23.11.2026)
+
+ENS-Slides использует те же библиотеки, что ENS-Text (см. раздел выше), той же версии: prosemirror-model, -state, -view,
+-commands, -keymap, -history (MIT, Marijn Haverbeke и участники) — правка текста в надписях; fflate (MIT, Arjun Barrett) —
+упаковка PPTX; шрифты @fontsource (OFL-1.1) — раздел о вложенных шрифтах. Новых сторонних компонентов нет.
+Демо-презентацию `app/slides/tests/fixtures/ens-slides-demo.pptx` собирает скрипт на python-pptx (MIT) и XlsxWriter (BSD-2-Clause) —
+это инструменты тестов, в программу они не входят.
+
 ## Инструменты сборки (в распространяемые копии не входят)
 
 | Компонент | Версия | Лицензия |
