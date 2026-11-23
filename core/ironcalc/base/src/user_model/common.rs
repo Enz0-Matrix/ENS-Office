@@ -252,7 +252,7 @@ pub struct UserModel<'a> {
     pub(crate) model: Model<'a>,
     pub(crate) history: History,
     pub(super) send_queue: Vec<QueueDiffs>,
-    pause_evaluation: bool,
+    pub(super) pause_evaluation: bool,
     /// ENS-Office: what changed since the book was opened or saved (change log).
     pub(crate) ens_changes: super::ens_changes::ChangeTracker,
 }
