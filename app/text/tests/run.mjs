@@ -16,7 +16,8 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5175;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+// Явно 127.0.0.1: версию для РЕД ОС 7 открывает именно этот адрес (на CI «localhost» у Vite — только IPv6 ::1).
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
