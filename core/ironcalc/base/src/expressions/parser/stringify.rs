@@ -1626,7 +1626,7 @@ pub(crate) fn rename_defined_name_in_node(
     }
 }
 
-/// ENS-Office: текст структурированной ссылки (ADR-013). По-русски — как показывает русский Excel
+/// ENS-Office: текст структурированной ссылки (ADR-017). По-русски — как показывает русский Excel
 /// (`Таблица1[@Цена]`, `[#Итоги]`, `;` между частями); для xlsx и внутреннего хранения — как пишет
 /// Excel в файл (`Table1[[#This Row],[Цена]]`).
 pub(crate) fn structured_reference_string(

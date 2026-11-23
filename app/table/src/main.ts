@@ -1,37 +1,41 @@
-import './styles.css';
-import './themes.css';
-import './themes2.css';
+import '../../shared/src/styles.css';
+import '../../shared/src/themes.css';
+import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
-import { allCommands, handleKey, keyLabel, matchScore, register, run } from './commands';
+import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { CHART_TEMPLATES, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_NAMES } from './shapes';
 import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
-import { fontStack, loadFonts } from './fonts';
+import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
-import { boltApply, boltCell, setOnBoltLay } from './bolt';
-import { ensMessage, isEnsEgg } from './eggs';
+import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
+import { boltCell } from './bolt-table';
+import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
 import { exampleFor, type FunctionExample } from './examples';
 import { askExpand, columnTitle, customSort, type SortRequest } from './sortdialog';
 import { conditionalMenu, editRule, initConditional, manageRules, rectRef } from './cfdialog';
 import { changeDecimals, formatCellsDialog, toggleGrouping } from './numfmt';
-import { THEMES, allThemes, applyTheme, setHiddenThemes, parseThemeFile, setCustomThemes, systemReducesMotion, themeTemplate } from './themes';
+import { THEMES, allThemes, applyTheme, setHiddenThemes, parseThemeFile, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
-import { copyText, openTarget, pickOpen, readFile, readText } from './platform';
+import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
 import { Grid, type OutlineGroup } from './grid';
 import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
-import { icon, onRibbonDrawn, pickColor, renderRibbon } from './ribbon';
-import { attachFontPicker } from './font-picker';
+import { icon, onRibbonDrawn, pickColor, renderRibbon } from '../../shared/src/ribbon';
+import { attachFontPicker } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
-import { localeId, refreshShared, saveSettings, settings } from './settings';
+import { localeId, refreshShared, saveSettings, settings } from '../../shared/src/settings';
 import * as desk from './desktop';
-import { isDesktop, isTauri, openWindow } from './platform';
+import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
+import { APP_VERSION } from './version';
+
+configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: ['Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс'] });
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const LAST_ROW = 1_048_576;
@@ -1250,7 +1254,7 @@ async function moveCopyDialog(sheets: number[]): Promise<void> {
     if (all) copyBox.checked = true;
     copyBox.disabled = all;
     f('note').textContent = all ? 'Все листы из книги перенести нельзя — будет создана копия.'
-      : id !== '' ? 'Ссылки на другие листы этой книги станут ссылками на эту книгу, значения перенесутся.' : '';
+      : id !== '' ? 'Ссылки на другие листы этой книги станут ссылками на эту книгу, значения перенесутся; ссылки между переносимыми листами останутся внутренними.' : '';
   };
   bookSel.addEventListener('change', fill);
   fill();
@@ -1340,12 +1344,18 @@ setBookHost({
       const blankId = blank ? model.getWorksheetsProperties()[0].sheet_id : -1;
       if (blank) model.renameSheet(0, `~${Date.now().toString(36)}`);
       let at = before < 0 ? realSheetCount(model) : before;
+      const olds: string[] = [];
+      let file = '';
       for (const p of pkgs) {
+        const info = model.sheetPackageInfo?.(p);
+        if (info) { olds.push(info[0]); file = info[1]; }
         const i = model.importSheet(p, at);
         if (first < 0) first = i;
         names.push(model.getWorksheetsProperties()[i].name);
         at = i + 1;
       }
+      // Несколько листов одной книги: ссылки друг на друга остаются внутренними, как в Excel.
+      if (pkgs.length > 1 && file && olds.length === names.length) model.relinkMovedSheets?.(file, olds, names);
       if (blank) {
         model.deleteSheet(model.getWorksheetsProperties().findIndex((p) => p.sheet_id === blankId));
         first = 0;

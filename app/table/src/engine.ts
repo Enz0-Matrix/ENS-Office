@@ -128,6 +128,8 @@ export interface Model {
   pasteValues(sourceSheet: number, source: [number, number, number, number], transpose: boolean): void;
   onPasteStyles(styles: CellStyle[][]): void;
   setRowsHidden(sheet: number, rowStart: number, rowEnd: number, hidden: boolean): void;
+  /** Серии строк [первая, последняя, скрыть 0/1, …] одной пачкой: одна отмена, один пересчёт. */
+  setRowsHiddenRuns(sheet: number, runs: Int32Array): void;
   setColumnsHidden(sheet: number, columnStart: number, columnEnd: number, hidden: boolean): void;
   /** Отбор фильтров листа (JSON), сохраняется в xlsx. */
   getFilterCriteria(sheet: number): string;
@@ -296,6 +298,10 @@ export interface Model {
   exportSheet?(sheet: number, file: string, target: string): Uint8Array;
   /** Лист из другой книги перед листом index; одно действие отмены; ответ — номер нового листа. */
   importSheet?(bytes: Uint8Array, index: number): number;
+  /** Из пакета листа: [имя в книге-источнике, имя файла источника]. */
+  sheetPackageInfo?(bytes: Uint8Array): string[];
+  /** Листы пришли пачкой из книги file: ссылки между ними снова внутренние; один шаг отмены. */
+  relinkMovedSheets?(file: string, olds: string[], news: string[]): number;
   /** Значения прямоугольника в байтах (для «Вставить связь» в другой книге). */
   rangeValues?(sheet: number, r1: number, c1: number, r2: number, c2: number): Uint8Array;
   /** Значения из другой книги — в кэш ссылок на её лист (как «Обновить связи», не отменяется). */

@@ -8,14 +8,16 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import { citeLabel, formatSource, numbering, type Source } from './biblio';
+import { tocEntries, tocPage } from './toc';
 import type { Scheme } from './numbering';
 import type { Float } from './floats';
 import type { CellBorders, Edge, FrameLine } from './schema';
 
 export interface PageSetup {
   w: number; h: number; top: number; bottom: number; left: number; right: number;
-  /** Колонки раздела (w:cols): число и промежуток, pt. Пока показываются одной полосой, но сохраняются. */
-  cols?: number; colSpace?: number;
+  /** Колонки раздела (w:cols): число и промежуток, pt; colW — ширины неравных колонок, pt; colSep — линия между колонками. */
+  cols?: number; colSpace?: number; colW?: number[]; colSep?: boolean;
 }
 export interface DocDefaults { font: string; size: number; line: number; before: number; after: number }
 /** Содержимое колонтитула — документ ProseMirror в виде JSON (null — пусто). */
@@ -189,6 +191,80 @@ interface Ctx {
   cellFormula?: string | null;
   /** Свойства разделов (w:sectPr) в порядке следования; последний — из конца w:body. */
   sects: Element[];
+  /** Примечания из comments.xml (ветки без ответов-«детей») и открытые сейчас диапазоны примечаний. */
+  comments?: { threads: Map<string, CommentThread>; replies: Set<string>; open: string[]; used: Set<string> };
+  /** Тексты сносок и концевых сносок из word/footnotes.xml и word/endnotes.xml (по w:id) и связи этих частей. */
+  notes?: { foot: Map<string, Element>; end: Map<string, Element>; footRels: Ctx['rels']; endRels: Ctx['rels'] };
+  /** Внутри результата поля TOC: глубина вложенности полей; абзацы результата пропускаются (оглавление строится заново). */
+  tocDepth?: number;
+  /** Текущее исправление (внутри w:ins / w:del) и счётчик номеров исправлений. */
+  rev?: { kind: 'ins' | 'del'; id: number; author: string; date: string } | null;
+  revSeq: number;
+}
+
+interface CommentThread { id: number; author: string; date: string; text: string; replies: { author: string; date: string; text: string }[]; done: boolean }
+
+const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const W15 = 'http://schemas.microsoft.com/office/word/2012/wordml';
+
+/** comments.xml + commentsExtended.xml → ветки: ответы прикреплены к родителю, «решено» — из w15:done. */
+function readComments(files: Record<string, Uint8Array>, rels: Ctx['rels']): NonNullable<Ctx['comments']> {
+  const out: NonNullable<Ctx['comments']> = { threads: new Map(), replies: new Set(), open: [], used: new Set() };
+  const part = [...rels.values()].find((r) => /\/comments$/.test(r.type));
+  if (!part || !files[part.target]) return out;
+  const ext = [...rels.values()].find((r) => /\/commentsExtended$/.test(r.type));
+  const info = new Map<string, { parent: string | null; done: boolean }>();
+  if (ext && files[ext.target]) {
+    for (const e of parseXml(strFromU8(files[ext.target])).documentElement.getElementsByTagNameNS(W15, 'commentEx')) {
+      info.set(e.getAttributeNS(W15, 'paraId') ?? '', { parent: e.getAttributeNS(W15, 'paraIdParent'), done: e.getAttributeNS(W15, 'done') === '1' });
+    }
+  }
+  const byPara = new Map<string, string>();
+  const all: { id: string; paraId: string; t: CommentThread }[] = [];
+  for (const c of kids(parseXml(strFromU8(files[part.target])).documentElement, 'comment')) {
+    const id = attr(c, 'id') ?? '';
+    const paras = kids(c, 'p');
+    const text = paras.map((p) => descendants(p, 't').map((t) => t.textContent ?? '').join('')).join('\n').trim();
+    const paraId = paras.length ? paras[paras.length - 1].getAttributeNS(W14, 'paraId') ?? '' : '';
+    if (paraId) byPara.set(paraId, id);
+    all.push({ id, paraId, t: { id: Number(id) || 0, author: attr(c, 'author') ?? '', date: attr(c, 'date') ?? '', text, replies: [], done: !!info.get(paraId)?.done } });
+  }
+  const map = new Map(all.map((x) => [x.id, x.t]));
+  for (const x of all) {
+    const parent = x.paraId ? info.get(x.paraId)?.parent : null;
+    const pid = parent ? byPara.get(parent) : undefined;
+    const p = pid ? map.get(pid) : undefined;
+    if (p && pid !== x.id) { p.replies.push({ author: x.t.author, date: x.t.date, text: x.t.text }); out.replies.add(x.id); }
+  }
+  for (const x of all) if (!out.replies.has(x.id)) out.threads.set(x.id, x.t);
+  return out;
+}
+
+/** Поле TOC в абзаце: число уровней и глубина полей в конце абзаца (0 — поле закрылось в этом же абзаце). */
+function tocField(p: Element): { levels: number; depth: number } | null {
+  let depth = 0, levels = 0, seen = false, first = true;
+  for (const e of p.getElementsByTagName('*')) {
+    if (e.localName === 'fldChar') {
+      const t = attr(e, 'fldCharType');
+      if (t === 'begin') depth++;
+      else if (t === 'end') depth--;
+    } else if (e.localName === 'instrText' && first) {
+      first = false;
+      const m = /^\s*TOC\b(.*)$/i.exec(e.textContent ?? '');
+      if (!m) return null;
+      seen = true;
+      const o = /\\o\s+"(\d)\s*-\s*(\d)"/.exec(m[1]);
+      levels = o ? Math.min(6, Math.max(1, +o[2])) : 3;
+    }
+  }
+  return seen ? { levels, depth } : null;
+}
+
+/** Баланс полей в абзаце (begin − end). */
+function fieldBalance(p: Element): number {
+  let d = 0;
+  for (const e of descendants(p, 'fldChar')) { const t = attr(e, 'fldCharType'); if (t === 'begin') d++; else if (t === 'end') d--; }
+  return d;
 }
 
 const lose = (ctx: Ctx, what: string, n = 1) => ctx.lossy.set(what, (ctx.lossy.get(what) ?? 0) + n);
@@ -295,7 +371,7 @@ function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml' };
 
 /** Состояние разбора одного абзаца: накопленное содержимое и ссылка. */
-interface InlineAcc { nodes: PMNode[]; chunks: { nodes: PMNode[]; breakBefore: boolean }[]; breakNext: boolean; /** Блоки, вынесенные из абзаца (надписи): встают перед ним. */ blocks: PMNode[] }
+interface InlineAcc { nodes: PMNode[]; chunks: { nodes: PMNode[]; breakBefore: boolean; colBefore?: boolean }[]; breakNext: boolean; /** Следующий кусок начинается с новой колонки (w:br w:type="column"). */ colNext?: boolean; /** Блоки, вынесенные из абзаца (надписи): встают перед ним. */ blocks: PMNode[] }
 
 function marksFor(ctx: Ctx, fmt: RFmt, href: string | undefined): readonly Mark[] {
   const m: Mark[] = [];
@@ -310,6 +386,11 @@ function marksFor(ctx: Ctx, fmt: RFmt, href: string | undefined): readonly Mark[
   const size = fmt.size && fmt.size !== d.size ? fmt.size : null;
   if (font || size || fmt.color || fmt.bg) m.push(schema.marks.textStyle.create({ font, size, color: fmt.color ?? null, bg: fmt.bg ?? null }));
   if (href) m.push(schema.marks.link.create({ href }));
+  if (ctx.comments?.open.length) for (const id of ctx.comments.open) {
+    const t = ctx.comments.threads.get(id);
+    if (t) { m.push(schema.marks.comment.create(t)); ctx.comments.used.add(id); }
+  }
+  if (ctx.rev) m.push(schema.marks[ctx.rev.kind].create({ id: ctx.rev.id, author: ctx.rev.author, date: ctx.rev.date }));
   return Mark.setFrom(m);
 }
 
@@ -474,7 +555,13 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
           field.phase = 'result';
           const m = /^\s*HYPERLINK\s+"([^"]+)"/i.exec(field.instr);
           const pg = /^\s*(PAGE|NUMPAGES)\b/i.exec(field.instr);
+          const seq = /^\s*SEQ\s+("[^"]+"|\S+)/i.exec(field.instr);
           if (m) field.href = m[1];
+          else if (seq) {
+            // Номер подписи: число пересчитывается само, сохранённое в файле отбрасываем.
+            acc.nodes.push(schema.nodes.seq.create({ name: seq[1].replace(/"/g, '') }, null, marks));
+            field.suppress = true;
+          }
           else if (/^\s*=/.test(field.instr)) ctx.cellFormula = field.instr.trim(); // формула таблицы: результат — обычный текст
           else if (pg) {
             // Номер страницы и число страниц остаются полями; сохранённое в файле число отбрасываем.
@@ -491,6 +578,7 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
         if (!field || (field.phase === 'result' && !field.suppress)) addText(acc, c.textContent ?? '', field?.href && !href ? marksFor(ctx, fmt, field.href) : marks);
         break;
       case 'delText':
+        if (ctx.rev?.kind === 'del' && (!field || (field.phase === 'result' && !field.suppress))) addText(acc, c.textContent ?? '', marks);
         break;
       case 'tab':
         if (!field || (field.phase === 'result' && !field.suppress)) addText(acc, '\t', marks);
@@ -500,10 +588,10 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
         break;
       case 'br':
       case 'cr':
-        if (c.localName === 'br' && attr(c, 'type') === 'page') {
-          acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext });
+        if (c.localName === 'br' && (attr(c, 'type') === 'page' || attr(c, 'type') === 'column')) {
+          acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext, colBefore: acc.colNext });
           acc.nodes = [];
-          acc.breakNext = true;
+          if (attr(c, 'type') === 'page') { acc.breakNext = true; acc.colNext = false; } else if (!acc.breakNext) acc.colNext = true;
         } else if (!field || (field.phase === 'result' && !field.suppress)) {
           acc.nodes.push(schema.nodes.hard_break.create(null, null, marks));
         }
@@ -536,11 +624,23 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
         break;
       }
       case 'footnoteReference':
-      case 'endnoteReference':
-        lose(ctx, 'сноски');
+      case 'endnoteReference': {
+        const end = c.localName === 'endnoteReference';
+        const note = ctx.notes?.[end ? 'end' : 'foot'].get(attr(c, 'id') ?? '');
+        if (!note) { lose(ctx, 'сноски (текст сноски не найден в файле)'); break; }
+        // Текст сноски — свои абзацы; читаем их отдельным контекстом (поля, стиль абзаца, связи части сносок).
+        const sub: Ctx = { ...ctx, rels: ctx.notes![end ? 'endRels' : 'footRels'], fields: [], sects: [], baseR: {} };
+        const blocks = walkBlocks(sub, note);
+        const content = blocks.map((b) => b.toJSON() as Record<string, unknown>);
+        // Word ставит пробел после номера в начале текста сноски: убираем его.
+        const first = content[0]?.content as { type: string; text?: string }[] | undefined;
+        if (first?.[0]?.type === 'text' && first[0].text) { first[0].text = first[0].text.replace(/^\s+/, ''); if (!first[0].text) first.shift(); }
+        acc.nodes.push(schema.nodes.footnote.create({ content, end }, null, marks.filter((m) => m.type !== schema.marks.sup)));
         break;
+      }
       case 'commentReference':
-        lose(ctx, 'примечания');
+        // Само примечание прочитано из comments.xml и лежит меткой на отмеченном тексте.
+        if (!ctx.comments?.threads.has(attr(c, 'id') ?? '') && !ctx.comments?.replies.has(attr(c, 'id') ?? '')) lose(ctx, 'примечания');
         break;
       default:
         break;
@@ -565,6 +665,12 @@ function walkInline(ctx: Ctx, el: Element, acc: InlineAcc, href: string | undefi
         const instr = attr(c, 'instr') ?? '';
         const m = /^\s*HYPERLINK\s+"([^"]+)"/i.exec(instr);
         const pg = /^\s*(PAGE|NUMPAGES)\b/i.exec(instr);
+        const seq = /^\s*SEQ\s+("[^"]+"|\S+)/i.exec(instr);
+        if (seq) {
+          const run = kid(c, 'r');
+          acc.nodes.push(schema.nodes.seq.create({ name: seq[1].replace(/"/g, '') }, null, marksFor(ctx, { ...ctx.baseR, ...parseRPr(kid(run, 'rPr')) }, href)));
+          break;
+        }
         if (pg) {
           const run = kid(c, 'r');
           acc.nodes.push(schema.nodes.field.create({ kind: pg[1].toUpperCase() === 'PAGE' ? 'page' : 'pages' }, null, marksFor(ctx, { ...ctx.baseR, ...parseRPr(kid(run, 'rPr')) }, href)));
@@ -576,15 +682,43 @@ function walkInline(ctx: Ctx, el: Element, acc: InlineAcc, href: string | undefi
         break;
       }
       case 'ins':
-        lose(ctx, 'исправления (приняты как есть)');
-        walkInline(ctx, c, acc, href);
-        break;
       case 'del':
-        lose(ctx, 'исправления (приняты как есть)');
+      case 'moveTo':
+      case 'moveFrom': {
+        // Исправления Word становятся пометками: видны, принимаются и отклоняются, сохраняются обратно.
+        const kind = c.localName === 'ins' || c.localName === 'moveTo' ? 'ins' : 'del';
+        const author = attr(c, 'author') ?? '', date = attr(c, 'date') ?? '';
+        // Соседние куски одной правки (тот же автор и время) — одно исправление, как в Word.
+        const prev = acc.nodes[acc.nodes.length - 1]?.marks.find((m) => m.type.name === kind);
+        const id = prev && prev.attrs.author === author && prev.attrs.date === date ? prev.attrs.id as number : ++ctx.revSeq;
+        const outer = ctx.rev;
+        ctx.rev = { kind, id, author, date };
+        walkInline(ctx, c, acc, href);
+        ctx.rev = outer;
         break;
-      case 'sdt':
+      }
+      case 'sdt': {
+        // Ссылка на источник ENS-Text: тег «ens-cite:1,3|25»; текст ссылки внутри пересчитывается сам.
+        const tag = attr(kid(kid(c, 'sdtPr'), 'tag'), 'val') ?? '';
+        const cite = /^ens-cite:([\d,]*)\|(.*)$/.exec(tag);
+        if (cite) { acc.nodes.push(schema.nodes.cite.create({ ids: cite[1].split(',').map(Number).filter((n) => n > 0), page: cite[2] })); break; }
         walkInline(ctx, kid(c, 'sdtContent') ?? c, acc, href);
         break;
+      }
+      case 'commentRangeStart': {
+        const id = attr(c, 'id') ?? '';
+        if (ctx.comments?.threads.has(id) && !ctx.comments.open.includes(id)) ctx.comments.open.push(id);
+        break;
+      }
+      case 'commentRangeEnd':
+        if (ctx.comments) ctx.comments.open = ctx.comments.open.filter((x) => x !== (attr(c, 'id') ?? ''));
+        break;
+      case 'bookmarkStart': {
+        // Закладки — точки в начале; служебная «_GoBack» (последняя правка в Word) не переносится.
+        const name = attr(c, 'name');
+        if (name && name !== '_GoBack') acc.nodes.push(schema.nodes.bookmark.create({ name }));
+        break;
+      }
       case 'smartTag':
       case 'sdtContent':
       case 'customXml':
@@ -626,12 +760,21 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   ctx.baseR = fromStyle.r;
   walkInline(ctx, p, acc, undefined);
   ctx.baseR = {};
-  acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext });
+  acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext, colBefore: acc.colNext });
 
   const entries: Entry[] = acc.blocks.map((node) => ({ node }));
+  // Знак абзаца вставлен или удалён (w:pPr/w:rPr/w:ins|w:del): целый абзац — исправление, если весь его текст — та же правка.
+  const markRev = [...(kid(pPr, 'rPr')?.children ?? [])].find((e) => e.localName === 'ins' || e.localName === 'del');
+  const blockRev = (nodes: PMNode[]) => {
+    if (!markRev) return null;
+    const kind = markRev.localName as 'ins' | 'del';
+    const ms = nodes.map((n) => n.marks.find((m) => m.type.name === kind));
+    if (ms.some((m) => !m)) return null;
+    return { kind, id: ms.length ? ms[0]!.attrs.id as number : ++ctx.revSeq, author: attr(markRev, 'author') ?? '', date: attr(markRev, 'date') ?? '' };
+  };
   acc.chunks.forEach((chunk, k) => {
     // Абзац, состоящий только из разрыва страницы, не оставляет пустого абзаца до разрыва.
-    if (!chunk.nodes.length && !chunk.breakBefore && k < acc.chunks.length - 1) return;
+    if (!chunk.nodes.length && !chunk.breakBefore && !chunk.colBefore && k < acc.chunks.length - 1) return;
     const attrs = {
       align: para.align && para.align !== 'left' ? para.align : null,
       indent: !info && para.left ? para.left : null,
@@ -641,6 +784,8 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       after: para.after != null && para.after !== d.after ? para.after : null,
       line: para.line && para.line !== d.line ? para.line : null,
       pageBreakBefore: !!(chunk.breakBefore || (k === 0 && para.pageBreakBefore)),
+      rev: blockRev(chunk.nodes),
+      colBreakBefore: !!chunk.colBefore && !chunk.breakBefore && !(k === 0 && para.pageBreakBefore),
       ...(level ? { level } : {}),
     };
     entries.push({
@@ -847,6 +992,10 @@ function walkBlocks(ctx: Ctx, parent: Element): PMNode[] {
     for (const c of el.children) {
       switch (c.localName) {
         case 'p': {
+          // Результат поля TOC (строки старого оглавления) пропускаем: оглавление построится по заголовкам.
+          if (ctx.tocDepth) { ctx.tocDepth += fieldBalance(c); if (ctx.tocDepth <= 0) ctx.tocDepth = 0; break; }
+          const toc = tocField(c);
+          if (toc) { flushFrame(); entries.push({ node: schema.nodes.toc.create({ levels: toc.levels }) }); ctx.tocDepth = Math.max(0, toc.depth); break; }
           const es = paraEntries(ctx, c);
           const fp = kid(kid(c, 'pPr'), 'framePr');
           const sp = kid(kid(c, 'pPr'), 'sectPr');
@@ -884,6 +1033,8 @@ function walkBlocks(ctx: Ctx, parent: Element): PMNode[] {
           }
           break;
         case 'sdt':
+          // Список литературы ENS-Text: строки строятся заново по карточкам.
+          if (attr(kid(kid(c, 'sdtPr'), 'tag'), 'val') === 'ens-biblio') { flushFrame(); entries.push({ node: schema.nodes.biblio.create() }); break; }
           visit(kid(c, 'sdtContent') ?? c);
           break;
         case 'customXml':
@@ -923,12 +1074,26 @@ export function importDocx(bytes: Uint8Array): Imported {
   const dir = main.slice(0, main.lastIndexOf('/') + 1);
   const ctx: Ctx = {
     files, rels: readRels(files, main), styles: new Map(), defaults: { ...DEFAULTS }, nums: new Map(),
-    lossy: new Map(), baseR: {}, fields: [], sects: [],
+    lossy: new Map(), baseR: {}, fields: [], sects: [], revSeq: 0,
   };
   for (const [, rel] of ctx.rels) {
-    if (/\/comments$/.test(rel.type)) lose(ctx, 'примечания');
     if (/\/(footnotes|endnotes)$/.test(rel.type)) { /* считаем по ссылкам в тексте */ }
   }
+  ctx.comments = readComments(files, ctx.rels);
+  // Сноски: тексты по номерам (служебные разделители separator/continuationSeparator не нужны).
+  const notePart = (kind: 'footnotes' | 'endnotes') => {
+    const rel = [...ctx.rels.values()].find((r) => new RegExp(`/${kind}$`).test(r.type));
+    const map = new Map<string, Element>();
+    if (!rel || !files[rel.target]) return { map, rels: new Map() as Ctx['rels'] };
+    const tag = kind === 'footnotes' ? 'footnote' : 'endnote';
+    for (const n of kids(parseXml(strFromU8(files[rel.target])).documentElement, tag)) {
+      const type = attr(n, 'type');
+      if (!type || type === 'normal') map.set(attr(n, 'id') ?? '', n);
+    }
+    return { map, rels: readRels(files, rel.target) };
+  };
+  const fn = notePart('footnotes'), en = notePart('endnotes');
+  ctx.notes = { foot: fn.map, end: en.map, footRels: fn.rels, endRels: en.rels };
   themeFonts = { minor: '', major: '' };
   const themePath = [...ctx.rels.values()].find((r) => /\/theme$/.test(r.type))?.target;
   if (themePath && files[themePath]) {
@@ -973,7 +1138,17 @@ export function importDocx(bytes: Uint8Array): Imported {
     page.right = mv('right', page.right);
     const cols = kid(sect, 'cols');
     const n = num(attr(cols, 'num')) ?? 1;
-    if (n > 1) { page.cols = Math.min(n, 12); const sp = num(attr(cols, 'space')); if (sp != null) page.colSpace = sp / 20; }
+    const own = kids(cols, 'col');
+    const count = Math.max(n, attr(cols, 'equalWidth') === '0' || attr(cols, 'equalWidth') === 'false' ? own.length : 0);
+    if (count > 1) {
+      page.cols = Math.min(count, 12);
+      const sp = num(attr(cols, 'space')) ?? num(attr(own[0], 'space'));
+      if (sp != null) page.colSpace = sp / 20;
+      const ws = own.map((c) => (num(attr(c, 'w')) ?? 0) / 20);
+      if ((attr(cols, 'equalWidth') === '0' || attr(cols, 'equalWidth') === 'false') && ws.length === page.cols && ws.every((x) => x > 0)) page.colW = ws;
+      const sep = attr(cols, 'sep');
+      if (sep === '1' || sep === 'true' || sep === 'on') page.colSep = true;
+    }
     return page;
   };
   // Разделы: у каждого свои размер и поля. Разрыв ставится между разделами и хранит страницу следующего за ним.
@@ -1029,6 +1204,8 @@ export function importDocx(bytes: Uint8Array): Imported {
     if (part('headerReference', 'even') || part('footerReference', 'even')) lose(ctx, 'колонтитулы чётных страниц (используются обычные)');
     if (allSects.some((x) => x !== sect && (kids(x, 'headerReference').length || kids(x, 'footerReference').length) && kids(x, 'headerReference').map((r) => relAttr(r, 'id')).join() !== kids(sect, 'headerReference').map((r) => relAttr(r, 'id')).join())) lose(ctx, 'колонтитулы разных разделов (всюду — колонтитулы первого раздела)');
   }
+  // Примечание, у которого в тексте не нашлось отмеченного куска, не переносится — предупреждаем.
+  if (ctx.comments) for (const id of ctx.comments.threads.keys()) if (!ctx.comments.used.has(id)) lose(ctx, 'примечания без отмеченного текста');
   const lossy = [...ctx.lossy].map(([what, n]) => (n > 1 ? `${what}: ${n}` : what));
   const settingsXml = files['word/settings.xml'] ? strFromU8(files['word/settings.xml']) : '';
   const hy = /<w:autoHyphenation\b([^>]*)\/?>/.exec(settingsXml);
@@ -1036,10 +1213,26 @@ export function importDocx(bytes: Uint8Array): Imported {
   const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy };
   if (hyphenate) meta.hyphenate = true;
   if (watermark) meta.watermark = watermark;
-  return { doc: schema.nodes.doc.create(null, blocks), meta, history: readHistoryPart(files) };
+  return { doc: schema.nodes.doc.create({ sources: readSourcesPart(files) }, blocks), meta, history: readHistoryPart(files) };
 }
 
 const HISTORY_NS = 'urn:ens-office:text:history';
+const SOURCES_NS = 'urn:ens-office:text:sources';
+
+/** Карточки источников (customXml с нашим пространством имён, JSON внутри). */
+function readSourcesPart(files: Record<string, Uint8Array>): Source[] {
+  for (const [name, bytes] of Object.entries(files)) {
+    if (!/^customXml\/item\d+\.xml$/.test(name)) continue;
+    try {
+      const root = parseXml(strFromU8(bytes)).documentElement;
+      if (root.localName === 'sources' && root.namespaceURI === SOURCES_NS) {
+        const list = JSON.parse(root.textContent ?? '[]');
+        return Array.isArray(list) ? list as Source[] : [];
+      }
+    } catch { /* чужая или повреждённая часть — пропускаем */ }
+  }
+  return [];
+}
 const HISTORY_NS_OLD = 'urn:ens-office:tekst:history';
 
 /** История версий лежит в customXml: Word такие части при сохранении оставляет. */
@@ -1085,7 +1278,70 @@ interface ExportCtx {
   /** Номера рисунков в документе: общие для основного текста и колонтитулов. */
   docIds: { n: number };
   linkIds: Map<string, string>;
+  /** Номера источников по первому упоминанию (для ссылок и списка литературы). */
+  biblio: ReturnType<typeof numbering>;
+  /** Сноски и концевые сноски по порядку: номер в файле и текст. */
+  notes: { foot: PMNode[]; end: PMNode[] };
+  /** Весь документ (для оглавления). */
+  root?: PMNode;
+  /** Счётчики полей SEQ по имени (Рисунок, Таблица…). */
+  seq: Map<string, number>;
+  /** Номера закладок (w:id): общие для всего файла. */
+  bookmarkId: { n: number };
+  /** Примечания: номера w:id ветки и ответов, сколько отмеченных кусков осталось записать, начат ли диапазон. */
+  cmt: Map<number, { ids: number[]; left: number; started: boolean; thread: CommentThread }>;
 }
+
+/** Примечания документа по порядку: номера w:id (ветка, затем ответы) и число отмеченных кусков. */
+function collectComments(doc: PMNode): ExportCtx['cmt'] {
+  const out: ExportCtx['cmt'] = new Map();
+  let next = 0;
+  doc.descendants((node) => {
+    if (!node.isInline) return true;
+    for (const m of node.marks) {
+      if (m.type.name !== 'comment') continue;
+      const t = m.attrs as CommentThread;
+      let c = out.get(t.id);
+      if (!c) { c = { ids: [next++, ...(t.replies ?? []).map(() => next++)], left: 0, started: false, thread: t }; out.set(t.id, c); }
+      c.left++;
+    }
+    return false;
+  });
+  return out;
+}
+
+/** comments.xml и commentsExtended.xml: тексты, авторы, ответы (paraIdParent) и «решено» (done). */
+function commentsParts(ctx: ExportCtx): { comments: string; ext: string } | null {
+  if (!ctx.cmt.size) return null;
+  const para = (n: number) => (0x10000000 + n).toString(16).toUpperCase();
+  let comments = '', ext = '';
+  const one = (id: number, author: string, date: string, text: string) => {
+    const lines = (text || ' ').split('\n');
+    const initials = author.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3);
+    comments += `<w:comment w:id="${id}" w:author="${esc(author || 'ENS-Text')}"${date ? ` w:date="${esc(date)}"` : ''} w:initials="${esc(initials)}">` +
+      lines.map((l, i) => `<w:p${i === lines.length - 1 ? ` w14:paraId="${para(id)}" w14:textId="77777777"` : ''}>${i === 0 ? '<w:r><w:annotationRef/></w:r>' : ''}<w:r><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join('') +
+      '</w:comment>';
+  };
+  for (const c of ctx.cmt.values()) {
+    const [main, ...rest] = c.ids;
+    one(main, c.thread.author, c.thread.date, c.thread.text);
+    ext += `<w15:commentEx w15:paraId="${para(main)}" w15:done="${c.thread.done ? 1 : 0}"/>`;
+    (c.thread.replies ?? []).forEach((r, i) => {
+      one(rest[i], r.author, r.date, r.text);
+      ext += `<w15:commentEx w15:paraId="${para(rest[i])}" w15:paraIdParent="${para(main)}" w15:done="${c.thread.done ? 1 : 0}"/>`;
+    });
+  }
+  const mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+  return {
+    comments: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${NS.w}" xmlns:w14="${W14}" ${mc} mc:Ignorable="w14">${comments}</w:comments>`,
+    ext: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx xmlns:w15="${W15}" ${mc} mc:Ignorable="w15">${ext}</w15:commentsEx>`,
+  };
+}
+
+/** Номера w:id исправлений при записи: уникальны в пределах файла. */
+let exportRevId = 0;
+const revOpen = (kind: string, a: Record<string, unknown>) =>
+  `<w:${kind} w:id="${++exportRevId}" w:author="${esc(String(a.author || 'ENS-Text'))}"${a.date ? ` w:date="${esc(String(a.date))}"` : ''}>`;
 
 function relId(ctx: ExportCtx, type: string, target: string, external = false): string {
   const id = `rId${ctx.nextRel++}`;
@@ -1197,6 +1453,9 @@ function runsXml(ctx: ExportCtx, para: PMNode): string {
   let openHref: string | null = null;
   const closeLink = () => { if (openHref !== null) { out += '</w:hyperlink>'; openHref = null; } };
   para.forEach((child) => {
+    // Начало диапазона примечания (и его ответов: в Word у ответа тот же диапазон).
+    const cmts = child.marks.filter((m) => m.type.name === 'comment').map((m) => ctx.cmt.get(m.attrs.id as number)).filter((c) => !!c);
+    for (const c of cmts) if (!c.started) { c.started = true; for (const id of c.ids) out += `<w:commentRangeStart w:id="${id}"/>`; }
     const link = child.marks.find((m) => m.type.name === 'link');
     const href = link ? (link.attrs.href as string) : null;
     if (href !== openHref) {
@@ -1212,6 +1471,8 @@ function runsXml(ctx: ExportCtx, para: PMNode): string {
       }
     }
     const rPr = rPrXml(child.marks, !!link);
+    const rev = child.marks.find((m) => m.type.name === 'ins' || m.type.name === 'del');
+    const start = out.length;
     if (child.type.name === 'field') {
       closeLink();
       const kind = child.attrs.kind === 'pages' ? 'NUMPAGES' : 'PAGE';
@@ -1230,10 +1491,53 @@ function runsXml(ctx: ExportCtx, para: PMNode): string {
       out += `<w:r>${rPr}<w:br/></w:r>`;
     } else if (child.type.name === 'image') {
       out += imageXml(ctx, child);
+    } else if (child.type.name === 'cite') {
+      // Ссылка на источник: элемент управления содержимым с тегом (номера карточек и страница) и готовым текстом.
+      const tag = `ens-cite:${(child.attrs.ids as number[]).join(',')}|${child.attrs.page as string}`;
+      out += `<w:sdt><w:sdtPr><w:tag w:val="${esc(tag)}"/></w:sdtPr><w:sdtContent><w:r>${rPr}<w:t xml:space="preserve">${esc(citeLabel(child, ctx.biblio.num))}</w:t></w:r></w:sdtContent></w:sdt>`;
+    } else if (child.type.name === 'footnote') {
+      // Номер в файле: 1, 2… (0 и −1 — служебные разделители Word).
+      const end = !!child.attrs.end;
+      const list = ctx.notes[end ? 'end' : 'foot'];
+      list.push(child);
+      const tag = end ? 'endnoteReference' : 'footnoteReference';
+      out += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${tag} w:id="${list.length}"/></w:r>`;
+    } else if (child.type.name === 'seq') {
+      // Поле SEQ с текущим числом: Word показывает его сразу, обновит при F9.
+      const name = child.attrs.name as string;
+      const n = (ctx.seq.get(name) ?? 0) + 1;
+      ctx.seq.set(name, n);
+      out += `<w:fldSimple w:instr=" SEQ ${esc(/\s/.test(name) ? `"${name}"` : name)} \\* ARABIC "><w:r>${rPr}<w:t>${n}</w:t></w:r></w:fldSimple>`;
+    } else if (child.type.name === 'bookmark') {
+      const id = ctx.bookmarkId.n++;
+      out += `<w:bookmarkStart w:id="${id}" w:name="${esc(child.attrs.name as string)}"/><w:bookmarkEnd w:id="${id}"/>`;
+    }
+    // Исправление: прогоны в w:ins или w:del (удалённый текст — w:delText). Поле в исправление не оборачиваем: Word так не умеет.
+    if (rev && child.type.name !== 'field') {
+      let runs = out.slice(start);
+      if (rev.type.name === 'del') runs = runs.replace(/<w:t( [^>]*)?>/g, '<w:delText$1>').replace(/<\/w:t>/g, '</w:delText>');
+      out = out.slice(0, start) + revOpen(rev.type.name, rev.attrs) + runs + `</w:${rev.type.name}>`;
+    }
+    // Последний отмеченный кусок: конец диапазона и знак примечания.
+    for (const c of cmts) if (--c.left === 0) {
+      closeLink();
+      for (const id of c.ids) out += `<w:commentRangeEnd w:id="${id}"/><w:r><w:commentReference w:id="${id}"/></w:r>`;
     }
   });
   closeLink();
   return out;
+}
+
+/** Колонки раздела (w:cols): равные — числом, неравные — списком w:col; линия между колонками — w:sep. */
+function colsXml(p: PageSetup): string {
+  if (!p.cols || p.cols < 2) return '';
+  const sp = tw(p.colSpace ?? 35.4);
+  const sep = p.colSep ? ' w:sep="1"' : '';
+  if (p.colW && p.colW.length === p.cols) {
+    return `<w:cols w:num="${p.cols}" w:space="${sp}"${sep} w:equalWidth="0">` +
+      p.colW.map((w, k) => `<w:col w:w="${tw(w)}"${k + 1 < p.cols! ? ` w:space="${sp}"` : ''}/>`).join('') + '</w:cols>';
+  }
+  return `<w:cols w:num="${p.cols}" w:space="${sp}"${sep}/>`;
 }
 
 function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; indentLeft?: number } = {}): string {
@@ -1249,11 +1553,15 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   const left = (a.indent ?? 0) + (extra.indentLeft ?? 0);
   if (left || a.first || a.rindent) x += `<w:ind w:left="${tw(left)}"` + (a.rindent ? ` w:right="${tw(a.rindent)}"` : '') + (a.first ? (a.first < 0 ? ` w:hanging="${tw(-a.first)}"` : ` w:firstLine="${tw(a.first)}"`) : '') + '/>';
   if (a.align) x += `<w:jc w:val="${a.align === 'justify' ? 'both' : a.align}"/>`;
+  const rev = a.rev as { kind: string; author: string; date: string } | null | undefined;
+  if (rev) x += `<w:rPr>${revOpen(rev.kind, rev).replace(/>$/, '/>')}</w:rPr>`;
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
 
 function paragraphXml(ctx: ExportCtx, node: PMNode, extra?: Parameters<typeof pPrXml>[1]): string {
-  return `<w:p>${pPrXml(node, extra)}${runsXml(ctx, node)}</w:p>`;
+  // Разрыв колонки перед абзацем: в Word это знак w:br w:type="column" в начале абзаца.
+  const col = node.attrs.colBreakBefore && !node.attrs.pageBreakBefore ? '<w:r><w:br w:type="column"/></w:r>' : '';
+  return `<w:p>${pPrXml(node, extra)}${col}${runsXml(ctx, node)}</w:p>`;
 }
 
 /** Определения нумерации одного верхнего списка: уровни со своим форматом. */
@@ -1401,11 +1709,37 @@ function blocksXml(ctx: ExportCtx, parent: PMNode): string {
       case 'frame':
         out += frameXml(ctx, n);
         break;
+      case 'biblio': {
+        const rows = ctx.biblio.order.map((s, i) => `<w:p><w:pPr><w:ind w:firstLine="709"/><w:jc w:val="both"/></w:pPr><w:r><w:t xml:space="preserve">${esc(`${i + 1}. ${formatSource(s)}`)}</w:t></w:r></w:p>`);
+        out += `<w:sdt><w:sdtPr><w:tag w:val="ens-biblio"/></w:sdtPr><w:sdtContent>${rows.join('') || '<w:p/>'}</w:sdtContent></w:sdt>`;
+        break;
+      }
+      case 'toc':
+        out += tocXml(ctx, n);
+        break;
       default:
         break;
     }
   });
   return out;
+}
+
+/** Оглавление: поле TOC в блоке «Table of Contents» с готовыми строками (текст, точки до правого края, номер страницы). */
+function tocXml(ctx: ExportCtx, node: PMNode): string {
+  const levels = node.attrs.levels as number;
+  const entries = ctx.root ? tocEntries(ctx.root, levels) : [];
+  const p = ctx.meta.page;
+  const right = tw(p.w - p.left - p.right);
+  const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-${levels}" \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+  const end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
+  const paras = entries.map((e, i) => {
+    const page = ctx.root ? tocPage(ctx.root, e.pos) : undefined;
+    return `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${right}"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="${(e.level - 1) * 240}"/></w:pPr>` +
+      (i === 0 ? begin : '') + `<w:r><w:t xml:space="preserve">${esc(e.text)}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>${page ?? ''}</w:t></w:r>` +
+      (i === entries.length - 1 ? end : '') + '</w:p>';
+  });
+  const body = paras.length ? paras.join('') : `<w:p>${begin}<w:r><w:t>Нет элементов оглавления.</w:t></w:r>${end}</w:p>`;
+  return `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>${body}</w:sdtContent></w:sdt>`;
 }
 
 function stylesXml(meta: DocMeta): string {
@@ -1427,7 +1761,8 @@ function stylesXml(meta: DocMeta): string {
 }
 
 export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = ''): Uint8Array {
-  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map() };
+  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc) };
+  exportRevId = 0;
   // Разделы: куски документа между узлами section_break; каждый (кроме последнего) закрывается абзацем с w:sectPr.
   const chunks: PMNode[][] = [[]];
   const pagesOf: PageSetup[] = [meta.page];
@@ -1442,7 +1777,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
   if (chunkXml[lastChunk].endsWith('</w:tbl>')) chunkXml[lastChunk] += '<w:p/>';
   const hf = meta.hf ?? emptyHf();
   // Колонтитулы — отдельные части docx со своими связями (рисунки, ссылки).
-  const parts: { path: string; tag: string; xml: string; rels: ExportCtx['rels']; kind: 'header' | 'footer' }[] = [];
+  const parts: { path: string; tag: string; xml: string; rels: ExportCtx['rels']; kind: 'header' | 'footer' | 'footnotes' | 'endnotes' | 'comments' | 'commentsExtended' }[] = [];
   const wmText = meta.watermark?.trim() || '';
   const emptyHfDoc = (): HfDoc => schema.nodes.doc.create(null, [schema.nodes.paragraph.create()]).toJSON() as HfDoc;
   const hfRef = (json: HfDoc, kind: 'header' | 'footer', type: 'default' | 'first'): string => {
@@ -1450,7 +1785,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     if (!json && kind === 'header' && wmText) json = emptyHfDoc();
     if (!json) return '';
     const node = schema.nodeFromJSON(json);
-    const sub: ExportCtx = { ...ctx, rels: [], linkIds: new Map(), nextRel: 1 };
+    const sub: ExportCtx = { ...ctx, rels: [], linkIds: new Map(), nextRel: 1, seq: new Map() };
     let inner = blocksXml(sub, node);
     if (!inner.endsWith('</w:p>')) inner += '<w:p/>';
     if (kind === 'header' && wmText) inner = watermarkXml(wmText, parts.length + 1) + inner;
@@ -1472,7 +1807,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     (hf.differentFirst ? hfRef(hf.firstHeader, 'header', 'first') + hfRef(hf.firstFooter, 'footer', 'first') : '');
   const sectOf = (p: PageSetup, first: boolean): string => `<w:sectPr>${first ? refs : ''}<w:type w:val="nextPage"/><w:pgSz w:w="${tw(p.w)}" w:h="${tw(p.h)}"${p.w > p.h ? ' w:orient="landscape"' : ''}/>` +
     `<w:pgMar w:top="${tw(p.top)}" w:right="${tw(p.right)}" w:bottom="${tw(p.bottom)}" w:left="${tw(p.left)}" w:header="${tw(hf.headerDist)}" w:footer="${tw(hf.footerDist)}" w:gutter="0"/>` +
-    (p.cols && p.cols > 1 ? `<w:cols w:num="${p.cols}" w:space="${tw(p.colSpace ?? 35.4)}"/>` : '') +
+    colsXml(p) +
     `${first && hf.differentFirst ? '<w:titlePg/>' : ''}</w:sectPr>`;
   // Колонтитулы описаны в первом разделе, остальные их наследуют (так делает и Word).
   const body = chunkXml.map((x, i) => (i < lastChunk ? `${x}<w:p><w:pPr>${sectOf(pagesOf[i], i === 0)}</w:pPr></w:p>` : x)).join('');
@@ -1482,12 +1817,50 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
     `<w:body>${body}${sect}</w:body></w:document>`;
 
+  const sources = (doc.attrs.sources as Source[] | undefined) ?? [];
+  const sourcesJson = sources.length ? JSON.stringify(sources) : '';
+  const cp = commentsParts(ctx);
+  if (cp) {
+    parts.push({ path: 'word/comments.xml', tag: 'comments', kind: 'comments', rels: [], xml: cp.comments });
+    parts.push({ path: 'word/commentsExtended.xml', tag: 'commentsEx', kind: 'commentsExtended', rels: [], xml: cp.ext });
+    relId(ctx, `${REL_BASE}/comments`, 'comments.xml');
+    relId(ctx, 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended', 'commentsExtended.xml');
+  }
+  // Сноски: свои части с разделителями Word и текстами (абзацы — как в основном тексте, со своими связями).
+  for (const end of [false, true]) {
+    const list = ctx.notes[end ? 'end' : 'foot'];
+    if (!list.length) continue;
+    const kind = end ? 'endnotes' : 'footnotes', tag = end ? 'endnote' : 'footnote', ref = end ? 'endnoteRef' : 'footnoteRef';
+    const sub: ExportCtx = { ...ctx, rels: [], linkIds: new Map(), nextRel: 1, notes: { foot: [], end: [] } };
+    const notes = list.map((n, i) => {
+      let inner = '';
+      try { inner = blocksXml(sub, schema.nodes.doc.create(null, (n.attrs.content as Record<string, unknown>[]).map((j) => schema.nodeFromJSON(j)))); } catch { inner = ''; }
+      const mark = `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${ref}/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>`;
+      // Номер сноски — в начало первого абзаца.
+      inner = inner.startsWith('<w:p>') || inner.startsWith('<w:p ')
+        ? inner.replace(/^(<w:p\b[^>]*>(?:<w:pPr>.*?<\/w:pPr>)?)/, `$1${mark}`)
+        : `<w:p>${mark}</w:p>${inner}`;
+      return `<w:${tag} w:id="${i + 1}">${inner}</w:${tag}>`;
+    }).join('');
+    parts.push({
+      path: `word/${kind}.xml`, tag: kind, kind, rels: sub.rels,
+      xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        `<w:${kind} xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+        `<w:${tag} w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:${tag}>` +
+        `<w:${tag} w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:${tag}>` +
+        `${notes}</w:${kind}>`,
+    });
+    relId(ctx, `${REL_BASE}/${kind}`, `${kind}.xml`);
+  }
+
   const base = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const fixed = [
     { id: 'rId1', type: `${base}/styles`, target: 'styles.xml', external: false },
     { id: 'rId2', type: `${base}/settings`, target: 'settings.xml', external: false },
     ...(ctx.nums.length ? [{ id: 'rId3', type: `${base}/numbering`, target: 'numbering.xml', external: false }] : []),
     ...(history ? [{ id: 'rId4', type: `${base}/customXml`, target: '../customXml/item1.xml', external: false }] : []),
+    ...(sourcesJson ? [{ id: 'rId5', type: `${base}/customXml`, target: '../customXml/item2.xml', external: false }] : []),
   ];
   const relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     [...fixed, ...ctx.rels].map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`).join('') + '</Relationships>';
@@ -1500,6 +1873,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
     '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
     (history ? '<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>' : '') +
+    (sourcesJson ? '<Override PartName="/customXml/itemProps2.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>' : '') +
     parts.map((x) => `<Override PartName="/${x.path}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${x.kind}+xml"/>`).join('') +
     (ctx.nums.length ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' : '') +
     '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
@@ -1527,6 +1901,11 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     files['customXml/item1.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ens:history xmlns:ens="${HISTORY_NS}">${history}</ens:history>`);
     files['customXml/itemProps1.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{3B2A4B7E-5C1D-4E8F-9A10-0E15F1CE0001}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="${HISTORY_NS}"/></ds:schemaRefs></ds:datastoreItem>`);
     files['customXml/_rels/item1.xml.rels'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${base}/customXmlProps" Target="itemProps1.xml"/></Relationships>`);
+  }
+  if (sourcesJson) {
+    files['customXml/item2.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ens:sources xmlns:ens="${SOURCES_NS}">${esc(sourcesJson)}</ens:sources>`);
+    files['customXml/itemProps2.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{3B2A4B7E-5C1D-4E8F-9A10-0E15F1CE0002}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="${SOURCES_NS}"/></ds:schemaRefs></ds:datastoreItem>`);
+    files['customXml/_rels/item2.xml.rels'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${base}/customXmlProps" Target="itemProps2.xml"/></Relationships>`);
   }
   for (const x of parts) {
     files[x.path] = strToU8(x.xml);

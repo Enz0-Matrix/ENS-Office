@@ -3,11 +3,32 @@
 
 import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
-import { fontStack } from '../../table/src/fonts';
+import { fontStack } from '../../shared/src/fonts';
 import { FLOAT_CLASS, floatStyle, type Float } from './floats';
 
 /** Рамка надписи: линия и поля внутри. */
 export interface FrameLine { w: number; c: string; s: 'solid' | 'dashed' | 'dotted' | 'double' }
+
+/** Исправление (рецензирование): вставка или удаление, кто и когда. id связывает части одной правки. */
+export interface Revision { kind: 'ins' | 'del'; id: number; author: string; date: string }
+
+export function revTitle(r: Pick<Revision, 'kind' | 'author' | 'date'>): string {
+  const when = r.date ? new Date(r.date) : null;
+  const at = when && !isNaN(+when) ? ' ' + when.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return `${r.kind === 'ins' ? 'Вставлено' : 'Удалено'}${r.author ? ': ' + r.author : ''}${at}`;
+}
+
+const revMark = (kind: 'ins' | 'del'): MarkSpec => ({
+  attrs: { id: {}, author: { default: '' }, date: { default: '' } },
+  inclusive: false,
+  excludes: 'ins del',
+  // Только свои пометки: обычные <ins>/<del> из вставляемого HTML остаются подчёркиванием и зачёркиванием.
+  parseDOM: [{ tag: `${kind}[data-rev]`, priority: 60, getAttrs: (d) => {
+    const e = d as HTMLElement;
+    return { id: Number(e.dataset.rev) || 0, author: e.dataset.author ?? '', date: e.dataset.date ?? '' };
+  } }],
+  toDOM: (m) => [kind, { class: `rev-${kind}`, 'data-rev': String(m.attrs.id), 'data-author': m.attrs.author, 'data-date': m.attrs.date, title: revTitle({ kind, author: m.attrs.author as string, date: m.attrs.date as string }) }, 0],
+});
 
 /** Свойства абзаца: хранятся прямо в узле (как прямое форматирование в docx). */
 export interface ParaAttrs {
@@ -23,6 +44,8 @@ export interface ParaAttrs {
   /** Межстрочный интервал: множитель (1, 1.15, 1.5, 2). */
   line: number | null;
   pageBreakBefore: boolean;
+  /** Разрыв колонки перед абзацем (Ctrl+Shift+Enter): в разделе без колонок действует как разрыв страницы. */
+  colBreakBefore?: boolean;
 }
 
 const paraAttrs = {
@@ -34,8 +57,11 @@ const paraAttrs = {
   after: { default: null },
   line: { default: null },
   pageBreakBefore: { default: false },
+  colBreakBefore: { default: false },
   /** Метка на полях: 'red' — проверить, 'green' — готово. Живёт в документе и версиях, в docx не сохраняется. */
   flag: { default: null },
+  /** Исправление целого абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */
+  rev: { default: null },
 };
 
 function paraStyle(a: ParaAttrs): string {
@@ -59,7 +85,10 @@ function paraDom(tag: string, node: PMNode): DOMOutputSpec {
   const style = paraStyle(a);
   if (style) attrs.style = style;
   if (a.pageBreakBefore) attrs['data-page-break'] = '1';
+  if (a.colBreakBefore) attrs['data-col-break'] = '1';
   if ((a as ParaAttrs & { flag?: string | null }).flag) attrs['data-flag'] = String((a as ParaAttrs & { flag?: string }).flag);
+  const rev = (node.attrs as { rev?: Revision | null }).rev;
+  if (rev) { attrs['data-rev-block'] = rev.kind; attrs.title = revTitle(rev); }
   return [tag, attrs, 0];
 }
 
@@ -83,7 +112,8 @@ function parseParaAttrs(el: HTMLElement): Partial<ParaAttrs> {
 }
 
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: 'block+' },
+  /** sources — карточки источников для списка литературы (biblio.ts). */
+  doc: { content: 'block+', attrs: { sources: { default: [] } } },
   paragraph: {
     content: 'inline*',
     group: 'block',
@@ -219,6 +249,67 @@ const nodes: Record<string, NodeSpec> = {
       return ['div', { class: 'sect-break', 'data-label': label, 'data-page': JSON.stringify(p), contenteditable: 'false' }];
     },
   },
+  /** Ссылка на источник: «[1, с. 25]». ids — номера карточек, page — страница. Текст ссылки ставит biblio.ts. */
+  cite: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { ids: { default: [] }, page: { default: '' } },
+    parseDOM: [{ tag: 'span.cite[data-ids]', getAttrs: (d) => {
+      const e = d as HTMLElement;
+      return { ids: (e.getAttribute('data-ids') ?? '').split(',').map(Number).filter((n) => n > 0), page: e.getAttribute('data-page') ?? '' };
+    } }],
+    toDOM: (n) => ['span', { class: 'cite', 'data-ids': (n.attrs.ids as number[]).join(','), 'data-page': n.attrs.page }],
+  },
+  /** Список литературы: строки строит biblio.ts по карточкам источников. */
+  biblio: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    parseDOM: [{ tag: 'div.biblio' }],
+    toDOM: () => ['div', { class: 'biblio', contenteditable: 'false' }],
+  },
+  /** Сноска (end: false) или концевая сноска (end: true). Текст — блоки в JSON (content), номер ставит footnotes.ts. */
+  footnote: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { content: { default: [] }, end: { default: false } },
+    parseDOM: [{ tag: 'sup.fn', getAttrs: (d) => {
+      const e = d as HTMLElement;
+      try { return { content: JSON.parse(e.getAttribute('data-content') ?? '[]'), end: e.getAttribute('data-end') === '1' }; } catch { return { content: [], end: false }; }
+    } }],
+    toDOM: (n) => ['sup', { class: 'fn', 'data-end': n.attrs.end ? '1' : '0', 'data-content': JSON.stringify(n.attrs.content) }],
+  },
+  /** Оглавление (поле TOC Word). Строки строит toc.ts по заголовкам документа и обновляет сами. */
+  toc: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    draggable: false,
+    attrs: { levels: { default: 3 } },
+    parseDOM: [{ tag: 'div.toc[data-levels]', getAttrs: (d) => ({ levels: Number((d as HTMLElement).getAttribute('data-levels')) || 3 }) }],
+    toDOM: (n) => ['div', { class: 'toc', 'data-levels': String(n.attrs.levels), contenteditable: 'false' }],
+  },
+  /** Номер подписи (поле SEQ Word): «Рисунок 3», «Таблица 2». Число считает плагин captions.ts по порядку в документе. */
+  seq: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { name: { default: 'Рисунок' } },
+    parseDOM: [{ tag: 'span.seq[data-seq]', getAttrs: (d) => ({ name: (d as HTMLElement).getAttribute('data-seq') }) }],
+    toDOM: (n) => ['span', { class: 'seq', 'data-seq': n.attrs.name, title: `Номер: ${n.attrs.name} (обновляется сам)` }],
+  },
+  /** Закладка (w:bookmarkStart): невидимая точка в тексте с именем; на неё ведут ссылки «#имя». */
+  bookmark: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    selectable: false,
+    attrs: { name: {} },
+    parseDOM: [{ tag: 'span.bm[data-name]', getAttrs: (d) => ({ name: (d as HTMLElement).getAttribute('data-name') }) }],
+    toDOM: (n) => ['span', { class: 'bm', 'data-name': n.attrs.name, title: `Закладка «${n.attrs.name}»`, contenteditable: 'false' }],
+  },
   /** Поле номера страницы (PAGE) или числа страниц (NUMPAGES): в колонтитулах заменяется числом на каждой странице. */
   field: {
     inline: true,
@@ -309,6 +400,22 @@ const marks: Record<string, MarkSpec> = {
   strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }, { style: 'text-decoration=line-through' }], toDOM: () => ['s', 0] },
   sup: { excludes: 'sub', parseDOM: [{ tag: 'sup' }], toDOM: () => ['sup', 0] },
   sub: { excludes: 'sup', parseDOM: [{ tag: 'sub' }], toDOM: () => ['sub', 0] },
+  /**
+   * Примечание (комментарий рецензента) на куске текста. Вся ветка — в атрибутах: автор, время, текст, ответы,
+   * «решено». Одинаковые атрибуты на всех кусках одного примечания (id связывает их). Метки разных примечаний
+   * могут лежать на одном тексте (excludes: '').
+   */
+  comment: {
+    attrs: { id: {}, author: { default: '' }, date: { default: '' }, text: { default: '' }, replies: { default: [] }, done: { default: false } },
+    inclusive: false,
+    excludes: '',
+    parseDOM: [{ tag: 'span.cmt[data-cmt]', getAttrs: (d) => {
+      try { return JSON.parse((d as HTMLElement).getAttribute('data-cmt') ?? ''); } catch { return false; }
+    } }],
+    toDOM: (m) => ['span', { class: `cmt${m.attrs.done ? ' cmt-done' : ''}`, 'data-cmt-id': String(m.attrs.id), 'data-cmt': JSON.stringify(m.attrs) }, 0],
+  },
+  ins: revMark('ins'),
+  del: revMark('del'),
   /** Шрифт, кегль (pt), цвет текста и заливка (#RRGGBB) — одним слоем. */
   textStyle: {
     attrs: { font: { default: null }, size: { default: null }, color: { default: null }, bg: { default: null } },

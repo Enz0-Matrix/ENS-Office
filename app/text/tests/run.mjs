@@ -16,14 +16,17 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5175;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+// Явно 127.0.0.1: версию для РЕД ОС 7 открывает именно этот адрес (на CI «localhost» у Vite — только IPv6 ::1).
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
   setTimeout(() => rej(new Error('vite: таймаут запуска')), 30000);
 });
 
-const browser = await pw.chromium.launch();
+// ENS_CHROMIUM=путь — гонять на другом Chromium (например, 128, как на РЕД ОС 7).
+const browser = await pw.chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM } : {});
+if (process.env.ENS_CHROMIUM) console.log(`Chromium ${browser.version()}`);
 let failed = 0;
 const errors = [];
 async function page(url = `http://localhost:${PORT}/`) {
@@ -558,6 +561,330 @@ await test('печать: страницы вплотную, колонтиту�
   await p.context().close();
 });
 
+// ---- Колонки ----
+const COLS_JS = `
+  // Знаки вне своих колонок: каждый знак должен лежать внутри прямоугольника одной из колонок своего листа.
+  window.__colBad = () => {
+    const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+    const scale = v.dom.getBoundingClientRect().width / v.dom.offsetWidth;
+    const rects = [];
+    boxes.forEach((b, i) => {
+      const pr = papers[i].getBoundingClientRect();
+      const top = pr.top + b.eff.top * E.PX * scale, bottom = pr.top + (b.H - b.eff.bottom * E.PX) * scale;
+      const left = pr.left + b.page.left * E.PX * scale;
+      if (!b.cols) { rects.push({ i, k: 0, l: left, r: pr.left + (b.W - b.page.right * E.PX) * scale, top, bottom }); return; }
+      b.cols.x.forEach((x, k) => rects.push({ i, k, l: left + x * scale, r: left + (x + b.cols.w[k]) * scale, top, bottom }));
+    });
+    const bad = [], used = new Set();
+    v.state.doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true;
+      const start = pos + 1, end = pos + 1 + node.content.size;
+      for (let q = start; q < end; q++) {
+        const c = v.coordsAtPos(q, 1), x = c.left + 1, y = (c.top + c.bottom) / 2;
+        const r = rects.find((r) => x >= r.l - 2 && x <= r.r + 2 && y >= r.top - 2 && y <= r.bottom + 2);
+        if (!r) bad.push({ q, x: Math.round(x), y: Math.round(y) }); else used.add(r.i + ':' + r.k);
+      }
+      return false;
+    });
+    return { bad: bad.slice(0, 5), used: [...used].sort() };
+  };
+  window.__cols = (n, extra) => {
+    const E = window.ens, m = E.getMeta();
+    m.page = { ...m.page, cols: n, colSpace: 35.4, ...(extra || {}) };
+    E.loadDoc(E.view.state.doc, m, 'long');
+  };
+`;
+async function colPage(n, count = 60, extra) {
+  const p = await longPage(count === 60 ? (s, P) => Array.from({ length: 60 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 5)))) : (s, P) => Array.from({ length: 70 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 5)))));
+  await p.evaluate(COLS_JS);
+  await p.evaluate(([n, extra]) => window.__cols(n, extra), [n, extra]);
+  await p.waitForTimeout(400);
+  return p;
+}
+
+await test('колонки: текст перетекает из колонки в колонку и со страницы на страницу, знаки внутри колонок', async () => {
+  const one = await longPage((s, P) => Array.from({ length: 60 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 5)))));
+  const single = await one.evaluate(() => window.ens.pageCount());
+  await one.context().close();
+  for (const [n, count] of [[2, 60], [3, 60], [2, 70]]) {
+    const p = await colPage(n, count);
+    const r = await p.evaluate(() => window.__colBad());
+    eq(r.bad, [], `знаки вне колонок (${n})`);
+    eq(await p.evaluate(() => window.ens.pagStats.stuck), false, `расчёт сошёлся (${n}, ${count})`);
+    // Каждая колонка первых двух листов начинается ровно у верхнего поля.
+    const tops = await p.evaluate(() => {
+      const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+      const out = {};
+      v.state.doc.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        for (let q = pos + 1; q < pos + 1 + node.content.size; q += 3) {
+          const c = v.coordsAtPos(q, 1);
+          papers.slice(0, 2).forEach((pp, i) => {
+            const r = pp.getBoundingClientRect(), b = boxes[i];
+            if (c.top < r.top || c.top > r.bottom) return;
+            const k = b.cols.x.findIndex((x, j) => c.left - r.left - b.page.left * E.PX >= x - 2 && c.left - r.left - b.page.left * E.PX <= x + b.cols.w[j] + 2);
+            const key = i + ':' + k, d = c.top - (r.top + b.eff.top * E.PX);
+            if (!(key in out) || d < out[key]) out[key] = Math.round(d);
+          });
+        }
+        return false;
+      });
+      return out;
+    });
+    ok(Object.values(tops).every((d) => Math.abs(d) <= 4), `колонки начинаются не у верхнего поля (${n}, ${count}): ${JSON.stringify(tops)}`);
+    const pages = await p.evaluate(() => window.ens.pageCount());
+    for (let k = 0; k < n; k++) ok(r.used.includes(`0:${k}`) && r.used.includes(`1:${k}`), `колонка ${k + 1} на листах 1 и 2 занята (${n}): ${r.used}`);
+    ok(pages >= 2 && pages <= single + 1, `листов ${pages}, одной полосой ${single}`);
+    eq(await p.evaluate(() => document.querySelectorAll('.paper').length), pages, 'подложек столько же, сколько листов');
+    // Поток не длиннее листов: внизу нет пустого места после последнего листа.
+    const tail = await p.evaluate(() => { const b = window.ens.pageBoxes().at(-1); return Math.round(window.ens.view.dom.offsetHeight - (b.top + b.H)); });
+    ok(tail <= 2, `лишняя высота после последнего листа: ${tail}`);
+    const sig = await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|'));
+    await p.evaluate(() => window.ens.run('view.zoomIn'));
+    await p.waitForTimeout(150);
+    eq(await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|')), sig, `расчёт устойчив (${n})`);
+    eq(await p.evaluate(() => window.ens.isDirty()), false, 'документ не «грязный» от вёрстки');
+    await p.context().close();
+  }
+});
+
+await test('колонки: абзац на стыке колонок — щелчок и ввод в хвосте во второй колонке, выделение', async () => {
+  const p = await colPage(2);
+  // Абзац, начатый в первой колонке и продолженный во второй: позиция в хвосте.
+  const q = await p.evaluate(() => {
+    const seg = document.querySelector('.pg-colseg');
+    const v = window.ens.view;
+    return seg ? v.posAtDOM(seg.firstChild, 3) : null;
+  });
+  ok(q != null, 'нет абзаца, перетекающего в другую колонку');
+  const at = await p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  await p.mouse.click(at.x, at.y);
+  const head = await p.evaluate(() => window.ens.view.state.selection.head);
+  ok(Math.abs(head - q) <= 1, `курсор после щелчка: ${head}, ожидалось около ${q}`);
+  await p.keyboard.type('ВСТАВКА');
+  const t = await p.evaluate((h) => window.ens.view.state.doc.textBetween(h - 1, h + 9), head);
+  ok(t.includes('ВСТАВКА'), `введено не там: ${t}`);
+  await p.waitForTimeout(200);
+  eq((await p.evaluate(() => window.__colBad())).bad, [], 'знаки внутри колонок после ввода');
+  // Выделение протаскиванием из первой колонки во вторую.
+  const a = await p.evaluate(() => { const v = window.ens.view; const c = v.coordsAtPos(5, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; });
+  await p.mouse.move(a.x, a.y);
+  await p.mouse.down();
+  await p.mouse.move(at.x + 20, at.y, { steps: 5 });
+  await p.mouse.up();
+  const sel = await p.evaluate(() => { const s = window.ens.view.state.selection; return [s.from, s.to]; });
+  ok(sel[0] <= 6 && sel[1] > q, `выделение через колонки: ${sel}`);
+  await p.context().close();
+});
+
+await test('колонки: меню «Колонки», разрыв колонки Ctrl+Shift+Enter, «Другие колонки…» с разделителем', async () => {
+  const p = await longPage((s, P) => Array.from({ length: 12 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(2))));
+  await p.evaluate(COLS_JS);
+  await p.click('.tab:has-text("Макет")');
+  await p.click('#ribbon [data-command="layout.columns"]');
+  await p.click('.columns-menu button:has-text("Две")');
+  eq(await p.evaluate(() => window.ens.getMeta().page.cols), 2, 'две колонки');
+  await p.waitForTimeout(200);
+  // Разрыв колонки перед третьим абзацем: он начинает вторую колонку.
+  const pos3 = await p.evaluate(() => { let r = 0, k = 0; window.ens.view.state.doc.forEach((n, off) => { if (k++ === 2) r = off + 1; }); return r; });
+  await p.evaluate((q) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, q))); E.view.focus(); }, pos3);
+  await p.keyboard.press('Control+Shift+Enter');
+  await p.waitForTimeout(200);
+  const r = await p.evaluate(() => {
+    const v = window.ens.view, els = [];
+    v.state.doc.forEach((n, off) => els.push({ col: !!n.attrs.colBreakBefore, r: v.nodeDOM(off).getBoundingClientRect() }));
+    const i = els.findIndex((e) => e.col);
+    return { i, firstLeft: els[0].r.left, brokeLeft: els[i].r.left, brokeTop: els[i].r.top, firstTop: els[0].r.top };
+  });
+  ok(r.i === 3, `разрыв колонки у нового абзаца: ${r.i}`);
+  ok(r.brokeLeft > r.firstLeft + 100 && Math.abs(r.brokeTop - r.firstTop) < 2, `абзац после разрыва — вверху второй колонки: ${JSON.stringify(r)}`);
+  eq((await p.evaluate(() => window.__colBad())).bad, [], 'знаки внутри колонок');
+  // «Другие колонки…»: три колонки, промежуток 1 см, разделитель.
+  await p.click('#ribbon [data-command="layout.columns"]');
+  await p.click('.columns-menu button:has-text("Другие колонки")');
+  await p.fill('.modal input[type=number]', '3');
+  await p.locator('.modal input[type=number]').dispatchEvent('input');
+  await p.fill('.modal .dlg-row:has-text("Промежуток") input', '1');
+  await p.check('.modal .dlg-row:has-text("Разделитель") input');
+  await p.click('.modal button:has-text("ОК")');
+  await p.waitForTimeout(300);
+  const m = await p.evaluate(() => window.ens.getMeta().page);
+  ok(m.cols === 3 && m.colSep && Math.abs(m.colSpace - 28.35) < 0.1, `параметры: ${JSON.stringify(m)}`);
+  eq(await p.evaluate(() => document.querySelectorAll('.paper:first-child .col-sep').length), 2, 'две линии-разделителя на первом листе');
+  // Обратно одна колонка.
+  await p.click('#ribbon [data-command="layout.columns"]');
+  await p.click('.columns-menu button:has-text("Одна")');
+  await p.waitForTimeout(200);
+  eq(await p.evaluate(() => document.querySelectorAll('.pg-col, .col-sep').length), 0, 'одна колонка — без смещений и линий');
+  await p.context().close();
+});
+
+await test('колонки: неравные (слева), docx — ширины, разделитель и разрыв колонки туда и обратно', async () => {
+  const p = await colPage(2, 60, { colW: [1, 2], colSep: true });
+  eq((await p.evaluate(() => window.__colBad())).bad, [], 'знаки внутри неравных колонок');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся');
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const doc = s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Один')), s.nodes.paragraph.create({ colBreakBefore: true }, s.text('Два'))]);
+    const m = { ...E.getMeta(), page: { ...E.getMeta().page, cols: 2, colSpace: 20, colW: [150, 300], colSep: true } };
+    const bytes = E.exportDocx(doc, m, 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    return { xml, page: back.meta.page, br: back.doc.child(1).attrs.colBreakBefore, n: back.doc.childCount, t: back.doc.textContent };
+  });
+  ok(/<w:cols w:num="2" w:space="400" w:sep="1" w:equalWidth="0"><w:col w:w="3000" w:space="400"\/><w:col w:w="6000"\/><\/w:cols>/.test(r.xml), `w:cols: ${r.xml.match(/<w:cols.*?(\/>|<\/w:cols>)/)?.[0]}`);
+  ok(r.xml.includes('<w:br w:type="column"/>'), 'разрыв колонки в файле');
+  eq([r.page.cols, r.page.colSpace, r.page.colW, r.page.colSep], [2, 20, [150, 300], true], 'колонки после чтения');
+  eq([r.br, r.n, r.t], [true, 2, 'ОдинДва'], 'разрыв колонки после чтения, лишних абзацев нет');
+  await p.context().close();
+});
+await test('колонки: раздел с колонками между разделами в одну полосу; список и таблица в колонках', async () => {
+  const p = await longPage((s, P) => {
+    const F = 'Съешь ещё этих мягких французских булок, да выпей же чаю. ';
+    const A4 = { w: 595.3, h: 841.9, top: 56.7, bottom: 56.7, left: 85, right: 42.5 };
+    const item = (t) => s.nodes.list_item.create(null, [P(t)]);
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const rows = Array.from({ length: 40 }, (_, r) => s.nodes.table_row.create(null, [cell(`Ячейка ${r}.1`), cell(`Ячейка ${r}.2`)]));
+    return [
+      ...Array.from({ length: 5 }, (_, i) => P(`Вступление ${i + 1}. ` + F.repeat(3))),
+      s.nodes.section_break.create({ page: { ...A4, cols: 2, colSpace: 35.4 } }),
+      ...Array.from({ length: 30 }, (_, i) => P(`Колонки ${i + 1}. ` + F.repeat(1 + (i % 4)))),
+      s.nodes.bullet_list.create(null, Array.from({ length: 12 }, (_, i) => item(`Пункт ${i + 1}. ` + F))),
+      s.nodes.table.create({ borders: true }, rows),
+      ...Array.from({ length: 30 }, (_, i) => P(`Ещё ${i + 1}. ` + F.repeat(1 + (i % 3)))),
+      s.nodes.section_break.create({ page: { ...A4 } }),
+      ...Array.from({ length: 5 }, (_, i) => P(`Заключение ${i + 1}. ` + F.repeat(3))),
+    ];
+  });
+  await p.evaluate(COLS_JS);
+  await p.waitForTimeout(300);
+  const r = await p.evaluate(() => window.__colBad());
+  eq(r.bad, [], 'знаки вне колонок и полей');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся');
+  ok(r.used.includes('1:0') && r.used.includes('1:1'), `второй лист — в две колонки: ${r.used}`);
+  // Заключение — с нового листа, вверху, а не там, где кончился поток колонок.
+  const c = await p.evaluate(() => {
+    const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+    let pos = 0; v.state.doc.forEach((n, off) => { if (n.textContent.startsWith('Заключение 1')) pos = off; });
+    const top = v.nodeDOM(pos).getBoundingClientRect().top, last = papers.length - 1;
+    const pr = papers[last].getBoundingClientRect();
+    return { d: Math.round(top - (pr.top + boxes[last].eff.top * E.PX)), tail: Math.round(v.dom.offsetHeight - (boxes[last].top + boxes[last].H)) };
+  });
+  ok(Math.abs(c.d) <= 2, `заключение не вверху последнего листа: ${c.d}`);
+  ok(c.tail <= 2, `лишняя высота после последнего листа: ${c.tail}`);
+  await p.context().close();
+});
+
+
+await test('колонки: плавающий рисунок в абзаце второй колонки стоит по координатам листа', async () => {
+  const p = await colPage(2);
+  const r = await p.evaluate(async () => {
+    const E = window.ens, v = E.view, s = E.schema;
+    // Абзац, целиком стоящий во второй колонке первого листа.
+    let pos = -1;
+    v.state.doc.forEach((n, off) => { const st = v.nodeDOM(off).style; if (pos < 0 && st.left && parseFloat(st.left) > 100) pos = off; });
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const float = { mode: 'behind', hRel: 'page', hOff: 200, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] };
+    v.dispatch(v.state.tr.insert(pos + 1, s.nodes.image.create({ src: png, width: 40, height: 40, float })));
+    await new Promise((res) => setTimeout(res, 500));
+    const img = document.querySelector('.ProseMirror img.fl-behind').getBoundingClientRect();
+    const paper = document.querySelector('.paper').getBoundingClientRect();
+    return { pos, dx: Math.round(img.left - paper.left), dy: Math.round(img.top - paper.top) };
+  });
+  ok(r.pos > 0, 'нет абзаца во второй колонке');
+  ok(Math.abs(r.dx - 200) <= 2 && Math.abs(r.dy - 300) <= 2, `рисунок не на месте: ${JSON.stringify(r)}`);
+  await p.context().close();
+});
+
+await test('колонки: печать в PDF — текст в две колонки, листов столько же', async () => {
+  const p = await colPage(2);
+  const sheets = await p.evaluate(() => window.ens.pageCount());
+  await p.evaluate(() => window.ens.printPrepare());
+  await p.waitForTimeout(200);
+  await p.emulateMedia({ media: 'print' });
+  const pdf = join(mkdtempSync(join(tmpdir(), 'ens-pdf-')), 'cols.pdf');
+  await p.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true });
+  const n = +/Pages:\s+(\d+)/.exec(execSync(`pdfinfo "${pdf}"`).toString())[1];
+  eq(n, sheets, 'страниц в PDF');
+  // Левая и правая половины первой страницы: в каждой — своя колонка (A4 — 595 пт в ширину).
+  const half = (x) => execSync(`pdftotext -f 1 -l 1 -x ${x} -y 0 -W 297 -H 842 "${pdf}" -`).toString();
+  const nums = (t) => [...t.matchAll(/Абзац (\d+)\./g)].map((m) => +m[1]);
+  const L = nums(half(0)), R = nums(half(298));
+  ok(L.includes(1) && R.length > 3 && Math.min(...R) > Math.max(...L), `левая колонка ${L}, правая ${R}`);
+  await p.evaluate(() => window.ens.printRestore());
+  await p.context().close();
+});
+
+
+// ---- Вид: несколько страниц ----
+await test('вид: «Несколько страниц» — листы рядами, текст на своих листах, правка и печать', async () => {
+  const p = await longPage((s, P) => Array.from({ length: 70 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 5)))));
+  await p.evaluate(COLS_JS);
+  const pages = await p.evaluate(() => window.ens.pageCount());
+  await p.click('.tab:has-text("Вид")');
+  await p.click('#ribbon [data-command="view.multiPage"]');
+  await p.waitForTimeout(500);
+  const r = await p.evaluate(() => ({ boxes: window.ens.pageBoxes().map((b) => [Math.round(b.left ?? 0), Math.round(b.top)]), stuck: window.ens.pagStats.stuck }));
+  ok(r.boxes.length === pages, `листов столько же: ${r.boxes.length} и ${pages}`);
+  ok(r.boxes[1][0] > 500 && r.boxes[1][1] === r.boxes[0][1], `второй лист справа от первого: ${JSON.stringify(r.boxes)}`);
+  eq(r.stuck, false, 'расчёт сошёлся');
+  const c = await p.evaluate(() => window.__colBad());
+  eq(c.bad, [], 'знаки вне полей своих листов');
+  ok(c.used.includes('1:0') && c.used.includes('2:0'), `текст на листах 2 и 3: ${c.used}`);
+  // Подложки на местах листов, лишней высоты под последним рядом нет.
+  const geo = await p.evaluate(() => {
+    const papers = [...document.querySelectorAll('.paper')], v = window.ens.view, b = window.ens.pageBoxes();
+    const last = b.at(-1);
+    return { left: papers[1].offsetLeft, tail: Math.round(v.dom.offsetHeight - (last.top + last.H)) };
+  });
+  ok(geo.left > 500, `подложка второго листа справа: ${geo.left}`);
+  ok(geo.tail <= 2, `лишняя высота: ${geo.tail}`);
+  // Щелчок и ввод на втором листе.
+  const q = await p.evaluate(() => { const v = window.ens.view; let q = 0; v.state.doc.forEach((n, off) => { if (!q && n.textContent.startsWith('Абзац 30.')) q = off + 3; }); return q; });
+  const at = await p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  await p.mouse.click(at.x, at.y);
+  ok(Math.abs((await p.evaluate(() => window.ens.view.state.selection.head)) - q) <= 1, 'курсор после щелчка');
+  await p.keyboard.type('Ж');
+  ok((await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбЖзац 30') || (await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбзЖац 30'), 'ввод на втором листе');
+  // Мельче масштаб — больше листов в ряду.
+  for (let i = 0; i < 3; i++) await p.evaluate(() => window.ens.run('view.zoomOut'));
+  await p.waitForTimeout(400);
+  const row = await p.evaluate(() => window.ens.pageBoxes().filter((b) => b.top === 0).length);
+  ok(row >= 3, `при уменьшении масштаба в ряду листов: ${row}`);
+  eq((await p.evaluate(() => window.__colBad())).bad, [], 'знаки на своих листах после смены масштаба');
+  // Печать — столбиком, после печати снова рядами.
+  await p.evaluate(() => window.ens.printPrepare());
+  ok(await p.evaluate(() => window.ens.pageBoxes().every((b) => !b.left)), 'при печати листы столбиком');
+  await p.evaluate(() => window.ens.printRestore());
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.ens.pageBoxes()[1].left > 0), 'после печати снова рядами');
+  // «Одна страница» и «По ширине»: листы столбиком, масштаб вписывает лист.
+  await p.click('#ribbon [data-command="view.onePage"]');
+  await p.waitForTimeout(400);
+  const one = await p.evaluate(() => { const b = document.querySelector('.paper').getBoundingClientRect(), d = document.getElementById('desk').getBoundingClientRect(); return { h: b.height, dh: d.height, left: window.ens.pageBoxes()[1].left ?? 0 }; });
+  ok(one.left === 0 && one.h <= one.dh && one.h > one.dh * 0.8, `одна страница: ${JSON.stringify(one)}`);
+  await p.click('#ribbon [data-command="view.pageWidth"]');
+  await p.waitForTimeout(400);
+  const wid = await p.evaluate(() => { const b = document.querySelector('.paper').getBoundingClientRect(), d = document.getElementById('desk'); return { w: b.width, dw: d.clientWidth }; });
+  ok(wid.w <= wid.dw && wid.w > wid.dw * 0.85, `по ширине: ${JSON.stringify(wid)}`);
+  await p.context().close();
+});
+
+await test('вид: «Несколько страниц» с колонками и разделами разного размера', async () => {
+  const p = await colPage(2, 70);
+  await p.evaluate(() => {
+    const E = window.ens, v = E.view, s = E.schema;
+    const A4L = { w: 841.9, h: 595.3, top: 56.7, bottom: 56.7, left: 56.7, right: 56.7 };
+    let pos = 0, k = 0; v.state.doc.forEach((n, off) => { if (k++ === 40) pos = off; });
+    v.dispatch(v.state.tr.insert(pos, s.nodes.section_break.create({ page: A4L })));
+  });
+  await p.waitForTimeout(400);
+  await p.evaluate(() => window.ens.run('view.multiPage'));
+  await p.waitForTimeout(600);
+  eq((await p.evaluate(() => window.__colBad())).bad, [], 'знаки вне колонок и полей');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся');
+  await p.context().close();
+});
 
 // ---- Версии, журнал, защита от потерь ----
 await test('версии: сохранение записывает версию и журнал, история едет внутри docx и читается обратно', async () => {
@@ -2952,6 +3279,785 @@ await test('пункт 10: перенос слов, подложка на каж
 await test('новый документ не считается изменённым (нет вопроса «Сохранить изменения?»)', async () => {
   const p = await page();
   eq(await p.evaluate(() => window.ens.isDirty()), false, 'чистый документ при запуске');
+  await p.context().close();
+});
+
+// --- Список литературы (ГОСТ Р 7.0.100-2018)
+const SRC = [
+  { id: 1, kind: 'book', authors: ['Иванов И. И.', 'Петров П. П.'], title: 'Основы делопроизводства', info: 'учебник', edition: '2-е изд., перераб.', city: 'Москва', publisher: 'Юрайт', year: '2024', pages: '256 с.', isbn: '978-5-534-00000-1' },
+  { id: 2, kind: 'article', authors: ['Сидорова А. В.'], title: 'Электронный документооборот в муниципалитетах', container: 'Делопроизводство', year: '2023', issue: '3', pages: '15–20' },
+  { id: 3, kind: 'web', authors: [], title: 'Портал госуслуг', info: 'официальный сайт', url: 'https://www.gosuslugi.ru', accessed: '18.11.2026' },
+  { id: 4, kind: 'book', authors: ['Андреев А. А.', 'Борисов Б. Б.', 'Васильев В. В.', 'Григорьев Г. Г.'], title: 'Архивное дело', city: 'Санкт-Петербург', publisher: 'Питер', year: '2022', pages: '320' },
+];
+await test('литература: записи по ГОСТ Р 7.0.100-2018, номера по первому упоминанию, [N, с. …], источник без ссылок отмечен', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema, cite = (ids, page = '') => s.nodes.cite.create({ ids, page });
+    const doc = s.nodes.doc.create({ sources: src }, [
+      s.nodes.paragraph.create(null, [s.text('Как показано в работе '), cite([2], '17'), s.text(', а также '), cite([1, 3])]),
+      s.nodes.paragraph.create(null, [s.text('Повторно '), cite([2])]),
+      s.nodes.biblio.create(),
+    ]);
+    E.loadDoc(doc, E.getMeta(), 'lit');
+    return { list: E.biblio(), cites: [...document.querySelectorAll('.ProseMirror span.cite')].map((e) => e.dataset.label), rows: [...document.querySelectorAll('.ProseMirror .biblio-row')].map((e) => [e.textContent, e.classList.contains('uncited')]) };
+  }, SRC);
+  eq(r.cites, ['[1, с. 17]', '[2; 3]', '[1]'], 'ссылки нумеруются по первому упоминанию');
+  eq(r.rows.map((x) => x[0]), [
+    '1. Сидорова, А. В. Электронный документооборот в муниципалитетах / А. В. Сидорова // Делопроизводство. – 2023. – № 3. – С. 15–20.',
+    '2. Иванов, И. И. Основы делопроизводства : учебник / И. И. Иванов, П. П. Петров. – 2-е изд., перераб. – Москва : Юрайт, 2024. – 256 с. – ISBN 978-5-534-00000-1.',
+    '3. Портал госуслуг : официальный сайт. – URL: https://www.gosuslugi.ru (дата обращения: 18.11.2026).',
+    '4. Архивное дело / А. А. Андреев, Б. Б. Борисов, В. В. Васильев [и др.]. – Санкт-Петербург : Питер, 2022. – 320 с.',
+  ], 'записи по ГОСТ');
+  eq(r.rows.map((x) => x[1]), [false, false, false, true], 'источник без ссылок в тексте отмечен');
+  await p.context().close();
+});
+await test('литература: окно «Источники» — карточка, ссылка с.страницей, список вставляется и обновляется сам, удаление источника → [?]', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Текст со ссылкой');
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog .src-add');
+  await p.fill('.sources-dialog textarea[aria-label="Авторы"]', 'Иванов И. И.');
+  await p.fill('.sources-dialog input[aria-label="Заглавие"]', 'Кадры');
+  await p.fill('.sources-dialog input[aria-label="Город"]', 'Москва');
+  await p.fill('.sources-dialog input[aria-label="Издательство"]', 'Наука');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2020');
+  eq(await p.textContent('.sources-dialog .src-preview'), 'Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.', 'предпросмотр записи');
+  await p.fill('.sources-dialog input[aria-label="Страница"]', '25');
+  await p.click('.sources-dialog button:has-text("Вставить ссылку")');
+  await p.waitForSelector('.ProseMirror span.cite');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'ссылка в тексте');
+  await p.evaluate(() => window.ens.run('biblio.insert'));
+  await p.waitForSelector('.ProseMirror .biblio-row');
+  eq(await p.$$eval('.ProseMirror .biblio-row', (r) => r.map((e) => e.textContent)), ['1. Иванов, И. И. Кадры / И. И. Иванов. – Москва : Наука, 2020.'], 'список вставлен');
+  ok((await text(p)).includes('СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ'), 'заголовок списка');
+  // Правка карточки — список и ссылки обновляются сами.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.fill('.sources-dialog input[aria-label="Год"]', '2021');
+  await p.click('.sources-dialog button:has-text("Сохранить карточки")');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  ok((await p.textContent('.ProseMirror .biblio-row')).includes('2021'), 'список обновился');
+  // Удаление источника: ссылка становится «[?]», отмена возвращает.
+  await p.keyboard.press('Control+Alt+KeyL');
+  await p.waitForSelector('.sources-dialog');
+  await p.click('.sources-dialog button:has-text("Удалить источник")');
+  ok((await p.textContent('.sources-dialog .src-status')).includes('[?]'), 'предупреждение');
+  await p.click('.sources-dialog button:has-text("Закрыть")');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[?]', 'ссылка без источника');
+  await p.evaluate(() => window.ens.view.focus());
+  await p.keyboard.press('Control+KeyZ');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await p.$eval('.ProseMirror span.cite', (e) => e.dataset.label), '[1, с. 25]', 'отмена возвращает источник');
+  await p.context().close();
+});
+await test('литература в docx: карточки, ссылки и список туда и обратно, в файле — готовый текст', async () => {
+  const p = await page();
+  const r = await p.evaluate((src) => {
+    const E = window.ens, s = E.schema;
+    const doc = s.nodes.doc.create({ sources: src }, [s.nodes.paragraph.create(null, [s.text('См. '), s.nodes.cite.create({ ids: [2], page: '17' })]), s.nodes.biblio.create()]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    return { xml: dec('word/document.xml'), item: dec('customXml/item2.xml'), same: back.doc.eq(doc), sources: back.doc.attrs.sources, lossy: back.meta.lossy };
+  }, SRC);
+  ok(r.xml.includes('<w:tag w:val="ens-cite:2|17"/>') && r.xml.includes('[1, с. 17]'), 'ссылка: тег и текст');
+  ok(r.xml.includes('<w:tag w:val="ens-biblio"/>') && r.xml.includes('1. Сидорова, А. В.'), 'список: тег и строки');
+  ok(r.item.includes('urn:ens-office:text:sources'), 'карточки в customXml');
+  eq(r.sources, SRC, 'карточки после круга');
+  eq(r.lossy, [], 'без потерь');
+  ok(r.same, 'документ тот же');
+  await p.context().close();
+});
+// --- Панель «Структура»
+const OL_SETUP = () => {
+  const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, t ? s.text(t) : null);
+  E.loadDoc(s.nodes.doc.create(null, [H(1, 'Введение'), P('текст введения'), H(1, 'Методы'), P('текст методов'), H(2, 'Опрос'), P('текст опроса'), H(1, 'Итоги'), H(3, 'Деталь'), P('х'), H(1, '')]), E.getMeta(), 'ol');
+};
+const olRows = (p) => p.$$eval('.outline-pane .ol-row', (r) => r.map((e) => [Number(e.dataset.level), e.querySelector('.ol-text').textContent, !!e.querySelector('.ol-warn')]));
+const tops = (p) => p.evaluate(() => { const out = []; window.ens.view.state.doc.forEach((n) => out.push(n.textContent)); return out.join('|'); });
+await test('структура: дерево заголовков, переход, замечания (пропуск уровня, пустой, без текста)', async () => {
+  const p = await page();
+  await p.evaluate(OL_SETUP);
+  await p.keyboard.press('Control+Alt+KeyN');
+  await p.waitForSelector('.outline-pane .ol-row');
+  eq(await olRows(p), [[1, 'Введение', false], [1, 'Методы', false], [2, 'Опрос', false], [1, 'Итоги', false], [3, 'Деталь', true], [1, '(пустой заголовок)', true]], 'дерево и замечания');
+  const titles = await p.$$eval('.outline-pane .ol-row', (r) => r.map((e) => e.title));
+  ok(titles[4].includes('пропущен уровень') && titles[5].includes('пустой заголовок') && titles[5].includes('раздел без текста'), JSON.stringify(titles));
+  ok((await p.textContent('.ol-summary')).includes('Замечаний'), 'сводка замечаний');
+  await p.click('.outline-pane .ol-row >> nth=2');
+  eq(await p.evaluate(() => window.ens.view.state.selection.$from.parent.textContent), 'Опрос', 'переход');
+  ok(await p.$('.outline-pane .ol-row.current >> text=Опрос'), 'текущая глава подсвечена');
+  // Правка заголовка видна в панели сразу.
+  await p.keyboard.press('End');
+  await p.keyboard.type(' граждан');
+  await p.waitForFunction(() => [...document.querySelectorAll('.outline-pane .ol-text')].some((e) => e.textContent === 'Опрос граждан'));
+  await p.context().close();
+});
+await test('структура: глава переносится целиком кнопками и перетаскиванием, отмена возвращает', async () => {
+  const p = await page();
+  await p.evaluate(OL_SETUP);
+  await p.evaluate(() => window.ens.run('view.outline'));
+  await p.waitForSelector('.outline-pane .ol-row');
+  const start = await tops(p);
+  // «Методы» (с подглавой «Опрос») — выше «Введения».
+  await p.hover('.outline-pane .ol-row >> nth=1');
+  await p.click('.outline-pane .ol-row >> nth=1 >> button:has-text("↑")');
+  eq(await tops(p), 'Методы|текст методов|Опрос|текст опроса|Введение|текст введения|Итоги|Деталь|х|', 'глава с подглавой поднялась');
+  // Перетаскиванием «Итоги» (с «Деталью») — перед «Введением».
+  await p.dragAndDrop('.outline-pane .ol-row:has-text("Итоги")', '.outline-pane .ol-row:has-text("Введение")');
+  eq(await tops(p), 'Методы|текст методов|Опрос|текст опроса|Итоги|Деталь|х|Введение|текст введения|', 'перетаскивание');
+  // ↓ у «Методы»: встаёт после «Итогов».
+  await p.hover('.outline-pane .ol-row >> nth=0');
+  await p.click('.outline-pane .ol-row >> nth=0 >> button:has-text("↓")');
+  eq(await tops(p), 'Итоги|Деталь|х|Методы|текст методов|Опрос|текст опроса|Введение|текст введения|', 'вниз');
+  for (let i = 0; i < 3; i++) await p.keyboard.press('Control+KeyZ');
+  eq(await tops(p), start, 'отмена возвращает исходный порядок');
+  await p.context().close();
+});
+// --- Примечания
+await test('примечания: создать (Ctrl+Alt+M), текст в панели, ответ, «решено», переход и удаление', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Срок исполнения десять дней');
+  // Курсор в слове «десять» без выделения — примечание на слово.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 20))); });
+  await p.keyboard.press('Control+Alt+KeyM');
+  await p.waitForSelector('.comments-pane .cmt-card textarea');
+  await p.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA');
+  await p.keyboard.type('Уточнить срок');
+  await p.keyboard.press('Control+Enter');
+  let t = await p.evaluate(() => window.ens.listThreads());
+  eq(t.map((x) => [x.quote, x.text, x.done]), [['десять', 'Уточнить срок', false]], 'примечание на слово');
+  ok(t[0].author.length > 0, 'автор');
+  ok(await p.$('.ProseMirror span.cmt'), 'текст подсвечен');
+  // Ответ.
+  await p.fill('.comments-pane .cmt-card textarea', 'Согласовано: 10 рабочих дней');
+  await p.click('.comments-pane .cmt-card button:has-text("Ответить")');
+  t = await p.evaluate(() => window.ens.listThreads());
+  eq(t[0].replies.map((r) => r.text), ['Согласовано: 10 рабочих дней'], 'ответ');
+  // Решено.
+  await p.click('.comments-pane .cmt-card button:has-text("Решено")');
+  eq((await p.evaluate(() => window.ens.listThreads()))[0].done, true, 'решено');
+  ok(await p.$('.ProseMirror span.cmt.cmt-done'), 'решённое — серым');
+  ok((await p.textContent('.cmt-pane-head')).includes('открытых 0'), 'счётчик открытых');
+  // Второе примечание на выделение и переход между ними.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 5))); });
+  await p.evaluate(() => window.ens.run('comment.new'));
+  await p.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA');
+  await p.keyboard.type('Второе');
+  await p.keyboard.press('Control+Enter');
+  eq((await p.evaluate(() => window.ens.listThreads())).map((x) => x.quote), ['Срок', 'десять'], 'по порядку в тексте');
+  await p.evaluate(() => window.ens.run('comment.next'));
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return window.ens.view.state.doc.textBetween(from, to); }), 'десять', 'переход к следующему');
+  // Щелчок по карточке выделяет текст.
+  await p.click('.comments-pane .cmt-card >> nth=0 >> .cmt-quote');
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return window.ens.view.state.doc.textBetween(from, to); }), 'Срок', 'щелчок по карточке');
+  // Удалить и отменить.
+  await p.evaluate(() => window.ens.run('comment.delete'));
+  eq((await p.evaluate(() => window.ens.listThreads())).length, 1, 'удалено');
+  await p.keyboard.press('Control+KeyZ');
+  eq((await p.evaluate(() => window.ens.listThreads())).length, 2, 'отмена возвращает');
+  eq(await text(p), 'Срок исполнения десять дней', 'текст документа не изменился');
+  await p.context().close();
+});
+await test('примечания в docx: comments.xml и commentsExtended.xml (ответы, «решено») туда и обратно', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const c1 = s.marks.comment.create({ id: 1, author: 'Иванов И.', date: '2026-11-18T09:00:00Z', text: 'Проверить\nдва абзаца', replies: [{ author: 'Петров П.', date: '2026-11-18T10:00:00Z', text: 'Проверил' }], done: true });
+    const c2 = s.marks.comment.create({ id: 2, author: 'Сидорова', date: '2026-11-18T11:00:00Z', text: 'Через абзац', replies: [], done: false });
+    const doc = s.nodes.doc.create(null, [
+      s.nodes.paragraph.create(null, [s.text('Начало '), s.text('отмечено', [c1]), s.text(' и '), s.text('здесь', [c2])]),
+      s.nodes.paragraph.create(null, [s.text('продолжение', [c2]), s.text(' конец')]),
+    ]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    E.loadDoc(back.doc, back.meta, 'b');
+    return { doc: dec('word/document.xml'), cm: dec('word/comments.xml'), ex: dec('word/commentsExtended.xml'), ct: dec('[Content_Types].xml'), rels: dec('word/_rels/document.xml.rels'),
+      lossy: back.meta.lossy, threads: E.listThreads().map((t) => [t.author, t.text, t.replies.map((x) => x.author + ':' + x.text), t.done, t.quote]), text: back.doc.textBetween(0, back.doc.content.size, '|') };
+  });
+  ok(r.doc.includes('<w:commentRangeStart w:id="0"/><w:commentRangeStart w:id="1"/>'), 'диапазон ветки и ответа');
+  ok(/<w:commentRangeEnd w:id="2"\/><w:r><w:commentReference w:id="2"\/><\/w:r>/.test(r.doc), 'конец диапазона во втором абзаце');
+  ok(r.cm.includes('w:author="Иванов И."') && r.cm.includes('<w:annotationRef/>') && r.cm.includes('два абзаца'), 'comments.xml');
+  ok(r.ex.includes('w15:paraIdParent=') && r.ex.includes('w15:done="1"'), 'commentsExtended.xml: ответ и «решено»');
+  ok(r.ct.includes('/word/comments.xml') && r.rels.includes('comments.xml'), 'типы и связи');
+  eq(r.lossy, [], 'без потерь');
+  eq(r.threads, [['Иванов И.', 'Проверить\nдва абзаца', ['Петров П.:Проверил'], true, 'отмечено'], ['Сидорова', 'Через абзац', [], false, 'здесьпродолжение']], 'ветки после круга');
+  eq(r.text, 'Начало отмечено и здесь|продолжение конец', 'текст');
+  await p.context().close();
+});
+// --- Сноски
+await test('сноски: Ctrl+Alt+F вставляет сноску с текстом, номера по порядку, подсказка при наведении, правка двойным щелчком', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Первое утверждение');
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog .note-editor .ProseMirror');
+  await p.keyboard.type('Источник первый');
+  await p.keyboard.press('Control+Enter');
+  await p.keyboard.type(' и второе');
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog .note-editor .ProseMirror');
+  await p.keyboard.type('Источник второй');
+  await p.click('.note-dialog button:has-text("Готово")');
+  const nums = () => p.$$eval('.ProseMirror sup.fn', (s) => s.map((e) => [e.dataset.n, e.dataset.tip]));
+  eq(await nums(), [['1', 'Источник первый'], ['2', 'Источник второй']], 'номера и тексты');
+  eq(await text(p), 'Первое утверждение и второе', 'основной текст без текста сносок');
+  // Новая сноска в начале — номера сдвигаются.
+  await p.keyboard.press('Home');
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 7))); });
+  await p.keyboard.press('Control+Alt+KeyF');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type('Новая');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums()).map((x) => x.join(':')), ['1:Новая', '2:Источник первый', '3:Источник второй'], 'перенумерация');
+  // Подсказка при наведении.
+  await p.hover('.ProseMirror sup.fn >> nth=1');
+  const tip = await p.$eval('.ProseMirror sup.fn >> nth=1', (e) => getComputedStyle(e, '::before').content);
+  ok(tip.includes('Источник первый'), `подсказка: ${tip}`);
+  // Двойной щелчок — правка.
+  await p.dblclick('.ProseMirror sup.fn >> nth=1');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type(', с. 25');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums())[1][1], 'Источник первый, с. 25', 'текст изменён');
+  // Концевая сноска — римские номера (курсор в конец абзаца).
+  await p.evaluate(() => { const E = window.ens, d = E.view.state.doc; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.atEnd(d))); });
+  await p.keyboard.press('Control+Alt+KeyD');
+  await p.waitForSelector('.note-dialog');
+  await p.keyboard.type('Концевая');
+  await p.keyboard.press('Control+Enter');
+  eq((await nums()).slice(-1)[0], ['i', 'Концевая'], 'концевая сноска');
+  // Отмена убирает сноску вместе с текстом.
+  const before = (await nums()).length;
+  await p.keyboard.press('Control+KeyZ');
+  await p.keyboard.press('Control+KeyZ');
+  ok((await nums()).length < before, 'отмена');
+  await p.context().close();
+});
+await test('сноски в docx: footnotes.xml и endnotes.xml туда и обратно, текст с форматированием, без потерь', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const note = (t, end = false) => s.nodes.footnote.create({ end, content: [s.nodes.paragraph.create(null, [s.text('См. '), s.text(t, [s.marks.em.create()])]).toJSON()] });
+    const doc = s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст'), note('Иванов И. И.'), s.text(' дальше'), note('второй'), note('конец', true)])]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const f = E.unzip(bytes), dec = (n) => f[n] ? new TextDecoder().decode(f[n]) : '';
+    const back = E.importDocx(bytes);
+    return { doc: dec('word/document.xml'), fn: dec('word/footnotes.xml'), en: dec('word/endnotes.xml'), rels: dec('word/_rels/document.xml.rels'), ct: dec('[Content_Types].xml'),
+      same: back.doc.eq(doc), back: JSON.stringify(back.doc.toJSON()).slice(0, 400), lossy: back.meta.lossy };
+  });
+  ok(r.doc.includes('<w:footnoteReference w:id="1"/>') && r.doc.includes('<w:footnoteReference w:id="2"/>') && r.doc.includes('<w:endnoteReference w:id="1"/>'), 'ссылки в тексте');
+  ok(r.fn.includes('w:type="separator" w:id="-1"') && r.fn.includes('<w:footnote w:id="2">'), 'часть сносок с разделителями');
+  ok(/<w:footnote w:id="1"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"\/><\/w:rPr><w:footnoteRef\/><\/w:r>/.test(r.fn), 'номер в начале текста сноски');
+  ok(r.fn.includes('<w:i/>'), 'курсив в сноске');
+  ok(r.en.includes('<w:endnoteRef/>'), 'концевые');
+  ok(r.rels.includes('/footnotes" Target="footnotes.xml"') && r.ct.includes('/word/footnotes.xml'), 'связи и типы');
+  eq(r.lossy, [], 'без потерь');
+  ok(r.same, `документ тот же после круга: ${r.back}`);
+  await p.context().close();
+});
+// --- Оглавление
+const tocRows = (p) => p.evaluate(() => [...document.querySelectorAll('.ProseMirror .toc-row')].map((r) => [Number(r.dataset.level), r.querySelector('.toc-text').textContent, r.querySelector('.toc-page').textContent]));
+await test('оглавление: строится по заголовкам, номера страниц и строки обновляются сами, щелчок ведёт к заголовку', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, s.text(t));
+    const filler = Array.from({ length: 45 }, (_, i) => P('Строка текста номер ' + i));
+    E.loadDoc(s.nodes.doc.create(null, [P('Титул'), H(1, 'Введение'), P('Текст'), H(2, 'Цели'), H(4, 'Глубокий уровень'), ...filler, H(1, 'Основная часть')]), E.getMeta(), 'toc');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1)));
+  });
+  await p.click('#tabs button.tab:text-is("Вставка")');
+  await p.selectOption('select[data-command="insert.toc"]', '3');
+  await p.waitForSelector('.ProseMirror .toc-row');
+  await p.waitForTimeout(300);
+  const rows = await tocRows(p);
+  eq(rows.map((r) => r.slice(0, 2)), [[1, 'Введение'], [2, 'Цели'], [1, 'Основная часть']], 'уровни 1–3, четвёртый не входит');
+  eq(await p.evaluate(() => window.ens.view.state.doc.child(0).textContent), 'СОДЕРЖАНИЕ', 'заголовок «СОДЕРЖАНИЕ»');
+  ok(rows[0][2] === '1' && Number(rows[2][2]) >= 2, `номера страниц: ${JSON.stringify(rows)}`);
+  // Новый заголовок появляется в оглавлении сам.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.insert(E.view.state.doc.content.size, s.nodes.heading.create({ level: 1 }, s.text('Заключение')))); });
+  await p.waitForTimeout(200);
+  eq((await tocRows(p)).map((r) => r[1]), ['Введение', 'Цели', 'Основная часть', 'Заключение'], 'новая строка');
+  // Правка текста заголовка.
+  await p.evaluate(() => { const E = window.ens; let at = 0; E.view.state.doc.forEach((n, pos) => { if (n.textContent === 'Цели') at = pos; }); E.view.dispatch(E.view.state.tr.insertText(' и задачи', at + 5)); });
+  await p.waitForTimeout(200);
+  eq((await tocRows(p))[1][1], 'Цели и задачи', 'текст строки обновлён');
+  // Номер страницы сдвигается, если выше вставить разрыв страницы.
+  const before = Number((await tocRows(p))[2][2]);
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.insert(4 + 13, s.nodes.paragraph.create({ pageBreakBefore: true }, s.text('Новая страница')))); });
+  await p.waitForFunction((b) => Number(document.querySelectorAll('.ProseMirror .toc-row')[2]?.querySelector('.toc-page').textContent) === b + 1, before, { timeout: 5000 });
+  // Щелчок по строке — переход к заголовку.
+  await p.click('.ProseMirror .toc-row:nth-child(3) .toc-text');
+  const at = await p.evaluate(() => { const { $from } = window.ens.view.state.selection; return $from.parent.textContent; });
+  eq(at, 'Основная часть', 'курсор в заголовке');
+  // Повторная команда меняет уровни, а не вставляет второе оглавление.
+  await p.evaluate(() => window.ens.run('insert.toc', '1'));
+  await p.waitForTimeout(200);
+  eq(await p.evaluate(() => { let n = 0; window.ens.view.state.doc.forEach((x) => { if (x.type.name === 'toc') n++; }); return n; }), 1, 'одно оглавление');
+  eq((await tocRows(p)).map((r) => r[1]), ['Введение', 'Основная часть', 'Заключение'], 'только уровень 1');
+  await p.context().close();
+});
+await test('оглавление в docx: поле TOC с готовыми строками туда и обратно, оглавление Word читается', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t)), H = (l, t) => s.nodes.heading.create({ level: l }, s.text(t));
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.toc.create({ levels: 2 }), H(1, 'Первый'), P('текст'), H(2, 'Второй')]), E.getMeta(), 'toc');
+  });
+  await p.waitForSelector('.ProseMirror .toc-row');
+  await p.waitForTimeout(200);
+  const r = await p.evaluate(() => {
+    const E = window.ens;
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    return { xml, same: back.doc.eq(E.view.state.doc), back: back.doc.toJSON(), lossy: back.meta.lossy };
+  });
+  ok(r.xml.includes('<w:docPartGallery w:val="Table of Contents"/>'), 'блок оглавления Word');
+  ok(r.xml.includes('<w:instrText xml:space="preserve"> TOC \\o "1-2" \\u </w:instrText>'), 'поле TOC с уровнями');
+  ok(/Первый<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t>1<\/w:t>/.test(r.xml), 'строка с номером страницы');
+  ok(r.xml.includes('w:leader="dot"'), 'точки до номера');
+  ok(r.same, `документ тот же после круга: ${JSON.stringify(r.back).slice(0, 300)}`);
+  eq(r.lossy, [], 'без потерь');
+  await p.context().close();
+});
+// --- Подписи (названия) рисунков и таблиц
+const shownCaptions = (p) => p.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].filter((e) => e.querySelector('span.seq'))
+  .map((e) => [...e.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.classList?.contains('seq') ? n.getAttribute('data-n') : n.textContent).join('')));
+await test('подписи: «Таблица N» над таблицей, «Рисунок N» под рисунком, номера пересчитываются сами', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const T = s.nodes.table.create(null, [s.nodes.table_row.create(null, [cell('А'), cell('Б')])]);
+    const img = s.nodes.paragraph.create(null, s.nodes.image.create({ src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', width: 40, height: 40 }));
+    E.loadDoc(s.nodes.doc.create(null, [P('Текст'), T, img, P('Конец')]), E.getMeta(), 'cap');
+    // Курсор в таблице.
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 11)));
+  });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  eq(await p.$eval('.caption-dialog select[aria-label="Подпись"]', (s) => s.value), 'Таблица', 'в таблице — «Таблица»');
+  eq(await p.$eval('.caption-dialog select[aria-label="Положение"]', (s) => s.value), 'above', 'над таблицей (ГОСТ)');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Исходные данные');
+  eq(await p.textContent('.caption-preview'), 'Таблица 1 – Исходные данные', 'предпросмотр');
+  await p.click('.caption-dialog button.primary');
+  // Курсор у рисунка.
+  await p.evaluate(() => { const E = window.ens, d = E.view.state.doc; let at = 0; d.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(d, at))); });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  eq(await p.$eval('.caption-dialog select[aria-label="Положение"]', (s) => s.value), 'below', 'под рисунком');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Схема');
+  await p.keyboard.press('Enter');
+  eq(await shownCaptions(p), ['Таблица 1 – Исходные данные', 'Рисунок 1 – Схема'], 'подписи вставлены');
+  const r = await p.evaluate(() => { const d = window.ens.view.state.doc; return [d.child(1).type.name, d.child(1).attrs.align, d.child(2).type.name, d.child(4).type.name, d.child(4).attrs.align]; });
+  eq(r, ['paragraph', null, 'table', 'paragraph', 'center'], 'место и выравнивание по ГОСТ');
+  // Ещё одна таблица выше первой — номера ниже сдвигаются сами.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.evaluate(() => window.ens.run('insert.caption'));
+  await p.waitForSelector('.caption-dialog');
+  await p.selectOption('.caption-dialog select[aria-label="Подпись"]', 'Таблица');
+  await p.selectOption('.caption-dialog select[aria-label="Положение"]', 'above');
+  await p.fill('.caption-dialog input[aria-label="Текст подписи"]', 'Новая');
+  await p.click('.caption-dialog button.primary');
+  eq(await shownCaptions(p), ['Таблица 1 – Новая', 'Таблица 2 – Исходные данные', 'Рисунок 1 – Схема'], 'номера пересчитаны');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await shownCaptions(p), ['Таблица 1 – Исходные данные', 'Рисунок 1 – Схема'], 'отмена возвращает номера');
+  await p.context().close();
+});
+await test('подписи в docx: поле SEQ с числом туда и обратно, поля SEQ из Word читаются', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const cap = (name, t) => s.nodes.paragraph.create(null, [s.text(name + ' '), s.nodes.seq.create({ name }), s.text(' – ' + t)]);
+    const doc = s.nodes.doc.create(null, [cap('Рисунок', 'один'), cap('Таблица', 'первая'), cap('Рисунок', 'два')]);
+    const bytes = E.exportDocx(doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    // Сложное поле из Word: begin / instr / separate / результат / end.
+    const files = E.unzip(bytes);
+    files['word/document.xml'] = new TextEncoder().encode(xml.replace('<w:fldSimple w:instr=" SEQ Рисунок \\* ARABIC "><w:r><w:t>1</w:t></w:r></w:fldSimple>',
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> SEQ Рисунок \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'));
+    const word = E.importDocx(E.zip(files));
+    E.loadDoc(word.doc, word.meta, 'w');
+    return { xml, same: back.doc.eq(doc), lossy: back.meta.lossy, wordLossy: word.meta.lossy, caps: E.listCaptions().map((c) => [c.name, c.n, c.text]) };
+  });
+  ok(r.xml.includes('<w:fldSimple w:instr=" SEQ Рисунок \\* ARABIC "><w:r><w:t>2</w:t>'), 'второй рисунок записан с числом 2');
+  ok(r.xml.includes('SEQ Таблица'), 'таблица');
+  ok(r.same, 'документ тот же после круга');
+  eq([r.lossy, r.wordLossy], [[], []], 'без потерь');
+  eq(r.caps, [['Рисунок', 1, 'один'], ['Таблица', 1, 'первая'], ['Рисунок', 2, 'два']], 'сложное поле SEQ → номер, число пересчитано');
+  await p.context().close();
+});
+// --- Закладки
+const BM_SETUP = () => {
+  const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
+  E.loadDoc(s.nodes.doc.create(null, [P('Введение к документу'), P('Глава первая: цели'), P('Заключение и выводы')]), E.getMeta(), 'bm');
+};
+const caret = (p) => p.evaluate(() => window.ens.view.state.selection.from);
+await test('закладки: добавить из окна, перейти, ссылка «Место в документе», Ctrl+щелчок ведёт к закладке', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  // Выделяем «Глава первая» и вставляем закладку: имя подсказано из текста.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 23, 35))); });
+  await p.keyboard.press('Control+Shift+F5');
+  await p.waitForSelector('.bookmark-dialog');
+  eq(await p.$eval('.bookmark-dialog input[type=text]', (i) => i.value), 'Глава_первая', 'имя по выделению');
+  await p.fill('.bookmark-dialog input[type=text]', 'Цели');
+  await p.click('.bookmark-dialog button:has-text("Добавить")');
+  const bms = await p.evaluate(() => window.ens.listBookmarks());
+  eq(bms.map((b) => [b.name, b.context]), [['Цели', 'Глава первая: цели']], 'закладка в начале выделения');
+  // Неверное имя.
+  await p.evaluate(() => window.ens.run('insert.bookmark'));
+  await p.fill('.bookmark-dialog input[type=text]', '1 неверное');
+  await p.click('.bookmark-dialog button:has-text("Добавить")');
+  ok((await p.textContent('.bookmark-dialog .bm-status')).includes('начинается с буквы'), 'проверка имени');
+  // Перейти из списка.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.selectOption('.bookmark-dialog .bm-list', 'Цели');
+  await p.click('.bookmark-dialog button:has-text("Перейти")');
+  eq(await caret(p), bms[0].pos + 1, 'курсор у закладки');
+  // Ссылка на закладку из окна «Гиперссылка».
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 9))); });
+  await p.keyboard.press('Control+KeyK');
+  await p.selectOption('select[aria-label="Место в документе"]', '#Цели');
+  await p.click('#dialog button:has-text("Применить")');
+  const href = await p.evaluate(() => { const n = window.ens.view.state.doc.nodeAt(2); return n.marks.find((m) => m.type.name === 'link')?.attrs.href; });
+  eq(href, '#Цели', 'ссылка на закладку');
+  // Ctrl+щелчок по ссылке — переход к закладке.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 50))); });
+  const box = await p.$eval('.ProseMirror a[href="#Цели"]', (a) => { const r = a.getBoundingClientRect(); return { x: r.x + 5, y: r.y + r.height / 2 }; });
+  await p.keyboard.down('Control');
+  await p.mouse.click(box.x, box.y);
+  await p.keyboard.up('Control');
+  eq(await caret(p), bms[0].pos + 1, 'Ctrl+щелчок перешёл к закладке');
+  await p.context().close();
+});
+await test('закладки: переименование обновляет ссылки, удаление предупреждает и показывает ссылки без цели', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema, st = E.view.state;
+    const tr = st.tr.insert(23, s.nodes.bookmark.create({ name: 'Цели' }));
+    tr.addMark(1, 9, s.marks.link.create({ href: '#Цели' }));
+    E.view.dispatch(tr.setMeta('addToHistory', false));
+  });
+  await p.evaluate(() => window.ens.run('insert.bookmark'));
+  await p.selectOption('.bookmark-dialog .bm-list', 'Цели');
+  ok((await p.$eval('.bookmark-dialog .bm-list option', (o) => o.textContent)).includes('ссылок: 1'), 'в списке видно число ссылок');
+  await p.fill('.bookmark-dialog input[type=text]', 'Задачи');
+  await p.click('.bookmark-dialog button:has-text("Переименовать")');
+  const r = await p.evaluate(() => ({ names: window.ens.listBookmarks().map((b) => b.name), href: window.ens.view.state.doc.nodeAt(2).marks.find((m) => m.type.name === 'link').attrs.href }));
+  eq(r, { names: ['Задачи'], href: '#Задачи' }, 'ссылка переименована вместе с закладкой');
+  await p.selectOption('.bookmark-dialog .bm-list', 'Задачи');
+  await p.click('.bookmark-dialog button:has-text("Удалить")');
+  await p.waitForSelector('#dialog button:has-text("Отмена")');
+  ok((await p.textContent('#dialog')).includes('ведут ссылки: 1'), 'предупреждение о ссылках');
+  await p.click('#dialog button.danger:has-text("Удалить")');
+  await p.waitForSelector('.bookmark-dialog');
+  eq(await p.evaluate(() => window.ens.listBookmarks().length), 0, 'удалена');
+  ok((await p.textContent('.bookmark-dialog .bm-broken')).includes('Ссылки без цели: 1'), 'список ссылок без цели');
+  await p.click('.bookmark-dialog .bm-broken-item');
+  eq(await p.evaluate(() => { const { from, to } = window.ens.view.state.selection; return [from, to]; }), [1, 9], 'переход к битой ссылке');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await p.evaluate(() => window.ens.listBookmarks().map((b) => b.name)), ['Задачи'], 'отмена возвращает закладку');
+  await p.context().close();
+});
+await test('закладки: docx туда и обратно, _GoBack не переносится, повтор имени при вставке убирается', async () => {
+  const p = await page();
+  await p.evaluate(BM_SETUP);
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.view.dispatch(E.view.state.tr.insert(23, s.nodes.bookmark.create({ name: 'Цели' })).insert(1, s.nodes.bookmark.create({ name: '_Toc1' })).addMark(2, 10, s.marks.link.create({ href: '#Цели' })));
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    let xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    // Файл из Word: служебная закладка _GoBack.
+    const files = E.unzip(bytes);
+    files['word/document.xml'] = new TextEncoder().encode(xml.replace('<w:bookmarkStart w:id="0" w:name="_Toc1"/>', '<w:bookmarkStart w:id="0" w:name="_GoBack"/>'));
+    const zipped = E.zip(files);
+    return { xml, names: [], back: back.doc.toJSON(), now: E.view.state.doc.toJSON(), lossy: back.meta.lossy, goBack: E.importDocx(zipped).doc.toJSON() };
+  });
+  ok(/<w:bookmarkStart w:id="\d+" w:name="Цели"\/><w:bookmarkEnd w:id="\d+"\/>/.test(r.xml), 'w:bookmarkStart/End');
+  ok(r.xml.includes('<w:hyperlink w:anchor="Цели"'), 'ссылка на закладку — w:anchor');
+  eq(r.back, r.now, 'документ тот же после круга');
+  eq(r.lossy, [], 'без потерь');
+  ok(!JSON.stringify(r.goBack).includes('_GoBack'), '_GoBack не переносится');
+  // Повтор имени: вставка копии абзаца с закладкой.
+  const names = await p.evaluate(() => {
+    const E = window.ens, st = E.view.state, para = st.doc.child(1);
+    E.view.dispatch(st.tr.insert(st.doc.content.size, para));
+    return window.ens.listBookmarks().map((b) => b.name);
+  });
+  eq(names, ['_Toc1', 'Цели'], 'одна закладка на имя');
+  await p.context().close();
+});
+
+// --- Сравнение документов и исправления
+const REV_SETUP = () => {
+  const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, t ? s.text(t) : null);
+  const A = s.nodes.doc.create(null, [P('Мама мыла раму вчера.'), P('Этот абзац удалят.'), P('Общий конец.')]);
+  const B = s.nodes.doc.create(null, [P('Мама мыла окно вчера вечером.'), P('Общий конец.'), P('Новый абзац.')]);
+  const m = E.getMeta();
+  window.__rev = { A, B, meta: m };
+  const res = E.compareSides({ doc: A, meta: m, name: 'a.docx' }, { doc: B, meta: m, name: 'b.docx' }, 'Рецензент', new Date('2026-11-17T10:00:00Z'));
+  E.loadDoc(res.doc, res.meta, res.name);
+  return { ins: res.inserted, del: res.deleted };
+};
+const docText = (p) => p.evaluate(() => { const d = window.ens.view.state.doc; return d.textBetween(0, d.content.size, '|'); });
+await test('сравнение: правки по словам, целые абзацы, «было / стало» совпадают с исходниками', async () => {
+  const p = await page();
+  const n = await p.evaluate(REV_SETUP);
+  ok(n.ins >= 2 && n.del >= 2, `исправлений мало: ${JSON.stringify(n)}`);
+  const r = await p.evaluate(() => {
+    const E = window.ens, revs = E.listRevisions(), doc = E.view.state.doc;
+    const text = (x) => doc.textBetween(x.from, x.to, '|');
+    return { revs: revs.map((x) => [x.kind, text(x), x.author]),
+      ins: [...document.querySelectorAll('.ProseMirror ins.rev-ins')].map((e) => e.textContent),
+      del: [...document.querySelectorAll('.ProseMirror del.rev-del')].map((e) => e.textContent),
+      blocks: [...document.querySelectorAll('.ProseMirror [data-rev-block]')].map((e) => e.dataset.revBlock) };
+  });
+  ok(r.revs.some(([k, t]) => k === 'del' && t === 'раму') && r.revs.some(([k, t]) => k === 'ins' && t === 'окно'), `по словам: ${JSON.stringify(r.revs)}`);
+  ok(r.revs.some(([k, t]) => k === 'ins' && t.includes('вечером')), 'вставка в конце абзаца');
+  ok(r.revs.every(([, , a]) => a === 'Рецензент'), 'автор правок');
+  eq(r.blocks.sort(), ['del', 'ins'], 'удалённый и новый абзацы помечены целиком');
+  ok(!r.revs.some(([, t]) => t.includes('Мама')), 'общие слова не помечены');
+  // «Было» и «Стало»: видимый текст листа совпадает с исходниками.
+  const visible = () => p.evaluate(() => [...document.querySelectorAll('.ProseMirror > *')].filter((e) => e.offsetParent !== null || getComputedStyle(e).display !== 'none').map((e) => e.innerText.trim()).filter(Boolean).join('|'));
+  await p.evaluate(() => window.ens.run('rev.view', 'original'));
+  eq(await visible(), 'Мама мыла раму вчера.|Этот абзац удалят.|Общий конец.', 'было');
+  await p.evaluate(() => window.ens.run('rev.view', 'final'));
+  eq(await visible(), 'Мама мыла окно вчера вечером.|Общий конец.|Новый абзац.', 'стало');
+  await p.evaluate(() => window.ens.run('rev.view', 'markup'));
+  eq(await p.evaluate(() => window.ens.revView()), 'markup', 'режим исправлений');
+  await p.context().close();
+});
+await test('исправления: принять и отклонить по одной, принять все = новая редакция, отклонить все = старая', async () => {
+  const p = await page();
+  await p.evaluate(REV_SETUP);
+  const count = () => p.evaluate(() => window.ens.listRevisions().length);
+  const total = await count();
+  // Курсор в начало: первое исправление — удаление «раму». Отклоняем его — слово остаётся без пометки.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.evaluate(() => window.ens.run('rev.reject'));
+  eq(await count(), total - 1, 'одно исправление снято');
+  ok((await docText(p)).startsWith('Мама мыла раму'), `«раму» осталось: ${await docText(p)}`);
+  // Следующее (выделено автоматически) — вставка «окно»; принимаем.
+  const sel = await p.evaluate(() => { const E = window.ens, { from, to } = E.view.state.selection; return E.view.state.doc.textBetween(from, to); });
+  eq(sel, 'окно', 'после решения выделено следующее исправление');
+  await p.keyboard.press('Control+Alt+KeyA');
+  eq(await count(), total - 2, 'Ctrl+Alt+A принимает');
+  ok((await docText(p)).startsWith('Мама мыла рамуокно'), await docText(p)); // пробел общий: «раму» отклонено, «окно» принято
+  await p.keyboard.press('Control+KeyZ');
+  eq(await count(), total - 1, 'отмена возвращает исправление');
+  // Все сразу.
+  await p.evaluate(() => window.ens.run('rev.acceptAll'));
+  eq(await count(), 0, 'исправлений не осталось');
+  eq(await docText(p), 'Мама мыла рамуокно вчера вечером.|Общий конец.|Новый абзац.', 'принято всё (кроме отклонённого)');
+  await p.evaluate(REV_SETUP);
+  await p.evaluate(() => window.ens.run('rev.acceptAll'));
+  eq(await docText(p), 'Мама мыла окно вчера вечером.|Общий конец.|Новый абзац.', 'принять все = новая редакция');
+  await p.evaluate(REV_SETUP);
+  await p.evaluate(() => window.ens.run('rev.rejectAll'));
+  eq(await docText(p), 'Мама мыла раму вчера.|Этот абзац удалят.|Общий конец.', 'отклонить все = старая редакция');
+  eq(await p.evaluate(() => window.ens.view.state.doc.toJSON()), await p.evaluate(() => window.__rev.A.toJSON()), 'старая редакция совпадает узел в узел');
+  await p.context().close();
+});
+await test('исправления: таблицы и списки сравниваются по ячейкам, целиком новая таблица отклоняется целиком', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, t ? s.text(t) : null);
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const row = (...t) => s.nodes.table_row.create(null, t.map(cell));
+    const T = (...rows) => s.nodes.table.create(null, rows);
+    const li = (t) => s.nodes.list_item.create(null, P(t));
+    const A = s.nodes.doc.create(null, [P('Начало'), T(row('Яблоко', '10'), row('Груша', '5')), s.nodes.bullet_list.create(null, [li('первый'), li('второй')])]);
+    const B = s.nodes.doc.create(null, [P('Начало'), T(row('Яблоко', '12'), row('Груша', '5'), row('Слива', '7')), s.nodes.bullet_list.create(null, [li('первый пункт'), li('второй')]), T(row('Новая', 'таблица'))]);
+    const m = E.getMeta();
+    const res = E.compareSides({ doc: A, meta: m, name: 'a' }, { doc: B, meta: m, name: 'b' }, 'Я');
+    E.loadDoc(res.doc, res.meta, res.name);
+    const doc = E.view.state.doc, revs = E.listRevisions().map((x) => [x.kind, doc.textBetween(x.from, x.to, '|')]);
+    const tables = () => { let n = 0; E.view.state.doc.descendants((x) => { if (x.type.name === 'table') n++; }); return n; };
+    const before = tables();
+    E.run('rev.rejectAll');
+    return { revs, before, after: tables(), text: E.view.state.doc.textBetween(0, E.view.state.doc.content.size, '|'), A: A.toJSON(), now: E.view.state.doc.toJSON() };
+  });
+  ok(r.revs.some(([k, t]) => k === 'del' && t === '10') && r.revs.some(([k, t]) => k === 'ins' && t === '12'), `правка в ячейке: ${JSON.stringify(r.revs)}`);
+  ok(r.revs.some(([k, t]) => k === 'ins' && t.includes('Слива')), 'новая строка');
+  ok(r.revs.some(([k, t]) => k === 'ins' && t.trim() === 'пункт'), 'правка в пункте списка');
+  eq([r.before, r.after], [2, 1], 'новая таблица убрана целиком при отклонении');
+  eq(r.now, r.A, 'отклонить все = исходный документ');
+  await p.context().close();
+});
+await test('исправления в docx: w:ins/w:del туда и обратно, исправления Word читаются', async () => {
+  const p = await page();
+  await p.evaluate(REV_SETUP);
+  const r = await p.evaluate(() => {
+    const E = window.ens, before = E.listRevisions().map((x) => [x.kind, x.author, E.view.state.doc.textBetween(x.from, x.to, '|')]);
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes);
+    E.loadDoc(back.doc, back.meta, 'back');
+    const after = E.listRevisions().map((x) => [x.kind, x.author, E.view.state.doc.textBetween(x.from, x.to, '|')]);
+    return { xml, before, after, lossy: back.meta.lossy, same: back.doc.eq(window.__cmpDoc ?? back.doc) };
+  });
+  ok(/<w:ins w:id="\d+" w:author="Рецензент" w:date="2026-11-17T10:00:00Z">/.test(r.xml), 'w:ins с автором и датой');
+  ok(/<w:del [^>]*><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:delText xml:space="preserve">раму<\/w:delText>/.test(r.xml), 'удалённое — w:delText');
+  ok(/<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr>/.test(r.xml), 'знак удалённого абзаца');
+  eq(r.lossy, [], 'без потерь');
+  eq(r.after, r.before, 'исправления те же после открытия');
+  // Принять все в прочитанном файле — новая редакция.
+  await p.evaluate(() => window.ens.run('rev.acceptAll'));
+  eq(await docText(p), 'Мама мыла окно вчера вечером.|Общий конец.|Новый абзац.', 'после круга принимаются как раньше');
+  await p.context().close();
+});
+await test('сравнение: окно «Сравнить» с двумя файлами DOCX открывает новый документ, текущий не меняется', async () => {
+  const p = await page();
+  const files = await p.evaluate(() => {
+    const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const m = E.getMeta();
+    const a = E.exportDocx(s.nodes.doc.create(null, [P('Договор поставки № 1'), P('Срок — десять дней.')]), m, 'a');
+    const b = E.exportDocx(s.nodes.doc.create(null, [P('Договор поставки № 2'), P('Срок — пять дней.')]), m, 'b');
+    return { a: [...a], b: [...b] };
+  });
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Мой текущий текст');
+  await p.evaluate(() => window.ens.run('review.compare'));
+  await p.waitForSelector('#dialog:not([hidden]) .compare-dialog, #dialog:not([hidden]).compare-dialog, .compare-dialog');
+  await p.selectOption('select[data-compare="older"]', 'file');
+  await p.setInputFiles('input[data-compare="older-file"]', { name: 'Договор v1.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(files.a) });
+  await p.selectOption('select[data-compare="newer"]', 'file');
+  await p.setInputFiles('input[data-compare="newer-file"]', { name: 'Договор v2.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(files.b) });
+  await p.click('.compare-dialog button.primary');
+  // Текущий документ изменён: программа спрашивает о сохранении — не сохраняем.
+  const btn = await p.waitForSelector('#dialog:not([hidden]) button:has-text("Не сохранять")', { timeout: 3000 }).catch(() => null);
+  if (btn) await btn.click();
+  await p.waitForFunction(() => window.ens.listRevisions().length > 0);
+  const r = await p.evaluate(() => ({ name: document.title, revs: window.ens.listRevisions().map((x) => [x.kind, window.ens.view.state.doc.textBetween(x.from, x.to)]) }));
+  ok(r.name.includes('Сравнение — Договор v1 и Договор v2'), r.name);
+  eq(r.revs, [['del', '1'], ['ins', '2'], ['del', 'десять'], ['ins', 'пять']], 'правки по словам');
+  // Кнопки ленты: «Принять» на вкладке «Проверка».
+  await p.click('#tabs button.tab:text-is("Проверка")');
+  await p.click('button[data-command="rev.accept"]');
+  eq(await p.evaluate(() => window.ens.listRevisions().length), 3, 'кнопка «Принять»');
+  await p.context().close();
+});
+await test('сравнение: версия из истории против текущего документа', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Первая редакция текста');
+  await p.evaluate(() => window.ens.snap('named', 'черновик'));
+  await p.keyboard.press('End');
+  await p.keyboard.type(' с дополнением');
+  await p.evaluate(() => window.ens.run('ver.history'));
+  await p.click('#dialog button:has-text("Сравнить с исправлениями")');
+  await p.waitForSelector('.compare-dialog');
+  eq(await p.$eval('select[data-compare="newer"]', (s) => s.value), 'current', 'новая сторона — текущий документ');
+  ok((await p.$eval('select[data-compare="older"]', (s) => s.value)).startsWith('v:'), 'старая сторона — версия');
+  await p.click('.compare-dialog button.primary');
+  const btn = await p.waitForSelector('#dialog:not([hidden]) button:has-text("Не сохранять")', { timeout: 3000 }).catch(() => null);
+  if (btn) await btn.click();
+  await p.waitForFunction(() => window.ens.listRevisions().length > 0);
+  const r = await p.evaluate(() => window.ens.listRevisions().map((x) => [x.kind, window.ens.view.state.doc.textBetween(x.from, x.to)]));
+  eq(r, [['ins', ' с дополнением']], 'вставка относительно версии');
+  await p.context().close();
+});
+// Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
+async function localApp(query, helper) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  const calls = [];
+  // Перехват на уровне контекста: письмо помощнику при закрытии уходит, когда страницы уже нет.
+  await ctx.route('**/api/**', async (route) => {
+    const cmd = new URL(route.request().url()).pathname.split('/').pop();
+    const body = route.request().postDataBuffer();
+    calls.push({ cmd, body: body ? body.toString() : '' });
+    const r = helper?.(cmd, body);
+    if (r instanceof Uint8Array || Buffer.isBuffer(r)) return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(r) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r ?? null) });
+  });
+  await p.goto(`http://127.0.0.1:${PORT}/?t=k${query}`);
+  await p.waitForSelector('.ProseMirror');
+  await p.waitForFunction(() => window.ens);
+  return { p, calls };
+}
+await test('РЕД ОС 7, закрытие окна: со свежим снимком браузер не спрашивает — «Сохранить изменения?» спросит помощник', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Важный текст');
+  await p.waitForFunction(() => true);
+  // Снимок пишется через 1,5 с после правки.
+  for (let i = 0; i < 40 && !calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')); i++) await p.waitForTimeout(100);
+  ok(calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')), 'снимок записан');
+  // Закрытие окна: события те же, что шлёт браузер; письмо помощнику перехватываем в самой странице.
+  const r = await p.evaluate(() => {
+    const sent = [];
+    navigator.sendBeacon = (url, body) => { sent.push({ url: String(url), body }); return true; };
+    const bu = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(bu);
+    window.dispatchEvent(new Event('pagehide'));
+    return Promise.all(sent.map(async (x) => ({ url: x.url, body: await x.body.text() }))).then((list) => ({ prompted: bu.defaultPrevented, list }));
+  });
+  ok(!r.prompted, 'окно браузера «Покинуть сайт?» не нужно: все правки уже в снимке');
+  const closed = r.list.find((x) => x.url.includes('/api/window_closed'));
+  ok(closed, 'помощнику сообщили о закрытии');
+  const b = JSON.parse(closed.body);
+  eq([b.clean, b.ask, b.title], [false, true, 'Документ1'], 'помощник спросит «Сохранить изменения?»');
+  await p.context().close();
+});
+await test('РЕД ОС 7, закрытие окна: правка ещё не в снимке — запасной путь, окно браузера не даёт закрыть молча', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Свежая правка');
+  let dialogShown = false;
+  p.on('dialog', (d) => { dialogShown = true; void d.dismiss(); });
+  await p.close({ runBeforeUnload: true });
+  for (let i = 0; i < 20 && !dialogShown; i++) await new Promise((r) => setTimeout(r, 100));
+  ok(dialogShown, 'браузер спросил, закрывать ли окно');
+  ok(!calls.some((c) => c.cmd === 'window_closed' && JSON.parse(c.body).ask), 'помощник не спрашивает о снимке, которого нет');
+});
+await test('РЕД ОС 7, после вопроса помощника: окно снова открывает тот же документ, прежний снимок удаляется после нового', async () => {
+  const p0 = await page();
+  const snap = await p0.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    return JSON.stringify({ doc: s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Возвращённый текст'))]).toJSON(), meta: E.getMeta(), name: 'Отчёт' });
+  });
+  await p0.context().close();
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const helper = (cmd) => {
+    if (cmd === 'recovery_list') return [];
+    if (cmd === 'recovery_meta') return { source_path: '', title: 'Отчёт', source_modified_ms: 0, snapshot_ms: 1, journal_entries: 0, format: version };
+    if (cmd === 'recovery_load_snapshot') return Buffer.from(snap);
+    if (cmd === 'recovery_load_journal') return Buffer.alloc(0);
+    return null;
+  };
+  const { p, calls } = await localApp('&recover=S1/D1&title=%D0%9E%D1%82%D1%87%D1%91%D1%82&reopen=1', helper);
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Возвращённый текст'));
+  for (let i = 0; i < 30 && !calls.some((c) => c.cmd === 'recovery_discard'); i++) await p.waitForTimeout(100);
+  const order = calls.map((c) => c.cmd).filter((c) => c === 'recovery_snapshot' || c === 'recovery_discard');
+  eq(order.slice(0, 2), ['recovery_snapshot', 'recovery_discard'], 'прежний снимок удалён после записи нового');
+  eq(JSON.parse(calls.find((c) => c.cmd === 'recovery_discard').body), { session: 'S1', id: 'D1' }, 'удалён именно прежний снимок');
+  ok(!(await p.title()).includes('восстановлено'), `заголовок без «(восстановлено)»: ${await p.title()}`);
+  await p.context().close();
+});
+await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
+  const p = await page();
+  const href = await p.$eval('link[rel="icon"]', (l) => l.href);
+  const size = await p.evaluate((h) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.width, i.height]); i.onerror = () => res(null); i.src = h; }), href);
+  eq(size, [128, 128], `значок ${href} загружается`);
+  await p.context().close();
+});
+await test('окно, закрытое при построении (опустевший список восстановления), не оставляет пустую плашку поверх текста', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.dialog((box, close) => { close(); }, false));
+  ok(await p.$eval('#dialog', (d) => d.hidden && d.childElementCount === 0), 'оверлей скрыт и пуст');
+  // Обычное окно по-прежнему показывается.
+  await p.evaluate(() => window.ens.dialog((box) => { box.append('Проверка'); }));
+  ok(await p.$eval('#dialog', (d) => !d.hidden && d.textContent.includes('Проверка')), 'обычное окно видно');
   await p.context().close();
 });
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);

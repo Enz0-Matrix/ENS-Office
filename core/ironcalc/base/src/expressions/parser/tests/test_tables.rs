@@ -73,7 +73,7 @@ fn simple_table() {
 
     let formula = "SUM(tblIncome[[#This Row],[Jan]:[Dec]])";
     let t = parser.parse(formula, &cell_reference);
-    // ENS-Office (ADR-013): ссылка остаётся ссылкой на таблицу, диапазон — внутри
+    // ENS-Office (ADR-017): ссылка остаётся ссылкой на таблицу, диапазон — внутри
     assert_eq!(
         to_english_localized_string(&t, &cell_reference),
         "SUM(tblIncome[[#This Row],[Jan]:[Dec]])"

@@ -238,7 +238,7 @@ impl<'a> Lexer<'a> {
                     '[' if !matches!(self.peek_char(), Some('@' | '#' | '[')) => TokenType::LeftBracket,
                     '[' => {
                         // ENS-Office: [@Цена], [Сумма], [[#Итоги];[Сумма]] — ссылка на таблицу,
-                        // в которой стоит формула (ADR-013)
+                        // в которой стоит формула (ADR-017)
                         let start = self.position;
                         self.position -= 1;
                         match self.consume_structured_reference("") {

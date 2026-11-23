@@ -1,25 +1,25 @@
 // ENS-Text: текстовый редактор ENS-Office. Лента, команды, файлы, восстановление.
 
-import '../../table/src/styles.css';
+import '../../shared/src/styles.css';
 import './text.css';
 import './icons';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import {
   addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable, isInTable, mergeCells, splitCell,
 } from 'prosemirror-tables';
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
-import { register, run, handleKey } from '../../table/src/commands';
-import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../table/src/ribbon';
-import { fontStack, loadFonts, OFFICE_FONTS } from '../../table/src/fonts';
-import { ICONS } from '../../table/src/icons';
+import { register, run, handleKey } from '../../shared/src/commands';
+import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
+import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
 import { schema } from './schema';
 import {
-  clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertTable, linkAt,
+  clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertColumnBreak, insertTable, linkAt,
   listKind, markActive, paraAttr, replaceAll, replaceMatch, setLink, setParaAttrs, setStyle, setTextStyle, toggle, toggleList, toggles,
 } from './editor';
 import { A4, exportDocx, importDocx, newMeta, type DocMeta, type HfDoc, type PageSetup } from './docx';
@@ -27,13 +27,25 @@ import { clearRecovery, listRecovery, saveRecovery, type RecoveryRecord } from '
 import * as desktop from './desktop';
 import * as V from './versions';
 import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './history-ui';
-import { saveSettings, settings } from '../../table/src/settings';
-import { osUserName } from '../../table/src/platform';
-import { copyText, readText } from '../../table/src/platform';
+import { saveSettings, settings } from '../../shared/src/settings';
+import { osUserName } from '../../shared/src/platform';
+import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
+import { biblioViews, numbering, refreshBiblio, setBiblioResize, formatSource } from './biblio';
+import { insertBiblio, sourcesDialog } from './biblio-ui';
+import { outlineOpen, renderOutline, sections, toggleOutline } from './outline';
+import { addComment, closeComments, deleteThread, gotoThread, listThreads, openComments, panelOpen, renderComments, threadAt } from './comments';
+import { gotoNote, insertNote, listNotes } from './footnotes';
+import { findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
+import { captionDialog } from './captions-ui';
+import { listCaptions } from './captions';
+import { bookmarkDialog } from './bookmarks-ui';
+import { gotoBookmark, isHidden, listBookmarks } from './bookmarks';
+import { compareDialog, compareSides, goRevision, resolveAll, resolveOne, REV_VIEW_LABEL, type RevView } from './compare-ui';
+import { listRevisions } from './compare';
 import { compatDialog } from './compat-ui';
 import { readabilityDialog } from './readability-ui';
 import { saveTemplateDialog, templatesDialog, type TemplateHost } from './templates-ui';
@@ -46,7 +58,7 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
-import { allCommands, matchScore } from '../../table/src/commands';
+import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
 import { placeFloats, type Float } from './floats';
@@ -57,7 +69,7 @@ import { tabsPlugin, tabShifts } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
 import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
-import { attachFontPicker } from '../../table/src/font-picker';
+import { attachFontPicker } from '../../shared/src/font-picker';
 import { formulasPlugin } from './table-formulas';
 import { isSpreadsheetHtml, parseSpreadsheetHtml, parseTsv, tableNode, type PastedTable } from './paste-special';
 import { guessTotals, readXlsx } from './xlsx-import';
@@ -257,6 +269,7 @@ const historyHost: HistoryHost = {
     view.dispatch(view.state.tr.replaceWith(at(range[0]), at(range[1]), insert));
   },
   openCopy: (path) => { void desktop.openCopy(path); },
+  compare: (v) => openCompare(v.id),
 };
 
 setInterval(() => {
@@ -351,18 +364,33 @@ function applyPage(): void {
 
 /** Листы-подложки: по одному на страницу; положение, ширина и высота — как у расчёта разрывов (у разделов они разные). */
 function drawPapers(pages: number, boxes: PageBox[] = pageBoxes(view)): void {
+  // Страницы перестроены — номера страниц в оглавлении могли сдвинуться (после отрисовки, вне транзакции).
+  scheduleTocRefresh();
   const g = geometry(effPage());
   const list: PageBox[] = boxes.length === pages ? boxes
     : Array.from({ length: pages }, (_, i) => ({ top: i * g.P, H: g.H, W: meta.page.w * PX, page: meta.page, eff: effPage() }));
-  const sheetW = Math.max(...list.map((b) => b.W));
+  const pageW = Math.max(...list.map((b) => b.W));
+  // Листы рядами: подложка шире листа, текст (поток) остаётся шириной в лист у левого края.
+  const sheetW = layout.perRow > 1 ? Math.max(...list.map((b) => (b.left ?? 0) + pageW)) : pageW;
+  $('sheet').style.width = `${sheetW}px`;
+  view.dom.style.width = layout.perRow > 1 ? `${pageW}px` : '';
   const papers = $('papers');
   const wm = meta.watermark?.trim() ?? '';
-  const sig = `${layout.gap}|${sheetW}|${wm}|${list.map((b) => `${Math.round(b.top)}:${b.W}:${b.H}`).join(',')}`;
+  const sig = `${layout.gap}|${sheetW}|${wm}|${list.map((b) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:${b.W}:${b.H}:${b.cols?.sep ? `${b.cols.x.join('/')}:${b.sepH}:${b.eff.top}:${b.page.left}` : ''}`).join(',')}`;
   if (papers.dataset.sig !== sig) {
     papers.replaceChildren(...list.map((b) => {
       const d = document.createElement('div');
       d.className = 'paper';
-      d.style.cssText = `top:${b.top}px;height:${b.H}px;left:${(sheetW - b.W) / 2}px;right:auto;width:${b.W}px`;
+      d.style.cssText = `top:${b.top}px;height:${b.H}px;left:${(b.left ?? 0) + (pageW - b.W) / 2}px;right:auto;width:${b.W}px`;
+      if (b.cols?.sep && b.sepH) {
+        // Линия между колонками — посередине промежутка, высотой по самой длинной колонке листа.
+        for (let k = 1; k < b.cols.n; k++) {
+          const ln = document.createElement('div');
+          ln.className = 'col-sep';
+          ln.style.cssText = `left:${b.page.left * PX + b.cols.x[k] - b.cols.gap / 2}px;top:${b.eff.top * PX}px;height:${b.sepH}px`;
+          d.append(ln);
+        }
+      }
       if (wm) {
         // Подложка: по центру листа под 45°, размер — по длине надписи и диагонали листа.
         const w = document.createElement('div');
@@ -395,7 +423,7 @@ function layoutFloats(): void {
     const dom = view.dom as HTMLElement;
     const scale = dom.getBoundingClientRect().width / (dom.offsetWidth || 1) || 1;
     // Если у рамок с обтеканием сменились поля, строки вокруг них перераскладываются — страницы считаем заново.
-    if (placeFloats({ root: dom, boxes: pageBoxes(view), sheetW: $('sheet').offsetWidth, scale })) replan(view);
+    if (placeFloats({ root: dom, boxes: pageBoxes(view), sheetW: dom.offsetWidth, scale })) replan(view);
     updateOverlay();
   });
 }
@@ -423,15 +451,16 @@ function paintHf(pages = pageCount(view), boxes: PageBox[] = pageBoxes(view)): v
   });
 }
 
-/** Страница (с 1), на которой стоит курсор. */
-function currentPage(n = pageCount(view)): number {
+/** Страница (с 1), на которой стоит курсор (или позиция pos). */
+function currentPage(n = pageCount(view), pos = view.state.selection.head): number {
   try {
     const box = view.dom.getBoundingClientRect();
     const scale = box.width / (view.dom as HTMLElement).offsetWidth || 1;
-    const c = view.coordsAtPos(view.state.selection.head);
+    const c = view.coordsAtPos(pos);
     const y = (c.top - box.top) / scale + 1;
+    const x = (c.left - box.left) / scale + 1;
     const boxes = pageBoxes(view);
-    if (boxes.length) { let idx = 0; for (let i = 0; i < boxes.length; i++) if (boxes[i].top <= y) idx = i; return Math.min(n, idx + 1); }
+    if (boxes.length) { let idx = 0; for (let i = 0; i < boxes.length; i++) if (boxes[i].top <= y && (boxes[i].left ?? 0) <= x) idx = i; return Math.min(n, idx + 1); }
     return Math.min(n, Math.max(1, Math.floor(y / geometry(effPage()).P) + 1));
   } catch {
     return 1; // вид ещё не готов
@@ -443,8 +472,75 @@ function updatePageStatus(pages = pageCount(view)): void {
   $('status-page').textContent = `Страница ${currentPage(pages)} из ${pages}`;
 }
 
-function setZoom(z: number): void {
-  zoom = Math.min(3, Math.max(0.3, Math.round(z * 10) / 10));
+/** Режим просмотра: обычный, «Одна страница», «Несколько страниц» (листы рядами), «По ширине». */
+type ViewMode = 'normal' | 'one' | 'multi' | 'width';
+let viewMode: ViewMode = 'normal';
+
+/** Место для листов на экране (без полос прокрутки и отступов), px. */
+function deskRoom(): { w: number; h: number } {
+  const d = $('desk');
+  return { w: Math.max(200, d.clientWidth - 48), h: Math.max(200, d.clientHeight - 32) };
+}
+
+/** Сколько листов помещается в ряд при масштабе z (в режиме «Несколько страниц» — не меньше двух). */
+function rowFit(z: number): number {
+  const b = pageBoxes(view);
+  const W = b.length ? Math.max(...b.map((x) => x.W)) : meta.page.w * PX;
+  return Math.max(2, Math.floor((deskRoom().w / z + layout.gap) / (W + layout.gap)));
+}
+
+function setPerRow(k: number): void {
+  if (layout.perRow === k) return;
+  layout.perRow = k;
+  replan(view);
+}
+
+function setViewMode(mode: ViewMode): void {
+  const b = pageBoxes(view);
+  const W = b.length ? Math.max(...b.map((x) => x.W)) : meta.page.w * PX;
+  const H = b.length ? Math.max(...b.map((x) => x.H)) : meta.page.h * PX;
+  const room = deskRoom();
+  viewMode = mode;
+  if (mode === 'multi') {
+    // Как в Word: две страницы рядом целиком; при меньшем масштабе в ряд встаёт больше листов.
+    const z = Math.min((room.w - layout.gap) / (2 * W), room.h / H);
+    setZoom(z, true);
+    setPerRow(rowFit(zoom));
+  } else {
+    setPerRow(1);
+    if (mode === 'one') setZoom(Math.min(room.w / W, room.h / H), true);
+    else if (mode === 'width') setZoom(room.w / W, true);
+  }
+  // Первый лист (при «Одна страница» — текущий) в начале окна.
+  requestAnimationFrame(() => scrollToPage(mode === 'one' ? currentPage() - 1 : -1));
+  updateUi();
+}
+
+// Окно изменило размер: «Одна страница» и «По ширине» вписываются заново, «Несколько страниц» перестраивает ряды.
+let fitTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = window.setTimeout(() => {
+    if (viewMode === 'multi') setPerRow(rowFit(zoom));
+    else if (viewMode === 'one' || viewMode === 'width') setViewMode(viewMode);
+  }, 150);
+});
+
+/** Прокрутить так, чтобы лист i (-1 — оставить по вертикали) был вверху окна. */
+function scrollToPage(i: number): void {
+  if (i < 0) return;
+  const b = pageBoxes(view)[i];
+  if (!b) return;
+  const desk = $('desk');
+  const sheet = $('sheet').getBoundingClientRect();
+  desk.scrollTop += sheet.top + b.top * zoom - desk.getBoundingClientRect().top - 8;
+}
+
+function setZoom(z: number, fromMode = false): void {
+  // Ручная смена масштаба выключает «Одна страница» и «По ширине»; «Несколько страниц» перестраивает ряды.
+  if (!fromMode && viewMode !== 'multi') viewMode = 'normal';
+  zoom = Math.min(3, Math.max(0.1, Math.round(z * 100) / 100));
+  if (!fromMode && viewMode === 'multi') setPerRow(rowFit(zoom));
   ($('sheet-wrap').style as CSSStyleDeclaration & { zoom: string }).zoom = String(zoom);
   $('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
   updateOverlay();
@@ -454,14 +550,24 @@ function setZoom(z: number): void {
 
 // ---------------------------------------------------------------- редактор
 
+let tocTimer = 0;
+function scheduleTocRefresh(): void {
+  if (tocTimer) return;
+  tocTimer = window.setTimeout(() => { tocTimer = 0; refreshTocs(); }, 0);
+}
+
 const paginationPlugin = pagination(() => meta.page, effOf, (n, boxes) => drawPapers(n, boxes));
 let lastSecSig = '';
 let liveQuotesOn = (() => { try { return localStorage.getItem('ens-text.liveQuotes') !== '0'; } catch { return true; } })();
 const quotesPlugin = liveQuotes(() => liveQuotesOn);
 
+setBiblioResize(() => replan(view));
+// Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
+setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
+
 const view = new EditorView($('sheet'), {
   state: createState(emptyDoc(), [paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin]),
-  nodeViews: frameViews,
+  nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
   dispatchTransaction(tr) {
@@ -496,7 +602,8 @@ const view = new EditorView($('sheet'), {
   handleClick(v, pos, event) {
     if (!event.ctrlKey && !event.metaKey) return false;
     const $pos = v.state.doc.resolve(pos);
-    const link = schema.marks.link.isInSet($pos.marks());
+    // Щелчок у самого начала ссылки: позиция ещё «до» неё, метку берём у знака справа.
+    const link = schema.marks.link.isInSet($pos.marks()) ?? schema.marks.link.isInSet($pos.nodeAfter?.marks ?? []);
     if (!link) return false;
     openHref(link.attrs.href as string);
     return true;
@@ -692,6 +799,11 @@ function formulaDialog(): void {
 
 /** Открыть адрес ссылки: в оболочке — системной программой, в браузере — новой вкладкой. */
 function openHref(href: string): void {
+  // Ссылка внутри документа: переход к закладке.
+  if (href.startsWith('#')) {
+    if (!gotoBookmark(view, href.slice(1))) toast(`Закладки «${href.slice(1)}» в документе нет. Список ссылок без цели — в окне «Закладка».`);
+    return;
+  }
   if (desktop.isDesktop) {
     desktop.openTarget(href).catch((e) => toast(String((e as Error)?.message ?? e)));
     return;
@@ -704,6 +816,10 @@ function openHref(href: string): void {
 }
 
 function afterChange(docChanged: boolean): void {
+  if (docChanged) refreshBiblio();
+  renderOutline();
+  renderComments();
+  if (docChanged) refreshTocs();
   // Меню закрывается только при правке документа: служебные транзакции (пересчёт страниц) его не трогают.
   if (docChanged) hideContextMenu();
   updateUi();
@@ -831,12 +947,34 @@ register(
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'insert.excel', label: 'Таблица из Excel (.xlsx) с формулами', keywords: ['excel', 'xlsx', 'эксель', 'формулы', 'импорт'], run: () => $('xlsx-input').click() },
   { id: 'insert.link', label: 'Гиперссылка', keys: ['Ctrl+KeyK'], run: () => linkDialog() },
+  { id: 'biblio.sources', label: 'Источники и ссылка на источник…', keywords: ['литература', 'источник', 'библиография', 'гост 7.0.100', 'ссылка', 'цитата', 'список литературы'], keys: ['Ctrl+Alt+KeyL'], run: () => sourcesDialog(view) },
+  { id: 'biblio.insert', label: 'Список литературы', keywords: ['список литературы', 'библиография', 'источники', 'гост'], run: () => insertBiblio(view) },
+  { id: 'insert.footnote', label: 'Вставить сноску', keywords: ['сноска', 'footnote', 'примечание внизу страницы'], keys: ['Ctrl+Alt+KeyF'], run: () => insertNote(view, false) },
+  { id: 'insert.endnote', label: 'Вставить концевую сноску', keywords: ['концевая сноска', 'endnote', 'примечание в конце'], keys: ['Ctrl+Alt+KeyD'], run: () => insertNote(view, true) },
+  { id: 'note.next', label: 'Следующая сноска', keywords: ['сноска', 'перейти'], run: () => { if (!gotoNote(view, 1)) toast('Сносок нет.'); } },
+  {
+    id: 'insert.toc', label: 'Оглавление', keywords: ['оглавление', 'содержание', 'toc', 'заголовки', 'номера страниц'],
+    run: (v) => {
+      const levels = Number(v) || 3;
+      const have = findToc(view.state.doc);
+      // Оглавление уже есть: меняем число уровней и показываем его, второе не вставляем.
+      if (have) { const tr = view.state.tr.setNodeMarkup(have.pos, undefined, { levels: Number(v) || have.node.attrs.levels }); view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, have.pos)).scrollIntoView()); }
+      else view.dispatch(insertToc(view.state, levels));
+      setSelect('insert.toc', '');
+      view.focus();
+    },
+  },
+  { id: 'insert.caption', label: 'Вставить название (подпись)…', keywords: ['подпись', 'название', 'рисунок', 'таблица', 'формула', 'нумерация', 'seq', 'caption'], run: () => captionDialog(view) },
+  { id: 'insert.bookmark', label: 'Закладка…', keywords: ['закладка', 'bookmark', 'якорь', 'перейти', 'метка места'], keys: ['Ctrl+Shift+F5'], run: () => bookmarkDialog(view) },
   { id: 'insert.sumWords', label: 'Сумма прописью', keywords: ['сумма', 'рубли', 'копейки', 'число словами'], run: () => sumDialog(active) },
   { id: 'insert.nameCases', label: 'ФИО и должность по падежам', keywords: ['склонение', 'падеж', 'фио', 'должность', 'кому'], run: () => nameDialog(active) },
   { id: 'insert.deadline', label: 'Срок в рабочих днях', keywords: ['срок', 'рабочие дни', 'календарь', 'праздники', 'дедлайн'], run: () => deadlineDialog(active) },
   { id: 'insert.dateRu', label: 'Дата «29» октября 2026 г.', keywords: ['дата', 'сегодня'], run: () => { const v = active(); v.dispatch(v.state.tr.insertText(dateRu(new Date())).scrollIntoView()); v.focus(); } },
   { id: 'insert.sectionBreak', label: 'Разрыв раздела (со следующей страницы)', keywords: ['раздел', 'ориентация', 'альбомная', 'книжная', 'страница'], run: () => insertSectionBreak() },
   { id: 'insert.pageBreak', label: 'Разрыв страницы', run: () => dispatchCmd(insertPageBreak) },
+  { id: 'insert.columnBreak', label: 'Разрыв колонки', keywords: ['колонка', 'столбец текста', 'следующая колонка'], keys: ['Ctrl+Shift+Enter'], run: () => dispatchCmd(insertColumnBreak) },
+  { id: 'layout.columns', label: 'Колонки', keywords: ['колонки', 'две колонки', 'три колонки', 'газетные колонки', 'столбцы текста'], run: () => columnsMenu() },
+  { id: 'layout.columnsDialog', label: 'Другие колонки…', keywords: ['колонки', 'ширина колонок', 'промежуток', 'разделитель'], run: () => columnsDialog() },
   { id: 'table.rowBefore', label: 'Вставить строку выше', run: () => dispatchCmd(addRowBefore) },
   { id: 'table.rowAfter', label: 'Вставить строку ниже', run: () => dispatchCmd(addRowAfter) },
   { id: 'table.colBefore', label: 'Вставить столбец слева', run: () => dispatchCmd(addColumnBefore) },
@@ -877,9 +1015,13 @@ register(
   { id: 'page.size', label: 'Размер страницы', run: (v) => setPageSize(v ?? 'a4') },
   { id: 'page.orientation', label: 'Ориентация', run: (v) => setOrientation(v === 'landscape') },
   { id: 'page.margins', label: 'Поля', run: (v) => setMargins(v ?? 'normal') },
+  { id: 'view.outline', label: 'Структура (область навигации)', keywords: ['структура', 'навигация', 'заголовки', 'главы', 'оглавление', 'переместить главу'], keys: ['Ctrl+Alt+KeyN'], checked: () => outlineOpen(), run: () => { toggleOutline(view); updateUi(); } },
   { id: 'view.zoomIn', label: 'Увеличить масштаб', run: () => setZoom(zoom + 0.1) },
   { id: 'view.zoomOut', label: 'Уменьшить масштаб', run: () => setZoom(zoom - 0.1) },
   { id: 'view.zoomReset', label: 'Масштаб 100%', run: () => setZoom(1) },
+  { id: 'view.onePage', label: 'Одна страница', keywords: ['масштаб', 'страница целиком', 'вписать'], checked: () => viewMode === 'one', run: () => setViewMode('one') },
+  { id: 'view.multiPage', label: 'Несколько страниц', keywords: ['масштаб', 'страницы рядом', 'две страницы', 'рядами'], checked: () => viewMode === 'multi', run: () => setViewMode('multi') },
+  { id: 'view.pageWidth', label: 'По ширине страницы', keywords: ['масштаб', 'по ширине', 'вписать'], checked: () => viewMode === 'width', run: () => setViewMode('width') },
   {
     id: 'list.scheme', label: 'Нумерация пунктов',
     run: (v) => {
@@ -925,6 +1067,35 @@ register(
   },
   { id: 'review.findFormat', label: 'Поиск по форматированию', keywords: ['найти', 'шрифт', 'размер', 'курсив', 'жирный', 'стиль', 'формат'], run: () => formatSearchDialog(inspectorSource) },
   { id: 'review.mergeCopies', label: 'Объединить копии без сети', keywords: ['слияние', 'конфликт', 'основа', 'коллега', 'копии'], run: () => mergeDialog({ create: (doc, m, name) => { void guardUnsaved(() => { desktop.detach(); newFromWizard(doc, m, name); }); } }) },
+  {
+    id: 'comment.new', label: 'Создать примечание', keywords: ['примечание', 'комментарий', 'comment', 'рецензирование', 'замечание'], keys: ['Ctrl+Alt+KeyM'],
+    run: () => {
+      const tr = addComment(view.state, me());
+      if (!tr) { toast('Выделите текст, к которому относится примечание.'); return; }
+      view.dispatch(tr);
+      const id = listThreads(view.state.doc).reduce((m, t) => Math.max(m, t.id), 0);
+      openComments(view, me, id);
+    },
+  },
+  { id: 'comment.next', label: 'Следующее примечание', keywords: ['примечание', 'комментарий'], run: () => { if (!gotoThread(view, 1)) toast('Примечаний нет.'); else openComments(view, me); view.focus(); } },
+  { id: 'comment.prev', label: 'Предыдущее примечание', keywords: ['примечание', 'комментарий'], run: () => { if (!gotoThread(view, -1)) toast('Примечаний нет.'); else openComments(view, me); view.focus(); } },
+  {
+    id: 'comment.delete', label: 'Удалить примечание', keywords: ['примечание', 'комментарий', 'удалить'],
+    run: () => { const t = threadAt(view.state); if (!t) { toast('Курсор не в тексте с примечанием.'); return; } const tr = deleteThread(view.state, t.id); if (tr) view.dispatch(tr); view.focus(); },
+  },
+  {
+    id: 'comment.deleteAll', label: 'Удалить все примечания', keywords: ['примечания', 'комментарии', 'удалить все'],
+    run: () => { const n = listThreads(view.state.doc).length; const tr = deleteThread(view.state, 'all'); if (tr) { view.dispatch(tr); toast(`Удалено примечаний: ${n}. Отменить — Ctrl+Z.`); } else toast('Примечаний нет.'); view.focus(); },
+  },
+  { id: 'comment.pane', label: 'Панель примечаний', keywords: ['примечания', 'комментарии', 'показать'], checked: () => panelOpen(), run: () => { if (panelOpen()) closeComments(); else openComments(view, me); updateUi(); } },
+  { id: 'review.compare', label: 'Сравнить документы…', keywords: ['сравнение', 'сравнить', 'различия', 'было', 'стало', 'исправления', 'редакции', 'версии'], run: () => openCompare() },
+  { id: 'rev.next', label: 'Следующее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), 1); active().focus(); } },
+  { id: 'rev.prev', label: 'Предыдущее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), -1); active().focus(); } },
+  { id: 'rev.accept', label: 'Принять исправление', keywords: ['принять', 'правка', 'рецензирование'], keys: ['Ctrl+Alt+KeyA'], run: () => { resolveOne(active(), true); active().focus(); } },
+  { id: 'rev.reject', label: 'Отклонить исправление', keywords: ['отклонить', 'правка', 'рецензирование'], keys: ['Ctrl+Alt+KeyX'], run: () => { resolveOne(active(), false); active().focus(); } },
+  { id: 'rev.acceptAll', label: 'Принять все исправления', keywords: ['принять все', 'правки'], run: () => { snap('before', 'Перед принятием всех исправлений'); resolveAll(active(), true); active().focus(); } },
+  { id: 'rev.rejectAll', label: 'Отклонить все исправления', keywords: ['отклонить все', 'правки'], run: () => { snap('before', 'Перед отклонением всех исправлений'); resolveAll(active(), false); active().focus(); } },
+  { id: 'rev.view', label: 'Показ исправлений', keywords: ['было', 'стало', 'исходный', 'пометки'], run: (v) => setRevView((v as RevView) ?? 'markup') },
   { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dictDialog() },
   { id: 'review.check', label: 'Проверка оформления (ГОСТ)', keywords: ['гост', 'оформление', 'проверка', 'поля', 'шрифт', 'интервал'], run: () => checkDialog(checkHost, (l) => { snap('before', l); }, () => view) },
   { id: 'review.compat', label: 'Совместимость с Word', keywords: ['word', 'ворд', 'расхождения', 'плывёт', 'вёрстка', 'отправка', 'шрифты'], run: () => compatDialog({ view: () => view, meta: () => meta, pages: () => pageCount(view) }) },
@@ -1109,6 +1280,11 @@ const STYLES = [
   { value: '4', label: 'Заголовок 4' }, { value: '5', label: 'Заголовок 5' }, { value: '6', label: 'Заголовок 6' },
 ];
 
+const TOC_OPTIONS = [
+  { value: '', label: 'Оглавление…' },
+  { value: '3', label: 'Уровни 1–3' }, { value: '2', label: 'Уровни 1–2' }, { value: '1', label: 'Только уровень 1' }, { value: '4', label: 'Уровни 1–4' },
+];
+
 const PAGE_NUMBER_POSITIONS = [
   { value: '', label: 'Номер страницы…' },
   { value: 'footer-center', label: 'Внизу, по центру' }, { value: 'footer-right', label: 'Внизу, справа' }, { value: 'footer-left', label: 'Внизу, слева' },
@@ -1197,7 +1373,16 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'insert.textbox', icon: 'text_box', label: 'Надпись' },
         ],
       },
-      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }] },
+      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }] },
+      {
+        name: 'Сноски',
+        items: [
+          { type: 'large', command: 'insert.footnote', icon: 'note_add', label: 'Сноска' },
+          { type: 'medium', command: 'insert.endnote', icon: 'note_add', label: 'Концевая' },
+          { type: 'medium', command: 'note.next', icon: 'arrow_down', label: 'Следующая' },
+        ],
+      },
+      { name: 'Литература', items: [{ type: 'large', command: 'biblio.sources', icon: 'book_open', label: 'Источники' }, { type: 'large', command: 'biblio.insert', icon: 'document_text', label: 'Список' }] },
       {
         name: 'По-русски',
         items: [
@@ -1232,6 +1417,7 @@ const TABS: RibbonTab[] = [
         name: 'Рисунок',
         items: [{ type: 'select', command: 'image.wrap', width: 150, options: [{ value: '', label: 'Обтекание: выделите рисунок' }, { value: 'inline', label: 'В тексте' }, { value: 'left', label: 'Слева, текст справа' }, { value: 'right', label: 'Справа, текст слева' }, { value: 'behind', label: 'За текстом' }, { value: 'front', label: 'Перед текстом' }] }],
       },
+      { name: 'Колонки', items: [{ type: 'large', command: 'layout.columns', icon: 'columns', label: 'Колонки' }, { type: 'small', command: 'insert.columnBreak', icon: 'page_break' }] },
       { name: 'Разделы', items: [{ type: 'large', command: 'insert.sectionBreak', icon: 'page_break', label: 'Разрыв раздела' }] },
       {
         name: 'Текст и фон',
@@ -1291,6 +1477,29 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'mark.green', icon: 'checkmark', label: 'Готово' },
           { type: 'large', command: 'mark.next', icon: 'arrow_redo', label: 'Следующая' },
           { type: 'large', command: 'mark.list', icon: 'book_open', label: 'Список меток' },
+        ],
+      },
+      {
+        name: 'Примечания',
+        items: [
+          { type: 'large', command: 'comment.new', icon: 'comment_add', label: 'Создать' },
+          { type: 'medium', command: 'comment.prev', icon: 'arrow_up', label: 'Назад' },
+          { type: 'medium', command: 'comment.next', icon: 'arrow_down', label: 'Далее' },
+          { type: 'medium', command: 'comment.delete', icon: 'comment_dismiss', label: 'Удалить' },
+          { type: 'large', command: 'comment.pane', icon: 'comment_edit', label: 'Показать' },
+        ],
+      },
+      {
+        name: 'Сравнение и исправления',
+        items: [
+          { type: 'large', command: 'review.compare', icon: 'branch_compare', label: 'Сравнить' },
+          { type: 'large', command: 'rev.accept', icon: 'checkmark_circle', label: 'Принять' },
+          { type: 'large', command: 'rev.reject', icon: 'close_circle', label: 'Отклонить' },
+          { type: 'medium', command: 'rev.prev', icon: 'arrow_up' },
+          { type: 'medium', command: 'rev.next', icon: 'arrow_down' },
+          { type: 'select', command: 'rev.view', options: (Object.keys(REV_VIEW_LABEL) as RevView[]).map((value) => ({ value, label: REV_VIEW_LABEL[value] })), width: 150 },
+          { type: 'small', command: 'rev.acceptAll', icon: 'checkmark' },
+          { type: 'small', command: 'rev.rejectAll', icon: 'close_circle' },
         ],
       },
       {
@@ -1432,14 +1641,36 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Увеличить' },
           { type: 'large', command: 'view.zoomOut', icon: 'zoom_in', label: 'Уменьшить' },
           { type: 'large', command: 'view.zoomReset', icon: 'document_text', label: '100%' },
+          { type: 'large', command: 'view.onePage', icon: 'one_page', label: 'Одна страница' },
+          { type: 'large', command: 'view.multiPage', icon: 'multi_page', label: 'Несколько страниц' },
+          { type: 'large', command: 'view.pageWidth', icon: 'page_width', label: 'По ширине' },
         ],
       },
+      { name: 'Показ', items: [{ type: 'large', command: 'view.outline', icon: 'text_bullet_list_tree', label: 'Структура' }] },
       { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }, { type: 'large', command: 'view.ruler', icon: 'grid', label: 'Линейка' }] },
     ],
   },
 ];
 
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);
+
+/** Показ исправлений: с пометками, «было» (исходный текст) или «стало» (как после принятия всех). */
+let revView: RevView = 'markup';
+function setRevView(v: RevView): void {
+  revView = REV_VIEW_LABEL[v] ? v : 'markup';
+  if (revView === 'markup') document.documentElement.removeAttribute('data-rev-view');
+  else document.documentElement.setAttribute('data-rev-view', revView);
+  setSelect('rev.view', revView);
+  replan(view);
+  view.focus();
+}
+
+function openCompare(olderVersion?: string): void {
+  compareDialog({
+    doc: () => view.state.doc, meta: () => meta, docName: () => docName, history: () => hist, user: me,
+    create: (doc, m, name) => { void guardUnsaved(() => { desktop.detach(); newFromWizard(doc, m, name); setRevView('markup'); }); },
+  }, { olderVersion });
+}
 
 function setSelect(cmd: string, value: string): void {
   const sel = document.querySelector<HTMLSelectElement>(`select[data-command="${cmd}"]`);
@@ -1603,6 +1834,82 @@ function setOrientation(landscape: boolean): void {
   changePage(landscape ? { w: hi, h: lo } : { w: lo, h: hi });
 }
 
+/** Колонки раздела, где стоит курсор: n равных или «слева»/«справа» (узкая колонка — треть ширины). */
+function setColumns(n: number, side?: 'left' | 'right', extra: Partial<PageSetup> = {}): void {
+  const p = curPage();
+  const colW = side ? (side === 'left' ? [1, 2] : [2, 1]) : undefined;
+  changePage({ cols: n > 1 ? n : undefined, colW: n > 1 ? colW : undefined, colSpace: n > 1 ? (p.colSpace ?? 35.4) : p.colSpace, colSep: n > 1 ? p.colSep : undefined, ...extra });
+}
+
+function columnsMenu(): void {
+  const p = curPage();
+  const n = p.cols && p.cols > 1 ? p.cols : 1;
+  const side = n === 2 && p.colW?.length === 2 ? (p.colW[0] < p.colW[1] ? 'left' : p.colW[0] > p.colW[1] ? 'right' : '') : '';
+  const at = ribbonButton('layout.columns') ?? { x: 300, y: 120 };
+  popMenu(at, [
+    { label: 'Одна', checked: n === 1, run: () => setColumns(1) },
+    { label: 'Две', checked: n === 2 && !side, run: () => setColumns(2) },
+    { label: 'Три', checked: n === 3 && !p.colW, run: () => setColumns(3) },
+    { label: 'Слева (узкая слева)', checked: side === 'left', run: () => setColumns(2, 'left') },
+    { label: 'Справа (узкая справа)', checked: side === 'right', run: () => setColumns(2, 'right') },
+    '-',
+    { label: 'Разрыв колонки', keys: 'Ctrl+Shift+Enter', run: () => dispatchCmd(insertColumnBreak) },
+    { label: 'Другие колонки…', run: () => columnsDialog() },
+  ], 'columns-menu');
+}
+
+/** «Другие колонки…»: число, ширина и промежуток (см), равная ширина, линия-разделитель. Для раздела с курсором. */
+function columnsDialog(): void {
+  const p0 = curPage();
+  const CMPT = 28.3465;
+  const cm = (pt: number) => String(Math.round((pt / CMPT) * 100) / 100).replace('.', ',');
+  const val = (i: HTMLInputElement) => parseFloat(i.value.replace(',', '.'));
+  dialog((box, close) => {
+    const text = p0.w - p0.left - p0.right;
+    const count = el('input', { type: 'number', value: String(p0.cols && p0.cols > 1 ? p0.cols : 1), min: '1', max: '12' });
+    const space = el('input', { type: 'text', value: cm(p0.colSpace ?? 35.4), size: 5 });
+    const equal = el('input', { type: 'checkbox', checked: !p0.colW });
+    const sep = el('input', { type: 'checkbox', checked: !!p0.colSep });
+    const widths = el('span', { class: 'col-widths' });
+    let inputs: HTMLInputElement[] = [];
+    const draw = () => {
+      const n = Math.min(12, Math.max(1, Math.round(+count.value || 1)));
+      const sp = Math.max(0, (val(space) || 0) * CMPT);
+      const free = Math.max(18, text - sp * (n - 1));
+      const own = p0.colW && p0.colW.length === n ? p0.colW : null;
+      const sum = own ? own.reduce((a, b) => a + b, 0) : 0;
+      inputs = Array.from({ length: n }, (_, k) => el('input', { type: 'text', size: 5, value: cm(own && !equal.checked ? (own[k] * free) / sum : free / n), disabled: equal.checked || n < 2 }));
+      widths.replaceChildren(...inputs.flatMap((x, k) => [`${k + 1}: `, x, ' ']));
+    };
+    count.addEventListener('input', draw);
+    space.addEventListener('change', draw);
+    equal.addEventListener('change', draw);
+    draw();
+    const ok = el('button', { class: 'primary', textContent: 'ОК' });
+    const go = () => {
+      const n = Math.min(12, Math.max(1, Math.round(+count.value || 1)));
+      const sp = Math.max(0, (val(space) || 0) * CMPT);
+      const ws = inputs.map((x) => (val(x) || 0) * CMPT);
+      const own = !equal.checked && n > 1 && ws.every((x) => x > 9) ? ws : undefined;
+      close();
+      setColumns(n, undefined, { colSpace: n > 1 ? sp : p0.colSpace, colW: own, colSep: n > 1 && sep.checked ? true : undefined });
+      view.focus();
+    };
+    ok.addEventListener('click', go);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    box.append(
+      el('h2', { textContent: 'Колонки' }),
+      el('p', { textContent: 'Для раздела, где стоит курсор. Текст перетекает из колонки в колонку; разрыв колонки — Ctrl+Shift+Enter.' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Число колонок' }), count),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Промежуток, см' }), space),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Колонки одинаковой ширины' }), equal),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Ширина, см' }), widths),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Разделитель' }), sep),
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), ok),
+    );
+  });
+}
+
 function setMargins(key: string): void {
   const [top, bottom, left, right] = MARGIN_SETS[key] ?? MARGIN_SETS.normal;
   changePage({ top, bottom, left, right });
@@ -1673,6 +1980,12 @@ function dictDialog(): void {
 function linkDialog(): void {
   dialog((box, close) => {
     const url = el('input', { type: 'text', value: linkAt(active().state) ?? 'https://', placeholder: 'Адрес ссылки' });
+    // Место в документе: закладки (как в Word). Выбор подставляет адрес «#имя».
+    const marks = listBookmarks(view.state.doc).filter((b) => !isHidden(b.name));
+    const place = el('select', { ariaLabel: 'Место в документе' }, new Option('— адрес в интернете или файл —', ''),
+      ...marks.map((b) => new Option(`${b.name}${b.context ? ' — ' + b.context : ''}`, '#' + b.name)));
+    place.value = marks.some((b) => '#' + b.name === url.value) ? url.value : '';
+    place.addEventListener('change', () => { if (place.value) url.value = place.value; });
     const ok = el('button', { class: 'primary', textContent: 'Применить' });
     const go = () => {
       const v = url.value.trim();
@@ -1684,6 +1997,7 @@ function linkDialog(): void {
     box.append(
       el('h2', { textContent: 'Гиперссылка' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Адрес' }), url),
+      ...(marks.length ? [el('div', { class: 'dlg-row' }, el('label', { textContent: 'Место в документе' }), place)] : []),
       el('p', { textContent: 'Пустой адрес убирает ссылку с выделенного текста. Открыть ссылку: Ctrl+щелчок.' }),
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), ok),
     );
@@ -1744,9 +2058,9 @@ function openHf(kind: HfKind, pageIndex = currentPage() - 1): void {
   const first = meta.hf.differentFirst && pageIndex === 0;
   const box = pageBoxes(view)[pageIndex];
   const e = box?.eff ?? effPage();
-  const sheetW = $('sheet').offsetWidth;
+  const sheetW = (view.dom as HTMLElement).offsetWidth;
   hfSession = openHfEditor({
-    sheet: $('sheet'), kind, first, pageIndex, pageTop: box?.top ?? pageIndex * geometry(e).P, offsetX: box ? (sheetW - box.W) / 2 : 0, page: e, hf: meta.hf,
+    sheet: $('sheet'), kind, first, pageIndex, pageTop: box?.top ?? pageIndex * geometry(e).P, offsetX: box ? (box.left ?? 0) + (sheetW - box.W) / 2 : 0, page: e, hf: meta.hf,
     onChange: () => { refreshHf(); updateUi(); scheduleRecovery(); },
   });
   $('sheet').classList.add('hf-mode');
@@ -1791,12 +2105,15 @@ $('sheet').addEventListener('dblclick', (e) => {
   const scale = rect.width / ($('sheet') as HTMLElement).offsetWidth || 1;
   const boxes = pageBoxes(view);
   const y = (e.clientY - rect.top) / scale;
-  const i = boxes.findIndex((b) => y >= b.top && y <= b.top + b.H);
+  const x = (e.clientX - rect.left) / scale;
+  const pageW = (view.dom as HTMLElement).offsetWidth;
+  // Листы рядами: лист под щелчком — и по горизонтали.
+  const i = boxes.findIndex((b) => y >= b.top && y <= b.top + b.H && x >= (b.left ?? 0) && x <= (b.left ?? 0) + pageW);
   if (i < 0) return;
   const box = boxes[i];
   const eff = box.eff;
   const inPage = y - box.top;
-  const side = ((($('sheet') as HTMLElement).offsetWidth) - box.W) / 2;
+  const side = (box.left ?? 0) + (pageW - box.W) / 2;
   if (hfSession && (e.target as HTMLElement).closest('.hf-edit')) return;
   if (inPage < eff.top * PX - 4) { e.preventDefault(); openHf('header', i); }
   else if (inPage > box.H - eff.bottom * PX + 4) { e.preventDefault(); openHf('footer', i); }
@@ -1815,9 +2132,13 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hfSessio
 // ---------------------------------------------------------------- печать
 
 /** Печать по нашей вёрстке: страницы вплотную, поля внутри страницы, колонтитулы на каждом листе — как на экране. */
+/** Листов в ряду до печати (печать всегда столбиком). */
+let printPerRow = 0;
+
 async function printPrepare(): Promise<void> {
   closeHf();
   layout.gap = 0;
+  if (layout.perRow > 1) { printPerRow = layout.perRow; layout.perRow = 1; }
   replan(view);
   applyPage();
   await new Promise((r) => setTimeout(r, pagStats.items > 600 ? 400 : 120));
@@ -1826,6 +2147,7 @@ async function printPrepare(): Promise<void> {
 function printRestore(): void {
   if (layout.gap === 16) return;
   layout.gap = 16;
+  if (printPerRow) { layout.perRow = printPerRow; printPerRow = 0; }
   replan(view);
   applyPage();
 }
@@ -2272,6 +2594,6 @@ if (desktop.isDesktop) {
 // Для автоматических проверок (Playwright): доступ к редактору из консоли.
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
-    view, schema, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }

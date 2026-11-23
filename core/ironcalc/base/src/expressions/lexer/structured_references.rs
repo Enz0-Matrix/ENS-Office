@@ -19,7 +19,7 @@ use super::{Lexer, LexerError};
 impl<'a> Lexer<'a> {
     fn consume_table_specifier(&mut self) -> Result<Option<TableSpecifier>> {
         if self.peek_char() == Some('#') {
-            // ENS-Office: как в английском и русском Excel, без учёта регистра (ADR-013)
+            // ENS-Office: как в английском и русском Excel, без учёта регистра (ADR-017)
             const NAMES: [(&str, TableSpecifier); 10] = [
                 ("#this row]", TableSpecifier::ThisRow),
                 ("#all]", TableSpecifier::All),

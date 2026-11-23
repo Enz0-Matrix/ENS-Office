@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Проверка Б3.1, часть 1 (ADR-013): структурированные ссылки в интерфейсе.
+// Проверка Б3.1, часть 1 (ADR-017): структурированные ссылки в интерфейсе.
 // Запуск: в app/table — npm run engine, npx vite --port 5173; затем node tests/structured-refs.mjs
 // (нужен playwright: npm i --no-save playwright).
 import { chromium } from 'playwright';
