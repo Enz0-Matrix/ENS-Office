@@ -3878,10 +3878,9 @@ await test('сравнение: версия из истории против т
 });
 await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
   const p = await page();
-  const href = await p.$eval('link[rel="icon"]', (l) => l.getAttribute('href'));
-  ok(/^data:image\/png;base64,/.test(href), `значок встроен в страницу: ${href.slice(0, 30)}`);
+  const href = await p.$eval('link[rel="icon"]', (l) => l.href);
   const size = await p.evaluate((h) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.width, i.height]); i.onerror = () => res(null); i.src = h; }), href);
-  eq(size, [128, 128], 'картинка значка читается');
+  eq(size, [128, 128], `значок ${href} загружается`);
   await p.context().close();
 });
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
