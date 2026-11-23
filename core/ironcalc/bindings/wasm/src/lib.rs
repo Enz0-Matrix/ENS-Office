@@ -1628,6 +1628,21 @@ impl Model {
         self.model.ens_import_sheet(bytes, index).map_err(to_js_error)
     }
 
+    /// ENS-Office: имя листа в книге-источнике и имя её файла из пакета `exportSheet`.
+    #[wasm_bindgen(js_name = "sheetPackageInfo")]
+    pub fn sheet_package_info(&self, bytes: &[u8]) -> Result<Vec<String>, JsError> {
+        let p = ironcalc_base::ens_sheet_transfer::sheet_package_from_bytes(bytes).map_err(to_js_error)?;
+        Ok(vec![p.name, p.source_file])
+    }
+
+    /// ENS-Office: листы пришли пачкой из книги `file`: ссылки между ними снова внутренние
+    /// (`olds[i]` — имя в источнике, `news[i]` — здесь). Один шаг отмены.
+    #[wasm_bindgen(js_name = "relinkMovedSheets")]
+    pub fn relink_moved_sheets(&mut self, file: &str, olds: Vec<String>, news: Vec<String>) -> Result<usize, JsError> {
+        let moved: Vec<(String, String)> = olds.into_iter().zip(news).collect();
+        self.model.ens_relink_moved_sheets(file, &moved).map_err(to_js_error)
+    }
+
     /// ENS-Office: значения прямоугольника в байтах (для «Вставить связь» в другой книге).
     #[wasm_bindgen(js_name = "rangeValues")]
     pub fn range_values(&self, sheet: u32, r1: i32, c1: i32, r2: i32, c2: i32) -> Vec<u8> {

@@ -1254,7 +1254,7 @@ async function moveCopyDialog(sheets: number[]): Promise<void> {
     if (all) copyBox.checked = true;
     copyBox.disabled = all;
     f('note').textContent = all ? 'Все листы из книги перенести нельзя — будет создана копия.'
-      : id !== '' ? 'Ссылки на другие листы этой книги станут ссылками на эту книгу, значения перенесутся.' : '';
+      : id !== '' ? 'Ссылки на другие листы этой книги станут ссылками на эту книгу, значения перенесутся; ссылки между переносимыми листами останутся внутренними.' : '';
   };
   bookSel.addEventListener('change', fill);
   fill();
@@ -1344,12 +1344,18 @@ setBookHost({
       const blankId = blank ? model.getWorksheetsProperties()[0].sheet_id : -1;
       if (blank) model.renameSheet(0, `~${Date.now().toString(36)}`);
       let at = before < 0 ? realSheetCount(model) : before;
+      const olds: string[] = [];
+      let file = '';
       for (const p of pkgs) {
+        const info = model.sheetPackageInfo?.(p);
+        if (info) { olds.push(info[0]); file = info[1]; }
         const i = model.importSheet(p, at);
         if (first < 0) first = i;
         names.push(model.getWorksheetsProperties()[i].name);
         at = i + 1;
       }
+      // Несколько листов одной книги: ссылки друг на друга остаются внутренними, как в Excel.
+      if (pkgs.length > 1 && file && olds.length === names.length) model.relinkMovedSheets?.(file, olds, names);
       if (blank) {
         model.deleteSheet(model.getWorksheetsProperties().findIndex((p) => p.sheet_id === blankId));
         first = 0;
