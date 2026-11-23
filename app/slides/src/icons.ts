@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Значки ENS-Slides: Fluent UI System Icons (MIT). Добавляются к общему набору (app/shared/src/icons.ts).
+
+import { ICONS } from '../../shared/src/icons';
+import slideAdd24 from '@fluentui/svg-icons/icons/slide_add_24_regular.svg?raw';
+import slideMultiple24 from '@fluentui/svg-icons/icons/slide_multiple_24_regular.svg?raw';
+import play24 from '@fluentui/svg-icons/icons/play_24_regular.svg?raw';
+import presenter24 from '@fluentui/svg-icons/icons/presenter_24_regular.svg?raw';
+import bullets20 from '@fluentui/svg-icons/icons/text_bullet_list_ltr_20_regular.svg?raw';
+import numbers20 from '@fluentui/svg-icons/icons/text_number_list_ltr_20_regular.svg?raw';
+import table24 from '@fluentui/svg-icons/icons/table_24_regular.svg?raw';
+import delete24 from '@fluentui/svg-icons/icons/delete_24_regular.svg?raw';
+import arrowUp24 from '@fluentui/svg-icons/icons/arrow_up_24_regular.svg?raw';
+import arrowDown24 from '@fluentui/svg-icons/icons/arrow_down_24_regular.svg?raw';
+import copy24 from '@fluentui/svg-icons/icons/copy_24_regular.svg?raw';
+import shapes24 from '@fluentui/svg-icons/icons/shapes_24_regular.svg?raw';
+import pdf24 from '@fluentui/svg-icons/icons/document_pdf_24_regular.svg?raw';
+import zoomFit24 from '@fluentui/svg-icons/icons/zoom_fit_24_regular.svg?raw';
+import note24 from '@fluentui/svg-icons/icons/note_24_regular.svg?raw';
+import slideText24 from '@fluentui/svg-icons/icons/slide_text_24_regular.svg?raw';
+
+Object.assign(ICONS, {
+  slide_add_24: slideAdd24, slide_dup_24: slideMultiple24, play_24: play24, presenter_24: presenter24,
+  bullets_20: bullets20, numbers_20: numbers20, table_24: table24, delete_24: delete24, up_24: arrowUp24, down_24: arrowDown24,
+  copy_24: copy24, shapes_24: shapes24, pdf_24: pdf24, zoom_fit_24: zoomFit24, note_24: note24, slide_text_24: slideText24,
+});
