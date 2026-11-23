@@ -72,7 +72,7 @@ import { tabsPlugin, tabShifts } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
 import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
-import { attachFontPicker } from '../../shared/src/font-picker';
+import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { formulasPlugin } from './table-formulas';
 import { isSpreadsheetHtml, parseSpreadsheetHtml, parseTsv, tableNode, type PastedTable } from './paste-special';
 import { guessTotals, readXlsx } from './xlsx-import';
@@ -2289,10 +2289,40 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   }
   if (hn) { notes.push(hn.text); buttons.unshift(...hn.buttons); }
   if (notes.length) showNotice(notes.join(' '), buttons);
+  void warnMissingFonts(doc, meta);
   replan(view);
   updateStats();
   updateUi();
   view.focus();
+}
+
+/** Шрифты документа: прямое оформление текста, шрифт по умолчанию и колонтитулы (JSON ProseMirror). */
+function docFonts(doc: PMNode, m: DocMeta): Set<string> {
+  const out = new Set<string>([m.defaults.font]);
+  doc.descendants((n) => { for (const mk of n.marks) if (mk.type.name === 'textStyle' && mk.attrs.font) out.add(mk.attrs.font as string); });
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if (o.type === 'textStyle' && o.attrs && typeof (o.attrs as Record<string, unknown>).font === 'string') out.add((o.attrs as Record<string, string>).font);
+      Object.values(o).forEach(walk);
+    }
+  };
+  walk(m.hf);
+  return out;
+}
+
+/** Предупредить о шрифтах, которых нет ни в системе, ни в программе (и нет аналога): «…показан шрифтом Y. Возможно
+ *  нарушение отображения». Документ не меняется: в файле остаются прежние имена шрифтов. */
+let fontCheck = 0;
+async function warnMissingFonts(doc: PMNode, m: DocMeta): Promise<void> {
+  const token = ++fontCheck;
+  const list = await missingFonts(docFonts(doc, m));
+  if (token !== fontCheck || !list.length) return;
+  const text = missingFontsText(list);
+  const n = $('notice');
+  if (!n.hidden) n.firstElementChild?.append(' ' + text);
+  else showNotice(text, [{ label: 'Понятно', run: hideNotice }]);
 }
 
 function newDocument(): void {

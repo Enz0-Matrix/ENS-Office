@@ -366,6 +366,8 @@ export class Grid {
     this.ctx = this.canvas.getContext('2d')!;
 
     this.scroller.addEventListener('scroll', () => this.render());
+    // Вложенный шрифт (fonts.ts) догрузился — перерисовать текст им, а не запасным.
+    document.fonts?.addEventListener?.('loadingdone', () => this.render());
     // Ctrl + колесо: масштаб листа, а не всей страницы (лента и панели остаются как есть).
     this.scroller.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
