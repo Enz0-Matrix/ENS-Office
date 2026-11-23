@@ -37,6 +37,7 @@ import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
+import { mathDialog, mathPlugin, symbolsDialog } from './symbols-ui';
 import {
   alignCells, applyLook, cellMarginsDialog, currentLook, cycleDirection, DEFAULT_LOOK, pen, penPlugin, repeatHeaderOn, selectPart,
   setAutofit, setRepeatHeader, sortDialog, TABLE_STYLES, toTextDialog, type Look,
@@ -575,7 +576,7 @@ setBiblioResize(() => replan(view));
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
 const view = new EditorView($('sheet'), {
-  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]),
+  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
@@ -956,6 +957,8 @@ register(
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'insert.excel', label: 'Таблица из Excel (.xlsx) с формулами', keywords: ['excel', 'xlsx', 'эксель', 'формулы', 'импорт'], run: () => $('xlsx-input').click() },
   { id: 'insert.link', label: 'Гиперссылка', keys: ['Ctrl+KeyK'], run: () => linkDialog() },
+  { id: 'insert.symbol', label: 'Символ…', keywords: ['символ', 'знак', 'спецсимвол', 'рубль', 'градус', 'стрелка', 'кавычки'], run: () => symbolsDialog(view) },
+  { id: 'insert.equation', label: 'Формула…', keywords: ['формула', 'уравнение', 'дробь', 'корень', 'степень', 'latex', 'математика'], keys: ['Alt+Equal'], run: () => mathDialog(view) },
   { id: 'biblio.sources', label: 'Источники и ссылка на источник…', keywords: ['литература', 'источник', 'библиография', 'гост 7.0.100', 'ссылка', 'цитата', 'список литературы'], keys: ['Ctrl+Alt+KeyL'], run: () => sourcesDialog(view) },
   { id: 'biblio.insert', label: 'Список литературы', keywords: ['список литературы', 'библиография', 'источники', 'гост'], run: () => insertBiblio(view) },
   { id: 'insert.footnote', label: 'Вставить сноску', keywords: ['сноска', 'footnote', 'примечание внизу страницы'], keys: ['Ctrl+Alt+KeyF'], run: () => insertNote(view, false) },
@@ -1425,6 +1428,7 @@ const TABS: RibbonTab[] = [
           { type: 'medium', command: 'note.next', icon: 'arrow_down', label: 'Следующая' },
         ],
       },
+      { name: 'Символы', items: [{ type: 'large', command: 'insert.equation', icon: 'math_formula', label: 'Формула' }, { type: 'large', command: 'insert.symbol', icon: 'symbols', label: 'Символ' }] },
       { name: 'Литература', items: [{ type: 'large', command: 'biblio.sources', icon: 'book_open', label: 'Источники' }, { type: 'large', command: 'biblio.insert', icon: 'document_text', label: 'Список' }] },
       {
         name: 'По-русски',
@@ -2364,7 +2368,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
   docName = name;
-  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]));
+  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin]));
   applyPage();
   savedDoc = dirty ? emptyDoc() : doc;
   savedMeta = dirty ? '' : metaKey();
