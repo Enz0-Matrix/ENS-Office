@@ -1,12 +1,20 @@
-// Пасхалки: безобидные, на данные книги не влияют.
-//  1) =ENS() в ячейке — версия и благодарность;
-//  2) конфетти при первом сохранении книги на 1000+ строк;
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Пасхалки всех редакторов ENS-Office: безобидные, на данные не влияют.
+//  1) =ENS() — версия и благодарность (в ENS-Table — в ячейке, в ENS-Text — набранное в абзаце);
+//  2) конфетти при первом сохранении большого файла (ENS-Table: книга на 1000+ строк);
 //  3) семь щелчков по логотипу в «Файле» — экран авторов.
+// Имя программы, версию и свои строки экрана авторов задаёт редактор: configureEggs.
 
-import { saveSettings, settings } from '../../shared/src/settings';
-import { APP_VERSION } from './version';
+import { saveSettings, settings } from './settings';
 
-export const ensMessage = () => `ENS-Office · ENS-Table ${APP_VERSION}. Спасибо, что пользуетесь! Вы делаете этот проект осмысленным.`;
+let app = { name: 'ENS-Office', version: '', credits: [] as string[] };
+
+/** name — «ENS-Table», «ENS-Text»; credits — свои строки экрана авторов (HTML, например про движок). */
+export function configureEggs(opts: { name: string; version: string; credits?: string[] }): void {
+  app = { name: opts.name, version: opts.version, credits: opts.credits ?? [] };
+}
+
+export const ensMessage = () => `ENS-Office · ${app.name} ${app.version}. Спасибо, что пользуетесь! Вы делаете этот проект осмысленным.`;
 
 /** Ввод «=ENS()» (в любом регистре, с пробелами) — пасхалка, а не формула. */
 export const isEnsEgg = (text: string) => /^=\s*ens\s*\(\s*\)\s*$/i.test(text);
@@ -35,9 +43,9 @@ export function confetti(): void {
   requestAnimationFrame(tick);
 }
 
-/** После успешного сохранения: первая книга на 1000+ строк — конфетти (один раз навсегда). */
-export function maybeConfetti(rows: number): void {
-  if (settings.bigBookCelebrated || rows < 1000) return;
+/** После успешного сохранения: первый большой файл (size ≥ limit) — конфетти (один раз навсегда, общий для всех редакторов). */
+export function maybeConfetti(size: number, limit = 1000): void {
+  if (settings.bigBookCelebrated || size < limit) return;
   settings.bigBookCelebrated = true;
   saveSettings();
   confetti();
@@ -47,9 +55,9 @@ export function showCredits(): void {
   const d = document.createElement('div');
   d.className = 'credits';
   d.innerHTML = `<div class="credits-box"><h2>ENS-Office</h2>
-    <p>ENS-Table ${APP_VERSION}</p>
+    <p>${app.name} ${app.version}</p>
     <p>Идея, постановка задач, испытания: <b>Н. Едренников</b></p>
-    <p>Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс</p>
+    ${app.credits.map((c) => `<p>${c}</p>`).join('')}
     <p>Помощник: <b>У. Болт</b> (ему всё равно, но он рад)</p>
     <h3>Спасибо за идеи и испытания</h3>
     <p><b>@Wedlor</b> (pikabu.ru/@Wedlor) — за идею связи между книгами</p>

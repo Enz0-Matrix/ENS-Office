@@ -3883,6 +3883,15 @@ await test('значок окна: у страницы свой значок ENS
   eq(size, [128, 128], `значок ${href} загружается`);
   await p.context().close();
 });
+await test('окно, закрытое при построении (опустевший список восстановления), не оставляет пустую плашку поверх текста', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.dialog((box, close) => { close(); }, false));
+  ok(await p.$eval('#dialog', (d) => d.hidden && d.childElementCount === 0), 'оверлей скрыт и пуст');
+  // Обычное окно по-прежнему показывается.
+  await p.evaluate(() => window.ens.dialog((box) => { box.append('Проверка'); }));
+  ok(await p.$eval('#dialog', (d) => !d.hidden && d.textContent.includes('Проверка')), 'обычное окно видно');
+  await p.context().close();
+});
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
 await browser.close();
 server.kill();
