@@ -466,6 +466,76 @@ svg.ic-l, svg.ic-m { display: none; }
 .pop-menu .pm-check { width: 14px; font-style: normal; color: var(--accent); flex: none; }
 .pop-menu > button small { margin-left: auto; color: var(--muted); }
 
+/* Ссылка на источник «[1, с. 25]» (текст из data-label) и список литературы. */
+.ProseMirror span.cite::after { content: attr(data-label); }
+.ProseMirror span.cite { border-radius: 2px; }
+.ProseMirror span.cite:hover { background: rgba(43, 87, 154, .12); }
+.ProseMirror div.biblio { margin: 0 0 12pt; }
+.ProseMirror div.biblio.ProseMirror-selectednode { outline: 2px solid var(--accent, #2b579a); outline-offset: 2px; }
+.ProseMirror .biblio-row { margin: 0 0 4pt; text-indent: 1.25cm; text-align: justify; }
+.ProseMirror .biblio-row.uncited { text-decoration: underline wavy #c77700; text-decoration-thickness: 1px; }
+.ProseMirror .biblio-empty { color: #777; font-style: italic; border: 1px dashed #aaa; padding: 6px 8px; }
+@media print { .ProseMirror .biblio-row.uncited { text-decoration: none; } .ProseMirror .biblio-empty { display: none; } }
+.sources-dialog { width: min(860px, 96vw); }
+.src-body { display: grid; grid-template-columns: 260px 1fr; gap: 12px; max-height: 60vh; overflow: auto; }
+.src-list { display: flex; flex-direction: column; gap: 2px; }
+.src-item { text-align: left; background: none; border: 1px solid transparent; padding: 4px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.src-item.on { border-color: var(--accent, #2b579a); background: rgba(43, 87, 154, .1); }
+.src-add { text-align: left; margin-top: 6px; }
+.src-form textarea, .src-form input { width: 100%; box-sizing: border-box; }
+.src-preview { background: rgba(127,127,127,.08); padding: 6px 8px; border-radius: 4px; }
+.src-page input { width: 70px; }
+/* Панель «Структура» слева. */
+.outline-pane { position: fixed; z-index: 44; left: 12px; top: 128px; bottom: 36px; width: 260px; overflow: auto; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); padding: 8px; font-size: 13px; }
+.ol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.ol-row { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+.ol-row:hover { background: rgba(127, 127, 127, .12); }
+.ol-row.current { background: rgba(43, 87, 154, .16); font-weight: 600; }
+.ol-row.drop { box-shadow: inset 0 2px 0 var(--accent, #2b579a); }
+.ol-row.dragging { opacity: .5; }
+.ol-row[data-level="2"] { padding-left: 16px; } .ol-row[data-level="3"] { padding-left: 28px; } .ol-row[data-level="4"] { padding-left: 40px; }
+.ol-row[data-level="5"] { padding-left: 52px; } .ol-row[data-level="6"] { padding-left: 64px; }
+.ol-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-warn { color: #c77700; }
+.ol-move { padding: 0 4px; font-size: 11px; visibility: hidden; }
+.ol-row:hover .ol-move, .ol-row.current .ol-move { visibility: visible; }
+.ol-summary { color: #c77700; margin: 0 0 6px; }
+.ol-empty { color: var(--muted); }
+@media print { .outline-pane { display: none; } }
+/* Примечания: отмеченный текст и панель справа. */
+.ProseMirror span.cmt { background: rgba(255, 196, 0, .28); border-bottom: 1px solid rgba(200, 140, 0, .7); }
+.ProseMirror span.cmt.cmt-done { background: rgba(160, 160, 160, .18); border-bottom-color: rgba(120, 120, 120, .5); }
+.ProseMirror span.cmt.cmt-active { background: rgba(255, 170, 0, .5); }
+@media print { .ProseMirror span.cmt { background: none; border-bottom: 0; } .comments-pane { display: none; } }
+.comments-pane { position: fixed; z-index: 44; right: 12px; top: 128px; bottom: 36px; width: 300px; overflow: auto; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.cmt-pane-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -8px; background: var(--panel); padding: 4px 0; }
+.cmt-card { border: 1px solid var(--border); border-left: 4px solid #e0a800; border-radius: 6px; padding: 6px 8px; cursor: pointer; font-size: 13px; }
+.cmt-card.active { box-shadow: 0 0 0 2px var(--accent, #2b579a); }
+.cmt-card.done { border-left-color: #9a9a9a; opacity: .75; }
+.cmt-head { display: flex; justify-content: space-between; gap: 6px; }
+.cmt-date { color: var(--muted); font-size: 11px; }
+.cmt-quote { color: var(--muted); font-style: italic; margin: 2px 0 4px; border-left: 2px solid var(--border); padding-left: 6px; }
+.cmt-text { white-space: pre-wrap; margin: 2px 0 4px; }
+.cmt-reply { margin: 4px 0 4px 10px; padding-left: 6px; border-left: 2px solid var(--border); }
+.cmt-card textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; margin: 4px 0; }
+.cmt-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.cmt-actions button { font-size: 12px; padding: 2px 6px; }
+.cmt-empty { color: var(--muted); }
+/* Сноска: номер надстрочным (из data-n), текст — подсказкой при наведении. */
+.ProseMirror sup.fn { position: relative; cursor: pointer; color: inherit; }
+.ProseMirror sup.fn::after { content: attr(data-n); }
+.ProseMirror sup.fn:hover { background: rgba(43, 87, 154, .12); border-radius: 2px; }
+.ProseMirror sup.fn:hover::before {
+  content: attr(data-tip); position: absolute; left: 0; bottom: 1.6em; z-index: 30; width: max-content; max-width: 320px;
+  white-space: pre-wrap; font-size: 9pt; line-height: 1.35; font-weight: normal; font-style: normal; text-indent: 0; text-align: left;
+  background: #fffdf3; color: #222; border: 1px solid #c9c2a0; border-radius: 4px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+@media print { .ProseMirror sup.fn:hover::before { display: none; } }
+.note-dialog { width: min(560px, 94vw); }
+.note-dialog .note-editor .ProseMirror { min-height: 90px; max-height: 260px; overflow: auto; border: 1px solid var(--border, #bbb); border-radius: 4px; padding: 6px 8px; background: #fff; color: #222; font-size: 11pt; }
+.note-dialog .note-editor .ProseMirror p { margin: 0 0 4px; }
 /* Оглавление: строки с точками до номера страницы, отступ по уровню. */
 .ProseMirror div.toc { margin: 0 0 12pt; cursor: default; user-select: none; }
 .ProseMirror div.toc.ProseMirror-selectednode { outline: 2px solid var(--accent, #2b579a); outline-offset: 2px; }

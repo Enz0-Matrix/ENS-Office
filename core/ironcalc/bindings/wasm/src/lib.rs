@@ -838,6 +838,12 @@ impl Model {
         self.model.set_default_font(name, size);
     }
 
+    /// ENS-Office: шрифты книги (оформление ячеек и оформленного текста), без повторов.
+    #[wasm_bindgen(js_name = "usedFontNames")]
+    pub fn used_font_names(&self) -> Vec<String> {
+        self.model.used_font_names()
+    }
+
     /// ENS-Office: новые книги — по центру по вертикали (формат по умолчанию).
     #[wasm_bindgen(js_name = "setDefaultVerticalCenter")]
     pub fn set_default_vertical_center(&mut self) {
@@ -930,6 +936,17 @@ impl Model {
     ) -> Result<(), JsError> {
         self.model
             .set_rows_hidden(sheet, row_start, row_end, hidden)
+            .map_err(to_js_error)
+    }
+
+    /// ENS-Office: hides or shows runs of rows at once: `runs` is
+    /// `[first, last, hidden(0/1), first, last, hidden, ...]`. One undo step,
+    /// one recalculation (the autofilter on long lists).
+    #[wasm_bindgen(js_name = "setRowsHiddenRuns")]
+    pub fn set_rows_hidden_runs(&mut self, sheet: u32, runs: Vec<i32>) -> Result<(), JsError> {
+        let runs: Vec<(i32, i32, bool)> = runs.chunks_exact(3).map(|c| (c[0], c[1], c[2] != 0)).collect();
+        self.model
+            .set_rows_hidden_runs(sheet, &runs)
             .map_err(to_js_error)
     }
 
@@ -1609,6 +1626,21 @@ impl Model {
     #[wasm_bindgen(js_name = "importSheet")]
     pub fn import_sheet(&mut self, bytes: &[u8], index: u32) -> Result<u32, JsError> {
         self.model.ens_import_sheet(bytes, index).map_err(to_js_error)
+    }
+
+    /// ENS-Office: имя листа в книге-источнике и имя её файла из пакета `exportSheet`.
+    #[wasm_bindgen(js_name = "sheetPackageInfo")]
+    pub fn sheet_package_info(&self, bytes: &[u8]) -> Result<Vec<String>, JsError> {
+        let p = ironcalc_base::ens_sheet_transfer::sheet_package_from_bytes(bytes).map_err(to_js_error)?;
+        Ok(vec![p.name, p.source_file])
+    }
+
+    /// ENS-Office: листы пришли пачкой из книги `file`: ссылки между ними снова внутренние
+    /// (`olds[i]` — имя в источнике, `news[i]` — здесь). Один шаг отмены.
+    #[wasm_bindgen(js_name = "relinkMovedSheets")]
+    pub fn relink_moved_sheets(&mut self, file: &str, olds: Vec<String>, news: Vec<String>) -> Result<usize, JsError> {
+        let moved: Vec<(String, String)> = olds.into_iter().zip(news).collect();
+        self.model.ens_relink_moved_sheets(file, &moved).map_err(to_js_error)
     }
 
     /// ENS-Office: значения прямоугольника в байтах (для «Вставить связь» в другой книге).

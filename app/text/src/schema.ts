@@ -3,7 +3,7 @@
 
 import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
-import { fontStack } from '../../table/src/fonts';
+import { fontStack } from '../../shared/src/fonts';
 import { FLOAT_CLASS, floatStyle, type Float } from './floats';
 
 /** Рамка надписи: линия и поля внутри. */
@@ -112,7 +112,8 @@ function parseParaAttrs(el: HTMLElement): Partial<ParaAttrs> {
 }
 
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: 'block+' },
+  /** sources — карточки источников для списка литературы (biblio.ts). */
+  doc: { content: 'block+', attrs: { sources: { default: [] } } },
   paragraph: {
     content: 'inline*',
     group: 'block',
@@ -248,6 +249,38 @@ const nodes: Record<string, NodeSpec> = {
       return ['div', { class: 'sect-break', 'data-label': label, 'data-page': JSON.stringify(p), contenteditable: 'false' }];
     },
   },
+  /** Ссылка на источник: «[1, с. 25]». ids — номера карточек, page — страница. Текст ссылки ставит biblio.ts. */
+  cite: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { ids: { default: [] }, page: { default: '' } },
+    parseDOM: [{ tag: 'span.cite[data-ids]', getAttrs: (d) => {
+      const e = d as HTMLElement;
+      return { ids: (e.getAttribute('data-ids') ?? '').split(',').map(Number).filter((n) => n > 0), page: e.getAttribute('data-page') ?? '' };
+    } }],
+    toDOM: (n) => ['span', { class: 'cite', 'data-ids': (n.attrs.ids as number[]).join(','), 'data-page': n.attrs.page }],
+  },
+  /** Список литературы: строки строит biblio.ts по карточкам источников. */
+  biblio: {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    parseDOM: [{ tag: 'div.biblio' }],
+    toDOM: () => ['div', { class: 'biblio', contenteditable: 'false' }],
+  },
+  /** Сноска (end: false) или концевая сноска (end: true). Текст — блоки в JSON (content), номер ставит footnotes.ts. */
+  footnote: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { content: { default: [] }, end: { default: false } },
+    parseDOM: [{ tag: 'sup.fn', getAttrs: (d) => {
+      const e = d as HTMLElement;
+      try { return { content: JSON.parse(e.getAttribute('data-content') ?? '[]'), end: e.getAttribute('data-end') === '1' }; } catch { return { content: [], end: false }; }
+    } }],
+    toDOM: (n) => ['sup', { class: 'fn', 'data-end': n.attrs.end ? '1' : '0', 'data-content': JSON.stringify(n.attrs.content) }],
+  },
   /** Оглавление (поле TOC Word). Строки строит toc.ts по заголовкам документа и обновляет сами. */
   toc: {
     group: 'block',
@@ -368,6 +401,20 @@ const marks: Record<string, MarkSpec> = {
   strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }, { style: 'text-decoration=line-through' }], toDOM: () => ['s', 0] },
   sup: { excludes: 'sub', parseDOM: [{ tag: 'sup' }], toDOM: () => ['sup', 0] },
   sub: { excludes: 'sup', parseDOM: [{ tag: 'sub' }], toDOM: () => ['sub', 0] },
+  /**
+   * Примечание (комментарий рецензента) на куске текста. Вся ветка — в атрибутах: автор, время, текст, ответы,
+   * «решено». Одинаковые атрибуты на всех кусках одного примечания (id связывает их). Метки разных примечаний
+   * могут лежать на одном тексте (excludes: '').
+   */
+  comment: {
+    attrs: { id: {}, author: { default: '' }, date: { default: '' }, text: { default: '' }, replies: { default: [] }, done: { default: false } },
+    inclusive: false,
+    excludes: '',
+    parseDOM: [{ tag: 'span.cmt[data-cmt]', getAttrs: (d) => {
+      try { return JSON.parse((d as HTMLElement).getAttribute('data-cmt') ?? ''); } catch { return false; }
+    } }],
+    toDOM: (m) => ['span', { class: `cmt${m.attrs.done ? ' cmt-done' : ''}`, 'data-cmt-id': String(m.attrs.id), 'data-cmt': JSON.stringify(m.attrs) }, 0],
+  },
   ins: revMark('ins'),
   del: revMark('del'),
   /** Шрифт, кегль (pt), цвет текста и заливка (#RRGGBB) — одним слоем. */

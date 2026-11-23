@@ -301,6 +301,8 @@ impl<'a> Model<'a> {
         cell: CellReferenceIndex,
     ) -> CalcResult {
         match node {
+            // ENS-Office: структурированная ссылка — по диапазону таблицы (ADR-017)
+            Node::StructuredKind { resolved, .. } => self.evaluate_node_with_reference(resolved, cell),
             Node::ReferenceKind {
                 sheet_name: _,
                 sheet_index,
@@ -671,6 +673,7 @@ impl<'a> Model<'a> {
     ) -> CalcResult {
         use Node::*;
         match node {
+            StructuredKind { resolved, .. } => self.evaluate_node_in_context(resolved, cell),
             OpSumKind { kind, left, right } => match kind {
                 OpSum::Add => self.handle_arithmetic(left, right, cell, &|f1, f2| Ok(f1 + f2)),
                 OpSum::Minus => self.handle_arithmetic(left, right, cell, &|f1, f2| Ok(f1 - f2)),
@@ -1819,7 +1822,11 @@ impl<'a> Model<'a> {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn from_workbook(workbook: Workbook, language_id: &str) -> Result<Model<'_>, String> {
+    pub fn from_workbook(mut workbook: Workbook, language_id: &str) -> Result<Model<'_>, String> {
+        // ENS-Office: row records sorted by row number (binary search, see Worksheet::row_position).
+        for worksheet in workbook.worksheets.iter_mut() {
+            worksheet.normalize_rows();
+        }
         let parsed_formulas = Vec::new();
         let worksheets = &workbook.worksheets;
 
@@ -3450,13 +3457,9 @@ impl<'a> Model<'a> {
         match cell {
             Some(cell) => Ok(cell.get_style()),
             None => {
-                let rows = &self.workbook.worksheet(sheet)?.rows;
-                for r in rows {
-                    if r.r == row {
-                        if r.custom_format {
-                            return Ok(r.s);
-                        }
-                        break;
+                if let Some(r) = self.workbook.worksheet(sheet)?.row_record(row) {
+                    if r.custom_format {
+                        return Ok(r.s);
                     }
                 }
                 let cols = &self.workbook.worksheet(sheet)?.cols;

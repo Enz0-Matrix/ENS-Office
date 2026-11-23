@@ -50,15 +50,23 @@ export function dialog(build: (box: HTMLElement, close: () => void) => void, sma
   const ov = $('dialog');
   const box = document.createElement('div');
   box.className = `modal${small ? ' small' : ''}`;
-  const close = () => { ov.hidden = true; ov.replaceChildren(); document.removeEventListener('keydown', onKey, true); restoreFocus(); };
+  let closed = false;
+  const close = () => { closed = true; ov.hidden = true; ov.replaceChildren(); document.removeEventListener('keydown', onKey, true); restoreFocus(); };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
   // Enter в однострочном поле подтверждает окно, но сам не должен «доехать» до документа: окно закрывается,
   // фокус возвращается в текст, и браузер выполнил бы Enter уже там — выделенный текст заменился бы переводом строки.
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }, true);
   build(box, close);
+  // Окно закрылось, ещё не показавшись (например, список восстановления опустел): пустую рамку не показываем —
+  // иначе поверх документа оставалась белая плашка.
+  if (closed) return;
   ov.replaceChildren(box);
   ov.hidden = false;
+  // Окно может само выбрать, куда поставить фокус (например, во встроенный редактор): data-autofocus.
+  const own = box.querySelector<HTMLElement>('[data-autofocus]');
+  // Встроенный редактор ProseMirror ставит фокус сам (сразу с курсором), иначе браузер на миг оставит каретку в начале.
+  if (own) { const f = (own as HTMLElement & { ensFocus?: () => void }).ensFocus; if (f) f(); else own.focus(); return; }
   box.querySelector<HTMLElement>('input,button.primary,.menu-close')?.focus();
 }
 
