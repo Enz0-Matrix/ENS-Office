@@ -3876,6 +3876,85 @@ await test('сравнение: версия из истории против т
   eq(r, [['ins', ' с дополнением']], 'вставка относительно версии');
   await p.context().close();
 });
+// Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
+async function localApp(query, helper) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  const calls = [];
+  // Перехват на уровне контекста: письмо помощнику при закрытии уходит, когда страницы уже нет.
+  await ctx.route('**/api/**', async (route) => {
+    const cmd = new URL(route.request().url()).pathname.split('/').pop();
+    const body = route.request().postDataBuffer();
+    calls.push({ cmd, body: body ? body.toString() : '' });
+    const r = helper?.(cmd, body);
+    if (r instanceof Uint8Array || Buffer.isBuffer(r)) return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(r) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r ?? null) });
+  });
+  await p.goto(`http://127.0.0.1:${PORT}/?t=k${query}`);
+  await p.waitForSelector('.ProseMirror');
+  await p.waitForFunction(() => window.ens);
+  return { p, calls };
+}
+await test('РЕД ОС 7, закрытие окна: со свежим снимком браузер не спрашивает — «Сохранить изменения?» спросит помощник', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Важный текст');
+  await p.waitForFunction(() => true);
+  // Снимок пишется через 1,5 с после правки.
+  for (let i = 0; i < 40 && !calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')); i++) await p.waitForTimeout(100);
+  ok(calls.some((c) => c.cmd === 'recovery_snapshot' && c.body.includes('Важный текст')), 'снимок записан');
+  // Закрытие окна: события те же, что шлёт браузер; письмо помощнику перехватываем в самой странице.
+  const r = await p.evaluate(() => {
+    const sent = [];
+    navigator.sendBeacon = (url, body) => { sent.push({ url: String(url), body }); return true; };
+    const bu = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(bu);
+    window.dispatchEvent(new Event('pagehide'));
+    return Promise.all(sent.map(async (x) => ({ url: x.url, body: await x.body.text() }))).then((list) => ({ prompted: bu.defaultPrevented, list }));
+  });
+  ok(!r.prompted, 'окно браузера «Покинуть сайт?» не нужно: все правки уже в снимке');
+  const closed = r.list.find((x) => x.url.includes('/api/window_closed'));
+  ok(closed, 'помощнику сообщили о закрытии');
+  const b = JSON.parse(closed.body);
+  eq([b.clean, b.ask, b.title], [false, true, 'Документ1'], 'помощник спросит «Сохранить изменения?»');
+  await p.context().close();
+});
+await test('РЕД ОС 7, закрытие окна: правка ещё не в снимке — запасной путь, окно браузера не даёт закрыть молча', async () => {
+  const { p, calls } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Свежая правка');
+  let dialogShown = false;
+  p.on('dialog', (d) => { dialogShown = true; void d.dismiss(); });
+  await p.close({ runBeforeUnload: true });
+  for (let i = 0; i < 20 && !dialogShown; i++) await new Promise((r) => setTimeout(r, 100));
+  ok(dialogShown, 'браузер спросил, закрывать ли окно');
+  ok(!calls.some((c) => c.cmd === 'window_closed' && JSON.parse(c.body).ask), 'помощник не спрашивает о снимке, которого нет');
+});
+await test('РЕД ОС 7, после вопроса помощника: окно снова открывает тот же документ, прежний снимок удаляется после нового', async () => {
+  const p0 = await page();
+  const snap = await p0.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    return JSON.stringify({ doc: s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Возвращённый текст'))]).toJSON(), meta: E.getMeta(), name: 'Отчёт' });
+  });
+  await p0.context().close();
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const helper = (cmd) => {
+    if (cmd === 'recovery_list') return [];
+    if (cmd === 'recovery_meta') return { source_path: '', title: 'Отчёт', source_modified_ms: 0, snapshot_ms: 1, journal_entries: 0, format: version };
+    if (cmd === 'recovery_load_snapshot') return Buffer.from(snap);
+    if (cmd === 'recovery_load_journal') return Buffer.alloc(0);
+    return null;
+  };
+  const { p, calls } = await localApp('&recover=S1/D1&title=%D0%9E%D1%82%D1%87%D1%91%D1%82&reopen=1', helper);
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Возвращённый текст'));
+  for (let i = 0; i < 30 && !calls.some((c) => c.cmd === 'recovery_discard'); i++) await p.waitForTimeout(100);
+  const order = calls.map((c) => c.cmd).filter((c) => c === 'recovery_snapshot' || c === 'recovery_discard');
+  eq(order.slice(0, 2), ['recovery_snapshot', 'recovery_discard'], 'прежний снимок удалён после записи нового');
+  eq(JSON.parse(calls.find((c) => c.cmd === 'recovery_discard').body), { session: 'S1', id: 'D1' }, 'удалён именно прежний снимок');
+  ok(!(await p.title()).includes('восстановлено'), `заголовок без «(восстановлено)»: ${await p.title()}`);
+  await p.context().close();
+});
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
 await browser.close();
 server.kill();

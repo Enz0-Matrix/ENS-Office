@@ -3,7 +3,7 @@
 // вопрос «Сохранить?» при закрытии. В браузере всего этого нет: там main.ts скачивает копию.
 
 import {
-  ask, beaconClose, inspectFile, isDesktop, isTauri, openTarget, openWindow, pickOpen, pickSave, readFile, recovery, saveFile,
+  ask, closeGuardLocal, inspectFile, isDesktop, isTauri, openTarget, openWindow, pickOpen, pickSave, readFile, recovery, saveFile,
   setDialogProfile, startupFile, type RecoverableDoc,
 } from '../../shared/src/platform';
 import { choose, dialog, el, toast } from './ui';
@@ -79,7 +79,11 @@ export async function start(h: Host): Promise<void> {
   if (open) await openPath(open);
   else if (recover) {
     const [session, id] = recover.split('/');
-    await restore(session, id, params.get('title') ?? 'Документ');
+    // reopen=1 — окно открыл помощник после вопроса «Сохранить изменения?» (РЕД ОС 7): документ тот же,
+    // что был в закрытом окне; save=1 — пользователь выбрал «Сохранить».
+    const reopen = params.get('reopen') === '1';
+    await restore(session, id, params.get('title') ?? 'Документ', reopen);
+    if (reopen && params.get('save') === '1' && host.isDirty()) await save();
   } else if (!params.get('new')) {
     const startup = await startupFile().catch(() => null);
     if (startup) await openPath(startup);
@@ -226,12 +230,16 @@ async function backupExisting(path: string): Promise<void> {
 
 // --- Восстановление после сбоя ---
 
-/** Вызывается через 1,5 с после правки: свежий снимок документа во временной папке. */
-export async function persist(): Promise<void> {
+/** Последний снимок, записанный на диск: по нему видно, что все правки уже в снимке (закрытие на РЕД ОС 7). */
+let persistedJson = '';
+
+/** Вызывается через 1,5 с после правки: свежий снимок документа во временной папке. true — снимок записан. */
+export async function persist(): Promise<boolean> {
   try {
     if (!host.isDirty()) {
       if (tracked) { await recovery.forget(file.id); tracked = false; }
-      return;
+      persistedJson = '';
+      return true;
     }
     if (!tracked) {
       await recovery.begin(file.id, {
@@ -239,37 +247,47 @@ export async function persist(): Promise<void> {
       });
       tracked = true;
     }
-    await recovery.snapshot(file.id, new TextEncoder().encode(host.snapshotJson()));
     // Запасная копия в docx: её откроет и другая версия программы (после обновления); не чаще раза в минуту.
+    // Пишется до снимка: она добавляет версию в историю документа, и снимок должен её уже содержать.
     if (Date.now() - lastBackup > 60_000) {
       lastBackup = Date.now();
-      try { await recovery.snapshotXlsx(file.id, host.copyBytes()); } catch { /* основной снимок уже записан */ }
+      try { await recovery.snapshotXlsx(file.id, host.copyBytes()); } catch { /* основной снимок важнее */ }
     }
+    const json = host.snapshotJson();
+    await recovery.snapshot(file.id, new TextEncoder().encode(json));
+    persistedJson = json;
+    return true;
   } catch (e) {
     toast(`Не удалось записать копию для восстановления: ${(e as Error)?.message ?? e}`);
+    return false;
   }
 }
 
-async function restore(session: string, id: string, title: string): Promise<void> {
+async function restore(session: string, id: string, title: string, reopen = false): Promise<void> {
   try {
     const list = await recovery.list();
-    const meta = list.find((d) => d.session === session && d.id === id)?.meta;
+    // Документ своего сеанса (окно открыл помощник) в list() не попадает.
+    const meta = list.find((d) => d.session === session && d.id === id)?.meta
+      ?? (reopen ? await recovery.meta(session, id).catch(() => undefined) : undefined);
+    const shown = reopen ? (meta?.title ?? title) : `${meta?.title ?? title} (восстановлено)`;
     let notice = '';
     try {
       if (meta && (meta.format ?? '') !== APP_VERSION) throw new Error('другая версия');
       const data = await recovery.load(session, id);
-      host.restoreJson(new TextDecoder().decode(data.snapshot), `${meta?.title ?? title} (восстановлено)`);
+      host.restoreJson(new TextDecoder().decode(data.snapshot), shown);
     } catch (e) {
       // Другая версия (или повреждённый снимок): запасная копия в docx.
       if (!meta?.xlsx_ms) throw e;
-      host.openBytes(await recovery.loadXlsx(session, id), `${meta.title} (восстановлено)`);
+      host.openBytes(await recovery.loadXlsx(session, id), shown);
       notice = `Документ восстановлен из запасной копии на ${fmtTime(meta.xlsx_ms)} (снимок сделан версией ${meta.format || 'до 0.1'}). Правки после этого времени могли не сохраниться.`;
     }
     file.path = meta?.source_path ?? '';
     file.modifiedMs = meta?.source_modified_ms ?? 0;
     file.recoveredFrom = { session, id };
     tracked = false;
-    await persist();
+    const kept = await persist();
+    // Окно открыто заново: снимок теперь ведёт это окно, прежний удаляем — но только когда новый уже записан.
+    if (reopen && kept) { await recovery.discard(session, id).catch(() => {}); file.recoveredFrom = undefined; }
     if (notice) toast(notice);
   } catch (e) {
     // Файлы не удаляем: их можно восстановить в той версии, а исходный документ не менялся.
@@ -336,12 +354,13 @@ async function setupWindowButtons(): Promise<void> {
   await sync();
 }
 
-/** Версия для РЕД ОС 7: окно закрыли — браузер спросит «Покинуть сайт?», а копия для восстановления останется. */
+/** Версия для РЕД ОС 7: «Сохранить изменения?» спросит помощник после закрытия окна (closeGuardLocal). */
 function setupCloseLocal(): void {
-  window.addEventListener('beforeunload', (e) => {
-    if (host.isDirty()) { void persist(); e.preventDefault(); e.returnValue = ''; }
-  });
-  window.addEventListener('pagehide', () => beaconClose(file.id, !host.isDirty()));
+  closeGuardLocal(
+    () => ({ id: file.id, title: host.name(), dirty: host.isDirty() }),
+    () => tracked && persistedJson !== '' && host.snapshotJson() === persistedJson,
+    () => void persist(),
+  );
 }
 
 async function setupClose(): Promise<void> {

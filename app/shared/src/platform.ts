@@ -134,6 +134,8 @@ export const recovery = {
   forget: (id: string) => call('recovery_forget', { id }),
   endSession: () => call('recovery_end_session'),
   list: () => call<RecoverableDoc[]>('recovery_list'),
+  /** Сведения о документе и своего сеанса (list() его пропускает). Только версия для РЕД ОС 7. */
+  meta: (session: string, id: string) => call<DocMeta>('recovery_meta', { session, id }),
   root: () => call<string>('recovery_root'),
   setRoot: (path: string) => call('recovery_set_root', { path }),
   discard: (session: string, id: string) => call('recovery_discard', { session, id }),
@@ -186,10 +188,14 @@ export async function pickFolder(title: string): Promise<string | null> {
 }
 
 /** Открыть ещё одно окно ENS-Table (например, исходную книгу рядом с восстановленной). */
-/** Версия для РЕД ОС 7: окно закрыли — помощнику сообщают без ожидания ответа. */
-export function beaconClose(docId: string, clean: boolean): void {
+/**
+ * Версия для РЕД ОС 7: окно закрыли — помощнику сообщают без ожидания ответа.
+ * ask — несохранённые изменения, свежий снимок уже на диске: помощник сам спросит «Сохранить изменения?»
+ * (Сохранить / Не сохранять / Отмена) и при «Сохранить» и «Отмена» откроет документ снова (closeGuardLocal).
+ */
+export function beaconClose(docId: string, clean: boolean, ask?: { title: string }): void {
   if (!isLocalApp) return;
-  const body = new Blob([JSON.stringify({ id: docId, clean })], { type: 'text/plain' });
+  const body = new Blob([JSON.stringify({ id: docId, clean, ask: !clean && !!ask, title: ask?.title })], { type: 'text/plain' });
   navigator.sendBeacon(`/api/window_closed?t=${encodeURIComponent(localToken ?? '')}`, body);
 }
 
@@ -198,4 +204,31 @@ export async function openWindow(query: string, title: string): Promise<void> {
   const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
   const label = `doc-${Date.now()}`;
   new WebviewWindow(label, { url: `index.html?${query}`, title, width: 1200, height: 800, minWidth: 640, minHeight: 400, decorations: false, shadow: true });
+}
+
+/**
+ * Закрытие окна в версии для РЕД ОС 7 (окно Chromium). Окно «Покинуть сайт?» браузера своим не заменить,
+ * поэтому вопрос «Сохранить изменения?» задаёт помощник после закрытия окна (beaconClose с ask).
+ * Окно браузера остаётся только запасным путём: если свежего снимка на диске нет (последняя правка ещё
+ * не записана или запись не удалась), закрытие не пускаем — иначе правки пропали бы.
+ *  dirty — есть несохранённые изменения; fresh — снимок на диске содержит их все; flush — дописать снимок.
+ */
+export function closeGuardLocal(doc: () => { id: string; title: string; dirty: boolean }, fresh: () => boolean, flush: () => void): void {
+  if (!isLocalApp) return;
+  let asked = false;
+  // Перезагрузка страницы (F5, Ctrl+R) выглядела бы для помощника как закрытие окна: с несохранёнными
+  // изменениями её не пускаем — в окне программы она не нужна.
+  document.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if ((k === 'f5' || ((e.ctrlKey || e.metaKey) && k === 'r')) && doc().dirty) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  window.addEventListener('beforeunload', (e) => {
+    const d = doc();
+    asked = d.dirty && fresh();
+    if (d.dirty && !asked) { flush(); e.preventDefault(); e.returnValue = ''; }
+  });
+  window.addEventListener('pagehide', () => {
+    const d = doc();
+    beaconClose(d.id, !d.dirty, d.dirty && asked ? { title: d.title } : undefined);
+  });
 }

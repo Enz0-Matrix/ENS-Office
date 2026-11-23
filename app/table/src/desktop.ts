@@ -6,7 +6,7 @@ import { fromBytes, openCsv, openOtherFormat, openXlsx, type Model } from './eng
 import { APP_VERSION } from './version';
 import { maybeConfetti } from './eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
-import { ask, beaconClose, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
+import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
 export interface Doc {
@@ -98,15 +98,34 @@ function markChanged(): void {
   }
 }
 
+/** Запись в папку восстановления идёт или последняя не удалась: снимку на диске доверять нельзя (закрытие на РЕД ОС 7). */
+let writing = 0;
+let writeFailed = false;
+/** Правки, вынутые из очереди при закрытии окна, — их допишет flushOnClose. */
+let closingDiffs: Uint8Array | null = null;
+
+async function writeJournal(diffs: Uint8Array): Promise<void> {
+  writing++;
+  try {
+    // Первая правка новой книги — сразу полный снимок (в нём уже есть эта правка).
+    if (!hasSnapshot) await snapshot();
+    else await recovery.append(host.doc().id, diffs);
+    writeFailed = false;
+  } catch (e) {
+    writeFailed = true;
+    host.toast(String(e));
+  } finally {
+    writing--;
+  }
+}
+
 /** Раз в секунду: правки — в журнал; снимок — по расписанию и после простоя. */
 async function tick(): Promise<void> {
   const m = host.model();
   const diffs = m.flushSendQueue();
   if (diffs.length > emptyQueue) {
     markChanged();
-    // Первая правка новой книги — сразу полный снимок (в нём уже есть эта правка).
-    if (isDesktop && !hasSnapshot) await snapshot().catch((e) => host.toast(String(e)));
-    else if (isDesktop) await recovery.append(host.doc().id, diffs).catch((e) => host.toast(String(e)));
+    if (isDesktop) await writeJournal(diffs);
   }
   if (!isDesktop || !changedSinceSnapshot) return;
   const now = Date.now();
@@ -180,7 +199,10 @@ export async function start(h: Host): Promise<void> {
   if (open) await openPath(open);
   else if (recover) {
     const [session, id] = recover.split('/');
-    await restore(session, id, params.get('title') ?? 'Книга');
+    // reopen=1 — окно открыл помощник после вопроса «Сохранить изменения?» (РЕД ОС 7); save=1 — выбрано «Сохранить».
+    const reopen = params.get('reopen') === '1';
+    await restore(session, id, params.get('title') ?? 'Книга', reopen);
+    if (reopen && params.get('save') === '1' && host.doc().dirty) await save();
   } else if (params.get('new')) {
     await track(); // новое окно: панель восстановления уже показана в первом
   } else {
@@ -535,10 +557,12 @@ async function download(): Promise<boolean> {
 
 // --- Восстановление после сбоя ---
 
-async function restore(session: string, id: string, title: string): Promise<void> {
+async function restore(session: string, id: string, title: string, reopen = false): Promise<void> {
   try {
     const list = await recovery.list();
-    const meta = list.find((d) => d.session === session && d.id === id)?.meta;
+    // Книга своего сеанса (окно открыл помощник) в list() не попадает.
+    const meta = list.find((d) => d.session === session && d.id === id)?.meta
+      ?? (reopen ? await recovery.meta(session, id).catch(() => undefined) : undefined);
     let model: Model;
     try {
       // Снимок и журнал — во внутреннем формате этой версии программы.
@@ -554,11 +578,16 @@ async function restore(session: string, id: string, title: string): Promise<void
     }
     model.evaluate();
     host.setModel(model, {
-      id: newId(), path: meta?.source_path ?? '', title: `${meta?.title ?? title} (восстановлено)`,
+      id: newId(), path: meta?.source_path ?? '', title: reopen ? (meta?.title ?? title) : `${meta?.title ?? title} (восстановлено)`,
       modifiedMs: meta?.source_modified_ms ?? 0, dirty: true, recoveredFrom: { session, id },
     });
     await track();
     markChanged();
+    // Окно открыто заново: книгу теперь ведёт это окно, прежний снимок удаляем — но только когда новый уже записан.
+    if (reopen && hasSnapshot && !writeFailed) {
+      await recovery.discard(session, id).catch(() => {});
+      host.doc().recoveredFrom = undefined;
+    }
   } catch (e) {
     // Снимок от прежней версии (формат меняется при обновлениях): файлы не удаляем —
     // их можно восстановить в той версии, а исходная книга не менялась.
@@ -662,15 +691,21 @@ async function setupWindowButtons(): Promise<void> {
 // --- Закрытие окна в версии для РЕД ОС 7 (окно Chromium) ---
 
 function setupCloseLocal(): void {
-  // Несохранённые изменения: браузер спросит «Покинуть сайт?». Даже если
-  // закрыть — временные файлы останутся, и книгу предложат восстановить.
-  window.addEventListener('beforeunload', (e) => {
-    if (host.doc().dirty) { e.preventDefault(); e.returnValue = ''; }
-  });
-  window.addEventListener('pagehide', () => {
-    const doc = host.doc();
-    beaconClose(doc.id, !doc.dirty);
-  });
+  // «Сохранить изменения?» спросит помощник после закрытия окна, если все правки уже на диске
+  // (снимок и журнал). Иначе — запасной путь: браузер спросит «Покинуть сайт?», а временные файлы останутся.
+  closeGuardLocal(
+    () => { const d = host.doc(); return { id: d.id, title: d.title, dirty: d.dirty }; },
+    () => {
+      const diffs = host.model().flushSendQueue();
+      if (diffs.length > emptyQueue) { closingDiffs = diffs; markChanged(); }
+      return !closingDiffs && hasSnapshot && writing === 0 && !writeFailed;
+    },
+    () => {
+      const diffs = closingDiffs;
+      closingDiffs = null;
+      if (diffs) void writeJournal(diffs);
+    },
+  );
 }
 
 // --- Закрытие окна ---
