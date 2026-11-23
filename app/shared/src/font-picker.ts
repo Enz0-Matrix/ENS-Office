@@ -6,14 +6,14 @@
 // Полный список (Local Font Access, Chromium 103+) — только по явной кнопке: браузер спросит разрешение.
 // Общий код ENS-Table и ENS-Text: образец текста и ключ «недавних» шрифтов задаёт приложение.
 
-import { fontStack, OFFICE_FONTS } from './fonts';
+import { FALLBACK_FONT, fontStack, isBundled, OFFICE_FONTS } from './fonts';
 import { FONT_CATALOG } from './font-catalog';
 import './font-picker.css';
 
 let RECENT = 'ens-text.recentFonts';
 let SAMPLE = 'АаБбЖж Aa';
 
-interface Info { installed: boolean; cyr: boolean; via: string | null }
+interface Info { installed: boolean; bundled: boolean; cyr: boolean; via: string | null }
 
 let canvas: CanvasRenderingContext2D | null = null;
 const cache = new Map<string, Info>();
@@ -43,11 +43,12 @@ function substitute(name: string): string | null {
 export function fontInfo(name: string): Info {
   const hit = cache.get(name);
   if (hit) return hit;
-  const installed = draws(name, 'abcmwXYZ');
+  const bundled = isBundled(name);
+  const installed = bundled || draws(name, 'abcmwXYZ');
   const sub = substitute(name);
   const via = installed ? null : sub && draws(sub, 'abcmwXYZ') ? sub : null;
   const face = installed ? name : via;
-  const info = { installed, via, cyr: face ? draws(face, 'ЖжЩщЯяЫы') : false };
+  const info = { installed, bundled, via, cyr: face ? draws(face, 'ЖжЩщЯяЫы') : false };
   cache.set(name, info);
   return info;
 }
@@ -91,10 +92,11 @@ function row(sel: HTMLSelectElement, name: string, styles?: Set<string>): HTMLEl
   const tags = document.createElement('span');
   tags.className = 'fp-tags';
   const tag = (text: string, cls: string, tip: string) => { const t = document.createElement('span'); t.className = `fp-tag ${cls}`; t.textContent = text; t.title = tip; tags.append(t); };
-  if (!info.installed && !info.via) tag('нет в системе', 'warn', 'Шрифта нет в системе: текст будет нарисован запасным шрифтом. В файле имя шрифта сохраняется.');
+  if (!info.installed && !info.via) tag('нет в системе', 'warn', `Шрифта нет в системе: текст будет нарисован шрифтом «${FALLBACK_FONT}», возможно нарушение отображения. В файле имя шрифта сохраняется.`);
   else {
     if (info.cyr) tag('кириллица', 'ok', 'Русские буквы есть в шрифте');
     else tag('без кириллицы', 'warn', 'Русских букв в шрифте нет: они будут нарисованы другим шрифтом');
+    if (info.bundled) tag('в комплекте', 'ok', 'Шрифт входит в ENS-Office: он есть на любом компьютере, где стоит программа, даже если в системе его нет.');
     if (info.via) tag(`аналог: ${info.via}`, 'sub', `Шрифта «${name}» нет в системе: рисуется встроенный аналог с теми же размерами букв. В файле остаётся «${name}».`);
   }
   if (styles?.size) tag([...styles].slice(0, 4).join(', '), 'styles', `Начертания в системе: ${[...styles].join(', ')}`);
@@ -129,6 +131,32 @@ async function preload(names: string[]): Promise<void> {
   const all = Promise.all([...fams].map((f) => document.fonts.load(`40px "${f}"`, 'abcЖж').catch(() => [])));
   await Promise.race([all, new Promise((r) => setTimeout(r, 1500))]);
   cache.clear();
+}
+
+/** Шрифт, которого нет ни в системе, ни в программе, и нет аналога с теми же размерами букв. */
+export interface MissingFont { name: string; shownAs: string }
+
+/** Обобщённые и служебные имена (sans-serif, шрифты темы «+mn-lt») — не настоящие шрифты. */
+const notReal = (n: string): boolean => !n || n.startsWith('+') || /^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(n);
+
+/** Какие из шрифтов документа будут нарисованы чужим шрифтом с другими размерами букв (вёрстка может «поплыть»).
+ *  Шрифты с аналогом (Calibri → Carlito и т. п.) сюда не попадают: размеры букв у аналога те же. */
+export async function missingFonts(names: Iterable<string>): Promise<MissingFont[]> {
+  const list = [...new Set([...names].map((n) => n.trim()))].filter((n) => !notReal(n));
+  if (!list.length) return [];
+  await preload(list);
+  return list.filter((n) => !fontInfo(n).installed && !fontInfo(n).via).map((name) => ({ name, shownAs: FALLBACK_FONT }));
+}
+
+/** Текст предупреждения: «В документе использован шрифт „X“. В системе его нет, поэтому он показан шрифтом „Y“…». */
+export function missingFontsText(list: MissingFont[], where = 'документе'): string {
+  if (!list.length) return '';
+  if (list.length === 1) {
+    const [f] = list;
+    return `В ${where} использован шрифт «${f.name}». В системе его нет, поэтому он показан шрифтом «${f.shownAs}». Возможно нарушение отображения.`;
+  }
+  const items = list.map((f) => `«${f.name}» (показан шрифтом «${f.shownAs}»)`).join(', ');
+  return `В ${where} использованы шрифты, которых нет в системе: ${items}. Возможно нарушение отображения.`;
 }
 
 export async function openFontPicker(sel: HTMLSelectElement): Promise<void> {
