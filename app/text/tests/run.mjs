@@ -3956,6 +3956,13 @@ await test('РЕД ОС 7, после вопроса помощника: окн�
   ok(!(await p.title()).includes('восстановлено'), `заголовок без «(восстановлено)»: ${await p.title()}`);
   await p.context().close();
 });
+await test('значок окна: у страницы свой значок ENS-Text (иначе в окне Chromium на РЕД ОС 7 — значок браузера)', async () => {
+  const p = await page();
+  const href = await p.$eval('link[rel="icon"]', (l) => l.href);
+  const size = await p.evaluate((h) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.width, i.height]); i.onerror = () => res(null); i.src = h; }), href);
+  eq(size, [128, 128], `значок ${href} загружается`);
+  await p.context().close();
+});
 await test('окно, закрытое при построении (опустевший список восстановления), не оставляет пустую плашку поверх текста', async () => {
   const p = await page();
   await p.evaluate(() => window.ens.dialog((box, close) => { close(); }, false));
