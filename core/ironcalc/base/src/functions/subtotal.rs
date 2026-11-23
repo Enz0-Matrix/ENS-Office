@@ -50,7 +50,15 @@ impl<'a> Model<'a> {
                 }
             }
         }
-        false
+        // ENS-Office: a hidden row inside the sheet's autofilter (`_xlnm._FilterDatabase`) was
+        // hidden by the filter: as in Excel, SUBTOTAL 1–11 leave it out too.
+        let sheet_id = worksheet.sheet_id;
+        self.workbook
+            .defined_names
+            .iter()
+            .filter(|d| d.sheet_id == Some(sheet_id) && d.name.eq_ignore_ascii_case(crate::user_model::FILTER_DATABASE))
+            .filter_map(|d| crate::user_model::parse_filter_range(&d.formula))
+            .any(|(r1, c1, r2, c2)| (r1..=r2).contains(&row) && (c1..=c2).contains(&column))
     }
 
     fn cell_hidden_status(
