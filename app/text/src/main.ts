@@ -50,7 +50,7 @@ import { insertBiblio, sourcesDialog } from './biblio-ui';
 import { outlineOpen, renderOutline, sections, toggleOutline } from './outline';
 import { addComment, closeComments, deleteThread, gotoThread, listThreads, openComments, panelOpen, renderComments, threadAt } from './comments';
 import { gotoNote, insertNote, listNotes } from './footnotes';
-import { findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
+import { findFigureList, insertFigureList, findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
 import { captionDialog } from './captions-ui';
 import { listCaptions } from './captions';
 import { bookmarkDialog } from './bookmarks-ui';
@@ -979,6 +979,17 @@ register(
   { id: 'insert.endnote', label: 'Вставить концевую сноску', keywords: ['концевая сноска', 'endnote', 'примечание в конце'], keys: ['Ctrl+Alt+KeyD'], run: () => insertNote(view, true) },
   { id: 'note.next', label: 'Следующая сноска', keywords: ['сноска', 'перейти'], run: () => { if (!gotoNote(view, 1)) toast('Сносок нет.'); } },
   {
+    id: 'insert.figures', label: 'Список иллюстраций (рисунков, таблиц)', keywords: ['список иллюстраций', 'перечень рисунков', 'перечень таблиц', 'список рисунков'],
+    run: (v) => {
+      if (!v) return;
+      const have = findFigureList(view.state.doc, v);
+      if (have) { view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, have.pos)).scrollIntoView()); toast('Такой список уже есть — он обновляется сам.'); }
+      else view.dispatch(insertFigureList(view.state, v));
+      setSelect('insert.figures', '');
+      view.focus();
+    },
+  },
+  {
     id: 'insert.toc', label: 'Оглавление', keywords: ['оглавление', 'содержание', 'toc', 'заголовки', 'номера страниц'],
     run: (v) => {
       const levels = Number(v) || 3;
@@ -1444,7 +1455,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'insert.video', icon: 'video', label: 'Видео' },
         ],
       },
-      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'large', command: 'insert.xref', icon: 'link_square', label: 'Перекрёстная ссылка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }] },
+      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'large', command: 'insert.xref', icon: 'link_square', label: 'Перекрёстная ссылка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }, { type: 'select', command: 'insert.figures', options: [{ value: '', label: 'Список иллюстраций…' }, { value: 'Рисунок', label: 'Перечень рисунков' }, { value: 'Таблица', label: 'Перечень таблиц' }, { value: 'Формула', label: 'Перечень формул' }], width: 150 }] },
       {
         name: 'Сноски',
         items: [
