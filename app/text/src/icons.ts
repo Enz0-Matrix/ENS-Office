@@ -8,6 +8,10 @@ import indentMore20 from '@fluentui/svg-icons/icons/text_indent_increase_20_regu
 import indentLess20 from '@fluentui/svg-icons/icons/text_indent_decrease_20_regular.svg?raw';
 import table24 from '@fluentui/svg-icons/icons/table_24_regular.svg?raw';
 import docTable24 from '@fluentui/svg-icons/icons/document_table_24_regular.svg?raw';
+/** Своё: «А» со стрелкой вверх / вниз (в наборе Fluent таких значков нет). */
+const sizeIcon = (up: boolean): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><path d="M7.2 3h1.6l4.7 12.5h-1.7l-1.2-3.3H5.4l-1.2 3.3H2.5L7.2 3Zm.8 1.9-2.1 5.8h4.2L8 4.9Z"/>` +
+  (up ? '<path d="M16 3.2l2.6 3.3-.8.6-1.4-1.8V10h-1.1V5.3l-1.4 1.8-.8-.6L16 3.2Z"/>' : '<path d="M16 10.3l2.6-3.3-.8-.6-1.4 1.8V3h-1.1v5.2l-1.4-1.8-.8.6 2.9 3.3Z"/>') + '</svg>';
 import changeCase20 from '@fluentui/svg-icons/icons/text_change_case_20_regular.svg?raw';
 import table20 from '@fluentui/svg-icons/icons/table_20_regular.svg?raw';
 import image24 from '@fluentui/svg-icons/icons/image_24_regular.svg?raw';
@@ -100,6 +104,8 @@ Object.assign(ICONS, {
   table_24: table24,
   table_20: table20,
   text_change_case_20: changeCase20,
+  text_size_up_20: sizeIcon(true),
+  text_size_down_20: sizeIcon(false),
   excel_table_24: docTable24,
   image_24: image24,
   link_24: link24,
@@ -129,4 +135,9 @@ for (const [key, v] of Object.entries(CRISP)) {
   const orig = ICONS[key];
   if (!orig || orig.includes('ic-o')) continue;
   ICONS[key] = tag(v.l ?? orig, 'ic-l') + tag(orig, 'ic-o') + tag(v.m ?? orig, 'ic-m');
+}
+// Свои значки нарисованы сразу под 20 px: тот же тройной набор, чтобы на ленте они не масштабировались.
+for (const key of ['text_size_up_20', 'text_size_down_20']) {
+  const own = ICONS[key];
+  if (own && !own.includes('ic-o')) ICONS[key] = tag(own, 'ic-l') + tag(own, 'ic-o') + tag(own, 'ic-m');
 }
