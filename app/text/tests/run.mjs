@@ -4420,6 +4420,23 @@ await test('пасхалки: =ENS() и Enter — версия без следа
   ok(!(await p.$('.credits')), 'закрывается щелчком');
   await p.context().close();
 });
+await test('напоминание «не сохранялся N минут»: пропадает, когда сохранили значком дискеты в шапке', async () => {
+  const p = await page();
+  await p.clock.install();
+  await p.reload(); // таймеры страницы должны стартовать уже на подменённых часах
+  await p.waitForFunction(() => window.ens);
+  await p.evaluate(() => { window.ens.run('ver.reminder', '5'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.type('правка');
+  await p.clock.runFor(6 * 60_000);
+  const note = () => p.evaluate(() => { const n = document.getElementById('notice'); return n.hidden ? '' : n.textContent; });
+  ok((await note()).includes('не сохранялся'), `напоминание показано: «${await note()}»`);
+  await p.click('#qa-save');
+  await p.click('.modal button.primary'); // новый документ: имя файла
+  await p.clock.runFor(1000);
+  eq(await note(), '', 'после значка дискеты напоминание исчезло');
+  await p.context().close();
+});
 // Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
 async function localApp(query, helper) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
