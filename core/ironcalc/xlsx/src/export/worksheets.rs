@@ -31,6 +31,7 @@ use ironcalc_base::{
             stringify::{to_excel_array_formula_string, to_excel_string},
             Node,
         },
+        token::Error,
         types::CellReferenceRC,
         utils::{number_to_column, parse_reference_a1},
     },
@@ -507,6 +508,16 @@ pub(crate) fn get_worksheet_xml(
                         column_index,
                         node,
                     );
+                    // ENS-Office: #ERROR! — формула не обработана (чаще всего неверное число
+                    // аргументов, например ПСТР(...;...+1,255) вместо ПСТР(...;...+1;255)).
+                    // Excel «восстанавливает» такой файл, поэтому текст формулы сохраняем строкой.
+                    if matches!(ei, Error::ERROR) {
+                        let text = escape_xml(&format!("={formula}")).to_string();
+                        row_data_str.push(format!(
+                            "<c r=\"{cell_name}\" t=\"inlineStr\"{style}><is><t>{text}</t></is></c>"
+                        ));
+                        continue;
+                    }
                     // ENS-Office: #ERROR!, #N/IMPL and #CIRC! are IronCalc's own
                     // errors; Excel only accepts its standard ones.
                     let ei_name = ei.to_string();
@@ -669,13 +680,30 @@ pub(crate) fn get_worksheet_xml(
                         Some(node) => node,
                         None => continue,
                     };
+                    let style = get_cell_style_attribute(*s);
+                    // ENS-Office: формула, которая не разбирается (например, лишняя точка вместо
+                    // запятой: MID(…;…+1.255) вместо MID(…;…+1;255)), недопустима в Excel,
+                    // он «восстанавливает» файл целиком. Текст формулы сохраняем строкой.
+                    if let Node::ParseErrorKind { formula, .. } = node.0.as_ref() {
+                        let text = escape_xml(&format!("={formula}")).to_string();
+                        row_data_str.push(format!(
+                            "<c r=\"{cell_name}\" t=\"inlineStr\"{style}><is><t>{text}</t></is></c>"
+                        ));
+                        continue;
+                    }
                     let formula = get_array_formula_attribute(
                         worksheet.get_name(),
                         row_index,
                         column_index,
                         &node.0,
                     );
-                    let style = get_cell_style_attribute(*s);
+                    if matches!(ei, Error::ERROR) {
+                        let text = escape_xml(&format!("={formula}")).to_string();
+                        row_data_str.push(format!(
+                            "<c r=\"{cell_name}\" t=\"inlineStr\"{style}><is><t>{text}</t></is></c>"
+                        ));
+                        continue;
+                    }
                     let range = match get_range_str(row_index, column_index, r.0, r.1) {
                         Some(range) => range,
                         None => continue,
@@ -685,6 +713,9 @@ pub(crate) fn get_worksheet_xml(
                     } else {
                         ""
                     };
+                    // Только стандартные ошибки Excel (#ERROR! и #N/IMPL — свои, Excel их не знает).
+                    let ei_name = ei.to_string();
+                    let ei = excel_error_name(&ei_name);
                     row_data_str.push(format!(
                         r#"<c r="{cell_name}"{style} t="e"{cm}><f t="array" ref="{range}">{formula}</f><v>{ei}</v></c>"#
                     ));
