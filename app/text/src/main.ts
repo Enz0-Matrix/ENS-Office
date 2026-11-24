@@ -37,6 +37,10 @@ import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
+import { brokenXrefs, refreshXrefPages, setXrefPages, setXrefWarning, xrefDialog, xrefPlugin } from './xref';
+
+import { chartDialog, iconsDialog, schemeDialog as diagramSchemeDialog, shapeDialog, videoDialog } from './graphics';
+import { mathDialog, mathPlugin, symbolsDialog } from './symbols-ui';
 import {
   alignCells, applyLook, cellMarginsDialog, currentLook, cycleDirection, DEFAULT_LOOK, pen, penPlugin, repeatHeaderOn, selectPart,
   setAutofit, setRepeatHeader, sortDialog, TABLE_STYLES, toTextDialog, type Look,
@@ -46,7 +50,7 @@ import { insertBiblio, sourcesDialog } from './biblio-ui';
 import { outlineOpen, renderOutline, sections, toggleOutline } from './outline';
 import { addComment, closeComments, deleteThread, gotoThread, listThreads, openComments, panelOpen, renderComments, threadAt } from './comments';
 import { gotoNote, insertNote, listNotes, renderNote } from './footnotes';
-import { findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
+import { findFigureList, insertFigureList, findToc, insertToc, refreshTocs, setPageResolver, tocViews } from './toc';
 import { captionDialog } from './captions-ui';
 import { listCaptions } from './captions';
 import { bookmarkDialog } from './bookmarks-ui';
@@ -373,6 +377,8 @@ function applyPage(): void {
 
 /** Листы-подложки: по одному на страницу; положение, ширина и высота — как у расчёта разрывов (у разделов они разные). */
 function drawPapers(pages: number, boxes: PageBox[] = pageBoxes(view)): void {
+  // Страницы перестроены — ссылки «с. N» могли сдвинуться (после отрисовки, вне текущей транзакции).
+  setTimeout(() => refreshXrefPages(view), 0);
   // Страницы перестроены — номера страниц в оглавлении могли сдвинуться (после отрисовки, вне транзакции).
   scheduleTocRefresh();
   const g = geometry(effPage());
@@ -578,12 +584,16 @@ let lastSecSig = '';
 let liveQuotesOn = (() => { try { return localStorage.getItem('ens-text.liveQuotes') !== '0'; } catch { return true; } })();
 const quotesPlugin = liveQuotes(() => liveQuotesOn);
 
+// Перекрёстные ссылки: номер страницы цели и предупреждение, если цель удалили.
+setXrefPages((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)));
+setXrefWarning((n) => toast(`Удалена цель перекрёстной ссылки: ссылок без цели — ${n}. Вернуть — Ctrl+Z; список — в окне «Перекрёстная ссылка».`));
+
 setBiblioResize(() => replan(view));
 // Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
 const view = new EditorView($('sheet'), {
-  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]),
+  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
@@ -962,13 +972,31 @@ register(
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
+  { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
+  { id: 'insert.icon', label: 'Значки…', keywords: ['значок', 'иконка', 'пиктограмма'], run: () => iconsDialog(view) },
+  { id: 'insert.chart', label: 'Диаграмма…', keywords: ['диаграмма', 'график', 'гистограмма', 'круговая', 'chart'], run: () => chartDialog(view) },
+  { id: 'insert.scheme', label: 'Схема (SmartArt)…', keywords: ['схема', 'smartart', 'процесс', 'оргструктура', 'иерархия', 'блок-схема'], run: () => diagramSchemeDialog(view) },
+  { id: 'insert.video', label: 'Видео из интернета…', keywords: ['видео', 'ролик', 'youtube', 'rutube', 'ссылка'], run: () => videoDialog(view) },
   { id: 'insert.excel', label: 'Таблица из Excel (.xlsx) с формулами', keywords: ['excel', 'xlsx', 'эксель', 'формулы', 'импорт'], run: () => $('xlsx-input').click() },
   { id: 'insert.link', label: 'Гиперссылка', keys: ['Ctrl+KeyK'], run: () => linkDialog() },
+  { id: 'insert.symbol', label: 'Символ…', keywords: ['символ', 'знак', 'спецсимвол', 'рубль', 'градус', 'стрелка', 'кавычки'], run: () => symbolsDialog(view) },
+  { id: 'insert.equation', label: 'Формула…', keywords: ['формула', 'уравнение', 'дробь', 'корень', 'степень', 'latex', 'математика'], keys: ['Alt+Equal'], run: () => mathDialog(view) },
   { id: 'biblio.sources', label: 'Источники и ссылка на источник…', keywords: ['литература', 'источник', 'библиография', 'гост 7.0.100', 'ссылка', 'цитата', 'список литературы'], keys: ['Ctrl+Alt+KeyL'], run: () => sourcesDialog(view) },
   { id: 'biblio.insert', label: 'Список литературы', keywords: ['список литературы', 'библиография', 'источники', 'гост'], run: () => insertBiblio(view) },
   { id: 'insert.footnote', label: 'Вставить сноску', keywords: ['сноска', 'footnote', 'примечание внизу страницы'], keys: ['Ctrl+Alt+KeyF'], run: () => insertNote(view, false) },
   { id: 'insert.endnote', label: 'Вставить концевую сноску', keywords: ['концевая сноска', 'endnote', 'примечание в конце'], keys: ['Ctrl+Alt+KeyD'], run: () => insertNote(view, true) },
   { id: 'note.next', label: 'Следующая сноска', keywords: ['сноска', 'перейти'], run: () => { if (!gotoNote(view, 1)) toast('Сносок нет.'); } },
+  {
+    id: 'insert.figures', label: 'Список иллюстраций (рисунков, таблиц)', keywords: ['список иллюстраций', 'перечень рисунков', 'перечень таблиц', 'список рисунков'],
+    run: (v) => {
+      if (!v) return;
+      const have = findFigureList(view.state.doc, v);
+      if (have) { view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, have.pos)).scrollIntoView()); toast('Такой список уже есть — он обновляется сам.'); }
+      else view.dispatch(insertFigureList(view.state, v));
+      setSelect('insert.figures', '');
+      view.focus();
+    },
+  },
   {
     id: 'insert.toc', label: 'Оглавление', keywords: ['оглавление', 'содержание', 'toc', 'заголовки', 'номера страниц'],
     run: (v) => {
@@ -982,6 +1010,7 @@ register(
     },
   },
   { id: 'insert.caption', label: 'Вставить название (подпись)…', keywords: ['подпись', 'название', 'рисунок', 'таблица', 'формула', 'нумерация', 'seq', 'caption'], run: () => captionDialog(view) },
+  { id: 'insert.xref', label: 'Перекрёстная ссылка…', keywords: ['перекрёстная ссылка', 'см. рисунок', 'ссылка на таблицу', 'ссылка на раздел', 'ref'], run: () => xrefDialog(view) },
   { id: 'insert.bookmark', label: 'Закладка…', keywords: ['закладка', 'bookmark', 'якорь', 'перейти', 'метка места'], keys: ['Ctrl+Shift+F5'], run: () => bookmarkDialog(view) },
   { id: 'insert.sumWords', label: 'Сумма прописью', keywords: ['сумма', 'рубли', 'копейки', 'число словами'], run: () => sumDialog(active) },
   { id: 'insert.nameCases', label: 'ФИО и должность по падежам', keywords: ['склонение', 'падеж', 'фио', 'должность', 'кому'], run: () => nameDialog(active) },
@@ -1424,7 +1453,17 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'insert.textbox', icon: 'text_box', label: 'Надпись' },
         ],
       },
-      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }] },
+      {
+        name: 'Иллюстрации',
+        items: [
+          { type: 'large', command: 'insert.shape', icon: 'shapes', label: 'Фигуры' },
+          { type: 'large', command: 'insert.icon', icon: 'emoji', label: 'Значки' },
+          { type: 'large', command: 'insert.chart', icon: 'chart_bar', label: 'Диаграмма' },
+          { type: 'large', command: 'insert.scheme', icon: 'flowchart', label: 'Схема' },
+          { type: 'large', command: 'insert.video', icon: 'video', label: 'Видео' },
+        ],
+      },
+      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'large', command: 'insert.xref', icon: 'link_square', label: 'Перекрёстная ссылка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }, { type: 'select', command: 'insert.figures', options: [{ value: '', label: 'Список иллюстраций…' }, { value: 'Рисунок', label: 'Перечень рисунков' }, { value: 'Таблица', label: 'Перечень таблиц' }, { value: 'Формула', label: 'Перечень формул' }], width: 150 }] },
       {
         name: 'Сноски',
         items: [
@@ -1433,6 +1472,7 @@ const TABS: RibbonTab[] = [
           { type: 'medium', command: 'note.next', icon: 'arrow_down', label: 'Следующая' },
         ],
       },
+      { name: 'Символы', items: [{ type: 'large', command: 'insert.equation', icon: 'math_formula', label: 'Формула' }, { type: 'large', command: 'insert.symbol', icon: 'symbols', label: 'Символ' }] },
       { name: 'Литература', items: [{ type: 'large', command: 'biblio.sources', icon: 'book_open', label: 'Источники' }, { type: 'large', command: 'biblio.insert', icon: 'document_text', label: 'Список' }] },
       {
         name: 'По-русски',
@@ -2372,7 +2412,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
   docName = name;
-  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin]));
+  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]));
   applyPage();
   savedDoc = dirty ? emptyDoc() : doc;
   savedMeta = dirty ? '' : metaKey();
@@ -2734,6 +2774,6 @@ boltApply();
 
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }

@@ -5,6 +5,7 @@ import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type No
 import { tableNodes } from 'prosemirror-tables';
 import { fontStack } from '../../shared/src/fonts';
 import { FLOAT_CLASS, floatStyle, type Float } from './floats';
+import { parseTex, toMathML } from './math';
 
 /** Рамка надписи: линия и поля внутри. */
 export interface FrameLine { w: number; c: string; s: 'solid' | 'dashed' | 'dotted' | 'double' }
@@ -249,6 +250,23 @@ const nodes: Record<string, NodeSpec> = {
       return ['div', { class: 'sect-break', 'data-label': label, 'data-page': JSON.stringify(p), contenteditable: 'false' }];
     },
   },
+  /** Формула: запись в стиле LaTeX (tex); на листе — MathML, в docx — формула Word (OMML). */
+  math: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { tex: { default: '' } },
+    parseDOM: [{ tag: 'span.math[data-tex]', getAttrs: (d) => ({ tex: (d as HTMLElement).getAttribute('data-tex') ?? '' }) }],
+    toDOM: (n) => {
+      const span = document.createElement('span');
+      span.className = 'math';
+      span.dataset.tex = n.attrs.tex as string;
+      span.title = 'Формула — дважды щёлкните, чтобы изменить';
+      span.contentEditable = 'false';
+      span.innerHTML = toMathML(parseTex(n.attrs.tex as string));
+      return span;
+    },
+  },
   /** Ссылка на источник: «[1, с. 25]». ids — номера карточек, page — страница. Текст ссылки ставит biblio.ts. */
   cite: {
     inline: true,
@@ -287,9 +305,10 @@ const nodes: Record<string, NodeSpec> = {
     atom: true,
     selectable: true,
     draggable: false,
-    attrs: { levels: { default: 3 } },
-    parseDOM: [{ tag: 'div.toc[data-levels]', getAttrs: (d) => ({ levels: Number((d as HTMLElement).getAttribute('data-levels')) || 3 }) }],
-    toDOM: (n) => ['div', { class: 'toc', 'data-levels': String(n.attrs.levels), contenteditable: 'false' }],
+    /** caption — список иллюстраций по подписям («Рисунок», «Таблица»…) вместо заголовков; null — оглавление. */
+    attrs: { levels: { default: 3 }, caption: { default: null } },
+    parseDOM: [{ tag: 'div.toc[data-levels]', getAttrs: (d) => ({ levels: Number((d as HTMLElement).getAttribute('data-levels')) || 3, caption: (d as HTMLElement).getAttribute('data-caption') || null }) }],
+    toDOM: (n) => ['div', { class: 'toc', 'data-levels': String(n.attrs.levels), ...(n.attrs.caption ? { 'data-caption': n.attrs.caption } : {}), contenteditable: 'false' }],
   },
   /** Номер подписи (поле SEQ Word): «Рисунок 3», «Таблица 2». Число считает плагин captions.ts по порядку в документе. */
   seq: {
@@ -309,6 +328,15 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { name: {} },
     parseDOM: [{ tag: 'span.bm[data-name]', getAttrs: (d) => ({ name: (d as HTMLElement).getAttribute('data-name') }) }],
     toDOM: (n) => ['span', { class: 'bm', 'data-name': n.attrs.name, title: `Закладка «${n.attrs.name}»`, contenteditable: 'false' }],
+  },
+  /** Перекрёстная ссылка (поле REF/PAGEREF): target — закладка цели, show — что показывать. Текст ставит xref.ts. */
+  xref: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { target: { default: '' }, show: { default: 'label' } },
+    parseDOM: [{ tag: 'span.xref[data-target]', getAttrs: (d) => ({ target: (d as HTMLElement).getAttribute('data-target'), show: (d as HTMLElement).getAttribute('data-show') ?? 'label' }) }],
+    toDOM: (n) => ['span', { class: 'xref', 'data-target': n.attrs.target, 'data-show': n.attrs.show, title: 'Перекрёстная ссылка (обновляется сама). Ctrl+щелчок — к цели.' }],
   },
   /** Поле номера страницы (PAGE) или числа страниц (NUMPAGES): в колонтитулах заменяется числом на каждой странице. */
   field: {

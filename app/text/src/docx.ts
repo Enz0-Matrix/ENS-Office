@@ -8,6 +8,16 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import { ommlToTex, parseTex, toOMML } from './math';
+import { xrefText } from './xref';
+
+/** Поле REF / PAGEREF → вид перекрёстной ссылки (\\p — «выше/ниже», \\* MERGEFORMAT — текст целиком, иначе номер). */
+function xrefFromInstr(instr: string): { target: string; show: string } | null {
+  const m = /^\s*(REF|PAGEREF)\s+(\S+)(.*)$/i.exec(instr);
+  if (!m) return null;
+  const show = m[1].toUpperCase() === 'PAGEREF' ? 'page' : /\\p\b/.test(m[3]) ? 'above' : /MERGEFORMAT/i.test(m[3]) ? 'text' : 'label';
+  return { target: m[2], show };
+}
 import { citeLabel, formatSource, numbering, type Source } from './biblio';
 import { tocEntries, tocPage } from './toc';
 import type { Scheme } from './numbering';
@@ -241,8 +251,8 @@ function readComments(files: Record<string, Uint8Array>, rels: Ctx['rels']): Non
 }
 
 /** Поле TOC в абзаце: число уровней и глубина полей в конце абзаца (0 — поле закрылось в этом же абзаце). */
-function tocField(p: Element): { levels: number; depth: number } | null {
-  let depth = 0, levels = 0, seen = false, first = true;
+function tocField(p: Element): { levels: number; depth: number; caption: string | null } | null {
+  let depth = 0, levels = 0, seen = false, first = true, caption: string | null = null;
   for (const e of p.getElementsByTagName('*')) {
     if (e.localName === 'fldChar') {
       const t = attr(e, 'fldCharType');
@@ -255,9 +265,13 @@ function tocField(p: Element): { levels: number; depth: number } | null {
       seen = true;
       const o = /\\o\s+"(\d)\s*-\s*(\d)"/.exec(m[1]);
       levels = o ? Math.min(6, Math.max(1, +o[2])) : 3;
+      // Список иллюстраций Word: TOC \c "Рисунок" — по подписям с этим именем.
+      const c = /\\c\s+"([^"]+)"/.exec(m[1]) ?? /\\c\s+(\S+)/.exec(m[1]);
+      caption = c ? c[1] : null;
+      if (caption) levels = 1;
     }
   }
-  return seen ? { levels, depth } : null;
+  return seen ? { levels, depth, caption } : null;
 }
 
 /** Баланс полей в абзаце (begin − end). */
@@ -556,7 +570,13 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
           const m = /^\s*HYPERLINK\s+"([^"]+)"/i.exec(field.instr);
           const pg = /^\s*(PAGE|NUMPAGES)\b/i.exec(field.instr);
           const seq = /^\s*SEQ\s+("[^"]+"|\S+)/i.exec(field.instr);
+          const xr = xrefFromInstr(field.instr);
           if (m) field.href = m[1];
+          else if (xr) {
+            // Перекрёстная ссылка: текст пересчитывается сам, сохранённый результат отбрасываем.
+            acc.nodes.push(schema.nodes.xref.create(xr, null, marks));
+            field.suppress = true;
+          }
           else if (seq) {
             // Номер подписи: число пересчитывается само, сохранённое в файле отбрасываем.
             acc.nodes.push(schema.nodes.seq.create({ name: seq[1].replace(/"/g, '') }, null, marks));
@@ -666,6 +686,8 @@ function walkInline(ctx: Ctx, el: Element, acc: InlineAcc, href: string | undefi
         const m = /^\s*HYPERLINK\s+"([^"]+)"/i.exec(instr);
         const pg = /^\s*(PAGE|NUMPAGES)\b/i.exec(instr);
         const seq = /^\s*SEQ\s+("[^"]+"|\S+)/i.exec(instr);
+        const xr = xrefFromInstr(instr);
+        if (xr) { acc.nodes.push(schema.nodes.xref.create(xr)); break; }
         if (seq) {
           const run = kid(c, 'r');
           acc.nodes.push(schema.nodes.seq.create({ name: seq[1].replace(/"/g, '') }, null, marksFor(ctx, { ...ctx.baseR, ...parseRPr(kid(run, 'rPr')) }, href)));
@@ -725,8 +747,11 @@ function walkInline(ctx: Ctx, el: Element, acc: InlineAcc, href: string | undefi
         walkInline(ctx, c, acc, href);
         break;
       case 'oMath':
+        acc.nodes.push(schema.nodes.math.create({ tex: ommlToTex(c) }));
+        break;
       case 'oMathPara':
-        lose(ctx, 'формулы');
+        // Формула отдельной строкой: каждая m:oMath — свой узел (абзац остаётся как в файле).
+        for (const m of c.getElementsByTagNameNS('http://schemas.openxmlformats.org/officeDocument/2006/math', 'oMath')) acc.nodes.push(schema.nodes.math.create({ tex: ommlToTex(m) }));
         break;
       default:
         break;
@@ -1007,7 +1032,7 @@ function walkBlocks(ctx: Ctx, parent: Element): PMNode[] {
           // Результат поля TOC (строки старого оглавления) пропускаем: оглавление построится по заголовкам.
           if (ctx.tocDepth) { ctx.tocDepth += fieldBalance(c); if (ctx.tocDepth <= 0) ctx.tocDepth = 0; break; }
           const toc = tocField(c);
-          if (toc) { flushFrame(); entries.push({ node: schema.nodes.toc.create({ levels: toc.levels }) }); ctx.tocDepth = Math.max(0, toc.depth); break; }
+          if (toc) { flushFrame(); entries.push({ node: schema.nodes.toc.create({ levels: toc.levels, caption: toc.caption }) }); ctx.tocDepth = Math.max(0, toc.depth); break; }
           const es = paraEntries(ctx, c);
           const fp = kid(kid(c, 'pPr'), 'framePr');
           const sp = kid(kid(c, 'pPr'), 'sectPr');
@@ -1300,6 +1325,8 @@ interface ExportCtx {
   seq: Map<string, number>;
   /** Номера закладок (w:id): общие для всего файла. */
   bookmarkId: { n: number };
+  /** Готовые тексты перекрёстных ссылок (для полей REF). */
+  xrefs: Map<PMNode, string>;
   /** Примечания: номера w:id ветки и ответов, сколько отмеченных кусков осталось записать, начат ли диапазон. */
   cmt: Map<number, { ids: number[]; left: number; started: boolean; thread: CommentThread }>;
 }
@@ -1503,6 +1530,16 @@ function runsXml(ctx: ExportCtx, para: PMNode): string {
       out += `<w:r>${rPr}<w:br/></w:r>`;
     } else if (child.type.name === 'image') {
       out += imageXml(ctx, child);
+    } else if (child.type.name === 'xref') {
+      // Перекрёстная ссылка — поле REF/PAGEREF с готовым текстом (Word обновит его по F9).
+      closeLink();
+      const show = child.attrs.show as string, target = esc(child.attrs.target as string);
+      const instr = show === 'page' ? `PAGEREF ${target} \\h` : show === 'above' ? `REF ${target} \\p \\h` : show === 'text' ? `REF ${target} \\h \\* MERGEFORMAT` : `REF ${target} \\h`;
+      const text = ctx.xrefs.get(child) ?? '';
+      out += `<w:fldSimple w:instr=" ${instr} "><w:r>${rPr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:fldSimple>`;
+    } else if (child.type.name === 'math') {
+      closeLink();
+      out += toOMML(parseTex(child.attrs.tex as string));
     } else if (child.type.name === 'cite') {
       // Ссылка на источник: элемент управления содержимым с тегом (номера карточек и страница) и готовым текстом.
       const tag = `ens-cite:${(child.attrs.ids as number[]).join(',')}|${child.attrs.page as string}`;
@@ -1747,10 +1784,11 @@ function blocksXml(ctx: ExportCtx, parent: PMNode): string {
 /** Оглавление: поле TOC в блоке «Table of Contents» с готовыми строками (текст, точки до правого края, номер страницы). */
 function tocXml(ctx: ExportCtx, node: PMNode): string {
   const levels = node.attrs.levels as number;
-  const entries = ctx.root ? tocEntries(ctx.root, levels) : [];
+  const caption = node.attrs.caption as string | null;
+  const entries = ctx.root ? tocEntries(ctx.root, levels, caption) : [];
   const p = ctx.meta.page;
   const right = tw(p.w - p.left - p.right);
-  const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-${levels}" \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+  const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${caption ? `TOC \\h \\z \\c "${esc(caption)}"` : `TOC \\o "1-${levels}" \\u`} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
   const end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
   const paras = entries.map((e, i) => {
     const page = ctx.root ? tocPage(ctx.root, e.pos) : undefined;
@@ -1781,7 +1819,8 @@ function stylesXml(meta: DocMeta): string {
 }
 
 export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = ''): Uint8Array {
-  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc) };
+  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
+  doc.descendants((n, pos) => { if (n.type === schema.nodes.xref) ctx.xrefs.set(n, xrefText(doc, n, pos) ?? ''); return true; });
   exportRevId = 0;
   // Разделы: куски документа между узлами section_break; каждый (кроме последнего) закрывается абзацем с w:sectPr.
   const chunks: PMNode[][] = [[]];
@@ -1815,7 +1854,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     parts.push({
       path, tag, kind, rels: sub.rels,
       xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        `<w:${tag} xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
+        `<w:${tag} xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
         'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" ' +
         'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word">' +
         `${inner}</w:${tag}>`,
@@ -1833,7 +1872,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
   const body = chunkXml.map((x, i) => (i < lastChunk ? `${x}<w:p><w:pPr>${sectOf(pagesOf[i], i === 0)}</w:pPr></w:p>` : x)).join('');
   const sect = sectOf(pagesOf[lastChunk], lastChunk === 0);
   const docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    `<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
+    `<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
     `<w:body>${body}${sect}</w:body></w:document>`;
 
