@@ -641,3 +641,23 @@ fn test_ens_chart_data_on_other_sheet() {
     assert_eq!(charts[0].range, "Data 1!A1:B3");
     assert!(back.workbook.worksheet(0).unwrap().ens_charts.is_empty());
 }
+
+// Формула с неверным числом аргументов (ПСТР с лишней «,» вместо «;»: «+1,255» в русской записи — число 1.255)
+// не должна делать xlsx «битым» для Excel и не должна пропадать: текст формулы сохраняется строкой.
+#[test]
+fn test_ens_wrong_args_formula_kept_as_text() {
+    let mut model = Model::new_empty("Книга1", "ru", "UTC", "ru").unwrap();
+    model.set_user_input(0, 1, 1, "=ПСТР(\"abc\";1,255)".to_string()).unwrap();
+    model.set_user_input(0, 2, 1, "=ПСТР(\"abc\";2;1)".to_string()).unwrap();
+    model.evaluate();
+    let name = "temp_ens_wrong_args.xlsx";
+    save_to_xlsx(&model, name).unwrap();
+    let f = std::fs::File::open(name).unwrap();
+    let mut zip = zip::ZipArchive::new(f).unwrap();
+    let mut xml = String::new();
+    zip.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut xml).unwrap();
+    std::fs::remove_file(name).unwrap();
+    assert!(!xml.contains("#ERROR!"), "{xml}");
+    assert!(xml.contains("t=\"inlineStr\"") && xml.contains("1.255"), "{xml}");
+    assert!(xml.contains("<f>MID(&quot;abc&quot;,2,1)</f>"), "{xml}");
+}
