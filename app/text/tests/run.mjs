@@ -2491,6 +2491,67 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [0, 1, 2].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i)])));
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'rows');
+  });
+  const heights = () => p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_row') o.push(n.attrs.height); }); return o; });
+  const tr0 = await p.evaluate(() => { const r = document.querySelector('.ProseMirror tr').getBoundingClientRect(); return { x: r.left, b: r.bottom }; });
+  await p.mouse.move(tr0.x + 20, tr0.b - 1);
+  ok(await p.$eval('.ProseMirror', (e) => e.classList.contains('row-edge')), 'у нижней границы строки курсор «изменить высоту»');
+  await p.mouse.down();
+  await p.mouse.move(tr0.x + 20, tr0.b + 20, { steps: 4 });
+  await p.mouse.move(tr0.x + 20, tr0.b + 40, { steps: 4 });
+  await p.mouse.up();
+  const h = await heights();
+  ok(h[0] > 40 && h[1] == null && h[2] == null, `высота только у первой строки: ${h}`);
+  // метка левой линейки
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rr');
+  const rr = await p.$$eval('.rr', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  await p.mouse.move(rr[2][0], rr[2][1]);
+  await p.mouse.down();
+  await p.mouse.move(rr[2][0], rr[2][1] + 20, { steps: 4 });
+  await p.mouse.move(rr[2][0], rr[2][1] + 40, { steps: 4 });
+  await p.mouse.up();
+  const h2 = await heights();
+  ok(h2[1] > 40, `метка линейки меняет вторую строку: ${h2}`);
+  await p.context().close();
+});
+await test('линейка: метки столбцов совпадают со столбцами, даже если первая строка объединена', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t, a = {}) => s.nodes.table_cell.create({ colwidth: null, ...a }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [
+      s.nodes.table_row.create(null, [cell('шапка', { colspan: 2 }), cell('в')]),
+      s.nodes.table_row.create(null, [cell('а'), cell('б'), cell('в')]),
+    ]);
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'cols');
+  });
+  const cb = await (await p.$$('.ProseMirror tr:nth-child(2) td'))[0].boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rc');
+  const rc = await p.$$eval('.rc', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  eq(rc.length, 4, 'меток на одну больше, чем столбцов');
+  const before = await p.$$eval('.ProseMirror tr:nth-child(2) td', (e) => e.map((c) => Math.round(c.getBoundingClientRect().width)));
+  await p.mouse.move(rc[1][0], rc[1][1]);
+  await p.mouse.down();
+  await p.mouse.move(rc[1][0] + 20, rc[1][1], { steps: 4 });
+  await p.mouse.move(rc[1][0] + 40, rc[1][1], { steps: 4 });
+  await p.mouse.up();
+  const after = await p.$$eval('.ProseMirror tr:nth-child(2) td', (e) => e.map((c) => Math.round(c.getBoundingClientRect().width)));
+  ok(after[0] > before[0] + 25, `двигалась метка первого столбца, а он: ${before[0]} → ${after[0]}`);
+  ok(Math.abs(after[2] - before[2]) <= 2, `третий столбец не тронут: ${before[2]} → ${after[2]}`);
+  await p.context().close();
+});
 await test('таблица: щелчок по значку слева над таблицей выделяет всю таблицу', async () => {
   const p = await page();
   await p.evaluate(() => {

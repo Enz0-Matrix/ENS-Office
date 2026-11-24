@@ -158,8 +158,69 @@ export function moveTable(from: number, to: number): boolean {
   return true;
 }
 
+// ---------------------------------------------------------------- высота строки за границу в таблице
+
+const EDGE = 4; // px экрана вокруг нижней границы строки
+const PX_PT = 4 / 3;
+
+/** Строка таблицы (DOM <tr>), у нижней границы которой стоит указатель, и её позиция в документе. */
+function rowEdgeAt(e: MouseEvent): { tr: HTMLElement; pos: number } | null {
+  const v = H.view();
+  const t = e.target as HTMLElement | null;
+  const tr = t?.closest('tr') as HTMLElement | null;
+  if (!tr || !v.dom.contains(tr) || H.locked()) return null;
+  if (Math.abs(e.clientY - tr.getBoundingClientRect().bottom) > EDGE) return null;
+  let pos: number;
+  try { pos = v.posAtDOM(tr, 0); } catch { return null; }
+  const $p = v.state.doc.resolve(pos);
+  for (let d = $p.depth; d > 0; d--) if ($p.node(d).type === schema.nodes.table_row) return { tr, pos: $p.before(d) };
+  const at = v.state.doc.nodeAt(pos);
+  return at?.type === schema.nodes.table_row ? { tr, pos } : null;
+}
+
+function startRowDrag(e: MouseEvent, tr: HTMLElement, pos: number): void {
+  const k = H.scale();
+  const h0 = tr.getBoundingClientRect().height / k;
+  const orig = tr.style.height;
+  let h = h0;
+  H.sheet.classList.add('tbl-rowsize');
+  const mv = (ev: MouseEvent) => {
+    h = Math.max(12, h0 + (ev.clientY - e.clientY) / k);
+    tr.style.height = `${h}px`;
+  };
+  const finish = (apply: boolean) => {
+    document.removeEventListener('mousemove', mv);
+    document.removeEventListener('mouseup', up);
+    document.removeEventListener('keydown', key, true);
+    H.sheet.classList.remove('tbl-rowsize');
+    tr.style.height = orig;
+    const v = H.view();
+    const node = v.state.doc.nodeAt(pos);
+    if (apply && node && node.type === schema.nodes.table_row && Math.abs(h - h0) >= 1) {
+      v.dispatch(v.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, height: Math.round((h / PX_PT) * 10) / 10 }));
+    }
+  };
+  const up = () => finish(true);
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); } };
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('mouseup', up);
+  document.addEventListener('keydown', key, true);
+}
+
 export function initTableMove(host: TableMoveHost): void {
   H = host;
+  H.view().dom.addEventListener('mousemove', (e) => {
+    if (e.buttons) return;
+    H.view().dom.classList.toggle('row-edge', !!rowEdgeAt(e));
+  });
+  H.view().dom.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const r = rowEdgeAt(e);
+    if (!r) return;
+    e.preventDefault();
+    e.stopPropagation();
+    startRowDrag(e, r.tr, r.pos);
+  }, true);
   handle = document.createElement('div');
   handle.className = 'tbl-move';
   handle.hidden = true;
