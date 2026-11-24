@@ -11,6 +11,7 @@ import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
 import { boltCell } from './bolt-table';
+import { suggestArgumentFix, type FormulaFix } from './formulafix';
 import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
@@ -295,7 +296,10 @@ function commitEdit(dRow: number, dCol: number): void {
     && ['#ОШИБКА!', '#ERROR!'].includes(model.getFormattedCellValue(s.sheet, s.row, s.column))) {
     // Как Excel: недописанную формулу («=B5+») не записываем, ввод продолжается.
     model.undo();
-    showToast('В формуле ошибка: она не дописана или в ней лишний символ. Исправьте её или нажмите Esc, чтобы отменить ввод.');
+    const hint = suggestArgumentFix(value);
+    showToast(hint
+      ? `Неверное число аргументов в «${hint.fn}»: «${hint.was}» читается как одно число. Если нужны два аргумента, замените запятую на «;» — «${hint.now}».`
+      : 'В формуле ошибка: она не дописана, в ней лишний символ или неверное число аргументов. Исправьте её или нажмите Esc, чтобы отменить ввод.');
     const inp = editor.classList.contains('away') ? formula : editor;
     inp.focus();
     return;
@@ -4298,6 +4302,67 @@ function syncNumberFormat(): void {
   select.value = fmt;
 }
 
+/** Ячейки, по которым предложение исправить формулу уже показывали (по одному разу за сеанс). */
+const fixOffered = new Set<string>();
+/** Ошибки, которые даёт формула с лишней «,» (в файле из Р7 в кэше может стоять #ИМЯ? или #ЗНАЧ!, после пересчёта — #ОШИБКА!). */
+const FIXABLE_ERRORS = ['#ОШИБКА!', '#ERROR!', '#ИМЯ?', '#NAME?', '#ЗНАЧ!', '#VALUE!'];
+
+function askFormulaFix(addr: string, fix: FormulaFix): Promise<boolean> {
+  const o = $('recovery');
+  o.innerHTML = `<div class="modal small formula-fix">
+    <h2>Формула в ${escapeHtml(addr)}: неверное число аргументов</h2>
+    <p>В функции «${escapeHtml(fix.fn)}» число <b>${escapeHtml(fix.was)}</b> прочитано как десятичное, поэтому аргументов не хватает.
+       Похоже, вместо «;» набрана «,». Предлагаю заменить на <b>${escapeHtml(fix.now)}</b>:</p>
+    <p><code>${escapeHtml(fix.fixed)}</code></p>
+    <p class="muted">Это можно отменить (Ctrl+Z). Если исправление не поможет, формула останется как была.</p>
+    <div class="rec-actions">
+      <button data-act="fix" class="primary">Исправить</button>
+      <button data-act="keep">Оставить как есть</button>
+    </div></div>`;
+  o.hidden = false;
+  const m = o.querySelector<HTMLElement>('.modal')!;
+  return new Promise((resolve) => {
+    m.addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (!act) return;
+      o.hidden = true;
+      resolve(act === 'fix');
+      focusGrid();
+    });
+    m.querySelector<HTMLButtonElement>('[data-act="fix"]')!.focus();
+  });
+}
+
+/** Выбрана ячейка с ошибкой (чаще всего «формула написана неверно»): если это лишняя «,» вместо «;», предлагаем исправить. */
+function offerFormulaFix(): void {
+  if (editing) return;
+  const { sheet } = grid, { row, column } = grid.sel;
+  try {
+    if (!FIXABLE_ERRORS.includes(model.getFormattedCellValue(sheet, row, column))) return;
+    const key = `${sheet}:${row}:${column}`;
+    if (fixOffered.has(key)) return;
+    const fix = suggestArgumentFix(model.getCellContent(sheet, row, column));
+    if (!fix) return;
+    fixOffered.add(key);
+    const addr = `${columnName(column)}${row}`;
+    void askFormulaFix(addr, fix).then((yes) => {
+      if (!yes) return;
+      try {
+        const before = model.getCellContent(sheet, row, column);
+        model.setUserInput(sheet, row, column, fix.fixed);
+        if (model.getFormattedCellValue(sheet, row, column).startsWith('#')) {
+          model.undo();
+          showToast(`Не помогло: формула в ${addr} осталась как была.`);
+          if (model.getCellContent(sheet, row, column) !== before) showToast(`Не удалось вернуть формулу в ${addr}: проверьте её.`);
+        } else {
+          showToast(`Формула в ${addr} исправлена. Отмена: Ctrl+Z.`);
+        }
+      } catch (err) { showToast(`Не удалось исправить формулу: ${String((err as Error)?.message ?? err)}`); }
+      grid.render(); updateFormulaBar(); refreshRibbon();
+    });
+  } catch { /* пусто */ }
+}
+
 function boltOnSelect(): void {
   if (!settings.helper) return;
   try { boltCell(`${grid.sheet}:${grid.sel.row}:${grid.sel.column}`, model.getFormattedCellValue(grid.sheet, grid.sel.row, grid.sel.column)); } catch { /* пусто */ }
@@ -4324,7 +4389,7 @@ setOnBoltLay((down) => {
   refreshRibbon();
   grid.render();
 });
-grid.onSelect = () => { boltOnSelect(); showValidationPrompt(); updateFormulaBar(); updateStatus(); refreshRibbon(); syncNumberFormat(); if (!editing) placeEditor(); };
+grid.onSelect = () => { boltOnSelect(); offerFormulaFix(); showValidationPrompt(); updateFormulaBar(); updateStatus(); refreshRibbon(); syncNumberFormat(); if (!editing) placeEditor(); };
 grid.scroller.addEventListener('scroll', () => { if (!editing) placeEditor(); });
 grid.scroller.addEventListener('mouseup', () => { if (!editing) focusGrid(); });
 grid.scroller.addEventListener('focus', () => { if (!editing) focusGrid(); });
