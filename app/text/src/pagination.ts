@@ -54,9 +54,9 @@ export function geometry(p: PageSetup): Geo {
  * (блок пустой высоты перед блоком), split — строчная распорка, row — строка-распорка таблицы.
  * Смещения (поток не меняют): rel — блок на экране, seg — хвост абзаца в другой колонке; w — ширина колонки.
  */
-type Kind = 'pad' | 'padb' | 'neg' | 'split' | 'row' | 'rel' | 'seg' | 'w';
+type Kind = 'pad' | 'padb' | 'neg' | 'split' | 'row' | 'rhead' | 'rel' | 'seg' | 'w';
 interface Spec { pg: Kind; h: number; key?: string }
-const SPACERS = new Set<Kind>(['pad', 'padb', 'neg', 'split', 'row']);
+const SPACERS = new Set<Kind>(['pad', 'padb', 'neg', 'split', 'row', 'rhead']);
 
 /** Колонки раздела в px: ширины, начало каждой от левого поля, промежуток. */
 export interface ColGeo { n: number; w: number[]; x: number[]; gap: number; equal: boolean; sep: boolean }
@@ -118,6 +118,7 @@ interface SecGeo { g: Geo; page: PageSetup; eff: PageSetup; cols: ColGeo | null 
 export const pagKey = new PluginKey<PagState>('pagination');
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+const hash = (str: string) => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 
 function splitDom(h: number): HTMLElement {
   const s = document.createElement('span');
@@ -136,6 +137,18 @@ function negDom(h: number): HTMLElement {
   return d;
 }
 
+/** Повтор строки заголовка таблицы на новой странице: копия строки (только для показа и печати, не редактируется). */
+function headDom(view: EditorView, headPos: number): HTMLElement {
+  const src = view.nodeDOM(headPos) as HTMLElement | null;
+  const tr = (src?.cloneNode(true) as HTMLElement | undefined) ?? document.createElement('tr');
+  tr.classList.add('pg-rhead');
+  tr.contentEditable = 'false';
+  tr.removeAttribute('title');
+  tr.style.position = ''; tr.style.top = ''; tr.style.left = '';
+  tr.setAttribute('aria-hidden', 'true');
+  return tr;
+}
+
 function rowDom(h: number, cols: number): HTMLElement {
   const tr = document.createElement('tr');
   tr.className = 'pg-gap';
@@ -147,9 +160,9 @@ function rowDom(h: number, cols: number): HTMLElement {
   return tr;
 }
 
-interface Item { sect?: boolean; pos: number; end: number; node: PMNode; el: HTMLElement; row: boolean; cols: number; /** Узел, которому ставится верхний отступ: у первого абзаца пункта списка — сам пункт (иначе номер остался бы на прошлой странице). */ padPos: number; padEnd: number }
+interface Item { /** Строки заголовка таблицы (индексы в items), которые повторяются над этой строкой на новой странице. */ head?: number[]; sect?: boolean; pos: number; end: number; node: PMNode; el: HTMLElement; row: boolean; cols: number; /** Узел, которому ставится верхний отступ: у первого абзаца пункта списка — сам пункт (иначе номер остался бы на прошлой странице). */ padPos: number; padEnd: number }
 interface Line { pos: number; top: number; bottom: number }
-interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string }
+interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string; key?: string }
 
 /** Расчёт разрывов по текущему DOM. */
 function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number; boxes: PageBox[]; items: number } {
@@ -176,7 +189,7 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     let s = 0;
     for (const e of applied) {
       if (e.from > pos) break;
-      if (e.kind === 'padb' ? e.to <= pos : e.kind === 'row' || e.kind === 'neg' ? e.from <= pos : e.from < pos) s += e.h;
+      if (e.kind === 'padb' ? e.to <= pos : e.kind === 'row' || e.kind === 'rhead' || e.kind === 'neg' ? e.from <= pos : e.from < pos) s += e.h;
     }
     return s;
   };
@@ -202,10 +215,18 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     }
     if (node.type.name === 'table') {
       const cols = TableMap.get(node).width;
+      // Строки заголовка: подряд с первой строки, с флажком «Повторять как заголовок» (w:tblHeader).
+      const head: number[] = [];
+      let leading = true;
       node.forEach((row, off) => {
         const p = pos + 1 + off;
         const el = view.nodeDOM(p) as HTMLElement | null;
-        if (el) items.push({ pos: p, end: p + row.nodeSize, node: row, el, row: true, cols, padPos: p, padEnd: p + row.nodeSize });
+        const isHead = leading && !!row.attrs.header;
+        if (!isHead) leading = false;
+        if (el) {
+          if (isHead) head.push(items.length);
+          items.push({ pos: p, end: p + row.nodeSize, node: row, el, row: true, cols, padPos: p, padEnd: p + row.nodeSize, head: isHead || !head.length ? undefined : [...head] });
+        }
       });
       return false;
     }
@@ -498,6 +519,15 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       if ((cols || grid) && !it.row && prevText) out.push({ kind: 'padb', pos: prevText.pos, end: prevText.end, h: padR, cols: 0, padPos: prevText.pos, padEnd: prevText.end });
       else out.push({ kind: it.row ? 'row' : 'pad', pos: it.pos, end: it.end, h: padR, cols: it.cols, padPos: it.padPos, padEnd: it.padEnd });
     }
+    if (it.row && it.head && pad > 0.5) {
+      // Строка ушла на новую страницу: над ней — копии строк заголовка (их высота сдвигает поток так же, как распорка).
+      for (const hi of it.head) {
+        const hh = r1(nat[hi].bottom - nat[hi].top);
+        const hn = items[hi];
+        out.push({ kind: 'rhead', pos: it.pos, end: it.pos, h: hh, cols: 0, padPos: hn.pos, padEnd: hn.pos, key: `${hn.pos}:${hash(JSON.stringify(hn.node.toJSON()))}` });
+        acc += hh;
+      }
+    }
     for (const s of splits) out.push({ kind: 'split', pos: s.pos, end: s.pos, h: r1(s.h), cols: 0, padPos: s.pos, padEnd: s.pos });
     const accBefore = acc;
     acc += (Math.abs(pad) > 0.5 ? padR : 0) + splits.reduce((s, x) => s + r1(x.h), 0);
@@ -561,7 +591,8 @@ function toDecos(out: Planned[]): Decoration[] {
     if (p.kind === 'rel') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-col', style: p.style ?? '' }, { pg: 'rel', h: p.h });
     if (p.kind === 'seg') return Decoration.inline(p.padPos, p.padEnd, { class: 'pg-colseg', style: p.style ?? '' }, { pg: 'seg', h: p.h });
     if (p.kind === 'w') return Decoration.node(p.padPos, p.padEnd, { style: p.style ?? '' }, { pg: 'w', h: 0, key: p.style });
-    if (p.kind === 'row') return Decoration.widget(p.pos, () => rowDom(p.h, p.cols), { side: -1, key: `row${p.h}:${p.cols}`, pg: 'row', h: p.h });
+    if (p.kind === 'rhead') return Decoration.widget(p.pos, (view) => headDom(view, p.padPos), { side: -1, key: `rhead${p.h}:${p.key}`, pg: 'rhead', h: p.h });
+    if (p.kind === 'row') return Decoration.widget(p.pos, () => rowDom(p.h, p.cols), { side: -2, key: `row${p.h}:${p.cols}`, pg: 'row', h: p.h });
     return Decoration.widget(p.pos, () => splitDom(p.h), { side: -1, key: `split${p.h}`, pg: 'split', h: p.h });
   });
 }

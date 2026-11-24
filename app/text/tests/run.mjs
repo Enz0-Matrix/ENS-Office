@@ -371,6 +371,42 @@ async function longPage(build) {
   return p;
 }
 
+await test('таблица: строка заголовка повторяется на каждой новой странице (копия без правки), выключили — исчезла', async () => {
+  const p = await longPage((s, P) => {
+    const cell = (t, h) => s.nodes[h ? 'table_header' : 'table_cell'].create(null, P(t));
+    const rows = [s.nodes.table_row.create({ header: true }, [cell('Номер', 1), cell('Наименование', 1)])];
+    for (let i = 1; i <= 70; i++) rows.push(s.nodes.table_row.create(null, [cell(String(i)), cell('Строка таблицы ' + i)]));
+    return [P('Перед таблицей'), s.nodes.table.create(null, rows), P('После таблицы')];
+  });
+  await p.waitForFunction(() => document.querySelectorAll('.ProseMirror tr.pg-rhead').length >= 1);
+  await p.waitForTimeout(300);
+  const r = await p.evaluate(() => {
+    const E = window.ens, papers = [...document.querySelectorAll('#papers .paper')].map((x) => x.getBoundingClientRect());
+    const heads = [...document.querySelectorAll('.ProseMirror tr.pg-rhead')].map((tr) => {
+      const b = tr.getBoundingClientRect();
+      const pg = papers.findIndex((pp) => b.top >= pp.top && b.top < pp.bottom);
+      const next = tr.nextElementSibling?.getBoundingClientRect();
+      return { text: tr.textContent, editable: tr.isContentEditable, pg, offTop: b.top - papers[pg].top, below: next ? next.top >= b.bottom - 1 : false };
+    });
+    return { pages: E.pageCount(), heads, stuck: E.pagStats.stuck, top: E.geometry().top, bad: window.__bad() };
+  });
+  ok(r.pages >= 2, 'страниц: ' + r.pages);
+  eq(r.heads.length, r.pages - 1, 'заголовок на каждой следующей странице');
+  for (const h of r.heads) {
+    eq(h.text, 'НомерНаименование', 'текст копии');
+    ok(!h.editable, 'копия не правится');
+    ok(Math.abs(h.offTop - r.top) < 3, `копия вверху страницы: ${h.offTop} ≈ ${r.top}`);
+    ok(h.below, 'строка под копией');
+  }
+  eq([...new Set(r.heads.map((h) => h.pg))].length, r.heads.length, 'по одной копии на страницу');
+  ok(!r.stuck, 'вёрстка сошлась');
+  eq(r.bad, [], 'текст вне полей');
+  // Без флажка «Повторять заголовок» копий нет.
+  await p.evaluate(() => { const E = window.ens; let pos = -1; E.view.state.doc.descendants((n, q) => { if (pos < 0 && n.type.name === 'table_row') pos = q; return pos < 0; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(pos, undefined, { header: false })); });
+  await p.waitForFunction(() => !document.querySelector('.ProseMirror tr.pg-rhead'));
+  await p.context().close();
+});
+
 await test('вёрстка: текст всех страниц лежит внутри полей, страниц несколько', async () => {
   const p = await longPage((s, P) => Array.from({ length: 80 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 9)))));
   ok(await p.evaluate(() => window.ens.pageCount()) >= 4, 'страниц меньше четырёх');
