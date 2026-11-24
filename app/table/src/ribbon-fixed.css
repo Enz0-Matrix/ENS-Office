@@ -3,9 +3,12 @@
    Мелкие кнопки встают столбиками по три, крупные занимают столбик целиком; что не влезло по ширине —
    прокручивается вправо-влево (колесо мыши тоже листает ленту, см. main.ts). Только для ENS-Table:
    общий styles.css, который берёт ENS-Text, не меняется. */
-#ribbon.ribbon { height: 112px; min-height: 112px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden;
-  align-items: stretch; scrollbar-width: thin; }
-#ribbon .group { height: 100%; box-sizing: border-box; flex: none; }
+#ribbon.ribbon { height: 120px; min-height: 120px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden;
+  align-items: stretch; padding-bottom: 0; }
+/* Полоса прокрутки ленты — в собственной полоске внизу (8 px), названия групп она не закрывает. */
+#ribbon.ribbon::-webkit-scrollbar { height: 8px; }
+#ribbon.ribbon::-webkit-scrollbar-thumb { border-width: 1px; border-radius: 4px; }
+#ribbon .group { height: calc(100% - 8px); box-sizing: border-box; flex: none; }
 #ribbon .group .items, #ribbon .group .items.row { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 28px);
   align-content: start; justify-content: start; align-items: center; height: 88px; max-width: none; gap: 2px 3px; }
 #ribbon .group .items > .btn.large { grid-row: 1 / -1; align-self: stretch; height: auto; }
