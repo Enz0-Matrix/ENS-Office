@@ -4,6 +4,7 @@
 // Работает для таблиц верхнего уровня (не внутри надписи, списка или другой таблицы); обтекание — позже.
 
 import { TextSelection } from 'prosemirror-state';
+import { CellSelection, TableMap } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
 import { schema } from './schema';
 
@@ -103,7 +104,9 @@ function startDrag(e: MouseEvent): void {
   dragging = true;
   H.sheet.classList.add('tbl-moving');
   let target: ReturnType<typeof dropTarget> = null;
+  let moved = false;
   const mv = (ev: MouseEvent) => {
+    if (Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) > 4) moved = true;
     target = dropTarget(ev.clientX, ev.clientY, from);
     line.hidden = !target;
     if (target) Object.assign(line.style, { top: `${target.top}px`, left: `${target.left}px`, width: `${target.width}px` });
@@ -116,6 +119,7 @@ function startDrag(e: MouseEvent): void {
     H.sheet.classList.remove('tbl-moving');
     line.hidden = true;
     if (apply && target) moveTable(from, target.pos);
+    else if (apply && !moved) selectTable(from); // щелчок без перетаскивания — выделить всю таблицу
     place();
   };
   const up = () => finish(true);
@@ -123,6 +127,19 @@ function startDrag(e: MouseEvent): void {
   document.addEventListener('mousemove', mv);
   document.addEventListener('mouseup', up);
   document.addEventListener('keydown', key, true);
+}
+
+/** Выделить все ячейки таблицы (как щелчок по значку таблицы в Word). */
+export function selectTable(pos: number): boolean {
+  const v = H.view();
+  const tbl = v.state.doc.nodeAt(pos);
+  if (!tbl || tbl.type !== schema.nodes.table) return false;
+  const map = TableMap.get(tbl);
+  const first = pos + 1 + map.map[0];
+  const last = pos + 1 + map.map[map.map.length - 1];
+  v.dispatch(v.state.tr.setSelection(new CellSelection(v.state.doc.resolve(first), v.state.doc.resolve(last))));
+  v.focus();
+  return true;
 }
 
 /** Перенести таблицу верхнего уровня с позиции from на позицию to (между блоками). Одна транзакция. */
@@ -146,7 +163,7 @@ export function initTableMove(host: TableMoveHost): void {
   handle = document.createElement('div');
   handle.className = 'tbl-move';
   handle.hidden = true;
-  handle.title = 'Переместить таблицу: перетащите (Esc — отмена)';
+  handle.title = 'Выделить таблицу: щелчок; переместить: перетащите (Esc — отмена)';
   handle.setAttribute('aria-label', 'Переместить таблицу');
   handle.textContent = '✥';
   handle.addEventListener('mousedown', startDrag);

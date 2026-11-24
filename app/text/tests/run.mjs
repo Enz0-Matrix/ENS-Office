@@ -2491,6 +2491,24 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('таблица: щелчок по значку слева над таблицей выделяет всю таблицу', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [s.nodes.table_row.create(null, [cell('А1'), cell('Б1')]), s.nodes.table_row.create(null, [cell('А2'), cell('Б2')])]);
+    E.loadDoc(s.nodes.doc.create(null, [P('Первый'), tbl, P('Второй')]), E.getMeta(), 'sel');
+  });
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.move(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.tbl-move:not([hidden])');
+  const h = await (await p.$('.tbl-move')).boundingBox();
+  await p.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+  const sel = await p.evaluate(() => { const s = window.ens.view.state.selection; let n = 0; s.forEachCell?.(() => n++); return { cell: s.constructor.name, n }; });
+  eq(sel, { cell: 'CellSelection', n: 4 }, 'выделены все 4 ячейки');
+  await p.context().close();
+});
 await test('контекстные меню: текст, выделение, ссылка, рисунок, таблица; меню браузера не показывается', async () => {
   const p = await page();
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
