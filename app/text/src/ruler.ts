@@ -238,7 +238,11 @@ function doUpdate(): void {
   rowMarks = [];
   if (tbl) {
     const { edgesX, edgesY } = tableEdges(tbl, pr);
-    edgesX.forEach((x, i) => {
+    // Таблица шире листа: метки за краем линейки прижимаем к видимому краю, чтобы до них можно было дотянуться.
+    const hb = hr.getBoundingClientRect(), ib = hin.getBoundingClientRect();
+    const lo = hb.left - ib.left + 3, hi = hb.right - ib.left - 8;
+    edgesX.forEach((x0, i) => {
+      const x = Math.min(Math.max(x0, lo), hi);
       const m = el('div', 'rc');
       m.style.left = `${x}px`;
       m.title = 'Граница столбца: перетащите, чтобы изменить ширину';

@@ -2552,6 +2552,34 @@ await test('линейка: метки столбцов совпадают со 
   ok(Math.abs(after[2] - before[2]) <= 2, `третий столбец не тронут: ${before[2]} → ${after[2]}`);
   await p.context().close();
 });
+await test('линейка: таблицу шире листа можно вписать в поля — последняя метка остаётся в видимой части линейки', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create({ colwidth: [330] }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [0, 1].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i), cell('в' + i)])));
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'wide');
+  });
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rc');
+  const ruler = await (await p.$('#hruler')).boundingBox();
+  const marks = () => p.$$eval('.rc', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  let rc = await marks();
+  ok(rc.every((m) => m[0] <= ruler.x + ruler.width), `все метки в пределах линейки: ${JSON.stringify(rc.map((m) => Math.round(m[0])))}`);
+  const width = () => p.$eval('.ProseMirror table', (t) => Math.round(t.getBoundingClientRect().width));
+  const w0 = await width();
+  const last = rc[rc.length - 1];
+  await p.mouse.move(last[0], last[1]);
+  await p.mouse.down();
+  await p.mouse.move(last[0] - 200, last[1], { steps: 6 });
+  await p.mouse.move(last[0] - 400, last[1], { steps: 6 });
+  await p.mouse.up();
+  const w1 = await width();
+  ok(w1 < w0 - 300, `таблица стала уже: ${w0} → ${w1}`);
+  await p.context().close();
+});
 await test('таблица: щелчок по значку слева над таблицей выделяет всю таблицу', async () => {
   const p = await page();
   await p.evaluate(() => {
