@@ -74,6 +74,7 @@ import { PX, geometry, layout, pageBoxes, pageCount, pagination, replan, stats a
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
 import { placeFloats, type Float } from './floats';
 import { frameViews } from './frameview';
+import { createSaveReminder } from '../../shared/src/save-reminder';
 import { initTableMove, updateTableMove } from './table-move';
 import { hideContextMenu, initContextMenu } from './contextmenu';
 import { tabsPlugin, tabShifts } from './tabs';
@@ -129,8 +130,16 @@ const me = () => settings.userName.trim() || osUser || 'Пользователь
 let lastSnapDoc: PMNode | null = null;
 let lastVersionAt = Date.now();
 let dirtySince = 0;
+const saveReminder = createSaveReminder({
+  minutes: () => settings.saveReminderMinutes,
+  isDirty: () => isDirty(),
+  dirtySince: () => dirtySince,
+  noticeBusy: () => !$('notice').hidden,
+  showNotice: (text, actions) => showNotice(text, actions),
+  hideNotice: () => hideNotice(),
+  save: () => run('file.save'),
+});
 let lastSavedAt = 0;
-let lastReminder = 0;
 
 const histText = (): string => {
   if (histCache.rev !== histRev) histCache = { rev: histRev, text: V.serialize(hist) };
@@ -288,15 +297,7 @@ const historyHost: HistoryHost = {
 setInterval(() => {
   // Автоверсия: раз в N минут, если с последней версии документ менялся.
   if (view.state.doc !== lastSnapDoc && isDirty() && Date.now() - lastVersionAt >= Math.max(1, settings.autosaveMinutes) * 60_000) { snap('auto'); updateUi(); }
-  // Напоминание: давно не сохраняли.
-  const mins = settings.saveReminderMinutes;
-  if (mins > 0 && dirtySince && Date.now() - dirtySince >= mins * 60_000 && Date.now() - lastReminder >= mins * 60_000 && $('notice').hidden) {
-    lastReminder = Date.now();
-    showNotice(`Документ не сохранялся ${Math.round((Date.now() - dirtySince) / 60_000)} мин.`, [
-      { label: 'Сохранить', run: () => { hideNotice(); run('file.save'); } },
-      { label: 'Напомнить позже', run: hideNotice },
-    ]);
-  }
+  saveReminder.tick();
   updateSavedStatus();
 }, 20_000);
 
@@ -1186,7 +1187,7 @@ register(
   { id: 'ver.history', label: 'История версий', keys: ['Ctrl+Alt+KeyH'], run: () => showHistory() },
   { id: 'ver.named', label: 'Записать именную версию', run: () => askNamedVersion(historyHost) },
   { id: 'ver.disk', label: 'Копии на диске', run: () => showHistory('disk') },
-  { id: 'ver.reminder', label: 'Напоминать о сохранении', run: (v) => { settings.saveReminderMinutes = Math.max(0, parseInt(v ?? '10', 10) || 0); saveSettings(); lastReminder = 0; } },
+  { id: 'ver.reminder', label: 'Напоминать о сохранении', run: (v) => { settings.saveReminderMinutes = Math.max(0, parseInt(v ?? '10', 10) || 0); saveSettings(); saveReminder.reset(); } },
   { id: 'hf.editHeader', label: 'Верхний колонтитул', run: () => openHf('header') },
   { id: 'hf.editFooter', label: 'Нижний колонтитул', run: () => openHf('footer') },
   { id: 'hf.close', label: 'Закрыть колонтитулы', run: () => closeHf() },
@@ -1841,6 +1842,7 @@ function updateUi(): void {
   const dirty = isDirty();
   if (dirty && !dirtySince) dirtySince = Date.now();
   if (!dirty) dirtySince = 0;
+  saveReminder.sync();
   updateSavedStatus();
   $('doc-name').textContent = `${docName}${dirty ? ' •' : ''} — ENS-Text`;
   document.title = `${docName}${dirty ? '*' : ''} — ENS-Text`;
