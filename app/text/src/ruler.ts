@@ -271,25 +271,27 @@ function tableEdges(tbl: { pos: number; node: PMNode }, pr: DOMRect): { edgesX: 
     const r = dom.getBoundingClientRect();
     return axis === 'x' ? (end === 'a' ? r.left : r.right) - pr.left : (end === 'a' ? r.top : r.bottom) - pr.top;
   };
+  // Границы берём по сетке таблицы: правый край столбца c — у любой ячейки, которая в нём заканчивается
+  // (в первой строке столбцы могут быть объединены, тогда по ней метки не совпали бы со столбцами).
   const first = edges(map.map[0], 'x', 'a');
   if (first != null) xs.push(first);
-  const seen = new Set<number>();
   for (let c = 0; c < map.width; c++) {
-    const pos = map.map[c];
-    if (seen.has(pos)) continue;
-    seen.add(pos);
-    const x = edges(pos, 'x', 'b');
-    if (x != null) xs.push(x);
+    let x: number | null = null;
+    for (let r = 0; r < map.height && x == null; r++) {
+      const pos = map.map[r * map.width + c];
+      if (map.findCell(pos).right === c + 1) x = edges(pos, 'x', 'b');
+    }
+    xs.push(x ?? xs[xs.length - 1] ?? 0);
   }
-  const seenR = new Set<number>();
   const y0 = edges(map.map[0], 'y', 'a');
   if (y0 != null) ys.push(y0);
   for (let r = 0; r < map.height; r++) {
-    const pos = map.map[r * map.width];
-    if (seenR.has(pos)) continue;
-    seenR.add(pos);
-    const y = edges(pos, 'y', 'b');
-    if (y != null) ys.push(y);
+    let y: number | null = null;
+    for (let c = 0; c < map.width && y == null; c++) {
+      const pos = map.map[r * map.width + c];
+      if (map.findCell(pos).bottom === r + 1) y = edges(pos, 'y', 'b');
+    }
+    ys.push(y ?? ys[ys.length - 1] ?? 0);
   }
   return { edgesX: xs, edgesY: ys };
 }
