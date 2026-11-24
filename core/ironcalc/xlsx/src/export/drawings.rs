@@ -3,7 +3,7 @@
 use ironcalc_base::{
     cell::CellValue,
     expressions::utils::{number_to_column, quote_name},
-    parse_chart_range,
+    parse_chart_range, split_chart_range,
     types::{Chart, Image, Shape},
     Model,
 };
@@ -107,7 +107,11 @@ fn range_ref(sheet: &str, c1: i32, r1: i32, c2: i32, r2: i32) -> String {
 /// `xl/charts/chartN.xml`: the chart with the values of its cells as a cache.
 pub(crate) fn get_chart_xml(model: &Model, sheet: u32, chart: &Chart) -> String {
     let Some((r1, c1, r2, c2)) = parse_chart_range(&chart.range) else { return String::new() };
-    let name = model.workbook.worksheet(sheet).map(|w| w.name.clone()).unwrap_or_default();
+    // Данные диаграммы могут лежать на другом листе: тогда в диапазоне есть имя листа.
+    let own = model.workbook.worksheet(sheet).map(|w| w.name.clone()).unwrap_or_default();
+    let name = split_chart_range(&chart.range).0.map_or(own, str::to_string);
+    let Some(data_sheet) = model.workbook.worksheets.iter().position(|w| w.name == name).map(|i| i as u32) else { return String::new() };
+    let sheet = data_sheet;
     let text = |r: i32, c: i32| model.get_formatted_cell_value(sheet, r, c).unwrap_or_default();
     let num = |r: i32, c: i32| match model.get_cell_value_by_index(sheet, r, c) {
         Ok(CellValue::Number(n)) => Some(n),

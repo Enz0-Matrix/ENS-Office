@@ -2070,7 +2070,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
       const list = model.getCharts(grid.sheet);
       if (act === 'delete' && existing !== null) model.setCharts(grid.sheet, list.filter((_, k) => k !== existing));
       if (act === 'ok') {
-        const c = { kind: Number(f('kind').value), title: f('title').value.trim(), range: f('range').value.trim().toUpperCase(), colors: look.colors, legend: look.legend, labels: look.labels,
+        const c = { kind: Number(f('kind').value), title: f('title').value.trim(), range: ((v) => { const i = v.lastIndexOf('!'); return v.slice(0, i + 1) + v.slice(i + 1).toUpperCase(); })(f('range').value.trim()), colors: look.colors, legend: look.legend, labels: look.labels,
           x_title: f('xt').value.trim(), y_title: f('yt').value.trim(), y_min: num(f('ymin').value), y_max: num(f('ymax').value),
           no_grid: !f('grid').checked, no_markers: !f('markers').checked, smooth: f('smooth').checked, thick: f('thick').checked };
         if (!parseRange(c.range)) { showToast('Укажите диапазон из двух и более строк и столбцов, например A1:C5.'); return; }

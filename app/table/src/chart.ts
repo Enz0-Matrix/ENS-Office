@@ -22,9 +22,9 @@ export const CHART_TEMPLATES: ChartTemplate[] = [
 
 export const CHART_COLORS = ['#4472c4', '#ed7d31', '#a5a5a5', '#ffc000', '#5b9bd5', '#70ad47', '#264478', '#9e480e'];
 
-/** «A1:C5» → [строка1, столбец1, строка2, столбец2] или null. */
+/** «A1:C5» или «Лист!A1:C5» → [строка1, столбец1, строка2, столбец2] или null. */
 export function parseRange(range: string): [number, number, number, number] | null {
-  const m = /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/.exec(range.trim().toUpperCase());
+  const m = /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/.exec(range.slice(range.lastIndexOf('!') + 1).trim().toUpperCase());
   if (!m) return null;
   const col = (s: string) => s.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
   const [r1, r2, c1, c2] = [Number(m[2]), Number(m[4]), col(m[1]), col(m[3])];
@@ -169,8 +169,16 @@ export function drawChart(ctx: CanvasRenderingContext2D, r: { x: number; y: numb
 /** Данные диаграммы из ячеек её диапазона (первая строка — имена рядов, первый столбец — подписи). */
 export function readChartData(m: Model, sheet: number, c: Chart): ChartData {
   const empty: ChartData = { cats: [], names: [], series: [] };
+  // Данные могут лежать на другом листе: «Свод1!A3:C6».
+  const bang = c.range.lastIndexOf('!');
   const rg = parseRange(c.range);
   if (!rg) return empty;
+  if (bang >= 0) {
+    const name = c.range.slice(0, bang).replace(/^'|'$/g, '');
+    const idx = m.getWorksheetsProperties().findIndex((p) => p.name === name);
+    if (idx < 0) return empty;
+    sheet = idx;
+  }
   const [r1, c1, r2, c2] = rg;
   const cats: string[] = [];
   for (let r = r1 + 1; r <= r2; r++) cats.push(m.getFormattedCellValue(sheet, r, c1));
