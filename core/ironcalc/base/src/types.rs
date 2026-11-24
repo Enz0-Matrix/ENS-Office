@@ -456,6 +456,7 @@ pub struct Chart {
     /// 0 — columns, 1 — lines, 2 — pie.
     pub kind: u8,
     pub title: String,
+    /// "A1:C5" или "Лист!A1:C5" (данные на другом листе, чем сама диаграмма).
     pub range: String,
     pub row: i32,
     pub column: i32,

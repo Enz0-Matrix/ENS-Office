@@ -820,7 +820,7 @@ function tableDialog(): void {
 function aboutDialog(): void {
   dialog((box, close) => {
     box.innerHTML = `<h3>О программе</h3><p><b>ENS-Office · ENS-Slides ${APP_VERSION}</b> — пробная версия редактора презентаций.</p>
-      <p>© Н. Едренников, ENS-Office. Лицензия AGPL-3.0-or-later. Сторонние компоненты — в THIRD_PARTY_NOTICES.md.</p>
+      <p>© Н. С. Едренников, ENS-Office. Лицензия AGPL-3.0-or-later. Сторонние компоненты — в THIRD_PARTY_NOTICES.md.</p>
       <p>Открывает .pptx, сохраняет новый .pptx (исходный файл не перезаписывается), показ во весь экран и режим докладчика.</p>
       <div class="dlg-actions"><button class="credits">Авторы</button><button class="primary">Закрыть</button></div>`;
     box.querySelector<HTMLButtonElement>('.primary')!.onclick = close;

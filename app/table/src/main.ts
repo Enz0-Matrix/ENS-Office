@@ -11,6 +11,7 @@ import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
 import { boltCell } from './bolt-table';
+import { suggestArgumentFix, type FormulaFix } from './formulafix';
 import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
@@ -35,7 +36,13 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 
-configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: ['Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс'] });
+configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
+  'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
+  '<b>Спасибо за идеи и испытания</b>',
+  '<b>@Wedlor</b> (pikabu.ru/@Wedlor) — за идею связи между книгами',
+  '<b>@Markonx</b> (pikabu.ru/@Markonx) — за идею понимать числа с пробелами',
+  '<b>Иванов М. Ю.</b> — за испытания и множество идей',
+] });
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const LAST_ROW = 1_048_576;
@@ -295,7 +302,10 @@ function commitEdit(dRow: number, dCol: number): void {
     && ['#ОШИБКА!', '#ERROR!'].includes(model.getFormattedCellValue(s.sheet, s.row, s.column))) {
     // Как Excel: недописанную формулу («=B5+») не записываем, ввод продолжается.
     model.undo();
-    showToast('В формуле ошибка: она не дописана или в ней лишний символ. Исправьте её или нажмите Esc, чтобы отменить ввод.');
+    const hint = suggestArgumentFix(value);
+    showToast(hint
+      ? `Неверное число аргументов в «${hint.fn}»: «${hint.was}» читается как одно число. Если нужны два аргумента, замените запятую на «;» — «${hint.now}».`
+      : 'В формуле ошибка: она не дописана, в ней лишний символ или неверное число аргументов. Исправьте её или нажмите Esc, чтобы отменить ввод.');
     const inp = editor.classList.contains('away') ? formula : editor;
     inp.focus();
     return;
@@ -2070,7 +2080,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
       const list = model.getCharts(grid.sheet);
       if (act === 'delete' && existing !== null) model.setCharts(grid.sheet, list.filter((_, k) => k !== existing));
       if (act === 'ok') {
-        const c = { kind: Number(f('kind').value), title: f('title').value.trim(), range: f('range').value.trim().toUpperCase(), colors: look.colors, legend: look.legend, labels: look.labels,
+        const c = { kind: Number(f('kind').value), title: f('title').value.trim(), range: ((v) => { const i = v.lastIndexOf('!'); return v.slice(0, i + 1) + v.slice(i + 1).toUpperCase(); })(f('range').value.trim()), colors: look.colors, legend: look.legend, labels: look.labels,
           x_title: f('xt').value.trim(), y_title: f('yt').value.trim(), y_min: num(f('ymin').value), y_max: num(f('ymax').value),
           no_grid: !f('grid').checked, no_markers: !f('markers').checked, smooth: f('smooth').checked, thick: f('thick').checked };
         if (!parseRange(c.range)) { showToast('Укажите диапазон из двух и более строк и столбцов, например A1:C5.'); return; }
@@ -3417,6 +3427,14 @@ function pasteText(text: string): void {
 
 // --- Команды ---
 
+/** Ступени размера, как у списка «Размер шрифта» (и у кнопок «Увеличить/Уменьшить размер шрифта» в Office). */
+const FONT_STEPS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+function stepFontSize(dir: 1 | -1): void {
+  const cur = model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.font.sz;
+  const next = dir > 0 ? FONT_STEPS.find((n) => n > cur) ?? cur : [...FONT_STEPS].reverse().find((n) => n < cur) ?? cur;
+  if (next !== cur) style('font.size', () => String(next));
+}
+
 function style(path: string, value: (current: boolean) => string, flag?: (s: ReturnType<Model['getCellStyle']>['style']) => boolean): void {
   if (editing && richStyle(path, value(false))) return;
   const s = grid.sel;
@@ -3883,6 +3901,8 @@ register(
   { id: 'format.fontColor', label: 'Цвет шрифта', keywords: ['font color', 'цвет текста'], run: (c) => style('font.color', () => c ?? '') },
   { id: 'format.fontName', label: 'Шрифт', keywords: ['font', 'гарнитура', 'начертание'], run: (f) => { if (f) style('font.name', () => f); } },
   { id: 'format.fontSize', label: 'Размер шрифта', keywords: ['font size', 'кегль'], run: (n) => { if (n) style('font.size', () => n); } },
+  { id: 'format.fontGrow', label: 'Увеличить размер шрифта', keywords: ['font grow', 'увеличить кегль', 'крупнее'], keys: ['Ctrl+Shift+Period'], run: () => stepFontSize(1) },
+  { id: 'format.fontShrink', label: 'Уменьшить размер шрифта', keywords: ['font shrink', 'уменьшить кегль', 'мельче'], keys: ['Ctrl+Shift+Comma'], run: () => stepFontSize(-1) },
   { id: 'align.left', label: 'По левому краю', keywords: ['align left'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'left', run: () => style('alignment.horizontal', () => 'left') },
   { id: 'align.center', label: 'По центру', keywords: ['align center', 'центр'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'center', run: () => style('alignment.horizontal', () => 'center') },
   { id: 'align.right', label: 'По правому краю', keywords: ['align right'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'right', run: () => style('alignment.horizontal', () => 'right') },
@@ -4298,6 +4318,67 @@ function syncNumberFormat(): void {
   select.value = fmt;
 }
 
+/** Ячейки, по которым предложение исправить формулу уже показывали (по одному разу за сеанс). */
+const fixOffered = new Set<string>();
+/** Ошибки, которые даёт формула с лишней «,» (в файле из Р7 в кэше может стоять #ИМЯ? или #ЗНАЧ!, после пересчёта — #ОШИБКА!). */
+const FIXABLE_ERRORS = ['#ОШИБКА!', '#ERROR!', '#ИМЯ?', '#NAME?', '#ЗНАЧ!', '#VALUE!'];
+
+function askFormulaFix(addr: string, fix: FormulaFix): Promise<boolean> {
+  const o = $('recovery');
+  o.innerHTML = `<div class="modal small formula-fix">
+    <h2>Формула в ${escapeHtml(addr)}: неверное число аргументов</h2>
+    <p>В функции «${escapeHtml(fix.fn)}» число <b>${escapeHtml(fix.was)}</b> прочитано как десятичное, поэтому аргументов не хватает.
+       Похоже, вместо «;» набрана «,». Предлагаю заменить на <b>${escapeHtml(fix.now)}</b>:</p>
+    <p><code>${escapeHtml(fix.fixed)}</code></p>
+    <p class="muted">Это можно отменить (Ctrl+Z). Если исправление не поможет, формула останется как была.</p>
+    <div class="rec-actions">
+      <button data-act="fix" class="primary">Исправить</button>
+      <button data-act="keep">Оставить как есть</button>
+    </div></div>`;
+  o.hidden = false;
+  const m = o.querySelector<HTMLElement>('.modal')!;
+  return new Promise((resolve) => {
+    m.addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (!act) return;
+      o.hidden = true;
+      resolve(act === 'fix');
+      focusGrid();
+    });
+    m.querySelector<HTMLButtonElement>('[data-act="fix"]')!.focus();
+  });
+}
+
+/** Выбрана ячейка с ошибкой (чаще всего «формула написана неверно»): если это лишняя «,» вместо «;», предлагаем исправить. */
+function offerFormulaFix(): void {
+  if (editing) return;
+  const { sheet } = grid, { row, column } = grid.sel;
+  try {
+    if (!FIXABLE_ERRORS.includes(model.getFormattedCellValue(sheet, row, column))) return;
+    const key = `${sheet}:${row}:${column}`;
+    if (fixOffered.has(key)) return;
+    const fix = suggestArgumentFix(model.getCellContent(sheet, row, column));
+    if (!fix) return;
+    fixOffered.add(key);
+    const addr = `${columnName(column)}${row}`;
+    void askFormulaFix(addr, fix).then((yes) => {
+      if (!yes) return;
+      try {
+        const before = model.getCellContent(sheet, row, column);
+        model.setUserInput(sheet, row, column, fix.fixed);
+        if (model.getFormattedCellValue(sheet, row, column).startsWith('#')) {
+          model.undo();
+          showToast(`Не помогло: формула в ${addr} осталась как была.`);
+          if (model.getCellContent(sheet, row, column) !== before) showToast(`Не удалось вернуть формулу в ${addr}: проверьте её.`);
+        } else {
+          showToast(`Формула в ${addr} исправлена. Отмена: Ctrl+Z.`);
+        }
+      } catch (err) { showToast(`Не удалось исправить формулу: ${String((err as Error)?.message ?? err)}`); }
+      grid.render(); updateFormulaBar(); refreshRibbon();
+    });
+  } catch { /* пусто */ }
+}
+
 function boltOnSelect(): void {
   if (!settings.helper) return;
   try { boltCell(`${grid.sheet}:${grid.sel.row}:${grid.sel.column}`, model.getFormattedCellValue(grid.sheet, grid.sel.row, grid.sel.column)); } catch { /* пусто */ }
@@ -4324,7 +4405,7 @@ setOnBoltLay((down) => {
   refreshRibbon();
   grid.render();
 });
-grid.onSelect = () => { boltOnSelect(); showValidationPrompt(); updateFormulaBar(); updateStatus(); refreshRibbon(); syncNumberFormat(); if (!editing) placeEditor(); };
+grid.onSelect = () => { boltOnSelect(); offerFormulaFix(); showValidationPrompt(); updateFormulaBar(); updateStatus(); refreshRibbon(); syncNumberFormat(); if (!editing) placeEditor(); };
 grid.scroller.addEventListener('scroll', () => { if (!editing) placeEditor(); });
 grid.scroller.addEventListener('mouseup', () => { if (!editing) focusGrid(); });
 grid.scroller.addEventListener('focus', () => { if (!editing) focusGrid(); });

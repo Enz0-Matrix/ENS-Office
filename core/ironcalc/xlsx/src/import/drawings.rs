@@ -174,15 +174,15 @@ fn load_chart<R: Read + std::io::Seek>(
     let last = sers.last()?;
     let vals_first = formula(first, "val")?;
     let vals_last = formula(last, "val")?;
-    if vals_first.0 != sheet_name {
-        return None;
-    }
+    // Данные могут лежать на другом листе (диаграмма на «Своде2» по ячейкам «Свода1»): тогда диапазон хранится с именем листа.
+    let data_sheet = if vals_first.0 == sheet_name { String::new() } else { format!("{}!", vals_first.0) };
     let cat = formula(first, "cat");
     let c1 = cat.as_ref().map_or(vals_first.1 - 1, |c| c.1).max(1);
     let r1 = (vals_first.2 - 1).max(1);
     let (c2, r2) = (vals_last.3, vals_first.4);
     let from = anchor.children().find(|n| n.has_tag_name("from"));
-    let ext = anchor.children().find(|n| n.has_tag_name("ext"));
+    // oneCellAnchor: <ext> в самом якоре; twoCellAnchor: размер только в <xfrm><ext> рамки диаграммы.
+    let ext = anchor.children().find(|n| n.has_tag_name("ext")).or_else(|| frame.descendants().find(|n| n.has_tag_name("ext")));
     let size = |a: &str| ext.and_then(|n| n.attribute(a)).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / EMU_PER_PX) as i32);
     let (mut width, mut height) = (size("cx"), size("cy"));
     if width <= 0 || height <= 0 {
@@ -259,7 +259,7 @@ fn load_chart<R: Read + std::io::Seek>(
         kind,
         title,
         range: format!(
-            "{}{r1}:{}{r2}",
+            "{data_sheet}{}{r1}:{}{r2}",
             ironcalc_base::expressions::utils::number_to_column(c1)?,
             ironcalc_base::expressions::utils::number_to_column(c2)?
         ),

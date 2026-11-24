@@ -43,6 +43,13 @@ body { display: flex; flex-direction: column; }
 .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
 .tab.file { color: var(--accent); font-weight: 600; }
 
+/* Полосы прокрутки: ползунок заметно темнее дорожки, по краям тонкая рамка, при наведении темнеет (темы переопределяют цвета). */
+:root { --sb-track: #e6eaed; --sb-thumb: #7d8a94; --sb-thumb-hover: #5f6c76; }
+::-webkit-scrollbar { width: 12px; height: 12px; background: var(--sb-track); }
+::-webkit-scrollbar-track { background: var(--sb-track); }
+::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 6px; border: 2px solid var(--sb-track); min-height: 32px; min-width: 32px; }
+::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); }
+::-webkit-scrollbar-corner { background: var(--sb-track); }
 .ribbon { display: flex; min-height: 92px; margin: 0 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; overflow-x: auto; }
 .group { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid var(--border); }
 .group .items { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 2px; flex: 1; max-width: 220px; }

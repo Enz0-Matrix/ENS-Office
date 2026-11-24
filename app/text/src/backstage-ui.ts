@@ -85,7 +85,7 @@ export function showFileMenu(section: Section = 'info'): void {
       <div class="bs-about">
         <img class="bs-logo" src="${logoUrl}" alt="ENS-Office" width="64" height="64"><br>
         ENS-Office · ENS-Text ${esc(APP_VERSION)}<br>
-        Автор: Н. Едренников<br>
+        Автор: Н. С. Едренников<br>
         Лицензия: GNU AGPL-3.0-or-later<br>
         или коммерческая лицензия<br>
         Обратная связь: <a href="mailto:n.edrennikov@yandex.ru">n.edrennikov@yandex.ru</a><br>

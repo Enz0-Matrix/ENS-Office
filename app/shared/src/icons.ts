@@ -4,6 +4,8 @@
 import clipboardPaste20 from '@fluentui/svg-icons/icons/clipboard_paste_20_regular.svg?raw';
 import cut20 from '@fluentui/svg-icons/icons/cut_20_regular.svg?raw';
 import copy20 from '@fluentui/svg-icons/icons/copy_20_regular.svg?raw';
+import fontIncrease20 from '@fluentui/svg-icons/icons/font_increase_20_regular.svg?raw';
+import fontDecrease20 from '@fluentui/svg-icons/icons/font_decrease_20_regular.svg?raw';
 import textBold20 from '@fluentui/svg-icons/icons/text_bold_20_regular.svg?raw';
 import textItalic20 from '@fluentui/svg-icons/icons/text_italic_20_regular.svg?raw';
 import i_text_strike_20 from '@fluentui/svg-icons/icons/text_strikethrough_20_regular.svg?raw';
@@ -122,6 +124,8 @@ export const ICONS: Record<string, string> = {
   'clipboard_paste_20': clipboardPaste20,
   'cut_20': cut20,
   'copy_20': copy20,
+  'font_increase_20': fontIncrease20,
+  'font_decrease_20': fontDecrease20,
   'text_bold_20': textBold20,
   'text_italic_20': textItalic20,
   'text_underline_20': textUnderline20,

@@ -368,6 +368,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .tbl-move[hidden], .tbl-drop[hidden] { display: none; }
 .tbl-drop { position: absolute; z-index: 6; height: 0; border-top: 2px solid var(--accent, #2b579a); pointer-events: none; }
 .sheet.tbl-moving, .sheet.tbl-moving * { cursor: move !important; }
+.ProseMirror.row-edge td, .ProseMirror.row-edge th, .sheet.tbl-rowsize, .sheet.tbl-rowsize * { cursor: row-resize !important; }
 @media print { .tbl-move, .tbl-drop { display: none !important; } }
 
 /* Контекстное меню документа (contextmenu.ts); основа — .context-menu из общих стилей ENS-Table. */

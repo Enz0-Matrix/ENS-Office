@@ -1680,8 +1680,17 @@ fn comment_ref(row: i32, column: i32) -> Result<String, String> {
     Ok(format!("{col}{row}"))
 }
 
-/// "A1:C5" → (row1, column1, row2, column2); at least two rows and two columns, as a chart needs.
+/// "Лист!A1:C5" → (Some("Лист"), "A1:C5"); "A1:C5" → (None, "A1:C5"). Данные диаграммы могут лежать на другом листе.
+pub fn split_chart_range(range: &str) -> (Option<&str>, &str) {
+    match range.rsplit_once('!') {
+        Some((sheet, cells)) => (Some(sheet.trim_matches('\'')), cells),
+        None => (None, range),
+    }
+}
+
+/// "A1:C5" или "Лист!A1:C5" → (row1, column1, row2, column2); at least two rows and two columns, as a chart needs.
 pub fn parse_chart_range(range: &str) -> Option<(i32, i32, i32, i32)> {
+    let (_, range) = split_chart_range(range);
     let (a, b) = range.split_once(':')?;
     let a = crate::expressions::utils::parse_reference_a1(a)?;
     let b = crate::expressions::utils::parse_reference_a1(b)?;

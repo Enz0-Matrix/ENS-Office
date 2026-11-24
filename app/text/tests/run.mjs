@@ -371,6 +371,42 @@ async function longPage(build) {
   return p;
 }
 
+await test('таблица: строка заголовка повторяется на каждой новой странице (копия без правки), выключили — исчезла', async () => {
+  const p = await longPage((s, P) => {
+    const cell = (t, h) => s.nodes[h ? 'table_header' : 'table_cell'].create(null, P(t));
+    const rows = [s.nodes.table_row.create({ header: true }, [cell('Номер', 1), cell('Наименование', 1)])];
+    for (let i = 1; i <= 70; i++) rows.push(s.nodes.table_row.create(null, [cell(String(i)), cell('Строка таблицы ' + i)]));
+    return [P('Перед таблицей'), s.nodes.table.create(null, rows), P('После таблицы')];
+  });
+  await p.waitForFunction(() => document.querySelectorAll('.ProseMirror tr.pg-rhead').length >= 1);
+  await p.waitForTimeout(300);
+  const r = await p.evaluate(() => {
+    const E = window.ens, papers = [...document.querySelectorAll('#papers .paper')].map((x) => x.getBoundingClientRect());
+    const heads = [...document.querySelectorAll('.ProseMirror tr.pg-rhead')].map((tr) => {
+      const b = tr.getBoundingClientRect();
+      const pg = papers.findIndex((pp) => b.top >= pp.top && b.top < pp.bottom);
+      const next = tr.nextElementSibling?.getBoundingClientRect();
+      return { text: tr.textContent, editable: tr.isContentEditable, pg, offTop: b.top - papers[pg].top, below: next ? next.top >= b.bottom - 1 : false };
+    });
+    return { pages: E.pageCount(), heads, stuck: E.pagStats.stuck, top: E.geometry().top, bad: window.__bad() };
+  });
+  ok(r.pages >= 2, 'страниц: ' + r.pages);
+  eq(r.heads.length, r.pages - 1, 'заголовок на каждой следующей странице');
+  for (const h of r.heads) {
+    eq(h.text, 'НомерНаименование', 'текст копии');
+    ok(!h.editable, 'копия не правится');
+    ok(Math.abs(h.offTop - r.top) < 3, `копия вверху страницы: ${h.offTop} ≈ ${r.top}`);
+    ok(h.below, 'строка под копией');
+  }
+  eq([...new Set(r.heads.map((h) => h.pg))].length, r.heads.length, 'по одной копии на страницу');
+  ok(!r.stuck, 'вёрстка сошлась');
+  eq(r.bad, [], 'текст вне полей');
+  // Без флажка «Повторять заголовок» копий нет.
+  await p.evaluate(() => { const E = window.ens; let pos = -1; E.view.state.doc.descendants((n, q) => { if (pos < 0 && n.type.name === 'table_row') pos = q; return pos < 0; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(pos, undefined, { header: false })); });
+  await p.waitForFunction(() => !document.querySelector('.ProseMirror tr.pg-rhead'));
+  await p.context().close();
+});
+
 await test('вёрстка: текст всех страниц лежит внутри полей, страниц несколько', async () => {
   const p = await longPage((s, P) => Array.from({ length: 80 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(1 + (i % 9)))));
   ok(await p.evaluate(() => window.ens.pageCount()) >= 4, 'страниц меньше четырёх');
@@ -2491,6 +2527,143 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [0, 1, 2].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i)])));
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'rows');
+  });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
+  const heights = () => p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_row') o.push(n.attrs.height); }); return o; });
+  const tr0 = await p.evaluate(() => { const r = document.querySelector('.ProseMirror tr').getBoundingClientRect(); return { x: r.left, b: r.bottom }; });
+  await p.mouse.move(tr0.x + 20, tr0.b - 1);
+  ok(await p.$eval('.ProseMirror', (e) => e.classList.contains('row-edge')), 'у нижней границы строки курсор «изменить высоту»');
+  await p.mouse.down();
+  await p.mouse.move(tr0.x + 20, tr0.b + 20, { steps: 4 });
+  await p.mouse.move(tr0.x + 20, tr0.b + 40, { steps: 4 });
+  await p.mouse.up();
+  const h = await heights();
+  ok(h[0] > 40 && h[1] == null && h[2] == null, `высота только у первой строки: ${h}`);
+  // метка левой линейки
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rr');
+  const rr = await p.$$eval('.rr', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  await p.mouse.move(rr[2][0], rr[2][1]);
+  await p.mouse.down();
+  await p.mouse.move(rr[2][0], rr[2][1] + 20, { steps: 4 });
+  await p.mouse.move(rr[2][0], rr[2][1] + 40, { steps: 4 });
+  await p.mouse.up();
+  const h2 = await heights();
+  ok(h2[1] > 40, `метка линейки меняет вторую строку: ${h2}`);
+  await p.context().close();
+});
+await test('линейка: метки столбцов совпадают со столбцами, даже если первая строка объединена', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t, a = {}) => s.nodes.table_cell.create({ colwidth: null, ...a }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [
+      s.nodes.table_row.create(null, [cell('шапка', { colspan: 2 }), cell('в')]),
+      s.nodes.table_row.create(null, [cell('а'), cell('б'), cell('в')]),
+    ]);
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'cols');
+  });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
+  const cb = await (await p.$$('.ProseMirror tr:nth-child(2) td'))[0].boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rc');
+  const rc = await p.$$eval('.rc', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  eq(rc.length, 4, 'меток на одну больше, чем столбцов');
+  const before = await p.$$eval('.ProseMirror tr:nth-child(2) td', (e) => e.map((c) => Math.round(c.getBoundingClientRect().width)));
+  await p.mouse.move(rc[1][0], rc[1][1]);
+  await p.mouse.down();
+  await p.mouse.move(rc[1][0] + 20, rc[1][1], { steps: 4 });
+  await p.mouse.move(rc[1][0] + 40, rc[1][1], { steps: 4 });
+  await p.mouse.up();
+  const after = await p.$$eval('.ProseMirror tr:nth-child(2) td', (e) => e.map((c) => Math.round(c.getBoundingClientRect().width)));
+  ok(after[0] > before[0] + 25, `двигалась метка первого столбца, а он: ${before[0]} → ${after[0]}`);
+  ok(Math.abs(after[2] - before[2]) <= 2, `третий столбец не тронут: ${before[2]} → ${after[2]}`);
+  await p.context().close();
+});
+await test('линейка: таблицу шире листа можно вписать в поля — последняя метка остаётся в видимой части линейки', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create({ colwidth: [330] }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [0, 1].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i), cell('в' + i)])));
+    E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'wide');
+  });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.click(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.rc');
+  const ruler = await (await p.$('#hruler')).boundingBox();
+  const marks = () => p.$$eval('.rc', (e) => e.map((m) => { const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  let rc = await marks();
+  ok(rc.every((m) => m[0] <= ruler.x + ruler.width), `все метки в пределах линейки: ${JSON.stringify(rc.map((m) => Math.round(m[0])))}`);
+  const width = () => p.$eval('.ProseMirror table', (t) => Math.round(t.getBoundingClientRect().width));
+  const w0 = await width();
+  const last = rc[rc.length - 1];
+  await p.mouse.move(last[0], last[1]);
+  await p.mouse.down();
+  await p.mouse.move(last[0] - 200, last[1], { steps: 6 });
+  await p.mouse.move(last[0] - 400, last[1], { steps: 6 });
+  await p.mouse.up();
+  const w1 = await width();
+  ok(w1 < w0 - 300, `таблица стала уже: ${w0} → ${w1}`);
+  await p.context().close();
+});
+await test('плавающая таблица (w:tblpPr): у неё есть значок таблицы, щелчок выделяет все ячейки', async () => {
+  const p = await page();
+  const doc = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, t ? s.text(t) : undefined);
+    const cell = (t) => s.nodes.table_cell.create({ colwidth: [150] }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [s.nodes.table_row.create(null, [cell('а1'), cell('б1')]), s.nodes.table_row.create(null, [cell('а2'), cell('б2')])]);
+    const float = { mode: 'front', side: 'left', hRel: 'page', hOff: 200, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 12, 12] };
+    const fr = s.nodes.frame.create({ float, width: null, height: null, border: null, fill: null, pad: [0, 0, 0, 0], kind: 'table' }, [tbl]);
+    const src = s.nodes.doc.create(null, [P('Первый'), fr, P('Второй')]);
+    // круг через DOCX: плавающая таблица остаётся таблицей в рамке
+    E.loadDoc(src, E.getMeta(), 'float');
+    const back = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'float'));
+    let frames = 0; back.doc.descendants((n) => { if (n.type.name === 'frame' && n.attrs.kind === 'table') frames++; });
+    return frames;
+  });
+  eq(doc, 1, 'после круга DOCX таблица осталась плавающей');
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.move(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.tbl-move:not([hidden])');
+  const h = await (await p.$('.tbl-move')).boundingBox();
+  await p.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+  const sel = await p.evaluate(() => { const s = window.ens.view.state.selection; let n = 0; s.forEachCell?.(() => n++); return { cell: s.constructor.name, n }; });
+  eq(sel, { cell: 'CellSelection', n: 4 }, 'выделены все ячейки плавающей таблицы');
+  await p.context().close();
+});
+await test('таблица: щелчок по значку слева над таблицей выделяет всю таблицу', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const cell = (t) => s.nodes.table_cell.create(null, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [s.nodes.table_row.create(null, [cell('А1'), cell('Б1')]), s.nodes.table_row.create(null, [cell('А2'), cell('Б2')])]);
+    E.loadDoc(s.nodes.doc.create(null, [P('Первый'), tbl, P('Второй')]), E.getMeta(), 'sel');
+  });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.move(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.tbl-move:not([hidden])');
+  const h = await (await p.$('.tbl-move')).boundingBox();
+  await p.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+  const sel = await p.evaluate(() => { const s = window.ens.view.state.selection; let n = 0; s.forEachCell?.(() => n++); return { cell: s.constructor.name, n }; });
+  eq(sel, { cell: 'CellSelection', n: 4 }, 'выделены все 4 ячейки');
+  await p.context().close();
+});
 await test('контекстные меню: текст, выделение, ссылка, рисунок, таблица; меню браузера не показывается', async () => {
   const p = await page();
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
@@ -4416,6 +4589,9 @@ await test('пасхалки: =ENS() и Enter — версия без следа
   for (let i = 0; i < 7; i++) await p.click('.text-backstage .bs-logo');
   await p.waitForSelector('.credits');
   ok((await p.textContent('.credits')).includes('ENS-Text'), 'экран авторов про ENS-Text');
+  const cr = await p.textContent('.credits');
+  ok(cr.includes('Н. С. Едренников'), `автор с отчеством: ${cr}`);
+  ok(!/Wedlor|Markonx|Спасибо за идеи/.test(cr), 'благодарности ENS-Table в ENS-Text не показываются');
   await p.click('.credits');
   ok(!(await p.$('.credits')), 'закрывается щелчком');
   await p.context().close();
@@ -4434,6 +4610,23 @@ await test('лента «Шрифт»: кнопки «Увеличить / Ум�
   await p.click('.btn[data-command="format.sizeDown"]');
   const s2 = Number(await size());
   ok(s2 < s0, `уменьшение: ${s0} → ${s2}`);
+  await p.context().close();
+});
+await test('напоминание «не сохранялся N минут»: пропадает, когда сохранили значком дискеты в шапке', async () => {
+  const p = await page();
+  await p.clock.install();
+  await p.reload(); // таймеры страницы должны стартовать уже на подменённых часах
+  await p.waitForFunction(() => window.ens);
+  await p.evaluate(() => { window.ens.run('ver.reminder', '5'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.type('правка');
+  await p.clock.runFor(6 * 60_000);
+  const note = () => p.evaluate(() => { const n = document.getElementById('notice'); return n.hidden ? '' : n.textContent; });
+  ok((await note()).includes('не сохранялся'), `напоминание показано: «${await note()}»`);
+  await p.click('#qa-save');
+  await p.click('.modal button.primary'); // новый документ: имя файла
+  await p.clock.runFor(1000);
+  eq(await note(), '', 'после значка дискеты напоминание исчезло');
   await p.context().close();
 });
 // Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.

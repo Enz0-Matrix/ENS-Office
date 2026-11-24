@@ -611,3 +611,53 @@ fn test_ens_validation_numbers_dates_length() {
     let back = ironcalc_base::UserModel::from_model(back);
     assert_eq!(back.get_validations(0).unwrap(), all);
 }
+
+// Диаграмма на одном листе по данным другого («Свод2» по ячейкам «Свод1») не теряется при круге «сохранить → открыть».
+#[test]
+fn test_ens_chart_data_on_other_sheet() {
+    use ironcalc_base::types::Chart;
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
+    model.set_user_input(0, 1, 1, "x").unwrap();
+    model.set_user_input(0, 1, 2, "a").unwrap();
+    model.set_user_input(0, 2, 1, "k").unwrap();
+    model.set_user_input(0, 2, 2, "7").unwrap();
+    model.set_user_input(0, 3, 1, "m").unwrap();
+    model.set_user_input(0, 3, 2, "9").unwrap();
+    model.rename_sheet(0, "Data 1").unwrap();
+    model.new_sheet().unwrap();
+    let chart = Chart { kind: 0, title: "T".to_string(), range: "Data 1!A1:B3".to_string(), row: 6, column: 5, dx: 0, dy: 0, width: 300, height: 200, colors: vec![], legend: 0, labels: false, x_title: String::new(), y_title: String::new(), y_min: None, y_max: None, no_grid: false, no_markers: false, smooth: false, thick: false };
+    model.set_charts(1, vec![chart]).unwrap();
+    let name = "temp_ens_chart_other_sheet.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    let f = std::fs::File::open(name).unwrap();
+    let mut zip = zip::ZipArchive::new(f).unwrap();
+    let mut xml = String::new();
+    zip.by_name("xl/charts/chart1.xml").unwrap().read_to_string(&mut xml).unwrap();
+    let back = load_from_xlsx(name, "en", "UTC", "en").unwrap();
+    std::fs::remove_file(name).unwrap();
+    assert!(xml.contains("&apos;Data 1&apos;!$B$2:$B$3") && xml.contains("<c:v>9</c:v>"), "{xml}");
+    let charts = &back.workbook.worksheet(1).unwrap().ens_charts;
+    assert_eq!(charts.len(), 1);
+    assert_eq!(charts[0].range, "Data 1!A1:B3");
+    assert!(back.workbook.worksheet(0).unwrap().ens_charts.is_empty());
+}
+
+// Формула с неверным числом аргументов (ПСТР с лишней «,» вместо «;»: «+1,255» в русской записи — число 1.255)
+// не должна делать xlsx «битым» для Excel и не должна пропадать: текст формулы сохраняется строкой.
+#[test]
+fn test_ens_wrong_args_formula_kept_as_text() {
+    let mut model = Model::new_empty("Книга1", "ru", "UTC", "ru").unwrap();
+    model.set_user_input(0, 1, 1, "=ПСТР(\"abc\";1,255)".to_string()).unwrap();
+    model.set_user_input(0, 2, 1, "=ПСТР(\"abc\";2;1)".to_string()).unwrap();
+    model.evaluate();
+    let name = "temp_ens_wrong_args.xlsx";
+    save_to_xlsx(&model, name).unwrap();
+    let f = std::fs::File::open(name).unwrap();
+    let mut zip = zip::ZipArchive::new(f).unwrap();
+    let mut xml = String::new();
+    zip.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut xml).unwrap();
+    std::fs::remove_file(name).unwrap();
+    assert!(!xml.contains("#ERROR!"), "{xml}");
+    assert!(xml.contains("t=\"inlineStr\"") && xml.contains("1.255"), "{xml}");
+    assert!(xml.contains("<f>MID(&quot;abc&quot;,2,1)</f>"), "{xml}");
+}

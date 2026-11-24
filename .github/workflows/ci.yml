@@ -10,7 +10,7 @@ on:
   # Ветки проверяются через pull request; push — только для main.
   push:
     branches: [main]
-    # Тег vX.Y.Z — выпуск ENS-Table, text-vX.Y.Z — ENS-Text, slides-vX.Y.Z — ENS-Slides (задания release, release-text, release-slides).
+    # Тег vX.Y.Z (или поле release_table в «Run workflow») — выпуск ENS-Table, text-vX.Y.Z — ENS-Text, slides-vX.Y.Z — ENS-Slides (задания release, release-text, release-slides).
     tags: ['v*', 'text-v*', 'slides-v*']
   pull_request:
   workflow_dispatch:
@@ -21,6 +21,10 @@ on:
         default: ''
       release_slides:
         description: 'Выпустить ENS-Slides: тег, например slides-v0.0.1 (создастся сам на выбранной ветке; пусто — обычная проверка)'
+        required: false
+        default: ''
+      release_table:
+        description: 'Выпустить ENS-Table: тег, например v1.7.0 (создастся сам на выбранной ветке, должен совпадать с версией в app/table/src/version.ts; пусто — обычная проверка)'
         required: false
         default: ''
 
@@ -152,6 +156,8 @@ jobs:
 
   text:
     name: ENS-Text (типы, сборка, тесты)
+    # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Slides проверки ENS-Text не нужны.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_table == '' && inputs.release_slides == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -290,7 +296,8 @@ jobs:
   release:
     name: Выпуск на GitHub
     needs: desktop
-    if: startsWith(github.ref, 'refs/tags/v')
+    # По тегу v* или по кнопке «Run workflow» с заполненным полем release_table (тег создастся сам).
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_table != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -308,8 +315,18 @@ jobs:
       - name: Создать выпуск
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ inputs.release_table }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          tag="$RELEASE_INPUT"
+          if [ -z "$tag" ]; then
+            tag="${GITHUB_REF_NAME}"; target="--verify-tag"
+          else
+            target="--target ${GITHUB_SHA}"
+            case "$tag" in v[0-9]*) ;; *) echo "Тег должен начинаться с v и цифры, например v1.7.0"; exit 1;; esac
+            # Тег по кнопке обязан совпадать с версией программы, иначе выпуск уйдёт с чужим номером.
+            app_ver=$(grep -o "APP_VERSION = '[^']*'" app/table/src/version.ts | cut -d"'" -f2)
+            if [ "${tag#v}" != "$app_ver" ]; then echo "Тег $tag не совпадает с версией $app_ver из app/table/src/version.ts"; exit 1; fi
+          fi
           notes="docs/releases/${tag}.md"
           [ -f "$notes" ] || notes=/dev/null
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -317,7 +334,7 @@ jobs:
             gh release upload "$tag" release/* --clobber
             [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Table ${tag#v}" --notes-file "$notes"
           else
-            gh release create "$tag" release/* --title "ENS-Table ${tag#v}" --notes-file "$notes" --verify-tag
+            gh release create "$tag" release/* --title "ENS-Table ${tag#v}" --notes-file "$notes" $target
           fi
 
   release-text:
@@ -360,6 +377,8 @@ jobs:
 
   slides:
     name: ENS-Slides (типы, сборка, тесты)
+    # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Text проверки ENS-Slides не нужны.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_table == '' && inputs.release_text == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
