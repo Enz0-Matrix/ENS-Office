@@ -3421,6 +3421,14 @@ function pasteText(text: string): void {
 
 // --- Команды ---
 
+/** Ступени размера, как у списка «Размер шрифта» (и у кнопок «Увеличить/Уменьшить размер шрифта» в Office). */
+const FONT_STEPS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+function stepFontSize(dir: 1 | -1): void {
+  const cur = model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.font.sz;
+  const next = dir > 0 ? FONT_STEPS.find((n) => n > cur) ?? cur : [...FONT_STEPS].reverse().find((n) => n < cur) ?? cur;
+  if (next !== cur) style('font.size', () => String(next));
+}
+
 function style(path: string, value: (current: boolean) => string, flag?: (s: ReturnType<Model['getCellStyle']>['style']) => boolean): void {
   if (editing && richStyle(path, value(false))) return;
   const s = grid.sel;
@@ -3887,6 +3895,8 @@ register(
   { id: 'format.fontColor', label: 'Цвет шрифта', keywords: ['font color', 'цвет текста'], run: (c) => style('font.color', () => c ?? '') },
   { id: 'format.fontName', label: 'Шрифт', keywords: ['font', 'гарнитура', 'начертание'], run: (f) => { if (f) style('font.name', () => f); } },
   { id: 'format.fontSize', label: 'Размер шрифта', keywords: ['font size', 'кегль'], run: (n) => { if (n) style('font.size', () => n); } },
+  { id: 'format.fontGrow', label: 'Увеличить размер шрифта', keywords: ['font grow', 'увеличить кегль', 'крупнее'], keys: ['Ctrl+Shift+Period'], run: () => stepFontSize(1) },
+  { id: 'format.fontShrink', label: 'Уменьшить размер шрифта', keywords: ['font shrink', 'уменьшить кегль', 'мельче'], keys: ['Ctrl+Shift+Comma'], run: () => stepFontSize(-1) },
   { id: 'align.left', label: 'По левому краю', keywords: ['align left'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'left', run: () => style('alignment.horizontal', () => 'left') },
   { id: 'align.center', label: 'По центру', keywords: ['align center', 'центр'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'center', run: () => style('alignment.horizontal', () => 'center') },
   { id: 'align.right', label: 'По правому краю', keywords: ['align right'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.alignment?.horizontal === 'right', run: () => style('alignment.horizontal', () => 'right') },
