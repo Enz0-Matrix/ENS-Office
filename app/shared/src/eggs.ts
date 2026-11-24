@@ -56,13 +56,9 @@ export function showCredits(): void {
   d.className = 'credits';
   d.innerHTML = `<div class="credits-box"><h2>ENS-Office</h2>
     <p>${app.name} ${app.version}</p>
-    <p>Идея, постановка задач, испытания: <b>Н. Едренников</b></p>
+    <p>Идея, постановка задач, испытания: <b>Н. С. Едренников</b></p>
     ${app.credits.map((c) => `<p>${c}</p>`).join('')}
     <p>Помощник: <b>У. Болт</b> (ему всё равно, но он рад)</p>
-    <h3>Спасибо за идеи и испытания</h3>
-    <p><b>@Wedlor</b> (pikabu.ru/@Wedlor) — за идею связи между книгами</p>
-    <p><b>@Markonx</b> (pikabu.ru/@Markonx) — за идею понимать числа с пробелами</p>
-    <p><b>Иванов М. Ю.</b> — за испытания и множество идей</p>
     <p class="credits-small">Нажмите в любом месте, чтобы закрыть</p></div>`;
   d.addEventListener('click', () => d.remove());
   document.body.append(d);

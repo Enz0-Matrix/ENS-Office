@@ -4416,6 +4416,9 @@ await test('пасхалки: =ENS() и Enter — версия без следа
   for (let i = 0; i < 7; i++) await p.click('.text-backstage .bs-logo');
   await p.waitForSelector('.credits');
   ok((await p.textContent('.credits')).includes('ENS-Text'), 'экран авторов про ENS-Text');
+  const cr = await p.textContent('.credits');
+  ok(cr.includes('Н. С. Едренников'), `автор с отчеством: ${cr}`);
+  ok(!/Wedlor|Markonx|Спасибо за идеи/.test(cr), 'благодарности ENS-Table в ENS-Text не показываются');
   await p.click('.credits');
   ok(!(await p.$('.credits')), 'закрывается щелчком');
   await p.context().close();

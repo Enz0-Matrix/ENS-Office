@@ -35,7 +35,13 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 
-configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: ['Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс'] });
+configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
+  'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
+  '<b>Спасибо за идеи и испытания</b>',
+  '<b>@Wedlor</b> (pikabu.ru/@Wedlor) — за идею связи между книгами',
+  '<b>@Markonx</b> (pikabu.ru/@Markonx) — за идею понимать числа с пробелами',
+  '<b>Иванов М. Ю.</b> — за испытания и множество идей',
+] });
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const LAST_ROW = 1_048_576;
