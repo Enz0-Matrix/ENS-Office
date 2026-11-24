@@ -5,8 +5,10 @@
 
 import { TextSelection } from 'prosemirror-state';
 import { CellSelection, TableMap } from 'prosemirror-tables';
+import type { ResolvedPos } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 import { schema } from './schema';
+import { pen } from './table-design';
 
 export interface TableMoveHost {
   view: () => EditorView;
@@ -31,15 +33,26 @@ function tablePosOf(tableEl: Element): number | null {
   try { pos = v.posAtDOM(tableEl, 0); } catch { return null; }
   const $p = v.state.doc.resolve(pos);
   for (let d = $p.depth; d > 0; d--) {
-    if ($p.node(d).type === schema.nodes.table) return d === 1 ? $p.before(d) : null;
+    if ($p.node(d).type === schema.nodes.table) return d === 1 || inTableFrame($p, d) ? $p.before(d) : null;
   }
   return null;
+}
+
+/** Таблица d-го уровня лежит прямо в плавающей рамке-таблице (w:tblpPr). */
+function inTableFrame($p: ResolvedPos, d: number): boolean {
+  return d === 2 && $p.node(1).type === schema.nodes.frame && $p.node(1).attrs.kind === 'table';
+}
+
+/** Таблица стоит в потоке (не в рамке): только такую можно переносить между абзацами. */
+function isInFlow(pos: number): boolean {
+  return H.view().state.doc.resolve(pos).depth === 0;
 }
 
 /** Таблица верхнего уровня, в которой стоит курсор. */
 function tableAtCursor(): number | null {
   const $f = H.view().state.selection.$from;
-  return $f.depth >= 1 && $f.node(1).type === schema.nodes.table ? $f.before(1) : null;
+  if ($f.depth >= 1 && $f.node(1).type === schema.nodes.table) return $f.before(1);
+  return $f.depth >= 2 && $f.node(2).type === schema.nodes.table && inTableFrame($f, 2) ? $f.before(2) : null;
 }
 
 function tableDom(pos: number): HTMLElement | null {
@@ -107,7 +120,7 @@ function startDrag(e: MouseEvent): void {
   let moved = false;
   const mv = (ev: MouseEvent) => {
     if (Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) > 4) moved = true;
-    target = dropTarget(ev.clientX, ev.clientY, from);
+    target = isInFlow(from) ? dropTarget(ev.clientX, ev.clientY, from) : null;
     line.hidden = !target;
     if (target) Object.assign(line.style, { top: `${target.top}px`, left: `${target.left}px`, width: `${target.width}px` });
   };
@@ -118,7 +131,7 @@ function startDrag(e: MouseEvent): void {
     dragging = false;
     H.sheet.classList.remove('tbl-moving');
     line.hidden = true;
-    if (apply && target) moveTable(from, target.pos);
+    if (apply && target && isInFlow(from)) moveTable(from, target.pos);
     else if (apply && !moved) selectTable(from); // щелчок без перетаскивания — выделить всю таблицу
     place();
   };
@@ -168,7 +181,7 @@ function rowEdgeAt(e: MouseEvent): { tr: HTMLElement; pos: number } | null {
   const v = H.view();
   const t = e.target as HTMLElement | null;
   const tr = t?.closest('tr') as HTMLElement | null;
-  if (!tr || !v.dom.contains(tr) || H.locked()) return null;
+  if (!tr || !v.dom.contains(tr) || H.locked() || pen.mode !== 'off') return null; // у пера и ластика свои щелчки по границам
   if (Math.abs(e.clientY - tr.getBoundingClientRect().bottom) > EDGE) return null;
   let pos: number;
   try { pos = v.posAtDOM(tr, 0); } catch { return null; }

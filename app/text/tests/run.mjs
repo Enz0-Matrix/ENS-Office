@@ -2500,6 +2500,7 @@ await test('таблица: высота строки — перетаскива
     const tbl = s.nodes.table.create({ borders: true }, [0, 1, 2].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i)])));
     E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'rows');
   });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
   const heights = () => p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_row') o.push(n.attrs.height); }); return o; });
   const tr0 = await p.evaluate(() => { const r = document.querySelector('.ProseMirror tr').getBoundingClientRect(); return { x: r.left, b: r.bottom }; });
   await p.mouse.move(tr0.x + 20, tr0.b - 1);
@@ -2536,6 +2537,7 @@ await test('линейка: метки столбцов совпадают со 
     ]);
     E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'cols');
   });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
   const cb = await (await p.$$('.ProseMirror tr:nth-child(2) td'))[0].boundingBox();
   await p.mouse.click(cb.x + 10, cb.y + 10);
   await p.waitForSelector('.rc');
@@ -2561,6 +2563,7 @@ await test('линейка: таблицу шире листа можно впи
     const tbl = s.nodes.table.create({ borders: true }, [0, 1].map((i) => s.nodes.table_row.create(null, [cell('а' + i), cell('б' + i), cell('в' + i)])));
     E.loadDoc(s.nodes.doc.create(null, [P('х'), tbl, P('у')]), E.getMeta(), 'wide');
   });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
   const cb = await (await p.$('.ProseMirror td')).boundingBox();
   await p.mouse.click(cb.x + 10, cb.y + 10);
   await p.waitForSelector('.rc');
@@ -2580,6 +2583,32 @@ await test('линейка: таблицу шире листа можно впи
   ok(w1 < w0 - 300, `таблица стала уже: ${w0} → ${w1}`);
   await p.context().close();
 });
+await test('плавающая таблица (w:tblpPr): у неё есть значок таблицы, щелчок выделяет все ячейки', async () => {
+  const p = await page();
+  const doc = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, t ? s.text(t) : undefined);
+    const cell = (t) => s.nodes.table_cell.create({ colwidth: [150] }, P(t));
+    const tbl = s.nodes.table.create({ borders: true }, [s.nodes.table_row.create(null, [cell('а1'), cell('б1')]), s.nodes.table_row.create(null, [cell('а2'), cell('б2')])]);
+    const float = { mode: 'front', side: 'left', hRel: 'page', hOff: 200, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 12, 12] };
+    const fr = s.nodes.frame.create({ float, width: null, height: null, border: null, fill: null, pad: [0, 0, 0, 0], kind: 'table' }, [tbl]);
+    const src = s.nodes.doc.create(null, [P('Первый'), fr, P('Второй')]);
+    // круг через DOCX: плавающая таблица остаётся таблицей в рамке
+    E.loadDoc(src, E.getMeta(), 'float');
+    const back = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'float'));
+    let frames = 0; back.doc.descendants((n) => { if (n.type.name === 'frame' && n.attrs.kind === 'table') frames++; });
+    return frames;
+  });
+  eq(doc, 1, 'после круга DOCX таблица осталась плавающей');
+  const cb = await (await p.$('.ProseMirror td')).boundingBox();
+  await p.mouse.move(cb.x + 10, cb.y + 10);
+  await p.waitForSelector('.tbl-move:not([hidden])');
+  const h = await (await p.$('.tbl-move')).boundingBox();
+  await p.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+  const sel = await p.evaluate(() => { const s = window.ens.view.state.selection; let n = 0; s.forEachCell?.(() => n++); return { cell: s.constructor.name, n }; });
+  eq(sel, { cell: 'CellSelection', n: 4 }, 'выделены все ячейки плавающей таблицы');
+  await p.context().close();
+});
 await test('таблица: щелчок по значку слева над таблицей выделяет всю таблицу', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -2589,6 +2618,7 @@ await test('таблица: щелчок по значку слева над т�
     const tbl = s.nodes.table.create({ borders: true }, [s.nodes.table_row.create(null, [cell('А1'), cell('Б1')]), s.nodes.table_row.create(null, [cell('А2'), cell('Б2')])]);
     E.loadDoc(s.nodes.doc.create(null, [P('Первый'), tbl, P('Второй')]), E.getMeta(), 'sel');
   });
+  await p.waitForTimeout(400); // даём странице перестроиться, чтобы клик попал в ячейку
   const cb = await (await p.$('.ProseMirror td')).boundingBox();
   await p.mouse.move(cb.x + 10, cb.y + 10);
   await p.waitForSelector('.tbl-move:not([hidden])');
