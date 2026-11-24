@@ -934,8 +934,8 @@ register(
   { id: 'format.fontColor', label: 'Цвет текста', run: (v) => dispatchCmd(setTextStyle({ color: v || null })) },
   { id: 'format.highlight', label: 'Цвет выделения', run: (v) => dispatchCmd(setTextStyle({ bg: v || null })) },
   { id: 'format.clear', label: 'Очистить форматирование', keys: ['Ctrl+Space'], run: () => dispatchCmd(clearFormatting) },
-  { id: 'format.sizeUp', label: 'Увеличить размер', keys: ['Ctrl+Shift+Period'], run: () => stepSize(1) },
-  { id: 'format.sizeDown', label: 'Уменьшить размер', keys: ['Ctrl+Shift+Comma'], run: () => stepSize(-1) },
+  { id: 'format.sizeUp', label: 'Увеличить размер шрифта', keys: ['Ctrl+Shift+Period'], run: () => stepSize(1) },
+  { id: 'format.sizeDown', label: 'Уменьшить размер шрифта', keys: ['Ctrl+Shift+Comma'], run: () => stepSize(-1) },
 );
 
 function stepSize(dir: 1 | -1): void {
@@ -1390,6 +1390,8 @@ const TABS: RibbonTab[] = [
         items: [
           { type: 'select', command: 'format.fontName', options: FONTS, width: 150 },
           { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 },
+          { type: 'small', command: 'format.sizeUp', icon: 'text_size_up' },
+          { type: 'small', command: 'format.sizeDown', icon: 'text_size_down' },
           { type: 'small', command: 'format.caseMenu', icon: 'text_change_case' },
           { type: 'small', command: 'format.bold', icon: 'text_bold' },
           { type: 'small', command: 'format.italic', icon: 'text_italic' },

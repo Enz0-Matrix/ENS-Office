@@ -4420,6 +4420,22 @@ await test('пасхалки: =ENS() и Enter — версия без следа
   ok(!(await p.$('.credits')), 'закрывается щелчком');
   await p.context().close();
 });
+await test('лента «Шрифт»: кнопки «Увеличить / Уменьшить размер шрифта» меняют размер на шаг списка', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Размер');
+  await p.keyboard.press('Shift+Home');
+  const size = () => p.$eval('select[data-command="format.fontSize"]', (e) => e.value);
+  const s0 = Number(await size());
+  await p.click('.btn[data-command="format.sizeUp"]');
+  const s1 = Number(await size());
+  ok(s1 > s0, `увеличение: ${s0} → ${s1}`);
+  await p.click('.btn[data-command="format.sizeDown"]');
+  await p.click('.btn[data-command="format.sizeDown"]');
+  const s2 = Number(await size());
+  ok(s2 < s0, `уменьшение: ${s0} → ${s2}`);
+  await p.context().close();
+});
 // Версия для РЕД ОС 7: окно Chromium и помощник на 127.0.0.1. Помощника изображает перехват запросов /api/*.
 async function localApp(query, helper) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
