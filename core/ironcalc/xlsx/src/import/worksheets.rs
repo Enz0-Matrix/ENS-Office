@@ -632,6 +632,9 @@ pub(super) fn get_cell_from_excel(
         };
         match cell_type {
             "b" => make_cell(FormulaValue::Boolean(cell_value == Some("1"))),
+            // ENS-Office: у формулы нет кэшированного значения (книга из openpyxl и подобных: `<v></v>`
+            // или нет `<v>`): она «не вычислена», а не равна 0; книгу пересчитают при открытии.
+            "n" if cell_value.is_none_or(|v| v.trim().is_empty()) => make_cell(FormulaValue::Unevaluated),
             "n" => make_cell(FormulaValue::Number(parse_cell_number(cell_value))),
             "e" => {
                 // For compatibility reasons Excel does not put the value #SPILL! but adds it as a metadata

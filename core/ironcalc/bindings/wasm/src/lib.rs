@@ -169,8 +169,13 @@ impl Model {
         let workbook = ironcalc::import::load_from_xlsx_bytes(bytes, name, locale, timezone)
             .map_err(|e| to_js_error(e.to_string()))?;
         let language_id = leak_str(language_id);
-        let calc_model =
+        // ENS-Office: в файле без кэша значений (openpyxl и др.) формулы «не вычислены»: считаем при открытии.
+        let needs_evaluation = ironcalc_base::Model::workbook_has_unevaluated_formulas(&workbook);
+        let mut calc_model =
             ironcalc_base::Model::from_workbook(workbook, language_id).map_err(to_js_error)?;
+        if needs_evaluation {
+            calc_model.evaluate();
+        }
         Ok(Model {
             model: BaseModel::from_model(calc_model),
         })
