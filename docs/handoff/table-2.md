@@ -48,7 +48,7 @@ PR (все слиты в `main`):
 - CI: `.github/workflows/ci.yml` менять только по прямому слову пользователя в окне ENS-Table. Сбой на шаге `upload-artifact` (сбой GitHub) — не повод править код.
 - Выпуск: «Run workflow» на `main` с `release_table = v<версия>`; тег создаётся сам, версия обязана совпадать с `app/table/src/version.ts`; заметки — `docs/releases/v<версия>.md`; номер версии согласовать (пользователь выбирает), PR с версией сливать последним. Запуск и слияния — только по слову пользователя.
 - Общий код (`app/shared`) — отдельным PR; проверять все редакторы (тип-чек и `vite build` у ENS-Table, ENS-Text, ENS-Slides).
-- Движок (`core/ironcalc`) используют только ENS-Table и бесплатные тесты; ENS-Text и ENS-Slides от него не зависят. После правок движка: `cargo test -p ironcalc_base --lib` (обычный и с `ENS_VERIFY_INCREMENTAL=1`), `cargo test -p ironcalc --lib --tests` (239 эталонных книг Excel в `generated_tests`). Эталон — только Excel.
+- Движок (`core/ironcalc`) используется только ENS-Table; ENS-Text и ENS-Slides от него не зависят. После правок движка: `cargo test -p ironcalc_base --lib` (обычный и с `ENS_VERIFY_INCREMENTAL=1`), `cargo test -p ironcalc --lib --tests` (239 эталонных книг Excel в `generated_tests`). Эталон — только Excel.
 - Токены и секреты в репозиторий не класть; не использовать `--dangerously-skip-permissions`.
 
 ## 4. Полезные команды
@@ -74,4 +74,4 @@ cargo test -p ironcalc --lib --tests
 - Файл без кэша значений (`<v></v>`): формула «не вычислена», книга считается при открытии (`Model::workbook_has_unevaluated_formulas`).
 - Снимки диапазонов (`ifs_cache`, `ifs_truth`) живут один проход пересчёта и сбрасываются там же, где `lookup_cache`; кэшируются только окончательные значения (нет перезапуска, размотки, круговых ячеек внутри диапазона).
 - Не удалять чужие файлы в `core/ironcalc/xlsx/examples/` при чистке своих временных (там лежат `hello_calc.rs` и другие учебные примеры).
-- Чтение расчётом: у `SUMIFS` по целому столбцу на каждой строке остаётся квадратичная часть (чтение значений), просто теперь по снимку.
+- У `SUMIFS` по столбцу на каждой строке остаётся квадратичная часть (проход по строкам диапазона), но теперь это дешёвый проход по номерам значений снимка.
