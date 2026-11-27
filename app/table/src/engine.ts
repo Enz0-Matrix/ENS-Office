@@ -333,6 +333,24 @@ interface EngineStatic {
 
 const Engine = EngineModel as unknown as EngineStatic;
 
+// Разбор цвета в движке (`resolveColor`) на каждый вызов создаёт JS-ошибки (перебор вариантов цвета), а сетка и
+// фильтр вызывают его тысячи раз: ответ для одного цвета у книги один, поэтому он запоминается (по экземпляру книги).
+{
+  const proto = (EngineModel as unknown as { prototype: { resolveColor: (c: Color) => string } }).prototype;
+  const original = proto.resolveColor;
+  const memo = new WeakMap<object, Map<string, string>>();
+  proto.resolveColor = function (this: object, color: Color): string {
+    let known = memo.get(this);
+    if (!known) { known = new Map(); memo.set(this, known); }
+    const key = typeof color === 'string' ? color : JSON.stringify(color);
+    const hit = known.get(key);
+    if (hit !== undefined) return hit;
+    const value = original.call(this, color);
+    known.set(key, value);
+    return value;
+  };
+}
+
 export async function loadEngine(): Promise<void> {
   // Версия «одним файлом» (для браузера на старых системах): движок
   // вложен в страницу как base64 и не загружается отдельным файлом.

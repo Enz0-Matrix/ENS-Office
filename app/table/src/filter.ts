@@ -117,17 +117,36 @@ function persist(sheet: number): void {
   } catch { /* имена не записались — фильтры живут до закрытия книги */ }
 }
 
-/** Цвет заливки или шрифта ячейки как «fill:#rrggbb» / «font:#rrggbb»; без цвета — «…:none». */
-function colorKey(kind: 'fill' | 'font', r: number, c: number): string {
-  const m = host.model(), s = host.sheet();
-  const st = m.getCellStyle(s, r, c).style;
-  const raw = kind === 'fill' ? st.fill?.color : st.font.color;
+/** Цвета в ключах: «#rrggbb» по исходному описанию цвета (тема, оттенок…). Один разбор на цвет за один проход по столбцу. */
+let hexCache = new Map<string, string>();
+const resetColorCache = (): void => { hexCache = new Map(); };
+
+function colorKeyOf(kind: 'fill' | 'font', color: Parameters<Model['resolveColor']>[0] | undefined | null): string {
   let hex = '';
-  try { hex = raw ? m.resolveColor(raw) : ''; } catch { /* нет цвета */ }
-  hex = hex.toLowerCase();
+  if (color) {
+    const raw = JSON.stringify(color);
+    const known = hexCache.get(raw);
+    if (known !== undefined) hex = known;
+    else {
+      try { hex = host.model().resolveColor(color).toLowerCase(); } catch { /* нет цвета */ }
+      hexCache.set(raw, hex);
+    }
+  }
   // Белая заливка и чёрный шрифт — то же, что «без цвета».
   if (!hex || (kind === 'fill' && hex === '#ffffff') || (kind === 'font' && hex === '#000000')) return `${kind}:none`;
   return `${kind}:${hex}`;
+}
+
+/** Цвет заливки или шрифта ячейки как «fill:#rrggbb» / «font:#rrggbb»; без цвета — «…:none». */
+function colorKey(kind: 'fill' | 'font', r: number, c: number): string {
+  const st = host.model().getCellStyle(host.sheet(), r, c).style;
+  return colorKeyOf(kind, kind === 'fill' ? st.fill?.color : st.font.color);
+}
+
+/** Оба цвета ячейки за один запрос стиля у движка. */
+function colorKeys(r: number, c: number): { fill: string; font: string } {
+  const st = host.model().getCellStyle(host.sheet(), r, c).style;
+  return { fill: colorKeyOf('fill', st.fill?.color), font: colorKeyOf('font', st.font.color) };
 }
 
 /** Проходит ли строка r по отбору столбца c: по значению или по цвету. */
@@ -184,6 +203,7 @@ export function clearFilters(sheet: number): void {
 }
 
 function apply(f: SheetFilter): void {
+  resetColorCache();
   const m = host.model(), s = host.sheet();
   const before = f.r2;
   extend(f);
@@ -222,6 +242,7 @@ export function openFilterPopup(row: number, column: number, x: number, y: numbe
   const f = filtersOf(host.sheet()).find((t) => t.r1 === row && column >= t.c1 && column <= t.c2);
   if (!f) return;
   extend(f);
+  resetColorCache();
   const m = host.model(), s = host.sheet();
   const values = new Map<string, string>(); // ключ → как показать
   const colors = new Map<string, string>(); // токен цвета → подпись
@@ -232,8 +253,9 @@ export function openFilterPopup(row: number, column: number, x: number, y: numbe
       if (c !== column && !passes(allowed, r, c)) { ok = false; break; }
     }
     if (!ok) continue;
+    const keys = colorKeys(r, column);
     for (const kind of ['fill', 'font'] as const) {
-      const token = colorKey(kind, r, column);
+      const token = keys[kind];
       if (!colors.has(token)) colors.set(token, token.endsWith(':none') ? (kind === 'fill' ? 'без заливки' : 'авто') : token.slice(kind.length + 1));
     }
     const shown = m.getFormattedCellValue(s, r, column) || EMPTY;
