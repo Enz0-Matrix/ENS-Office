@@ -136,6 +136,22 @@ impl<'a> Model<'a> {
             }
         }
 
+        // Читаемое — один прямоугольник на диапазон, а не запись на каждую ячейку (см. `run_ifs`).
+        let walked_rows = if open_row { right_row.min(max_row) } else { right_row };
+        let walked_columns = if open_column { right_column.min(max_column) } else { right_column };
+        let rects: Vec<_> = ranges
+            .iter()
+            .map(|range| {
+                (
+                    range.left.sheet,
+                    range.left.row,
+                    range.left.column,
+                    range.left.row + walked_rows - left_row,
+                    range.left.column + walked_columns - left_column,
+                )
+            })
+            .collect();
+        let covered = self.begin_rect_walk(&rects);
         for row in left_row..right_row + 1 {
             if open_row && row > max_row {
                 // If the row is larger than the max row in the sheet then all cells are empty.
@@ -188,6 +204,7 @@ impl<'a> Model<'a> {
                 }
             }
         }
+        self.end_rect_walk(covered);
         CalcResult::Number(total)
     }
 
@@ -302,6 +319,37 @@ impl<'a> Model<'a> {
             Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
         }
 
+        // Весь обход — одна запись о чтении прямоугольников (диапазона сумм и параллельных диапазонов
+        // условий), а не по записи на каждую из миллионов прочитанных ячеек.
+        let mut rects = vec![(sum_range.left.sheet, left_row, left_column, right_row, right_column)];
+        for range in ranges {
+            rects.push((
+                range.left.sheet,
+                range.left.row,
+                range.left.column,
+                range.left.row + right_row - left_row,
+                range.left.column + right_column - left_column,
+            ));
+        }
+        let covered = self.begin_rect_walk(&rects);
+        let result = self.walk_ifs(sum_range, ranges, fn_criteria, cell, &mut apply, (left_row, left_column, right_row, right_column));
+        self.end_rect_walk(covered);
+        result
+    }
+
+    fn walk_ifs<F>(
+        &mut self,
+        sum_range: &Range,
+        ranges: &[Range],
+        fn_criteria: &[Criterion<'_>],
+        cell: CellReferenceIndex,
+        apply: &mut F,
+        (left_row, left_column, right_row, right_column): (i32, i32, i32, i32),
+    ) -> Result<(), CalcResult>
+    where
+        F: FnMut(f64),
+    {
+        let _ = cell;
         for row in left_row..right_row + 1 {
             for column in left_column..right_column + 1 {
                 let mut is_true = true;

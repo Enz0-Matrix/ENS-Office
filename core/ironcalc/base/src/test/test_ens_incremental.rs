@@ -379,3 +379,39 @@ fn ens_incremental_random_acyclic_edits_match_full() {
     // Most edits must have taken the incremental path.
     assert!(incremental_runs > 350, "only {incremental_runs} incremental runs");
 }
+
+// SUMIFS/COUNTIFS читают диапазон одной записью-прямоугольником, а не по записи на ячейку:
+// изменение любой ячейки внутри диапазонов (суммы, условия, вложенная формула) всё равно пересчитывает читателя.
+#[test]
+fn ens_incremental_sumifs_countifs_rect_dependency() {
+    let mut model = new_model();
+    model.pause_evaluation();
+    for row in 1..=50 {
+        model.set_user_input(0, row, 1, &format!("K{}", row % 5)).unwrap(); // A: ключ
+        model.set_user_input(0, row, 2, &row.to_string()).unwrap(); // B: число
+        model.set_user_input(0, row, 3, &format!("=B{row}*2")).unwrap(); // C: формула внутри диапазона суммы
+    }
+    model.set_user_input(0, 1, 5, "=SUMIFS(C1:C50,A1:A50,\"K1\")").unwrap(); // E1
+    model.set_user_input(0, 2, 5, "=COUNTIFS(A1:A50,\"K1\",B1:B50,\">10\")").unwrap(); // E2
+    model.set_user_input(0, 3, 5, "=SUMIFS(B1:B50,A1:A50,\"K2\")").unwrap(); // E3 (B, A)
+    model.resume_evaluation();
+    model.evaluate();
+    assert_eq!(text(&model, (1, 5)), "470");
+    assert_eq!(text(&model, (2, 5)), "8");
+    assert_eq!(text(&model, (3, 5)), "245");
+
+    // Число внутри диапазона суммы E3 (B7, ключ K2).
+    model.set_user_input(0, 7, 2, "1000").unwrap();
+    assert_eq!(text(&model, (3, 5)), "1238");
+    // Ключ внутри диапазона условий: строка 2 стала «K1» — попадает в E1 (C2 = 4); E2 не меняется (B2 = 2 < 10).
+    model.set_user_input(0, 2, 1, "K1").unwrap();
+    assert_eq!(text(&model, (1, 5)), "474");
+    assert_eq!(text(&model, (2, 5)), "8");
+    // Число в диапазоне условий COUNTIFS и в диапазоне суммы: B1 стало 100 (строка 1 — «K1»), C1 = 200.
+    model.set_user_input(0, 1, 2, "100").unwrap();
+    assert_eq!(text(&model, (2, 5)), "9");
+    assert_eq!(text(&model, (1, 5)), "672");
+    // Читателя меняют только правки в его диапазонах: ячейка вне них пересчёта не вызывает.
+    model.set_user_input(0, 1, 9, "5").unwrap();
+    assert_eq!(ran(&model), LastEvaluation::Incremental(0));
+}
