@@ -517,6 +517,8 @@ impl Model<'_> {
         state.seen.clear();
         state.seen_ranges.clear();
         state.lookup_cache.clear();
+        state.ifs_cache.clear();
+        state.ifs_truth.clear();
         state.restart = None;
         state.depth = 0;
         state.unwinding = false;
@@ -540,6 +542,8 @@ impl Model<'_> {
         self.evaluation.in_pass = false;
         self.evaluation.root = None;
         self.evaluation.lookup_cache.clear();
+        self.evaluation.ifs_cache.clear();
+        self.evaluation.ifs_truth.clear();
         self.deps.only = None;
         self.deps.recording = false;
         if result.is_err() {

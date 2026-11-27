@@ -396,7 +396,13 @@ pub fn load_from_xlsx<'a>(
     language: &'a str,
 ) -> Result<Model<'a>, XlsxError> {
     let workbook = load_from_excel(file_name, locale, tz)?;
-    Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)
+    // ENS-Office: в файле без кэша значений формулы «не вычислены»: считаем при открытии.
+    let needs_evaluation = Model::workbook_has_unevaluated_formulas(&workbook);
+    let mut model = Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)?;
+    if needs_evaluation {
+        model.evaluate();
+    }
+    Ok(model)
 }
 
 /// Loads a [Model] from an `ic` file (a file in the IronCalc internal representation)

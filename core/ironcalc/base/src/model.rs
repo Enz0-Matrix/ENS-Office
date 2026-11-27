@@ -1804,6 +1804,19 @@ impl<'a> Model<'a> {
         Model::from_workbook(workbook, language_id)
     }
 
+    /// ENS-Office: есть ли в книге формулы без вычисленного значения (импорт файла без кэша значений).
+    pub fn workbook_has_unevaluated_formulas(workbook: &Workbook) -> bool {
+        workbook.worksheets.iter().any(|ws| {
+            ws.sheet_data.cells().any(|(_, _, cell)| {
+                matches!(
+                    &*cell,
+                    Cell::CellFormula { v: FormulaValue::Unevaluated, .. }
+                        | Cell::ArrayFormula { v: FormulaValue::Unevaluated, .. }
+                )
+            })
+        })
+    }
+
     /// Returns a model from a Workbook object
     ///
     /// # Examples

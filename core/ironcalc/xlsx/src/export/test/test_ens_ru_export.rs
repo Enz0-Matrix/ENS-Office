@@ -661,3 +661,51 @@ fn test_ens_wrong_args_formula_kept_as_text() {
     assert!(xml.contains("t=\"inlineStr\"") && xml.contains("1.255"), "{xml}");
     assert!(xml.contains("<f>MID(&quot;abc&quot;,2,1)</f>"), "{xml}");
 }
+
+// Файл без кэша значений формул (openpyxl и подобные: `<v></v>`) при открытии пересчитывается:
+// формулы показывают результат, а не 0.
+#[test]
+fn test_ens_open_without_cached_values_recalculates() {
+    use std::io::Write;
+    let mut model = Model::new_empty("Книга1", "en", "UTC", "en").unwrap();
+    model.set_user_input(0, 1, 1, "2".to_string()).unwrap();
+    model.set_user_input(0, 2, 1, "3".to_string()).unwrap();
+    model.set_user_input(0, 3, 1, "=A1+A2".to_string()).unwrap();
+    model.set_user_input(0, 4, 1, "=IF(A3>4,\"big\",\"small\")".to_string()).unwrap();
+    model.evaluate();
+    let name = "temp_ens_no_cache_src.xlsx";
+    let out = "temp_ens_no_cache.xlsx";
+    save_to_xlsx(&model, name).unwrap();
+    // Переписываем архив: в формулах значения заменяются пустым `<v></v>`.
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(name).unwrap()).unwrap();
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        if file.name() == "xl/worksheets/sheet1.xml" {
+            let text = String::from_utf8(bytes).unwrap();
+            let mut result = String::new();
+            let mut rest = text.as_str();
+            while let Some(position) = rest.find("</f><v>") {
+                let (head, tail) = rest.split_at(position + 4);
+                result.push_str(head);
+                let end = tail.find("</v>").unwrap() + 4;
+                result.push_str("<v></v>");
+                rest = &tail[end..];
+            }
+            result.push_str(rest);
+            // Тип ячейки: пустое значение без t="str" — число.
+            let result = result.replace(" t=\"str\"", "");
+            bytes = result.into_bytes();
+        }
+        writer.start_file(file.name(), zip::write::FileOptions::default()).unwrap();
+        writer.write_all(&bytes).unwrap();
+    }
+    writer.finish().unwrap();
+    let back = load_from_xlsx(out, "en", "UTC", "en").unwrap();
+    std::fs::remove_file(name).unwrap();
+    std::fs::remove_file(out).unwrap();
+    assert_eq!(back.get_formatted_cell_value(0, 3, 1).unwrap(), "5");
+    assert_eq!(back.get_formatted_cell_value(0, 4, 1).unwrap(), "big");
+}

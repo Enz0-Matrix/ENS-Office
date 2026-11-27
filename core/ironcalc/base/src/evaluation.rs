@@ -415,6 +415,15 @@ pub(crate) struct Evaluation {
     /// valid until the next pass clears it.
     pub(crate) lookup_cache:
         HashMap<crate::functions::LookupCacheKey, std::sync::Arc<crate::functions::ExactIndex>, KeyBuild>,
+    /// ENS-Office: снимки диапазонов для SUMIFS/COUNTIFS и др. (уникальные значения и номер значения у
+    /// каждой ячейки), один раз за проход. Как `lookup_cache`: значения в проходе не меняются.
+    /// Для тестов: false — SUMIFS и др. обходят ячейки по одной (эталон для сверки со снимками).
+    pub(crate) ifs_snapshots: bool,
+    /// Ответ «подходит ли уникальное значение снимка» для значения условия: один раз за проход.
+    pub(crate) ifs_truth:
+        HashMap<(crate::functions::LookupCacheKey, crate::functions::IfsKey), std::sync::Arc<Vec<bool>>, KeyBuild>,
+    pub(crate) ifs_cache:
+        HashMap<crate::functions::LookupCacheKey, std::sync::Arc<crate::functions::IfsSnapshot>, KeyBuild>,
     /// The most stack the recursion is allowed to use, in bytes, measured from
     /// the outermost formula. How much one formula needs varies a lot, with
     /// the formula and with the build, so a number of formulas alone does not
@@ -475,6 +484,9 @@ impl Default for Evaluation {
             depth: 0,
             max_depth: default_max_depth(),
             lookup_cache: HashMap::default(),
+            ifs_snapshots: true,
+            ifs_truth: HashMap::default(),
+            ifs_cache: HashMap::default(),
             max_stack: DEFAULT_MAX_STACK,
             stack_base: 0,
             unwinding: false,
@@ -705,6 +717,8 @@ impl<'a> Model<'a> {
         state.seen.clear();
         state.seen_ranges.clear();
         state.lookup_cache.clear();
+        state.ifs_cache.clear();
+        state.ifs_truth.clear();
         state.restart = None;
         state.depth = 0;
         state.unwinding = false;
@@ -730,6 +744,8 @@ impl<'a> Model<'a> {
         self.evaluation.in_pass = false;
         self.evaluation.root = None;
         self.evaluation.lookup_cache.clear();
+        self.evaluation.ifs_cache.clear();
+        self.evaluation.ifs_truth.clear();
         restart
     }
 
