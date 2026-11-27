@@ -65,6 +65,10 @@ pub(crate) struct DepGraph {
     pub(crate) valid: bool,
     /// Reads are recorded while this is set (during every evaluation).
     pub(crate) recording: bool,
+    /// Формула, чьи чтения отдельных ячеек сейчас не пишутся: она уже записала весь
+    /// прямоугольник, который обходит (SUMIFS по столбцу из тысяч ячеек иначе даёт
+    /// миллионы записей и сотни мегабайт). Чтения вложенных формул пишутся как обычно.
+    pub(crate) rect_covered: Option<CellKey>,
     /// `(reader, run, read)`, in the order the reads were made. A formula
     /// that runs again gets a new run number; only its last run counts.
     edges: Vec<(CellKey, u32, Read)>,
@@ -211,6 +215,9 @@ impl Model<'_> {
             return;
         }
         if let Some(top) = self.top_formula() {
+            if self.deps.rect_covered == Some(top) {
+                return;
+            }
             let read = Read::Cell((position.sheet, position.row, position.column));
             self.deps.push(top, read);
         }
@@ -224,6 +231,26 @@ impl Model<'_> {
         if let Some(top) = self.top_formula() {
             self.deps.push(top, Read::Rect(rect));
         }
+    }
+
+    /// Формула на вершине стека читает прямоугольник целиком: записывается он один, а чтения
+    /// отдельных ячеек этой формулы не пишутся, пока не вызван `end_rect_walk` с возвращённым значением.
+    /// Возвращает прежнее состояние (вложенные обходы восстанавливают его).
+    pub(crate) fn begin_rect_walk(&mut self, rects: &[Rect]) -> Option<CellKey> {
+        let previous = self.deps.rect_covered;
+        if self.deps.recording {
+            if let Some(top) = self.top_formula() {
+                for rect in rects {
+                    self.deps.push(top, Read::Rect(*rect));
+                }
+                self.deps.rect_covered = Some(top);
+            }
+        }
+        previous
+    }
+
+    pub(crate) fn end_rect_walk(&mut self, previous: Option<CellKey>) {
+        self.deps.rect_covered = previous;
     }
 
     /// The formula on top of the stack called a volatile function.
