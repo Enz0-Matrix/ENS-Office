@@ -8,6 +8,7 @@ mod devsq;
 mod exponential;
 mod fisher;
 mod forecast;
+pub(crate) use if_ifs::{IfsKey, IfsSnapshot};
 mod frequency;
 mod gamma;
 mod gauss;

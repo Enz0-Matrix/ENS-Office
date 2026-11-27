@@ -11,6 +11,44 @@ use crate::{
 /// A compiled criterion predicate, as returned by `build_criteria`.
 type Criterion<'c> = Box<dyn Fn(&CalcResult) -> bool + 'c>;
 
+/// ENS-Office: значения прямоугольника, прочитанные один раз за проход пересчёта: уникальные значения
+/// и номер значения у каждой ячейки (по строкам). Условие SUMIFS/COUNTIFS — функция только от значения
+/// ячейки, поэтому оно вычисляется один раз на уникальное значение, а не на каждую ячейку: ответ тот же,
+/// что у обхода по ячейкам (в том числе для подстановочных знаков, дат, регистра и операторов).
+pub(crate) struct IfsSnapshot {
+    ids: Vec<u32>,
+    distinct: Vec<CalcResult>,
+}
+
+/// Что считать «тем же значением»: точные биты числа и точный текст. Ошибки не склеиваются (у каждой свои
+/// ячейка-источник и сообщение, а SUMIFS возвращает первую найденную ошибку как есть).
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum IfsKey {
+    Number(u64),
+    Text(String),
+    Boolean(bool),
+    Empty,
+}
+
+impl IfsKey {
+    /// Ключ значения-условия для кэша; `None` (ошибка, диапазон, массив) — не кэшируется.
+    fn of(value: &CalcResult) -> Option<IfsKey> {
+        match value {
+            CalcResult::Number(n) => Some(IfsKey::Number(n.to_bits())),
+            CalcResult::String(s) => Some(IfsKey::Text(s.clone())),
+            CalcResult::Boolean(b) => Some(IfsKey::Boolean(*b)),
+            CalcResult::EmptyCell => Some(IfsKey::Empty),
+            _ => None,
+        }
+    }
+}
+
+impl IfsSnapshot {
+    fn criteria_truth(&self, criterion: &Criterion<'_>) -> Vec<bool> {
+        self.distinct.iter().map(|value| criterion(value)).collect()
+    }
+}
+
 /// Converts a single array element into the equivalent scalar `CalcResult`,
 /// used to feed `build_criteria` from an inline-array criteria argument.
 fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> CalcResult {
@@ -152,6 +190,22 @@ impl<'a> Model<'a> {
             })
             .collect();
         let covered = self.begin_rect_walk(&rects);
+        // Диапазоны без целых строк и столбцов: считаем по снимкам (условие — по уникальным значениям).
+        if !open_row && !open_column && self.evaluation.in_pass && self.evaluation.ifs_snapshots {
+            let snapshots: Vec<std::sync::Arc<IfsSnapshot>> =
+                rects.iter().map(|rect| self.ifs_snapshot(*rect)).collect();
+            let mut truths: Vec<std::sync::Arc<Vec<bool>>> = Vec::with_capacity(snapshots.len());
+            for (i, snapshot) in snapshots.iter().enumerate() {
+                truths.push(self.ifs_truth(rects[i], snapshot, &criteria[i], &fn_criteria[i]));
+            }
+            let count = (0..snapshots[0].ids.len())
+                .filter(|&index| {
+                    snapshots.iter().zip(truths.iter()).all(|(snapshot, truth)| truth[snapshot.ids[index] as usize])
+                })
+                .count();
+            self.end_rect_walk(covered);
+            return CalcResult::Number(count as f64);
+        }
         for row in left_row..right_row + 1 {
             if open_row && row > max_row {
                 // If the row is larger than the max row in the sheet then all cells are empty.
@@ -281,7 +335,7 @@ impl<'a> Model<'a> {
             fn_criteria.push(build_criteria(criterion, self.locale));
         }
 
-        self.run_ifs(&sum_range, ranges.as_slice(), &fn_criteria, cell, apply)
+        self.run_ifs(&sum_range, ranges.as_slice(), &fn_criteria, &criteria, cell, apply)
     }
 
     /// Walks `sum_range` and applies `apply` to every numeric cell whose parallel
@@ -294,6 +348,7 @@ impl<'a> Model<'a> {
         sum_range: &Range,
         ranges: &[Range],
         fn_criteria: &[Criterion<'_>],
+        criteria_values: &[CalcResult],
         cell: CellReferenceIndex,
         mut apply: F,
     ) -> Result<(), CalcResult>
@@ -332,9 +387,138 @@ impl<'a> Model<'a> {
             ));
         }
         let covered = self.begin_rect_walk(&rects);
-        let result = self.walk_ifs(sum_range, ranges, fn_criteria, cell, &mut apply, (left_row, left_column, right_row, right_column));
+        let dims = (left_row, left_column, right_row, right_column);
+        // Вне прохода пересчёта (условное форматирование при загрузке и т. п.) снимки не нужны.
+        let result = if self.evaluation.in_pass && self.evaluation.ifs_snapshots {
+            self.snapshot_ifs(&rects, fn_criteria, criteria_values, cell, &mut apply)
+        } else {
+            self.walk_ifs(sum_range, ranges, fn_criteria, cell, &mut apply, dims)
+        };
         self.end_rect_walk(covered);
         result
+    }
+
+    /// Снимок прямоугольника: читает его ячейки (как обход) и кладёт в кэш прохода, если значения окончательные.
+    fn ifs_snapshot(
+        &mut self,
+        rect: (u32, i32, i32, i32, i32),
+    ) -> std::sync::Arc<IfsSnapshot> {
+        if let Some(snapshot) = self.evaluation.ifs_cache.get(&rect) {
+            return snapshot.clone();
+        }
+        let (sheet, row1, column1, row2, column2) = rect;
+        let size = ((row2 - row1 + 1).max(0) as usize) * ((column2 - column1 + 1).max(0) as usize);
+        let mut ids = Vec::with_capacity(size);
+        let mut distinct: Vec<CalcResult> = Vec::new();
+        let mut known: std::collections::HashMap<IfsKey, u32> = std::collections::HashMap::new();
+        for row in row1..=row2 {
+            for column in column1..=column2 {
+                let value = self.evaluate_cell(CellReferenceIndex { sheet, row, column });
+                let key = match &value {
+                    CalcResult::Number(n) => Some(IfsKey::Number(n.to_bits())),
+                    CalcResult::String(s) => Some(IfsKey::Text(s.clone())),
+                    CalcResult::Boolean(b) => Some(IfsKey::Boolean(*b)),
+                    CalcResult::EmptyCell => Some(IfsKey::Empty),
+                    _ => None,
+                };
+                let id = match key.and_then(|key| known.get(&key).copied().ok_or(key).ok()) {
+                    Some(id) => id,
+                    None => {
+                        let id = distinct.len() as u32;
+                        distinct.push(value);
+                        // Значение только что добавлено: запоминаем его ключ (ошибки и прочее не склеиваются).
+                        match &distinct[id as usize] {
+                            CalcResult::Number(n) => {
+                                known.insert(IfsKey::Number(n.to_bits()), id);
+                            }
+                            CalcResult::String(s) => {
+                                known.insert(IfsKey::Text(s.clone()), id);
+                            }
+                            CalcResult::Boolean(b) => {
+                                known.insert(IfsKey::Boolean(*b), id);
+                            }
+                            CalcResult::EmptyCell => {
+                                known.insert(IfsKey::Empty, id);
+                            }
+                            _ => {}
+                        }
+                        id
+                    }
+                };
+                ids.push(id);
+            }
+        }
+        let snapshot = std::sync::Arc::new(IfsSnapshot { ids, distinct });
+        // Как `exact_lookup_cached`: кэшируем, только если значения окончательны для прохода: нет ожидающего
+        // перезапуска и размотки, и ни одна ячейка прямоугольника сейчас не вычисляется (круговая ссылка).
+        let state = &self.evaluation;
+        let in_progress = state.stack.iter().any(|c| {
+            c.sheet == sheet && (row1..=row2).contains(&c.row) && (column1..=column2).contains(&c.column)
+        });
+        if state.restart.is_none() && !state.unwinding && !in_progress {
+            self.evaluation.ifs_cache.insert(rect, snapshot.clone());
+        }
+        snapshot
+    }
+
+    /// Какие уникальные значения снимка удовлетворяют условию. Для одного и того же значения условия и
+    /// того же (окончательного) снимка ответ один за проход: он берётся из кэша.
+    fn ifs_truth(
+        &mut self,
+        rect: (u32, i32, i32, i32, i32),
+        snapshot: &std::sync::Arc<IfsSnapshot>,
+        criterion_value: &CalcResult,
+        criterion: &Criterion<'_>,
+    ) -> std::sync::Arc<Vec<bool>> {
+        let final_snapshot = self.evaluation.ifs_cache.get(&rect).is_some_and(|c| std::sync::Arc::ptr_eq(c, snapshot));
+        let key = if final_snapshot { IfsKey::of(criterion_value) } else { None };
+        if let Some(key) = &key {
+            if let Some(truth) = self.evaluation.ifs_truth.get(&(rect, key.clone())) {
+                return truth.clone();
+            }
+        }
+        let truth = std::sync::Arc::new(snapshot.criteria_truth(criterion));
+        if let Some(key) = key {
+            self.evaluation.ifs_truth.insert((rect, key), truth.clone());
+        }
+        truth
+    }
+
+    /// То же, что `walk_ifs`, но по снимкам прямоугольников: условие считается по уникальным значениям.
+    /// `rects[0]` — диапазон сумм, остальные — диапазоны условий, по порядку `fn_criteria`.
+    fn snapshot_ifs<F>(
+        &mut self,
+        rects: &[(u32, i32, i32, i32, i32)],
+        fn_criteria: &[Criterion<'_>],
+        criteria_values: &[CalcResult],
+        _cell: CellReferenceIndex,
+        apply: &mut F,
+    ) -> Result<(), CalcResult>
+    where
+        F: FnMut(f64),
+    {
+        // Сначала диапазоны условий, потом суммы — в том порядке, в котором их читал обход по ячейкам.
+        let criteria: Vec<std::sync::Arc<IfsSnapshot>> =
+            rects[1..].iter().map(|rect| self.ifs_snapshot(*rect)).collect();
+        let sums = self.ifs_snapshot(rects[0]);
+        let mut truths: Vec<std::sync::Arc<Vec<bool>>> = Vec::with_capacity(criteria.len());
+        for (i, snapshot) in criteria.iter().enumerate() {
+            truths.push(self.ifs_truth(rects[i + 1], snapshot, &criteria_values[i], &fn_criteria[i]));
+        }
+        for (index, sum_id) in sums.ids.iter().enumerate() {
+            let matches = criteria
+                .iter()
+                .zip(truths.iter())
+                .all(|(snapshot, truth)| truth[snapshot.ids[index] as usize]);
+            if matches {
+                match &sums.distinct[*sum_id as usize] {
+                    CalcResult::Number(n) => apply(*n),
+                    error @ CalcResult::Error { .. } => return Err(error.clone()),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     fn walk_ifs<F>(
@@ -483,6 +667,7 @@ impl<'a> Model<'a> {
                     &sum_range,
                     std::slice::from_ref(&criteria_range),
                     &fn_criteria,
+                    std::slice::from_ref(criterion),
                     cell,
                     |v| total += v,
                 ) {

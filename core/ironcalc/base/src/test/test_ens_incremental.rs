@@ -415,3 +415,59 @@ fn ens_incremental_sumifs_countifs_rect_dependency() {
     model.set_user_input(0, 1, 9, "5").unwrap();
     assert_eq!(ran(&model), LastEvaluation::Incremental(0));
 }
+
+// Снимки диапазонов (условие по уникальным значениям) дают те же ответы, что обход по ячейкам:
+// числа, текст в разном регистре, подстановочные знаки, операторы, даты, логические, пустые и ошибки.
+#[test]
+fn ens_ifs_snapshots_match_cell_walk() {
+    use crate::Model;
+    let cells = [
+        "Apple", "apple", "APPLE", "Banana", "5", "5.0", "text5", "", "TRUE", "FALSE", "1/2/2020", "#DIV/0!",
+        "Cherry*", "ab?d", "abcd", "0", "-3", "7", "12", "7", "Apple", "=1/0", "=A1&\"x\"", " ", "<>", "x",
+    ];
+    let criteria = [
+        "\"apple\"", "\"APPLE\"", "\"a*\"", "\"?pple\"", "\"*e\"", "\"ab?d\"", "\"ab~?d\"", "\"Cherry~*\"", "5", "\"5\"",
+        "\">4\"", "\"<=7\"", "\"<>5\"", "\"<>apple\"", "\"<>\"", "\"=\"", "\"\"", "TRUE", "\"FALSE\"", "\"#DIV/0!\"", "\">=1/1/2020\"",
+        "\"1/2/2020\"", "\">b\"", "\"<b\"", "\"=Banana\"", "\"*\"", "\"~*\"", "-3", "\"-3\"", "0", "\"x\"", "\" \"",
+    ];
+    let build = |snapshots: bool| -> Vec<String> {
+        let mut model = Model::new_empty("m", "en", "UTC", "en").unwrap();
+        model.evaluation.ifs_snapshots = snapshots;
+        model.add_sheet("S2").unwrap();
+        let n = cells.len() as i32;
+        for (i, value) in cells.iter().enumerate() {
+            let row = i as i32 + 1;
+            model.set_user_input(0, row, 1, (*value).to_string()).unwrap();
+            model.set_user_input(0, row, 2, format!("{}", (row * 3) % 11)).unwrap();
+            model.set_user_input(0, row, 3, (if row % 4 == 0 { "k" } else { "j" }).to_string()).unwrap();
+        }
+        let mut formulas = Vec::new();
+        for (c, crit) in criteria.iter().enumerate() {
+            let row = c as i32 + 1;
+            let f = [
+                format!("=SUMIFS(Sheet1!B1:B{n},Sheet1!A1:A{n},{crit})"),
+                format!("=COUNTIFS(Sheet1!A1:A{n},{crit})"),
+                format!("=SUMIFS(Sheet1!B1:B{n},Sheet1!A1:A{n},{crit},Sheet1!C1:C{n},\"k\")"),
+                format!("=AVERAGEIFS(Sheet1!B1:B{n},Sheet1!A1:A{n},{crit})"),
+                format!("=SUMIFS(Sheet1!A1:A{n},Sheet1!B1:B{n},\">3\",Sheet1!A1:A{n},{crit})"),
+                format!("=MAXIFS(Sheet1!B1:B{n},Sheet1!A1:A{n},{crit})"),
+            ];
+            for (k, f) in f.iter().enumerate() {
+                model.set_user_input(1, row, k as i32 + 1, f.clone()).unwrap();
+                formulas.push((row, k as i32 + 1));
+            }
+        }
+        model.evaluate();
+        formulas.iter().map(|&(r, c)| model.get_formatted_cell_value(1, r, c).unwrap()).collect()
+    };
+    let with_snapshots = build(true);
+    let by_cell = build(false);
+    assert_eq!(with_snapshots.len(), by_cell.len());
+    // Сверка осмысленна: ответы разные (не все нули и не все ошибки).
+    let variety: std::collections::HashSet<&String> = with_snapshots.iter().collect();
+    assert!(variety.len() > 15, "{variety:?}");
+    for (k, (a, b)) in with_snapshots.iter().zip(by_cell.iter()).enumerate() {
+        let (c, f) = (k / 6, k % 6);
+        assert_eq!(a, b, "критерий {} (формула №{f})", criteria[c]);
+    }
+}

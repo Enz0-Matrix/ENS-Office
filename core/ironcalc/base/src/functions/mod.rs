@@ -20,6 +20,7 @@ mod macros;
 mod math_and_trigonometry;
 mod spill_functions;
 mod statistical;
+pub(crate) use statistical::{IfsKey, IfsSnapshot};
 mod subtotal;
 mod text;
 pub(crate) mod util;
