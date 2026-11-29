@@ -3952,6 +3952,8 @@ register(
     run: () => { void editRule(null, { range: rectRef(selectionRect()) }).then(() => focusGrid()); } },
   { id: 'format.conditional:manage', label: 'Условное форматирование: управление правилами', keywords: ['manage rules', 'удалить правила'],
     run: () => { void manageRules(); } },
+  { id: 'view.ribbonCompact', label: 'Компактная лента (2 ряда)', keywords: ['ribbon', 'лента', 'компактная', 'высота ленты', 'два ряда'],
+    checked: () => ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'пустошь', 'постапокалипсис', 'дизайн'],
     run: () => themeMenu() },
   { id: 'format.cells', label: 'Формат ячеек…', keywords: ['format cells', 'числовой формат', 'дата', 'процент', 'разрядность'], keys: ['Ctrl+Digit1'],
@@ -4210,6 +4212,24 @@ window.addEventListener('keydown', (e) => {
 });
 
 // --- Запуск ---
+
+// Компактная лента: кнопки в 2 ряда вместо 3 (выбор хранится в этом браузере; крупные кнопки остаются как есть).
+const RIBBON_COMPACT_KEY = 'ens-table.ribbonCompact';
+let ribbonCompact = false;
+try { ribbonCompact = localStorage.getItem(RIBBON_COMPACT_KEY) === '1'; } catch { /* хранилище недоступно: обычная лента */ }
+document.body.classList.toggle('ribbon-compact', ribbonCompact);
+function setRibbonCompact(on: boolean): void {
+  ribbonCompact = on;
+  document.body.classList.toggle('ribbon-compact', on);
+  try { localStorage.setItem(RIBBON_COMPACT_KEY, on ? '1' : '0'); } catch { /* не страшно: выбор не запомнится */ }
+  grid.invalidateLayout();
+  refreshRibbon();
+}
+// Правый щелчок по ленте: переключатель режима (как «Свернуть ленту» в Office).
+$('ribbon').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  showMenu([{ label: 'Компактная лента (2 ряда)', checked: ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) }], e.clientX, e.clientY);
+});
 
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage());
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text

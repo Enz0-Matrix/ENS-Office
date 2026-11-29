@@ -23,3 +23,14 @@
 #ribbon .split.medium .split-arrow { height: 28px; }
 #ribbon .ribbon-select { margin: 0; height: 26px; }
 #ribbon .group-name { margin-top: auto; white-space: nowrap; }
+
+/* Компактная лента (по выбору): кнопки в 2 ряда вместо 3. Крупные кнопки и так занимают столбик целиком
+   (58 px), их размер не меняется. Включается классом на body (меню по правому щелчку на ленте, команда
+   «Компактная лента»). Вся лента ниже на 28 px. */
+body.ribbon-compact #ribbon.ribbon { height: 92px; min-height: 92px; }
+body.ribbon-compact #ribbon .group .items, body.ribbon-compact #ribbon .group .items.row { grid-template-rows: repeat(2, 28px); height: 58px; }
+/* «Шрифт», «Число»: списки и кнопки укладываются в два ряда, поэтому группе дана большая ширина. */
+body.ribbon-compact #ribbon .group .items:has(> .ribbon-select):not(:has(> .btn.large)) { max-width: 360px; height: 58px; align-content: flex-start; row-gap: 2px; }
+/* «Правила отмены»: в 2 ряда подпись и название правила убираются (выбор виден по ползунку, подсказка — по наведению). */
+body.ribbon-compact #ribbon .undo-scope .us-caption, body.ribbon-compact #ribbon .undo-scope .us-rule { display: none; }
+body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
