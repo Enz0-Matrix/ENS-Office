@@ -27,3 +27,23 @@ pub fn get_workbook_metadata(model: &Model) -> String {
     }
     default_locale
 }
+
+/// `Shape::kind` (6 и далее) → имя предустановленной фигуры DrawingML (`prstGeom prst`). Виды 0–5 (прямоугольник,
+/// скруглённый, эллипс, линия, стрелка-линия, надпись) разбираются отдельно.
+pub const SHAPE_PRST: [(u8, &str); 15] = [
+    (6, "triangle"),
+    (7, "rtTriangle"),
+    (8, "diamond"),
+    (9, "parallelogram"),
+    (10, "trapezoid"),
+    (11, "pentagon"),
+    (12, "hexagon"),
+    (13, "star5"),
+    (14, "mathPlus"),
+    (15, "rightArrow"),
+    (16, "leftArrow"),
+    (17, "upArrow"),
+    (18, "downArrow"),
+    (19, "heart"),
+    (20, "chevron"),
+];

@@ -1081,7 +1081,7 @@ impl UserModel<'_> {
     pub fn set_shapes(&mut self, sheet: u32, shapes: Vec<crate::types::Shape>) -> Result<(), String> {
         self.guard_sheet(sheet)?;
         let bad = |s: &crate::types::Shape| {
-            s.kind > 5
+            s.kind > crate::types::SHAPE_MAX_KIND
                 || if s.kind == 3 || s.kind == 4 { s.width < 0 || s.height < 0 || s.width + s.height < 1 } else { s.width < 1 || s.height < 1 }
         };
         if shapes.iter().any(bad) {

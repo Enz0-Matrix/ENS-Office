@@ -294,7 +294,7 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
         match geom {
             "roundRect" => 1,
             "ellipse" => 2,
-            _ => 0,
+            other => crate::util::SHAPE_PRST.iter().find(|(_, name)| *name == other).map_or(0, |(n, _)| *n),
         }
     };
     let fill = if sp_pr.children().any(|n| n.has_tag_name("noFill")) {
