@@ -59,7 +59,7 @@ const RE_ADDRESS = new RegExp(
 
 const CAP = '[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?';
 const INIT = '[А-ЯЁ]\\.\\s?[А-ЯЁ]\\.';
-const RE_SURNAME_INIT = new RegExp(`(?<![А-Яа-яЁё\\-])${CAP}\\s+${INIT}`, 'gu');
+const RE_SURNAME_INIT = new RegExp(`(?<![А-Яа-яЁё\\-])(${CAP})\\s+${INIT}`, 'gu');
 const RE_INIT_SURNAME = new RegExp(`(?<![А-Яа-яЁё])${INIT}\\s?${CAP}(?![а-яё])`, 'gu');
 const RE_CAP_SEQ = new RegExp(`(?<![А-Яа-яЁё\\-])${CAP}(?:[ \\u00a0]${CAP})+(?![а-яё])`, 'gu');
 const RE_CAP = new RegExp(CAP, 'gu');
@@ -111,7 +111,12 @@ function push(out: Raw[], category: Category, start: number, end: number, extra?
 }
 
 function detectFio(text: string, c: Compiled, out: Raw[]) {
-  for (const m of text.matchAll(RE_SURNAME_INIT)) push(out, 'fio', m.index!, m.index! + m[0].length);
+  for (const m of text.matchAll(RE_SURNAME_INIT)) {
+    const end = m.index! + m[0].length;
+    // «Директор А. Б. Петров»: инициалы относятся к следующей фамилии, а не к слову перед ними.
+    if (!looksLikeSurname(m[1]) && !c.surnames?.has(stem(m[1])) && /^\s?[А-ЯЁ][а-яё]/.test(text.slice(end, end + 3))) continue;
+    push(out, 'fio', m.index!, end);
+  }
   for (const m of text.matchAll(RE_INIT_SURNAME)) push(out, 'fio', m.index!, m.index! + m[0].length);
   for (const m of text.matchAll(RE_OGLY)) push(out, 'fio', m.index!, m.index! + m[0].length);
   const isSur = (w: string) => !!c.surnames?.has(stem(w)) || (c.surnames ? false : looksLikeSurname(w));
