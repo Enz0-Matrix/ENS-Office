@@ -248,11 +248,32 @@ impl UserModel<'_> {
         }
         m.last_modified_by = name.to_string();
     }
+
+    /// ENS-Office: author of the file (`creator` in xlsx).
+    pub fn get_creator(&self) -> String {
+        self.model.workbook.metadata.creator.clone()
+    }
+
+    /// ENS-Office: replaces the author (anonymization of a copy of the book).
+    pub fn set_creator(&mut self, name: &str) {
+        self.model.workbook.metadata.creator = name.to_string();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::UserModel;
+
+    #[test]
+    fn creator_can_be_replaced() {
+        let mut model = UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
+        model.set_last_modified_by("Иван Петров");
+        assert_eq!(model.get_creator(), "Иван Петров");
+        // Обезличивание: автор и «кем изменён» заменяются независимо от прежних значений.
+        model.set_creator("Автор 1");
+        model.set_last_modified_by("Автор 1");
+        assert_eq!((model.get_creator(), model.get_last_modified_by()), ("Автор 1".to_string(), "Автор 1".to_string()));
+    }
 
     #[test]
     fn changes_are_collected_as_ranges() {
