@@ -833,6 +833,14 @@ function parseShown(text: string): number {
   return Number(t.replace(/[^\d.\-E]/g, ''));
 }
 
+/** Скрытые строки листа (высота 0) одним вызовом к движку, а не по строке (на большом фильтре — секунды). */
+function hiddenRowSet(sheet: number): Set<number> {
+  const flat = model.getRowLayout(sheet);
+  const hidden = new Set<number>();
+  for (let i = 0; i + 1 < flat.length; i += 2) if (flat[i + 1] === 0) hidden.add(flat[i]);
+  return hidden;
+}
+
 function updateStatus(): void {
   let count = 0, numbers = 0, sum = 0;
   // Целые строки и столбцы, как в Excel: считаем только по занятой области листа.
@@ -846,11 +854,12 @@ function updateStatus(): void {
   });
   const total = ranges.reduce((n, r) => n + (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1), 0);
   if (total > 1 && cells <= 2_000_000) {
+    const hiddenRows = hiddenRowSet(grid.sheet);
     for (const s of clipped) {
       for (let c = s.c1; c <= s.c2; c++) {
         // Заполненные строки столбца — одним вызовом: пустые ячейки не опрашиваем.
         for (const r of model.getRowsWithData(grid.sheet, c)) {
-          if (r < s.r1 || r > s.r2 || model.getRowHeight(grid.sheet, r) === 0) continue; // скрытые и отфильтрованные не считаем
+          if (r < s.r1 || r > s.r2 || hiddenRows.has(r)) continue; // скрытые и отфильтрованные не считаем
           const text = model.getFormattedCellValue(grid.sheet, r, c);
           if (!text) continue;
           count++;
@@ -865,8 +874,8 @@ function updateStatus(): void {
   const fmt = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 5 });
   const f = filterAt(grid.sheet, grid.sel.row, grid.sel.column);
   if (f && f.criteria.size && count <= 1) {
-    let shown = 0;
-    for (let r = f.r1 + 1; r <= f.r2; r++) if (model.getRowHeight(grid.sheet, r) > 0) shown++;
+    let shown = f.r2 - f.r1;
+    for (const r of hiddenRowSet(grid.sheet)) if (r > f.r1 && r <= f.r2) shown--;
     status.innerHTML = `<span class="stat cnt">Найдено записей: ${shown} из ${f.r2 - f.r1}</span>`;
     return;
   }

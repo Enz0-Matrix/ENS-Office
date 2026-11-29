@@ -266,10 +266,51 @@ pub(crate) fn result_matches_regex(calc_result: &CalcResult, reg: &regex::Regex)
     }
 }
 
+/// То же, что `s.to_lowercase() == target` (target уже в нижнем регистре), но без выделения строки:
+/// на больших листах с SUMIFS это сравнение выполняется миллионы раз.
+fn lowercase_eq(s: &str, target: &str) -> bool {
+    if s.is_ascii() {
+        return s.eq_ignore_ascii_case(target);
+    }
+    // У `str::to_lowercase` особый случай: «Σ» в конце слова даёт «ς»; его оставляем как есть.
+    if s.contains('\u{3a3}') {
+        return s.to_lowercase() == target;
+    }
+    let mut target = target.chars();
+    for c in s.chars() {
+        match c {
+            // Кириллица: самый частый случай в русских книгах, без обращения к таблицам Юникода.
+            '\u{410}'..='\u{42f}' => {
+                if target.next() != char::from_u32(c as u32 + 0x20) {
+                    return false;
+                }
+            }
+            '\u{400}'..='\u{40f}' => {
+                if target.next() != char::from_u32(c as u32 + 0x50) {
+                    return false;
+                }
+            }
+            '\u{430}'..='\u{45f}' => {
+                if target.next() != Some(c) {
+                    return false;
+                }
+            }
+            _ => {
+                for l in c.to_lowercase() {
+                    if target.next() != Some(l) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    target.next().is_none()
+}
+
 fn result_is_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
     match calc_result {
         CalcResult::String(s) => {
-            if target == s.to_lowercase() {
+            if lowercase_eq(s, target) {
                 return true;
             }
             false
@@ -282,7 +323,7 @@ fn result_is_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
 fn result_is_not_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
     match calc_result {
         CalcResult::String(s) => {
-            if target != s.to_lowercase() {
+            if !lowercase_eq(s, target) {
                 return true;
             }
             false
@@ -473,5 +514,22 @@ pub(crate) fn build_criteria<'a>(
         CalcResult::Range { left: _, right: _ } => Box::new(move |_x| false),
         CalcResult::Array(_) | CalcResult::Lambda(_) => Box::new(move |_x| false),
         CalcResult::EmptyCell | CalcResult::EmptyArg => Box::new(result_is_equal_to_empty),
+    }
+}
+
+#[cfg(test)]
+mod lowercase_eq_tests {
+    use super::lowercase_eq;
+
+    #[test]
+    fn same_as_to_lowercase() {
+        let samples = ["", "Ёж", "ёЖ", "ЉЊ", "ѐ", "abc", "ABC", "Клиент 0026", "К5506", "ÀÉ", "İ", "ΟΔΥΣΣΕΥΣ", "Σ", "ß", "ǅ", "Straße"];
+        for s in samples {
+            for t in samples {
+                let target = t.to_lowercase();
+                assert_eq!(lowercase_eq(s, &target), s.to_lowercase() == target, "{s} vs {t}");
+            }
+            assert!(lowercase_eq(s, &s.to_lowercase()));
+        }
     }
 }
