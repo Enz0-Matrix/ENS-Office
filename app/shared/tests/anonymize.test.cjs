@@ -160,6 +160,16 @@ test('наборы файлов из app/text/tests/fixtures: нет ложны�
   for (const f of Object.keys(found)) if (f !== 'frames.docx') assert.deepEqual(found[f], [], f);
 });
 
+test('scanAsync: те же находки и сквозная нумерация, управление отдаётся между пакетами', async () => {
+  const items = [];
+  for (let i = 0; i < 50; i++) items.push({ id: String(i), kind: 'cell', text: i % 2 ? `Тел. +7 916 000 00 ${String(10 + i)}` : 'Иванов Иван Иванович' });
+  const sync = new A.Anonymizer().scan(items);
+  let yields = 0;
+  const fa = await new A.Anonymizer().scanAsync(items, {}, { chunk: 7, yieldNow: async () => { yields++; } });
+  assert.deepEqual(fa.map((f) => [f.key, f.alias]), sync.map((f) => [f.key, f.alias]));
+  assert.equal(yields, 7);
+});
+
 test('скорость: 100 тыс. ячеек за единицы секунд', () => {
   const rows = [];
   const samples = ['Иванов Иван Иванович', '+7 916 123-45-67', 'ООО Ромашка, Москва', '12345.67', 'ул. Ленина, 5', 'Комментарий без данных', 'a.b@mail.ru', '7707083893'];
