@@ -140,6 +140,14 @@ export class Anonymizer {
     return out;
   }
 
+  /**
+   * Принять одну находку: занести в таблицу соответствия и вернуть окончательный псевдоним.
+   * Для редакторов, которые подставляют текст сами (с разметкой): вызывать в порядке scan.
+   */
+  commit(f: Finding, document = ''): string {
+    return this.mapping.commit(f.category, f.label, f.original, document, f.fixed);
+  }
+
   /** Содержимое файла «….ensmap.xlsx». */
   toEnsmap(info?: EnsmapInfo): Uint8Array {
     return writeEnsmap(this.mapping.rows(), info);

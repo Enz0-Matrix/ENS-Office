@@ -99,6 +99,13 @@ test('невыбранная находка не занимает номер', (
   assert.equal(a.apply(items, [f[1]]).get('1'), 'Тел. +7 916 111 22 33 и Телефон 1');
 });
 
+test('commit одной находки даёт тот же псевдоним, что и apply', () => {
+  const a = new A.Anonymizer();
+  const items = [{ id: '1', kind: 'text', text: 'Тел. +7 916 111 22 33, +7 916 444 55 66, снова +7 916 111 22 33' }];
+  const f = a.scan(items);
+  assert.deepEqual(f.map((x) => a.commit(x, 'd')), ['Телефон 1', 'Телефон 2', 'Телефон 1']);
+});
+
 test('пользовательские правила и списки слов', () => {
   const { rules, errors } = A.parseRules('# комментарий\ntext;ООО «Ромашка»;Организация\nregex;(?<![\\p{L}\\d])ДОГ-\\d{4};Договор\nregex;(;Плохое\nxx;1;2');
   assert.equal(rules.length, 2);
