@@ -1003,9 +1003,16 @@ export class Grid {
       // Повёрнутую фигуру тянем за угол в её собственных осях.
       const rot = this.rotOf(d.i) * Math.PI / 180, ddx = px - d.sx, ddy = py - d.sy;
       const lx = ddx * Math.cos(rot) + ddy * Math.sin(rot), ly = -ddx * Math.sin(rot) + ddy * Math.cos(rot);
+      let w = Math.max(12, d.orig.w + lx), h = Math.max(12, d.orig.h + ly);
+      // Shift: пропорции рамки сохраняются (берём больший из двух масштабов, как в Office); плоскую линию (высота 0) не трогаем.
+      if (d.mode !== 'move' && e.shiftKey && d.orig.w >= 1 && d.orig.h >= 1) {
+        const k = Math.max(w / d.orig.w, h / d.orig.h, 12 / d.orig.w, 12 / d.orig.h);
+        w = d.orig.w * k;
+        h = d.orig.h * k;
+      }
       d.cur = d.mode === 'move'
         ? { ...d.orig, x: d.orig.x + ddx, y: d.orig.y + ddy }
-        : { ...d.orig, w: Math.max(12, d.orig.w + lx), h: Math.max(12, d.orig.h + ly) };
+        : { ...d.orig, w, h };
       this.render();
       return;
     }
