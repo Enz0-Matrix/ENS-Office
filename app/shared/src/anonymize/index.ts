@@ -88,7 +88,7 @@ export class Anonymizer {
       for (const r of raws) {
         const original = it.text.slice(r.start, r.end);
         out.push({
-          key: `${it.id}:${r.start}`,
+          key: `${it.id}#${r.start}`,
           itemId: it.id,
           category: r.category,
           label: r.label,

@@ -37,7 +37,7 @@ export interface Rules {
 }
 
 export interface Finding {
-  /** Устойчивый ключ находки в пределах одного scan: «id:start». */
+  /** Устойчивый ключ находки в пределах одного scan: «id#start». */
   key: string;
   itemId: string;
   category: Category;
