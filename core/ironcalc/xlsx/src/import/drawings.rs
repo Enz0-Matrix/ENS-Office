@@ -151,9 +151,16 @@ fn load_chart<R: Read + std::io::Seek>(
     let doc = XmlNode::parse(text.as_bytes()).ok()?;
     let plot = doc.descendants().find(|n| n.has_tag_name("plotArea"))?;
     let (kind, chart) = plot.children().find_map(|n| match n.tag_name() {
-        "barChart" => Some((0u8, n)),
+        "barChart" => {
+            let value = |tag: &str| n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.attribute("val")).unwrap_or("");
+            // percentStacked тоже читается как «с накоплением» (шкала в процентах не поддержана).
+            let stacked = matches!(value("grouping"), "stacked" | "percentStacked");
+            Some((match (value("barDir") == "bar", stacked) { (false, false) => 0u8, (false, true) => 3, (true, false) => 4, (true, true) => 7 }, n))
+        }
         "lineChart" => Some((1, n)),
         "pieChart" => Some((2, n)),
+        "doughnutChart" => Some((6, n)),
+        "areaChart" => Some((5, n)),
         _ => None,
     })?;
     let title: String = doc
@@ -193,7 +200,7 @@ fn load_chart<R: Read + std::io::Seek>(
             .find(|c| c.has_tag_name("srgbClr"))
             .and_then(|c| c.attribute("val").map(|v| format!("#{}", v.to_uppercase())))
     };
-    let colors: Vec<String> = if kind == 2 {
+    let colors: Vec<String> = if kind == 2 || kind == 6 {
         let mut by_idx: Vec<(usize, String)> = first
             .children()
             .filter(|n| n.has_tag_name("dPt"))

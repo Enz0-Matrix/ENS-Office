@@ -1105,7 +1105,7 @@ impl UserModel<'_> {
     pub fn set_charts(&mut self, sheet: u32, charts: Vec<crate::types::Chart>) -> Result<(), String> {
         self.guard_sheet(sheet)?;
         for c in &charts {
-            if c.kind > 2 || parse_chart_range(&c.range).is_none() {
+            if c.kind > crate::types::CHART_MAX_KIND || parse_chart_range(&c.range).is_none() {
                 return Err(format!("Неверная диаграмма: {}", c.range));
             }
         }

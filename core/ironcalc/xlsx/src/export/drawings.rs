@@ -123,7 +123,9 @@ pub(crate) fn get_chart_xml(model: &Model, sheet: u32, chart: &Chart) -> String 
         r2 - r1,
         (r1 + 1..=r2).map(|r| format!("<c:pt idx=\"{}\"><c:v>{}</c:v></c:pt>", r - r1 - 1, escape_xml(&text(r, c1)))).collect::<String>()
     );
-    let last_col = if chart.kind == 2 { c1 + 1 } else { c2 };
+    // Круговая и кольцевая берут только первый ряд.
+    let pie_like = chart.kind == 2 || chart.kind == 6;
+    let last_col = if pie_like { c1 + 1 } else { c2 };
     let color = |i: usize| chart.colors.get(i).and_then(|c| c.strip_prefix('#')).filter(|c| c.len() == 6).map(|c| c.to_uppercase());
     let fill = |i: usize| color(i).map(|c| format!("<a:solidFill><a:srgbClr val=\"{c}\"/></a:solidFill>"));
     let mut series = String::new();
@@ -133,11 +135,11 @@ pub(crate) fn get_chart_xml(model: &Model, sheet: u32, chart: &Chart) -> String 
             .collect();
         let line_w = if chart.thick { 57150 } else { 28575 };
         let sp_pr = match (chart.kind, fill(i)) {
-            (0, Some(f)) => format!("<c:spPr>{f}</c:spPr>"),
+            (0 | 3 | 4 | 5 | 7, Some(f)) => format!("<c:spPr>{f}</c:spPr>"),
             (1, f) => format!("<c:spPr><a:ln w=\"{line_w}\" cap=\"rnd\">{}<a:round/></a:ln></c:spPr>", f.unwrap_or_default()),
             _ => String::new(),
         };
-        let d_pt: String = if chart.kind == 2 {
+        let d_pt: String = if pie_like {
             (0..r2 - r1)
                 .filter_map(|k| fill(k as usize).map(|f| format!("<c:dPt><c:idx val=\"{k}\"/><c:bubble3D val=\"0\"/><c:spPr>{f}</c:spPr></c:dPt>")))
                 .collect()
@@ -147,8 +149,8 @@ pub(crate) fn get_chart_xml(model: &Model, sheet: u32, chart: &Chart) -> String 
         let d_lbls = if chart.labels {
             format!(
                 "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"{}\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"{}\"/><c:showBubbleSize val=\"0\"/></c:dLbls>",
-                u8::from(chart.kind != 2),
-                u8::from(chart.kind == 2)
+                u8::from(!pie_like),
+                u8::from(pie_like)
             )
         } else {
             String::new()
@@ -176,16 +178,26 @@ pub(crate) fn get_chart_xml(model: &Model, sheet: u32, chart: &Chart) -> String 
         chart.y_max.map(|v| format!("<c:max val=\"{v}\"/>")).unwrap_or_default(),
         chart.y_min.map(|v| format!("<c:min val=\"{v}\"/>")).unwrap_or_default()
     );
+    let horizontal = matches!(chart.kind, 4 | 7);
+    let (cat_pos, val_pos) = if horizontal { ("l", "b") } else { ("b", "l") };
     let axes = format!(
-        "<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/>{}<c:numFmt formatCode=\"General\" sourceLinked=\"0\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"222\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/></c:catAx>\
-<c:valAx><c:axId val=\"222\"/>{scaling}<c:delete val=\"0\"/><c:axPos val=\"l\"/>{}{}<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"111\"/><c:crosses val=\"autoZero\"/></c:valAx>",
+        "<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{cat_pos}\"/>{}<c:numFmt formatCode=\"General\" sourceLinked=\"0\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"222\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/></c:catAx>\
+<c:valAx><c:axId val=\"222\"/>{scaling}<c:delete val=\"0\"/><c:axPos val=\"{val_pos}\"/>{}{}<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"111\"/><c:crosses val=\"autoZero\"/></c:valAx>",
         axis_title(&chart.x_title),
         if chart.no_grid { "" } else { "<c:majorGridlines/>" },
         axis_title(&chart.y_title)
     );
+    let bar = |dir: &str, grouping: &str, overlap: &str| {
+        format!("<c:barChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{series}<c:gapWidth val=\"150\"/>{overlap}<c:axId val=\"111\"/><c:axId val=\"222\"/></c:barChart>{axes}")
+    };
     let plot = match chart.kind {
-        0 => format!("<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{series}<c:gapWidth val=\"150\"/><c:axId val=\"111\"/><c:axId val=\"222\"/></c:barChart>{axes}"),
+        0 => bar("col", "clustered", ""),
+        3 => bar("col", "stacked", "<c:overlap val=\"100\"/>"),
+        4 => bar("bar", "clustered", ""),
+        7 => bar("bar", "stacked", "<c:overlap val=\"100\"/>"),
         1 => format!("<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{series}<c:marker val=\"1\"/><c:axId val=\"111\"/><c:axId val=\"222\"/></c:lineChart>{axes}"),
+        5 => format!("<c:areaChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{series}<c:axId val=\"111\"/><c:axId val=\"222\"/></c:areaChart>{axes}"),
+        6 => format!("<c:doughnutChart><c:varyColors val=\"1\"/>{series}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"50\"/></c:doughnutChart>"),
         _ => format!("<c:pieChart><c:varyColors val=\"1\"/>{series}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
     };
     let title = if chart.title.is_empty() {
