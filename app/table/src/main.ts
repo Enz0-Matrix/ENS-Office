@@ -5,7 +5,7 @@ import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { CHART_TEMPLATES, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
-import { newShape, SHAPE_NAMES } from './shapes';
+import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
 import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
@@ -27,7 +27,7 @@ import { Grid, type OutlineGroup } from './grid';
 import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
-import { icon, onRibbonDrawn, pickColor, renderRibbon } from '../../shared/src/ribbon';
+import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
@@ -1875,6 +1875,40 @@ function linkDialog(): void {
 }
 
 // --- Фигуры и надписи ---
+
+/** Последняя фигура из галереи: основная часть кнопки «Фигуры» вставляет её. */
+let lastShapeKind = 0;
+
+/** Галерея фигур: группы со значками, как в Excel. */
+function shapeGallery(x: number, y: number): void {
+  const menu = document.createElement('div');
+  menu.className = 'shape-gallery';
+  for (const g of SHAPE_GALLERY) {
+    const h = document.createElement('div');
+    h.className = 'shape-gallery-title';
+    h.textContent = g.title;
+    const grid_ = document.createElement('div');
+    grid_.className = 'shape-gallery-grid';
+    for (const kind of g.kinds) {
+      const b = document.createElement('button');
+      b.title = SHAPE_NAMES[kind];
+      if (kind === 5) b.innerHTML = '<svg width="30" height="24" viewBox="-1 -1 32 26"><rect x="3" y="3" width="24" height="18" fill="none" stroke="#2F75B5" stroke-width="1.2"/><text x="15" y="16.5" text-anchor="middle" font-size="12" fill="#2F75B5" font-family="sans-serif">A</text></svg>';
+      else {
+        const { d, open } = shapeSvgPath(kind, 26, 20);
+        b.innerHTML = `<svg width="30" height="24" viewBox="-3 -2 32 26"><path d="${d}" fill="${open ? 'none' : '#DDEBF7'}" stroke="#2F75B5" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+      }
+      b.addEventListener('click', () => { menu.remove(); lastShapeKind = kind; insertShape(kind); focusGrid(); });
+      grid_.append(b);
+    }
+    menu.append(h, grid_);
+  }
+  document.body.append(menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  const close = (e: Event) => { if (!menu.contains(e.target as Node)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
 
 function insertShape(kind: number): void {
   const s = grid.sel;
@@ -3851,6 +3885,11 @@ register(
   { id: 'shape.back', label: 'Фигура: на задний план', keywords: ['send to back', 'вниз', 'под всё'], run: () => orderShape('back') },
   { id: 'shape.rotateRight', label: 'Фигура: повернуть на 90° по часовой', keywords: ['rotate', 'поворот', 'повернуть'], run: () => rotateShape(90) },
   { id: 'shape.rotateLeft', label: 'Фигура: повернуть на 90° против часовой', keywords: ['rotate left', 'поворот'], run: () => rotateShape(-90) },
+  { id: 'shape.gallery', label: 'Фигуры (последний выбор)', keywords: ['shapes', 'фигуры', 'галерея фигур'], run: () => insertShape(lastShapeKind) },
+  { id: 'shape.gallery:menu', label: 'Фигуры: галерея', keywords: ['shapes gallery', 'выбрать фигуру'],
+    run: (at) => { const [x, y] = (at ?? '').split(',').map(Number); shapeGallery(Number.isFinite(x) ? x : lastPointer.x, Number.isFinite(y) ? y : lastPointer.y + 8); } },
+  // Виды 0–5 уже есть командами ниже; остальные фигуры галереи — для поиска по командам.
+  ...SHAPE_NAMES.map((name, kind) => ({ id: `shape.kind.${kind}`, label: `Фигура: ${name.toLowerCase()}`, keywords: ['shape', 'фигура'], run: () => { lastShapeKind = kind; insertShape(kind); } })).slice(6),
   { id: 'shape.rect', label: 'Фигура: прямоугольник', keywords: ['shape', 'rectangle', 'фигура', 'прямоугольник'], run: () => insertShape(0) },
   { id: 'shape.round', label: 'Фигура: скруглённый прямоугольник', keywords: ['rounded', 'скруглённый'], run: () => insertShape(1) },
   { id: 'shape.ellipse', label: 'Фигура: эллипс', keywords: ['ellipse', 'oval', 'круг', 'овал', 'эллипс'], run: () => insertShape(2) },
@@ -4211,7 +4250,15 @@ window.addEventListener('keydown', (e) => {
 
 // --- Запуск ---
 
-const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage());
+// Вкладка «Вставка»: вместо шести кнопок фигур — надпись и галерея (кнопка с памятью + выпадающие группы).
+const tableTabs = TABS.map((t) => t.id !== 'insert' ? t : {
+  ...t,
+  groups: t.groups.map((g) => g.name !== 'Фигуры' ? g : { ...g, items: [
+    { type: 'medium' as const, command: 'shape.textbox', icon: 'text_box' },
+    { type: 'split' as const, command: 'shape.gallery', icon: 'shape_rect' },
+  ] }),
+});
+const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).
 onRibbonDrawn(() => { syncBordersButton(); attachFontPicker({ sample: 'R Ф 5', recentKey: 'ens-table.recentFonts' }); });
