@@ -61,7 +61,28 @@ export class Anonymizer {
   /** Ищет в пакете элементов. Предлагаемые псевдонимы согласованы с таблицей соответствия. */
   scan(items: Item[], rules: Rules = {}): Finding[] {
     this.mapping.clearPending();
+    return this.scanPart(items, compile(rules));
+  }
+
+  /**
+   * То же, что scan, но пакетами: между ними отдаёт управление, чтобы окно не зависало на больших книгах.
+   * Нумерация предложенных псевдонимов сквозная. Колбэк progress получает долю готового (0…1).
+   */
+  async scanAsync(items: Item[], rules: Rules = {}, opts: { chunk?: number; progress?: (done: number) => void; yieldNow?: () => Promise<void> } = {}): Promise<Finding[]> {
+    this.mapping.clearPending();
     const c = compile(rules);
+    const chunk = Math.max(1, opts.chunk ?? 2000);
+    const yieldNow = opts.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
+    const out: Finding[] = [];
+    for (let i = 0; i < items.length; i += chunk) {
+      for (const f of this.scanPart(items.slice(i, i + chunk), c)) out.push(f);
+      opts.progress?.(Math.min(1, (i + chunk) / items.length));
+      if (i + chunk < items.length) await yieldNow();
+    }
+    return out;
+  }
+
+  private scanPart(items: Item[], c: ReturnType<typeof compile>): Finding[] {
     const out: Finding[] = [];
     for (const it of items) {
       const formula = it.kind === 'formula' || it.inFormula === true;
