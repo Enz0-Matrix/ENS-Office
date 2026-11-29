@@ -34,3 +34,10 @@ body.ribbon-compact #ribbon .group .items:has(> .ribbon-select):not(:has(> .btn.
 /* «Правила отмены»: в 2 ряда подпись и название правила убираются (выбор виден по ползунку, подсказка — по наведению). */
 body.ribbon-compact #ribbon .undo-scope .us-caption, body.ribbon-compact #ribbon .undo-scope .us-rule { display: none; }
 body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
+
+/* Галерея фигур (вкладка «Вставка»): группы со значками, как в Excel. */
+.shape-gallery { position: fixed; z-index: 70; width: 268px; max-height: 80vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.shape-gallery-title { font-size: 12px; font-weight: 600; margin: 6px 2px 4px; opacity: .8; }
+.shape-gallery-grid { display: grid; grid-template-columns: repeat(7, 34px); gap: 2px; }
+.shape-gallery-grid button { width: 34px; height: 30px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; padding: 2px; }
+.shape-gallery-grid button:hover { border-color: var(--border); background: rgba(127,127,127,.18); }

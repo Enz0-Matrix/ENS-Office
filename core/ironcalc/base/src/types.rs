@@ -408,10 +408,14 @@ pub struct Validation {
     pub error_style: u8,
 }
 
+/// The last valid `Shape::kind`.
+pub const SHAPE_MAX_KIND: u8 = 20;
+
 /// A shape or a text box over a sheet; the top left corner of its box is at the cell (`row`, `column`).
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Clone)]
 pub struct Shape {
-    /// 0 — rectangle, 1 — rounded rectangle, 2 — ellipse, 3 — line, 4 — arrow, 5 — text box.
+    /// 0 — rectangle, 1 — rounded rectangle, 2 — ellipse, 3 — line, 4 — arrow, 5 — text box,
+    /// 6.. — the preset shapes of the gallery (`SHAPE_MAX_KIND`; the xlsx names are in `ironcalc::util::SHAPE_PRST`).
     pub kind: u8,
     #[serde(default)]
     pub text: String,
@@ -449,11 +453,15 @@ pub struct Shape {
     pub height: i32,
 }
 
+/// The last valid `Chart::kind`.
+pub const CHART_MAX_KIND: u8 = 7;
+
 /// A chart over a sheet: drawn from the cells of `range` ("A1:C5" on the same sheet; the first row —
 /// names of the series, the first column — categories, the other columns — series).
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Clone)]
 pub struct Chart {
-    /// 0 — columns, 1 — lines, 2 — pie.
+    /// 0 — columns, 1 — lines, 2 — pie, 3 — stacked columns, 4 — bars (horizontal), 5 — area, 6 — doughnut,
+    /// 7 — stacked bars. The last valid one is `CHART_MAX_KIND`.
     pub kind: u8,
     pub title: String,
     /// "A1:C5" или "Лист!A1:C5" (данные на другом листе, чем сама диаграмма).

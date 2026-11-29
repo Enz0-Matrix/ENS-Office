@@ -3,9 +3,9 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
-import { CHART_TEMPLATES, parseRange, type ChartAxes, type ChartLook } from './chart';
+import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
-import { newShape, SHAPE_NAMES } from './shapes';
+import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
 import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
@@ -27,7 +27,7 @@ import { Grid, type OutlineGroup } from './grid';
 import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
-import { icon, onRibbonDrawn, pickColor, renderRibbon } from '../../shared/src/ribbon';
+import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
@@ -833,6 +833,14 @@ function parseShown(text: string): number {
   return Number(t.replace(/[^\d.\-E]/g, ''));
 }
 
+/** Скрытые строки листа (высота 0) одним вызовом к движку, а не по строке (на большом фильтре — секунды). */
+function hiddenRowSet(sheet: number): Set<number> {
+  const flat = model.getRowLayout(sheet);
+  const hidden = new Set<number>();
+  for (let i = 0; i + 1 < flat.length; i += 2) if (flat[i + 1] === 0) hidden.add(flat[i]);
+  return hidden;
+}
+
 function updateStatus(): void {
   let count = 0, numbers = 0, sum = 0;
   // Целые строки и столбцы, как в Excel: считаем только по занятой области листа.
@@ -846,11 +854,12 @@ function updateStatus(): void {
   });
   const total = ranges.reduce((n, r) => n + (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1), 0);
   if (total > 1 && cells <= 2_000_000) {
+    const hiddenRows = hiddenRowSet(grid.sheet);
     for (const s of clipped) {
       for (let c = s.c1; c <= s.c2; c++) {
         // Заполненные строки столбца — одним вызовом: пустые ячейки не опрашиваем.
         for (const r of model.getRowsWithData(grid.sheet, c)) {
-          if (r < s.r1 || r > s.r2 || model.getRowHeight(grid.sheet, r) === 0) continue; // скрытые и отфильтрованные не считаем
+          if (r < s.r1 || r > s.r2 || hiddenRows.has(r)) continue; // скрытые и отфильтрованные не считаем
           const text = model.getFormattedCellValue(grid.sheet, r, c);
           if (!text) continue;
           count++;
@@ -865,8 +874,8 @@ function updateStatus(): void {
   const fmt = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 5 });
   const f = filterAt(grid.sheet, grid.sel.row, grid.sel.column);
   if (f && f.criteria.size && count <= 1) {
-    let shown = 0;
-    for (let r = f.r1 + 1; r <= f.r2; r++) if (model.getRowHeight(grid.sheet, r) > 0) shown++;
+    let shown = f.r2 - f.r1;
+    for (const r of hiddenRowSet(grid.sheet)) if (r > f.r1 && r <= f.r2) shown--;
     status.innerHTML = `<span class="stat cnt">Найдено записей: ${shown} из ${f.r2 - f.r1}</span>`;
     return;
   }
@@ -1876,6 +1885,40 @@ function linkDialog(): void {
 
 // --- Фигуры и надписи ---
 
+/** Последняя фигура из галереи: основная часть кнопки «Фигуры» вставляет её. */
+let lastShapeKind = 0;
+
+/** Галерея фигур: группы со значками, как в Excel. */
+function shapeGallery(x: number, y: number): void {
+  const menu = document.createElement('div');
+  menu.className = 'shape-gallery';
+  for (const g of SHAPE_GALLERY) {
+    const h = document.createElement('div');
+    h.className = 'shape-gallery-title';
+    h.textContent = g.title;
+    const grid_ = document.createElement('div');
+    grid_.className = 'shape-gallery-grid';
+    for (const kind of g.kinds) {
+      const b = document.createElement('button');
+      b.title = SHAPE_NAMES[kind];
+      if (kind === 5) b.innerHTML = '<svg width="30" height="24" viewBox="-1 -1 32 26"><rect x="3" y="3" width="24" height="18" fill="none" stroke="#2F75B5" stroke-width="1.2"/><text x="15" y="16.5" text-anchor="middle" font-size="12" fill="#2F75B5" font-family="sans-serif">A</text></svg>';
+      else {
+        const { d, open } = shapeSvgPath(kind, 26, 20);
+        b.innerHTML = `<svg width="30" height="24" viewBox="-3 -2 32 26"><path d="${d}" fill="${open ? 'none' : '#DDEBF7'}" stroke="#2F75B5" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+      }
+      b.addEventListener('click', () => { menu.remove(); lastShapeKind = kind; insertShape(kind); focusGrid(); });
+      grid_.append(b);
+    }
+    menu.append(h, grid_);
+  }
+  document.body.append(menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  const close = (e: Event) => { if (!menu.contains(e.target as Node)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
+
 function insertShape(kind: number): void {
   const s = grid.sel;
   try {
@@ -1997,7 +2040,7 @@ function shapeDialog(index: number): void {
 /** Окно диаграммы: тип, заголовок, диапазон, шаблон оформления (цвета, легенда, подписи); для существующей — ещё «Удалить». */
 function chartDialog(existing: number | null, initial: { kind: number; title: string; range: string; look?: Partial<ChartLook> & ChartAxes }): void {
   const overlay = $('recovery');
-  const kinds = ['Столбцы', 'Линии', 'Круговая'];
+  const kinds = CHART_NAMES;
   const templates = [...CHART_TEMPLATES, ...settings.chartTemplates];
   const look: ChartLook = {
     colors: initial.look?.colors?.length ? [...initial.look.colors] : [...CHART_TEMPLATES[0].colors],
@@ -2006,7 +2049,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
   };
   const isCustom = !!initial.look?.colors?.length;
   overlay.innerHTML = `<div class="modal"><h2>${existing === null ? 'Новая диаграмма' : 'Диаграмма'}</h2>
-    <p>Первая строка диапазона — названия рядов, первый столбец — подписи. Круговая берёт первый ряд.</p>
+    <p>Первая строка диапазона — названия рядов, первый столбец — подписи. Круговая и кольцевая берут первый ряд.</p>
     <p><label>Тип: <select data-f="kind">${kinds.map((k, i) => `<option value="${i}"${i === initial.kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label></p>
     <p><label>Заголовок: <input data-f="title" style="width:60%"></label></p>
     <p><label>Данные: <input data-f="range" style="width:40%" placeholder="A1:C5"></label></p>
@@ -2043,7 +2086,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
   const swatches = () => {
     const rg = parseRange(f('range').value.trim().toUpperCase());
     const kind = Number(f('kind').value);
-    const count = rg ? Math.min(8, kind === 2 ? rg[2] - rg[0] : rg[3] - rg[1]) : 1;
+    const count = rg ? Math.min(8, isPieKind(kind) ? rg[2] - rg[0] : rg[3] - rg[1]) : 1;
     box.querySelector('[data-f="swatches"]')!.innerHTML = Array.from({ length: count }, (_, i) =>
       `<input type="color" data-color="${i}" value="${look.colors[i] ?? CHART_TEMPLATES[0].colors[i % 8]}" style="width:32px;height:24px;padding:0;border:1px solid #bbb">`).join(' ');
     f('legend').value = String(look.legend);
@@ -2097,6 +2140,36 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
     grid.render();
     close();
   });
+}
+
+/** Последний вид диаграммы из галереи: основная часть кнопки «Диаграммы» вставляет его. */
+let lastChartKind = 0;
+
+/** Галерея диаграмм: группы со значками видов. */
+function chartGallery(x: number, y: number): void {
+  const menu = document.createElement('div');
+  menu.className = 'shape-gallery chart-gallery';
+  for (const g of CHART_GALLERY) {
+    const h = document.createElement('div');
+    h.className = 'shape-gallery-title';
+    h.textContent = g.title;
+    const row = document.createElement('div');
+    row.className = 'shape-gallery-grid';
+    for (const kind of g.kinds) {
+      const b = document.createElement('button');
+      b.title = CHART_NAMES[kind];
+      b.innerHTML = chartIconSvg(kind);
+      b.addEventListener('click', () => { menu.remove(); lastChartKind = kind; insertChart(kind); });
+      row.append(b);
+    }
+    menu.append(h, row);
+  }
+  document.body.append(menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  const close = (e: Event) => { if (!menu.contains(e.target as Node)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
 }
 
 function insertChart(kind: number): void {
@@ -3851,12 +3924,22 @@ register(
   { id: 'shape.back', label: 'Фигура: на задний план', keywords: ['send to back', 'вниз', 'под всё'], run: () => orderShape('back') },
   { id: 'shape.rotateRight', label: 'Фигура: повернуть на 90° по часовой', keywords: ['rotate', 'поворот', 'повернуть'], run: () => rotateShape(90) },
   { id: 'shape.rotateLeft', label: 'Фигура: повернуть на 90° против часовой', keywords: ['rotate left', 'поворот'], run: () => rotateShape(-90) },
+  { id: 'shape.gallery', label: 'Фигуры (последний выбор)', keywords: ['shapes', 'фигуры', 'галерея фигур'], run: () => insertShape(lastShapeKind) },
+  { id: 'shape.gallery:menu', label: 'Фигуры: галерея', keywords: ['shapes gallery', 'выбрать фигуру'],
+    run: (at) => { const [x, y] = (at ?? '').split(',').map(Number); shapeGallery(Number.isFinite(x) ? x : lastPointer.x, Number.isFinite(y) ? y : lastPointer.y + 8); } },
+  // Виды 0–5 уже есть командами ниже; остальные фигуры галереи — для поиска по командам.
+  ...SHAPE_NAMES.map((name, kind) => ({ id: `shape.kind.${kind}`, label: `Фигура: ${name.toLowerCase()}`, keywords: ['shape', 'фигура'], run: () => { lastShapeKind = kind; insertShape(kind); } })).slice(6),
   { id: 'shape.rect', label: 'Фигура: прямоугольник', keywords: ['shape', 'rectangle', 'фигура', 'прямоугольник'], run: () => insertShape(0) },
   { id: 'shape.round', label: 'Фигура: скруглённый прямоугольник', keywords: ['rounded', 'скруглённый'], run: () => insertShape(1) },
   { id: 'shape.ellipse', label: 'Фигура: эллипс', keywords: ['ellipse', 'oval', 'круг', 'овал', 'эллипс'], run: () => insertShape(2) },
   { id: 'shape.line', label: 'Фигура: линия', keywords: ['line', 'линия'], run: () => insertShape(3) },
   { id: 'shape.arrow', label: 'Фигура: стрелка', keywords: ['arrow', 'стрелка'], run: () => insertShape(4) },
   { id: 'shape.textbox', label: 'Надпись', keywords: ['text box', 'textbox', 'надпись', 'текстовое поле'], run: () => insertShape(5) },
+  { id: 'chart.gallery', label: 'Диаграммы (последний выбор)', keywords: ['charts', 'диаграммы', 'галерея диаграмм'], run: () => insertChart(lastChartKind) },
+  { id: 'chart.gallery:menu', label: 'Диаграммы: галерея', keywords: ['charts gallery', 'выбрать диаграмму'],
+    run: (at) => { const [x, y] = (at ?? '').split(',').map(Number); chartGallery(Number.isFinite(x) ? x : lastPointer.x, Number.isFinite(y) ? y : lastPointer.y + 8); } },
+  // Виды 0–2 — командами ниже; остальные виды галереи — для поиска по командам.
+  ...CHART_NAMES.map((name, kind) => ({ id: `chart.kind.${kind}`, label: `Диаграмма: ${name.toLowerCase()}`, keywords: ['chart', 'диаграмма', 'график'], run: () => { lastChartKind = kind; insertChart(kind); } })).slice(3),
   { id: 'chart.bar', label: 'Диаграмма: столбцы', keywords: ['chart', 'column chart', 'диаграмма', 'гистограмма', 'график'], run: () => insertChart(0) },
   { id: 'chart.line', label: 'Диаграмма: линии', keywords: ['line chart', 'график', 'диаграмма'], run: () => insertChart(1) },
   { id: 'chart.pie', label: 'Диаграмма: круговая', keywords: ['pie chart', 'круговая', 'диаграмма'], run: () => insertChart(2) },
@@ -4231,7 +4314,19 @@ $('ribbon').addEventListener('contextmenu', (e) => {
   showMenu([{ label: 'Компактная лента (2 ряда)', checked: ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) }], e.clientX, e.clientY);
 });
 
-const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage());
+
+// Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
+const tableTabs = TABS.map((t) => t.id !== 'insert' ? t : {
+  ...t,
+  groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
+    { type: 'split' as const, command: 'chart.gallery', icon: 'chart_bar' },
+    { type: 'medium' as const, command: 'chart.edit', icon: 'chart_edit' },
+  ] } : g.name !== 'Фигуры' ? g : { ...g, items: [
+    { type: 'medium' as const, command: 'shape.textbox', icon: 'text_box' },
+    { type: 'split' as const, command: 'shape.gallery', icon: 'shape_rect' },
+  ] }),
+});
+const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).
 onRibbonDrawn(() => { syncBordersButton(); attachFontPicker({ sample: 'R Ф 5', recentKey: 'ens-table.recentFonts' }); });
