@@ -307,7 +307,7 @@ export const mapFileName = (name: string): string => anonymizedFileName(name).re
 
 /**
  * Файл соответствия — обычная книга (открывается в ENS-Table и Excel): лист «Соответствия» (тип, оригинал,
- * псевдоним, документ) и «Сведения» (версия формата, дата, `encryption` пустое в версии 1, ADR-021).
+ * псевдоним, документ) и «Сведения» (Поле | Значение: формат, версия, дата, программа, `encryption` пустое в версии 1; ADR-021).
  */
 export function mapBookXlsx(rows: AnonResult['mapRows'], when = new Date()): Uint8Array {
   const m = newWorkbook('ru', 'Соответствия');
@@ -328,7 +328,8 @@ export function mapBookXlsx(rows: AnonResult['mapRows'], when = new Date()): Uin
     }
     m.newSheet();
     m.renameSheet(1, 'Сведения');
-    [['Версия формата', '1'], ['Дата', when.toISOString().slice(0, 10)], ['encryption', '']].forEach(([k, v], i) => {
+    // Как у движка правил (ENS-Text): вертикальные пары «Поле | Значение», чтобы файл читался любым редактором.
+    [['Поле', 'Значение'], ['Формат', 'ENS-Anonymize'], ['Версия формата', '1'], ['Дата', when.toISOString().slice(0, 10)], ['Программа', 'ENS-Table'], ['encryption', '']].forEach(([k, v], i) => {
       m.setUserInput(1, i + 1, 1, k);
       if (v) m.setUserInput(1, i + 1, 2, `'${v}`);
     });
