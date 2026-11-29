@@ -59,6 +59,7 @@ import { compareDialog, compareSides, goRevision, resolveAll, resolveOne, REV_VI
 import { listRevisions } from './compare';
 import { compatDialog } from './compat-ui';
 import { readabilityDialog } from './readability-ui';
+import { anonymizeDialog } from './anonymize-ui';
 import { saveTemplateDialog, templatesDialog, type TemplateHost } from './templates-ui';
 import { journalDialog, wizardDialog } from './forms-ui';
 import { initThemes, themeDialog } from './themes-ui';
@@ -1180,6 +1181,7 @@ register(
   { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dictDialog() },
   { id: 'review.check', label: 'Проверка оформления (ГОСТ)', keywords: ['гост', 'оформление', 'проверка', 'поля', 'шрифт', 'интервал'], run: () => checkDialog(checkHost, (l) => { snap('before', l); }, () => view) },
   { id: 'review.compat', label: 'Совместимость с Word', keywords: ['word', 'ворд', 'расхождения', 'плывёт', 'вёрстка', 'отправка', 'шрифты'], run: () => compatDialog({ view: () => view, meta: () => meta, pages: () => pageCount(view) }) },
+  { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['обезличивание', 'персональные данные', 'фио', 'телефон', 'паспорт', 'снилс', 'инн', 'скрыть', 'анонимизация', 'псевдоним'], run: () => anonymizeDialog({ doc: () => view.state.doc, meta: () => meta, name: () => docName }) },
   { id: 'review.readability', label: 'Читаемость', keywords: ['читаемость', 'канцеляризмы', 'повторы', 'время чтения', 'длинные предложения', 'флеш', 'стиль'], run: () => readabilityDialog({ view: () => view }) },
   { id: 'view.night', label: 'Ночной лист', keywords: ['тёмный', 'ночь', 'ночной', 'чтение', 'тема листа'], checked: () => nightSheet, run: () => setNightSheet(!nightSheet) },
   { id: 'review.inspector', label: 'Рентген форматирования', keywords: ['формат', 'инспектор', 'откуда'], keys: ['Ctrl+Alt+KeyI'], run: () => toggleInspector(inspectorSource, inspectorActions) },
@@ -1608,6 +1610,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'review.dictionary', icon: 'document_text', label: 'Словарь' },
         ],
       },
+      { name: 'Защита', items: [{ type: 'large', command: 'review.anonymize', icon: 'shield', label: 'Обезличить' }] },
       { name: 'Чтение', items: [{ type: 'large', command: 'view.focusPara', icon: 'target', label: 'Фокус абзаца' }, { type: 'large', command: 'view.night', icon: 'paint_brush', label: 'Ночной лист' }] },
     ],
   },
