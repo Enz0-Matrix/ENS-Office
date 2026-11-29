@@ -21,21 +21,29 @@ export interface AnonItem {
   where: string;
   /** Подсказка типа (режим «по столбцам»): fio, phone, email, inn… Движок заменяет значение целиком. */
   hint?: string;
+  /** Строка внутри формулы: движок ищет только в литералах, такие находки по умолчанию не выбираются. */
+  inFormula?: boolean;
 }
 
-/** Находка движка правил: кусок строки `id` с предложенным псевдонимом. */
+/** Находка движка правил (`Finding` из `app/shared/src/anonymize`): кусок строки `itemId` с предложенным псевдонимом. */
 export interface AnonFinding {
-  id: string;
+  /** Ключ для выбора в окне находок: `${itemId}#${start}`. */
+  key: string;
+  itemId: string;
+  /** fio | phone | email | passport | snils | inn | card | address | custom | word. */
+  category: string;
+  /** Название для окна и файла соответствия: «Лицо», «Телефон»… */
+  label: string;
   start: number;
   end: number;
-  type: string;
   original: string;
   alias: string;
+  inFormula?: boolean;
 }
 
-/** Что нужно от движка правил (ADR-021): пакетный просмотр строк. Нумерация псевдонимов — внутри движка. */
+/** Что нужно от движка правил (ADR-021): пакетный просмотр строк. Нумерация псевдонимов — внутри движка (`Anonymizer.scan`). */
 export interface AnonEngine {
-  scan(items: { id: string; kind: string; text: string; hint?: string }[]): AnonFinding[];
+  scan(items: { id: string; kind: string; text: string; hint?: string; inFormula?: boolean }[]): AnonFinding[];
 }
 
 export interface ColumnRule { sheet: number; column: number; hint: string }
@@ -103,7 +111,7 @@ export function collectItems(m: Model, opts: CollectOptions): AnonItem[] {
         if (content.startsWith('=')) {
           if (byColumn) continue; // формулы не заменяем значениями
           formulaLiterals(content).forEach((lit, k) => {
-            if (lit.text.trim()) items.push({ id: `f:${sh.index}:${row}:${col}:${k}`, kind: 'formula', text: lit.text, where: `${where}, ${ref}, в формуле` });
+            if (lit.text.trim()) items.push({ id: `f:${sh.index}:${row}:${col}:${k}`, kind: 'formula', text: lit.text, where: `${where}, ${ref}, в формуле`, inFormula: true });
           });
           continue;
         }
@@ -173,15 +181,15 @@ export interface AnonResult {
 
 /**
  * Применяет выбранные находки к КОПИИ книги и возвращает её в xlsx. Источник не меняется.
- * `selected` — ключи `${id}#${start}` отмеченных находок; остальные остаются как есть.
+ * `selected` — ключи (`AnonFinding.key`) отмеченных находок; остальные остаются как есть.
  */
 export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFinding[], selected: Set<string>, docName: string): AnonResult {
   const copy = fromBytes(src.toBytes());
   try {
     const byId = new Map<string, AnonFinding[]>();
     for (const f of findings) {
-      if (!selected.has(`${f.id}#${f.start}`)) continue;
-      (byId.get(f.id) ?? byId.set(f.id, []).get(f.id)!).push(f);
+      if (!selected.has(f.key)) continue;
+      (byId.get(f.itemId) ?? byId.set(f.itemId, []).get(f.itemId)!).push(f);
     }
     const itemOf = new Map(items.map((i) => [i.id, i]));
     const mapRows: AnonResult['mapRows'] = [];
@@ -189,7 +197,7 @@ export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFin
     let replaced = 0;
     for (const list of byId.values()) {
       replaced += list.length;
-      for (const f of list) mapRows.push([f.type, f.original, f.alias, docName]);
+      for (const f of list) mapRows.push([f.label, f.original, f.alias, docName]);
     }
     const newText = (id: string): string | null => {
       const list = byId.get(id);

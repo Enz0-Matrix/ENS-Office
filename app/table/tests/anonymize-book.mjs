@@ -40,10 +40,10 @@ const r = await page.evaluate(async () => {
   const scan = (list) => list.flatMap((it) => rules.flatMap(([type, re]) => [...it.text.matchAll(re)].map((x) => {
     const k = type + '|' + x[0];
     if (!alias.has(k)) { count[type] = (count[type] ?? 0) + 1; alias.set(k, `${type === 'ФИО' ? 'Лицо' : type} ${count[type]}`); }
-    return { id: it.id, start: x.index, end: x.index + x[0].length, type, original: x[0], alias: alias.get(k) };
+    return { key: `${it.id}#${x.index}`, itemId: it.id, start: x.index, end: x.index + x[0].length, category: type, label: type === 'ФИО' ? 'Лицо' : type, original: x[0], alias: alias.get(k), inFormula: it.inFormula };
   })));
   const findings = scan(items);
-  const selected = new Set(findings.map((f) => `${f.id}#${f.start}`));
+  const selected = new Set(findings.map((f) => f.key));
   const t0 = performance.now();
   const res = A.buildAnonymized(m, items, findings, selected, 'Тест.xlsx');
   const dt = performance.now() - t0;
