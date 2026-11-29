@@ -3,7 +3,7 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
-import { CHART_TEMPLATES, parseRange, type ChartAxes, type ChartLook } from './chart';
+import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
 import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
@@ -2031,7 +2031,7 @@ function shapeDialog(index: number): void {
 /** Окно диаграммы: тип, заголовок, диапазон, шаблон оформления (цвета, легенда, подписи); для существующей — ещё «Удалить». */
 function chartDialog(existing: number | null, initial: { kind: number; title: string; range: string; look?: Partial<ChartLook> & ChartAxes }): void {
   const overlay = $('recovery');
-  const kinds = ['Столбцы', 'Линии', 'Круговая'];
+  const kinds = CHART_NAMES;
   const templates = [...CHART_TEMPLATES, ...settings.chartTemplates];
   const look: ChartLook = {
     colors: initial.look?.colors?.length ? [...initial.look.colors] : [...CHART_TEMPLATES[0].colors],
@@ -2040,7 +2040,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
   };
   const isCustom = !!initial.look?.colors?.length;
   overlay.innerHTML = `<div class="modal"><h2>${existing === null ? 'Новая диаграмма' : 'Диаграмма'}</h2>
-    <p>Первая строка диапазона — названия рядов, первый столбец — подписи. Круговая берёт первый ряд.</p>
+    <p>Первая строка диапазона — названия рядов, первый столбец — подписи. Круговая и кольцевая берут первый ряд.</p>
     <p><label>Тип: <select data-f="kind">${kinds.map((k, i) => `<option value="${i}"${i === initial.kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label></p>
     <p><label>Заголовок: <input data-f="title" style="width:60%"></label></p>
     <p><label>Данные: <input data-f="range" style="width:40%" placeholder="A1:C5"></label></p>
@@ -2077,7 +2077,7 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
   const swatches = () => {
     const rg = parseRange(f('range').value.trim().toUpperCase());
     const kind = Number(f('kind').value);
-    const count = rg ? Math.min(8, kind === 2 ? rg[2] - rg[0] : rg[3] - rg[1]) : 1;
+    const count = rg ? Math.min(8, isPieKind(kind) ? rg[2] - rg[0] : rg[3] - rg[1]) : 1;
     box.querySelector('[data-f="swatches"]')!.innerHTML = Array.from({ length: count }, (_, i) =>
       `<input type="color" data-color="${i}" value="${look.colors[i] ?? CHART_TEMPLATES[0].colors[i % 8]}" style="width:32px;height:24px;padding:0;border:1px solid #bbb">`).join(' ');
     f('legend').value = String(look.legend);
@@ -2131,6 +2131,36 @@ function chartDialog(existing: number | null, initial: { kind: number; title: st
     grid.render();
     close();
   });
+}
+
+/** Последний вид диаграммы из галереи: основная часть кнопки «Диаграммы» вставляет его. */
+let lastChartKind = 0;
+
+/** Галерея диаграмм: группы со значками видов. */
+function chartGallery(x: number, y: number): void {
+  const menu = document.createElement('div');
+  menu.className = 'shape-gallery chart-gallery';
+  for (const g of CHART_GALLERY) {
+    const h = document.createElement('div');
+    h.className = 'shape-gallery-title';
+    h.textContent = g.title;
+    const row = document.createElement('div');
+    row.className = 'shape-gallery-grid';
+    for (const kind of g.kinds) {
+      const b = document.createElement('button');
+      b.title = CHART_NAMES[kind];
+      b.innerHTML = chartIconSvg(kind);
+      b.addEventListener('click', () => { menu.remove(); lastChartKind = kind; insertChart(kind); });
+      row.append(b);
+    }
+    menu.append(h, row);
+  }
+  document.body.append(menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  const close = (e: Event) => { if (!menu.contains(e.target as Node)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
 }
 
 function insertChart(kind: number): void {
@@ -3896,6 +3926,11 @@ register(
   { id: 'shape.line', label: 'Фигура: линия', keywords: ['line', 'линия'], run: () => insertShape(3) },
   { id: 'shape.arrow', label: 'Фигура: стрелка', keywords: ['arrow', 'стрелка'], run: () => insertShape(4) },
   { id: 'shape.textbox', label: 'Надпись', keywords: ['text box', 'textbox', 'надпись', 'текстовое поле'], run: () => insertShape(5) },
+  { id: 'chart.gallery', label: 'Диаграммы (последний выбор)', keywords: ['charts', 'диаграммы', 'галерея диаграмм'], run: () => insertChart(lastChartKind) },
+  { id: 'chart.gallery:menu', label: 'Диаграммы: галерея', keywords: ['charts gallery', 'выбрать диаграмму'],
+    run: (at) => { const [x, y] = (at ?? '').split(',').map(Number); chartGallery(Number.isFinite(x) ? x : lastPointer.x, Number.isFinite(y) ? y : lastPointer.y + 8); } },
+  // Виды 0–2 — командами ниже; остальные виды галереи — для поиска по командам.
+  ...CHART_NAMES.map((name, kind) => ({ id: `chart.kind.${kind}`, label: `Диаграмма: ${name.toLowerCase()}`, keywords: ['chart', 'диаграмма', 'график'], run: () => { lastChartKind = kind; insertChart(kind); } })).slice(3),
   { id: 'chart.bar', label: 'Диаграмма: столбцы', keywords: ['chart', 'column chart', 'диаграмма', 'гистограмма', 'график'], run: () => insertChart(0) },
   { id: 'chart.line', label: 'Диаграмма: линии', keywords: ['line chart', 'график', 'диаграмма'], run: () => insertChart(1) },
   { id: 'chart.pie', label: 'Диаграмма: круговая', keywords: ['pie chart', 'круговая', 'диаграмма'], run: () => insertChart(2) },
@@ -4250,10 +4285,13 @@ window.addEventListener('keydown', (e) => {
 
 // --- Запуск ---
 
-// Вкладка «Вставка»: вместо шести кнопок фигур — надпись и галерея (кнопка с памятью + выпадающие группы).
+// Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const tableTabs = TABS.map((t) => t.id !== 'insert' ? t : {
   ...t,
-  groups: t.groups.map((g) => g.name !== 'Фигуры' ? g : { ...g, items: [
+  groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
+    { type: 'split' as const, command: 'chart.gallery', icon: 'chart_bar' },
+    { type: 'medium' as const, command: 'chart.edit', icon: 'chart_edit' },
+  ] } : g.name !== 'Фигуры' ? g : { ...g, items: [
     { type: 'medium' as const, command: 'shape.textbox', icon: 'text_box' },
     { type: 'split' as const, command: 'shape.gallery', icon: 'shape_rect' },
   ] }),

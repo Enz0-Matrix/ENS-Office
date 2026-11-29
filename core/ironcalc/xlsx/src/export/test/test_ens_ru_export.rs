@@ -713,3 +713,38 @@ fn test_ens_open_without_cached_values_recalculates() {
     assert_eq!(back.get_formatted_cell_value(0, 3, 1).unwrap(), "5");
     assert_eq!(back.get_formatted_cell_value(0, 4, 1).unwrap(), "big");
 }
+
+// ENS-Office: галерея диаграмм: виды 3–7 сохраняются своей разметкой и читаются тем же видом.
+#[test]
+fn test_ens_charts_gallery_kinds() {
+    use ironcalc_base::types::Chart;
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
+    for (r, row) in [["Кв.", "План", "Факт"], ["1", "10", "12"], ["2", "20", "18"], ["3", "30", "33"]].iter().enumerate() {
+        for (c, v) in row.iter().enumerate() {
+            model.set_user_input(0, r as i32 + 1, c as i32 + 1, v).unwrap();
+        }
+    }
+    let make = |kind: u8, range: &str, row: i32| Chart { kind, title: String::new(), range: range.to_string(), row, column: 2, dx: 0, dy: 0, width: 300, height: 200, colors: vec![], legend: 0, labels: false, x_title: String::new(), y_title: String::new(), y_min: None, y_max: None, no_grid: false, no_markers: false, smooth: false, thick: false };
+    let all = vec![make(3, "A1:C4", 6), make(4, "A1:C4", 12), make(5, "A1:C4", 18), make(6, "A1:B4", 24), make(7, "A1:C4", 30)];
+    assert!(model.set_charts(0, vec![make(8, "A1:C4", 6)]).is_err());
+    model.set_charts(0, all.clone()).unwrap();
+    let name = "temp_ens_charts_gallery.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    let f = std::fs::File::open(name).unwrap();
+    let mut zip = zip::ZipArchive::new(f).unwrap();
+    let mut read = |n: &str| {
+        let mut s = String::new();
+        zip.by_name(n).unwrap().read_to_string(&mut s).unwrap();
+        s
+    };
+    let xml: Vec<String> = (1..=5).map(|i| read(&format!("xl/charts/chart{i}.xml"))).collect();
+    let back = load_from_xlsx(name, "en", "UTC", "en").unwrap();
+    std::fs::remove_file(name).unwrap();
+    assert!(xml[0].contains("<c:barDir val=\"col\"/><c:grouping val=\"stacked\"/>") && xml[0].contains("<c:overlap val=\"100\"/>"), "{}", xml[0]);
+    assert!(xml[1].contains("<c:barDir val=\"bar\"/><c:grouping val=\"clustered\"/>") && xml[1].contains("<c:axPos val=\"l\"/>"), "{}", xml[1]);
+    assert!(xml[2].contains("<c:areaChart>"), "{}", xml[2]);
+    assert!(xml[3].contains("<c:doughnutChart>") && xml[3].contains("<c:holeSize val=\"50\"/>") && !xml[3].contains("$C$"), "{}", xml[3]);
+    assert!(xml[4].contains("<c:barDir val=\"bar\"/><c:grouping val=\"stacked\"/>"), "{}", xml[4]);
+    let back = ironcalc_base::UserModel::from_model(back);
+    assert_eq!(back.get_charts(0).unwrap(), all);
+}

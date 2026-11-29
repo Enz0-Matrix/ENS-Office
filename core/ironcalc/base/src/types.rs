@@ -453,11 +453,15 @@ pub struct Shape {
     pub height: i32,
 }
 
+/// The last valid `Chart::kind`.
+pub const CHART_MAX_KIND: u8 = 7;
+
 /// A chart over a sheet: drawn from the cells of `range` ("A1:C5" on the same sheet; the first row —
 /// names of the series, the first column — categories, the other columns — series).
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Clone)]
 pub struct Chart {
-    /// 0 — columns, 1 — lines, 2 — pie.
+    /// 0 — columns, 1 — lines, 2 — pie, 3 — stacked columns, 4 — bars (horizontal), 5 — area, 6 — doughnut,
+    /// 7 — stacked bars. The last valid one is `CHART_MAX_KIND`.
     pub kind: u8,
     pub title: String,
     /// "A1:C5" или "Лист!A1:C5" (данные на другом листе, чем сама диаграмма).
