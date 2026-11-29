@@ -500,8 +500,12 @@ fn test_ens_shapes_export() {
     let line = Shape { kind: 3, line_color: "#000000".to_string(), line_width: 3, width: 100, height: 0, row: 10, ..base.clone() };
     let arrow = Shape { kind: 4, line_color: "#FF0000".to_string(), line_width: 2, flip: true, rotation: 270, width: 80, height: 80, row: 12, ..base.clone() };
     let tbox = Shape { kind: 5, text: "Надпись".to_string(), align: 2, row: 14, ..base.clone() };
-    let all = vec![rect, round, ellipse, line, arrow, tbox];
-    assert!(model.set_shapes(0, vec![Shape { kind: 9, ..base.clone() }]).is_err());
+    let mut all = vec![rect, round, ellipse, line, arrow, tbox];
+    // Галерея фигур: каждый вид из таблицы сохраняется и читается обратно тем же видом.
+    for (i, (kind, _)) in ironcalc::util::SHAPE_PRST.iter().enumerate() {
+        all.push(Shape { kind: *kind, fill: "#DDEBF7".to_string(), line_color: "#2F75B5".to_string(), line_width: 1, row: 16 + i as i32, ..base.clone() });
+    }
+    assert!(model.set_shapes(0, vec![Shape { kind: 99, ..base.clone() }]).is_err());
     model.set_shapes(0, vec![all[0].clone()]).unwrap();
     model.set_shapes(0, all.clone()).unwrap();
     model.undo().unwrap();

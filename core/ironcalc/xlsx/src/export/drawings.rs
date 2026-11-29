@@ -239,7 +239,7 @@ fn shape_anchor_xml(sh: &Shape, id: usize) -> String {
     let prst = match sh.kind {
         1 => "roundRect",
         2 => "ellipse",
-        _ => "rect",
+        k => crate::util::SHAPE_PRST.iter().find(|(n, _)| *n == k).map_or("rect", |(_, name)| name),
     };
     let fill = color_fill(&sh.fill).unwrap_or_else(|| "<a:noFill/>".to_string());
     let algn = ["l", "ctr", "r"][usize::from(sh.align.min(2))];

@@ -2,7 +2,53 @@
 
 import type { Shape } from './engine';
 
-export const SHAPE_NAMES = ['Прямоугольник', 'Скруглённый прямоугольник', 'Эллипс', 'Линия', 'Стрелка', 'Надпись'];
+export const SHAPE_NAMES = [
+  'Прямоугольник', 'Скруглённый прямоугольник', 'Эллипс', 'Линия', 'Стрелка', 'Надпись',
+  'Равнобедренный треугольник', 'Прямоугольный треугольник', 'Ромб', 'Параллелограмм', 'Трапеция', 'Пятиугольник', 'Шестиугольник',
+  'Пятиконечная звезда', 'Знак «плюс»', 'Стрелка вправо', 'Стрелка влево', 'Стрелка вверх', 'Стрелка вниз', 'Сердце', 'Шеврон',
+];
+
+/** Последний допустимый вид фигуры (совпадает с `SHAPE_MAX_KIND` движка). */
+export const SHAPE_MAX_KIND = SHAPE_NAMES.length - 1;
+
+/** Многоугольники галереи в единичном квадрате: вид → вершины (x, y от 0 до 1). */
+const POLYGONS: Record<number, number[][]> = {
+  6: [[0.5, 0], [1, 1], [0, 1]],
+  7: [[0, 0], [0, 1], [1, 1]],
+  8: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+  9: [[0.25, 0], [1, 0], [0.75, 1], [0, 1]],
+  10: [[0.25, 0], [0.75, 0], [1, 1], [0, 1]],
+  11: [[0.5, 0], [1, 0.382], [0.809, 1], [0.191, 1], [0, 0.382]],
+  12: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]],
+  13: Array.from({ length: 10 }, (_, i) => {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, rad = i % 2 ? 0.19 : 0.5;
+    return [0.5 + rad * Math.cos(a) * 1.05, 0.53 + rad * Math.sin(a)];
+  }),
+  14: [[0.333, 0], [0.667, 0], [0.667, 0.333], [1, 0.333], [1, 0.667], [0.667, 0.667], [0.667, 1], [0.333, 1], [0.333, 0.667], [0, 0.667], [0, 0.333], [0.333, 0.333]],
+  15: [[0, 0.25], [0.6, 0.25], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.75], [0, 0.75]],
+  16: [[1, 0.25], [0.4, 0.25], [0.4, 0], [0, 0.5], [0.4, 1], [0.4, 0.75], [1, 0.75]],
+  17: [[0.25, 1], [0.25, 0.4], [0, 0.4], [0.5, 0], [1, 0.4], [0.75, 0.4], [0.75, 1]],
+  18: [[0.25, 0], [0.25, 0.6], [0, 0.6], [0.5, 1], [1, 0.6], [0.75, 0.6], [0.75, 0]],
+  20: [[0, 0], [0.7, 0], [1, 0.5], [0.7, 1], [0, 1], [0.3, 0.5]],
+};
+
+/** Контур фигуры из галереи (виды 6 и далее) в прямоугольнике r. */
+function galleryPath(ctx: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, kind: number): void {
+  if (kind === 19) {
+    const X = (u: number) => r.x + u * r.w, Y = (v: number) => r.y + v * r.h;
+    ctx.moveTo(X(0.5), Y(0.3));
+    ctx.bezierCurveTo(X(0.5), Y(0.1), X(0.25), Y(0), X(0.1), Y(0.1));
+    ctx.bezierCurveTo(X(-0.05), Y(0.22), X(0), Y(0.5), X(0.5), Y(1));
+    ctx.bezierCurveTo(X(1), Y(0.5), X(1.05), Y(0.22), X(0.9), Y(0.1));
+    ctx.bezierCurveTo(X(0.75), Y(0), X(0.5), Y(0.1), X(0.5), Y(0.3));
+    ctx.closePath();
+    return;
+  }
+  const pts = POLYGONS[kind];
+  if (!pts) { ctx.rect(r.x, r.y, r.w, r.h); return; }
+  pts.forEach(([u, v], i) => (i ? ctx.lineTo(r.x + u * r.w, r.y + v * r.h) : ctx.moveTo(r.x + u * r.w, r.y + v * r.h)));
+  ctx.closePath();
+}
 
 /** Новая фигура с настройками по умолчанию: заливка и контур в цвет Excel, у надписи — без них. */
 export function newShape(kind: number, row: number, column: number): Shape {
@@ -51,7 +97,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, r: { x: number; y: numb
     const k = Math.min(r.w, r.h) * 0.1667;
     ctx.moveTo(r.x + k, r.y); ctx.arcTo(r.x + r.w, r.y, r.x + r.w, r.y + r.h, k); ctx.arcTo(r.x + r.w, r.y + r.h, r.x, r.y + r.h, k);
     ctx.arcTo(r.x, r.y + r.h, r.x, r.y, k); ctx.arcTo(r.x, r.y, r.x + r.w, r.y, k); ctx.closePath();
-  } else ctx.rect(r.x, r.y, r.w, r.h);
+  } else if (s.kind >= 6) galleryPath(ctx, r, s.kind);
+  else ctx.rect(r.x, r.y, r.w, r.h);
   if (s.fill) { ctx.fillStyle = s.fill; ctx.fill(); }
   if (s.line_color) { ctx.strokeStyle = s.line_color; ctx.lineWidth = lw; ctx.stroke(); }
   if (s.text) {
@@ -68,3 +115,28 @@ export function drawShape(ctx: CanvasRenderingContext2D, r: { x: number; y: numb
   }
   ctx.restore();
 }
+
+/** Контур фигуры для значка в галерее: путь SVG в рамке w×h (линии и стрелка разомкнуты). */
+export function shapeSvgPath(kind: number, w: number, h: number): { d: string; open: boolean } {
+  const X = (u: number) => (u * w).toFixed(1), Y = (v: number) => (v * h).toFixed(1);
+  if (kind === 3 || kind === 4) {
+    const head = kind === 4 ? ` M${X(0.78)} ${Y(0.1)} L${X(1)} ${Y(0)} L${X(0.9)} ${Y(0.34)}` : '';
+    return { d: `M${X(0)} ${Y(1)} L${X(1)} ${Y(0)}${head}`, open: true };
+  }
+  if (kind === 2) return { d: `M0 ${Y(0.5)} A${X(0.5)} ${Y(0.5)} 0 1 0 ${X(1)} ${Y(0.5)} A${X(0.5)} ${Y(0.5)} 0 1 0 0 ${Y(0.5)} Z`, open: false };
+  if (kind === 1) { const k = Math.min(w, h) * 0.1667; return { d: `M${k} 0 H${w - k} Q${w} 0 ${w} ${k} V${h - k} Q${w} ${h} ${w - k} ${h} H${k} Q0 ${h} 0 ${h - k} V${k} Q0 0 ${k} 0 Z`, open: false }; }
+  if (kind === 19) {
+    return { d: `M${X(0.5)} ${Y(0.3)} C${X(0.5)} ${Y(0.1)} ${X(0.25)} ${Y(0)} ${X(0.1)} ${Y(0.1)} C${X(-0.05)} ${Y(0.22)} ${X(0)} ${Y(0.5)} ${X(0.5)} ${Y(1)} C${X(1)} ${Y(0.5)} ${X(1.05)} ${Y(0.22)} ${X(0.9)} ${Y(0.1)} C${X(0.75)} ${Y(0)} ${X(0.5)} ${Y(0.1)} ${X(0.5)} ${Y(0.3)} Z`, open: false };
+  }
+  const pts = POLYGONS[kind];
+  if (!pts) return { d: `M0 0 H${w} V${h} H0 Z`, open: false };
+  return { d: pts.map(([u, v], i) => `${i ? 'L' : 'M'}${X(u)} ${Y(v)}`).join(' ') + ' Z', open: false };
+}
+
+/** Группы галереи «Фигуры» (как в Excel): название и виды. */
+export const SHAPE_GALLERY: { title: string; kinds: number[] }[] = [
+  { title: 'Линии', kinds: [3, 4] },
+  { title: 'Основные фигуры', kinds: [0, 1, 2, 6, 7, 8, 9, 10, 11, 12, 14, 19, 13] },
+  { title: 'Стрелки', kinds: [15, 16, 17, 18, 20] },
+  { title: 'Надписи', kinds: [5] },
+];

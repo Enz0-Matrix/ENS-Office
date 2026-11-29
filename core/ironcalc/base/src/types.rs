@@ -408,10 +408,14 @@ pub struct Validation {
     pub error_style: u8,
 }
 
+/// The last valid `Shape::kind`.
+pub const SHAPE_MAX_KIND: u8 = 20;
+
 /// A shape or a text box over a sheet; the top left corner of its box is at the cell (`row`, `column`).
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Clone)]
 pub struct Shape {
-    /// 0 — rectangle, 1 — rounded rectangle, 2 — ellipse, 3 — line, 4 — arrow, 5 — text box.
+    /// 0 — rectangle, 1 — rounded rectangle, 2 — ellipse, 3 — line, 4 — arrow, 5 — text box,
+    /// 6.. — the preset shapes of the gallery (`SHAPE_MAX_KIND`; the xlsx names are in `ironcalc::util::SHAPE_PRST`).
     pub kind: u8,
     #[serde(default)]
     pub text: String,
