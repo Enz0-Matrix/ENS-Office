@@ -53,6 +53,8 @@ export interface CollectOptions {
   mode: CollectMode;
   /** Имена листов, комментарии, подписи фигур и диаграмм, свойства файла. По умолчанию — да. */
   extras?: boolean;
+  /** «По столбцам»: сколько верхних строк — заголовки, их не заменяем. По умолчанию 1. */
+  headerRows?: number;
 }
 
 /** Адрес ячейки «B3» → [строка, столбец]. */
@@ -105,6 +107,7 @@ export function collectItems(m: Model, opts: CollectOptions): AnonItem[] {
       const rule = byColumn?.find((r) => r.sheet === sh.index && r.column === col);
       if (byColumn && !rule) continue;
       for (const row of m.getRowsWithData(sh.index, col)) {
+        if (byColumn && row <= (opts.headerRows ?? 1)) continue;
         const content = m.getCellContent(sh.index, row, col);
         if (!content) continue;
         const ref = `${colName(col)}${row}`;

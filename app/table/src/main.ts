@@ -3,6 +3,7 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
+import { openAnonymize } from './anonymize-ui';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
@@ -4035,6 +4036,13 @@ register(
     run: () => { void editRule(null, { range: rectRef(selectionRect()) }).then(() => focusGrid()); } },
   { id: 'format.conditional:manage', label: 'Условное форматирование: управление правилами', keywords: ['manage rules', 'удалить правила'],
     run: () => { void manageRules(); } },
+  { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
+    run: () => openAnonymize({
+      model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''),
+      // Движок правил — общий код (ADR-021, PR ENS-Text); до его слияния окно сообщает, что поиск недоступен.
+      engine: async () => { throw new Error('движок правил обезличивания ещё не подключён.'); },
+      save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid,
+    }) },
   { id: 'view.ribbonCompact', label: 'Компактная лента (2 ряда)', keywords: ['ribbon', 'лента', 'компактная', 'высота ленты', 'два ряда'],
     checked: () => ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'пустошь', 'постапокалипсис', 'дизайн'],
@@ -4316,7 +4324,10 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
-const tableTabs = TABS.map((t) => t.id !== 'insert' ? t : {
+const tableTabs = TABS.map((t) => t.id === 'review' ? {
+  ...t,
+  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'lock_closed', label: 'Обезличить документ' }] }],
+} : t.id !== 'insert' ? t : {
   ...t,
   groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
     { type: 'split' as const, command: 'chart.gallery', icon: 'chart_bar' },
