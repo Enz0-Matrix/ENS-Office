@@ -218,12 +218,37 @@ test('подразделения: сокращения сохраняют вид
 
 test('техника: встроенный список, словарь пользователя, модели, склонения', () => {
   assert.deepEqual(cats('КамАЗ-5320, камазом, МАЗ 5551, УАЗ, JCB 3CX, К-700 и ДТ-75, Volvo FH'),
-    [['equipment', 'КамАЗ-5320'], ['equipment', 'камазом'], ['equipment', 'МАЗ 5551'], ['equipment', 'УАЗ'], ['equipment', 'JCB'], ['equipment', 'К-700'], ['equipment', 'ДТ-75'], ['equipment', 'Volvo']]);
+    [['equipment', 'КамАЗ-5320'], ['equipment', 'камазом'], ['equipment', 'МАЗ 5551'], ['equipment', 'УАЗ'], ['equipment', 'JCB 3CX'], ['equipment', 'К-700'], ['equipment', 'ДТ-75'], ['equipment', 'Volvo FH']]);
   assert.deepEqual(cats('мазут, мазь, Камазонов нет, Т-1 и К-7'), []);
   assert.deepEqual(cats('Ковш на ЭО-2621 и Урал', { equipment: A.parsePhraseList('Урал') }), [['equipment', 'ЭО-2621'], ['equipment', 'Урал']]);
   const a = new A.Anonymizer();
   const f = a.scan([{ id: '1', kind: 'text', text: 'КамАЗ-5320 и КамАЗом-5320, МАЗ' }]);
   assert.deepEqual(f.map((x) => x.alias), ['Техника 1', 'Техника 1', 'Техника 2']);
+});
+
+test('примеры пользователя (выдуманные): госномера трёх видов', () => {
+  assert.deepEqual(cats('У 266 ЕХ 761, О568АТ801, ВТ5432АА, СА 2910 РТ.'), [['plate', 'У 266 ЕХ 761'], ['plate', 'О568АТ801'], ['plate', 'ВТ5432АА'], ['plate', 'СА 2910 РТ']]);
+  assert.deepEqual(cats('в слове КОВТ5432АА и ЮВТ5432АА нет'), []);
+  assert.deepEqual(cats('номер вт 5432 аа и У266ЕХ761'), [['plate', 'вт 5432 аа'], ['plate', 'У266ЕХ761']]);
+});
+
+test('примеры пользователя (выдуманные): подразделения с прилагательным и названием слитно', () => {
+  const a = new A.Anonymizer();
+  const f = a.scan([{ id: '1', kind: 'text', text: 'РСУ МясСервис, Вашингтонское МРУЭГХ, Нью-Йоркское УГГ, а также РСУ-3.' }]);
+  assert.deepEqual(f.map((x) => [x.original, x.alias]), [['РСУ МясСервис', 'РСУ 1'], ['Вашингтонское МРУЭГХ', 'МРУЭГХ 1'], ['Нью-Йоркское УГГ', 'УГГ 1'], ['РСУ-3', 'РСУ 2']]);
+  assert.deepEqual(cats('Ростовское АТУ №4 и Донское ЭГХ'), [['unit', 'Ростовское АТУ №4'], ['unit', 'Донское ЭГХ']]);
+});
+
+test('примеры пользователя (выдуманные): организации на -газ и словарь', () => {
+  const a = new A.Anonymizer();
+  const f = a.scan([{ id: '1', kind: 'text', text: 'Манхеттенгаз, Ютагаз и Оклахомагаз; позже Ютагаза.' }]);
+  assert.deepEqual(f.map((x) => [x.original, x.alias]), [['Манхеттенгаз', 'Организация 1'], ['Ютагаз', 'Организация 2'], ['Оклахомагаз', 'Организация 3'], ['Ютагаза', 'Организация 2']]);
+  assert.deepEqual(cats('природный газ и Газпром, но Нефтегаз', { orgs: A.parsePhraseList('Газпром') }), [['org', 'Газпром'], ['org', 'Нефтегаз']]);
+});
+
+test('примеры пользователя (выдуманные): техника «Марка Модель» на латинице', () => {
+  assert.deepEqual(cats('Mercedes-Benz Actors, Shevrolet Camaro, Gazelle Next и Volvo is'), [['equipment', 'Mercedes-Benz Actors'], ['equipment', 'Shevrolet Camaro'], ['equipment', 'Gazelle Next'], ['equipment', 'Volvo']]);
+  assert.deepEqual(cats('Tesla Model S', { equipment: ['Tesla'] }), [['equipment', 'Tesla Model S']]);
 });
 
 test('новые категории: подсказка столбца, отключение, формулы, приоритеты', () => {

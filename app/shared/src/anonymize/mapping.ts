@@ -31,6 +31,7 @@ export function normalizeKey(category: Category, original: string): string {
       return t.replace(PLACE_PREFIX_RE, '').split(/[\s\u00a0\-]+/).filter(Boolean).map(stem).join(' ');
     case 'unit':
       return t.toLowerCase().replace(/[\s\u00a0\-–№]+/g, ' ');
+    case 'org':
     case 'equipment':
       return t.split(/[\s\u00a0\-]+/).filter(Boolean).map(stem).join(' ');
     case 'fio':

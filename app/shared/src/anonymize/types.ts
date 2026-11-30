@@ -4,7 +4,7 @@
 /** Что нашли. «custom» — пользовательское правило, «word» — слово из списка. */
 export type Category =
   | 'fio' | 'phone' | 'email' | 'passport' | 'snils' | 'inn' | 'card' | 'address'
-  | 'plate' | 'place' | 'unit' | 'equipment'
+  | 'plate' | 'place' | 'unit' | 'org' | 'equipment'
   | 'custom' | 'word';
 
 /** Подсказка редактора: значение целиком относится к категории (режим «по столбцам»), без угадывания. */
@@ -40,6 +40,8 @@ export interface Rules {
   /** Словари security-data (parsePhraseList): названия населённых пунктов, подразделений, марки и модели техники. */
   places?: string[];
   units?: string[];
+  /** Названия организаций («Ютагаз»): правило по суффиксу -газ и этот словарь. */
+  orgs?: string[];
   equipment?: string[];
 }
 
