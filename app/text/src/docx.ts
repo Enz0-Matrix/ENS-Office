@@ -114,7 +114,9 @@ interface PFmt {
   align?: 'left' | 'center' | 'right' | 'justify'; left?: number; right?: number; first?: number; before?: number; after?: number; line?: number;
   pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string;
 }
-interface StyleInfo { id: string; name: string; type: string; basedOn?: string; isDefault: boolean; p: PFmt; r: RFmt }
+/** Условное форматирование стиля таблицы (w:tblStylePr): заливка, знаки, абзац. */
+interface TblCond { fill: string | null; p: PFmt; r: RFmt }
+interface StyleInfo { id: string; name: string; type: string; basedOn?: string; isDefault: boolean; p: PFmt; r: RFmt; /** Поля ячеек стиля таблицы (w:tblPr/w:tblCellMar). */ cellMar?: Element; /** Условия по типам: firstRow, lastRow, firstCol, lastCol, band1Horz, band2Horz. */ cond?: Map<string, TblCond> }
 
 function parseRPr(rPr: Element | undefined): RFmt {
   const f: RFmt = {};
@@ -191,6 +193,9 @@ interface Ctx {
   defaultPara?: StyleInfo;
   /** Свойства абзаца из стиля таблицы (w:tblStyle/w:pPr): действуют на абзацы ячеек под стилем абзаца и прямым форматированием. */
   tableP?: PFmt;
+  cellP?: PFmt;
+  /** Знаки из условного форматирования стиля таблицы для текущей ячейки (под стилем знаков абзаца). */
+  cellR?: RFmt;
   defaults: DocDefaults;
   /** numId → уровни. */
   nums: Map<number, ListInfo[]>;
@@ -326,6 +331,11 @@ function readStyles(xml: string | undefined, ctx: Ctx): void {
       id, name: attr(kid(s, 'name'), 'val') ?? id, type: attr(s, 'type') ?? 'paragraph',
       basedOn: attr(kid(s, 'basedOn'), 'val') ?? undefined, isDefault: attr(s, 'default') === '1',
       p: parsePPr(kid(s, 'pPr')), r: parseRPr(kid(s, 'rPr')),
+      cellMar: kid(kid(s, 'tblPr'), 'tblCellMar'),
+      cond: new Map(kids(s, 'tblStylePr').map((x): [string, TblCond] => {
+        const f = attr(kid(kid(x, 'tcPr'), 'shd'), 'fill');
+        return [attr(x, 'type') ?? '', { fill: f && f !== 'auto' ? hexColor(f) : null, p: parsePPr(kid(x, 'pPr')), r: parseRPr(kid(x, 'rPr')) }];
+      })),
     });
   }
   ctx.defaultPara = [...ctx.styles.values()].find((s) => s.type === 'paragraph' && s.isDefault);
@@ -779,12 +789,12 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   const level = headingLevel(ctx, direct.styleId);
   // Стиль заголовка рисует сама программа; остальные стили переносятся прямым форматированием.
   const fromStyle = level ? { p: {}, r: {} } : resolveStyle(ctx, styleId);
-  const para: PFmt = { ...(ctx.tableP ?? {}), ...fromStyle.p, ...direct };
+  const para: PFmt = { ...(ctx.tableP ?? {}), ...ctx.cellP, ...fromStyle.p, ...direct };
   const info = listInfo(ctx, para.numId, para.ilvl ?? 0);
   const d = ctx.defaults;
 
   const acc: InlineAcc = { nodes: [], chunks: [], breakNext: false, blocks: [] };
-  ctx.baseR = fromStyle.r;
+  ctx.baseR = { ...(ctx.cellR ?? {}), ...fromStyle.r };
   walkInline(ctx, p, acc, undefined);
   ctx.baseR = {};
   acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext, colBefore: acc.colNext });
@@ -900,6 +910,21 @@ function parseEdge(e: Element | undefined): Edge | null | undefined {
 
 const isDefaultEdge = (e: Edge | null | undefined): boolean => !!e && e.s === 'solid' && e.c === '#000000' && e.w >= 0.25 && e.w <= 1;
 
+/** Условия стиля таблицы по цепочке basedOn: ближе к таблице — главнее. */
+function tableCond(ctx: Ctx, id: string | undefined, depth = 0): Map<string, TblCond> {
+  const s = id ? ctx.styles.get(id) : undefined;
+  if (!s || depth > 20) return new Map();
+  const m = s.basedOn ? tableCond(ctx, s.basedOn, depth + 1) : new Map<string, TblCond>();
+  for (const [k, v] of s.cond ?? []) { const o = m.get(k); m.set(k, o ? { fill: v.fill ?? o.fill, p: { ...o.p, ...v.p }, r: { ...o.r, ...v.r } } : v); }
+  return m;
+}
+
+function tableCellMar(ctx: Ctx, id: string | undefined, depth = 0): Element | undefined {
+  const s = id ? ctx.styles.get(id) : undefined;
+  if (!s || depth > 20) return undefined;
+  return s.cellMar ?? (s.basedOn ? tableCellMar(ctx, s.basedOn, depth + 1) : undefined);
+}
+
 function parseTable(ctx: Ctx, tbl: Element): PMNode {
   // Стиль таблицы задаёт интервалы абзацев в ячейках (например «Сетка таблицы»: после 0, одинарный): иначе они берутся из docDefaults.
   const saved = ctx.tableP;
@@ -911,11 +936,18 @@ function parseTable(ctx: Ctx, tbl: Element): PMNode {
 function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
   const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((c) => (num(attr(c, 'w')) ?? 0) / 15);
   interface CellB { dir: string | null; formula: string | null; col: number; span: number; rowspan: number; widths: number[] | null; bg: string | null; content: PMNode[]; tc: Element; valign: string | null }
+  const sid = attr(kid(kid(tbl, 'tblPr'), 'tblStyle'), 'val');
+  const conds = sid && ctx.styles.get(sid)?.type === 'table' ? tableCond(ctx, sid) : new Map<string, TblCond>();
+  const lookEl0 = kid(kid(tbl, 'tblPr'), 'tblLook');
+  const lookVal = parseInt(attr(lookEl0, 'val') ?? '', 16);
+  const flag = (n: string, bit: number): boolean => { const a = attr(lookEl0, n); return a != null ? a === '1' || a === 'true' : Number.isFinite(lookVal) && (lookVal & bit) !== 0; };
+  const L = { firstRow: flag('firstRow', 0x20), lastRow: flag('lastRow', 0x40), firstCol: flag('firstColumn', 0x80), lastCol: flag('lastColumn', 0x100), noH: flag('noHBand', 0x200) };
+  const trs = kids(tbl, 'tr');
   const rows: CellB[][] = [];
   const rowH: (number | null)[] = [];
   const rowHead: boolean[] = [];
   const active: (CellB | null)[] = [];
-  for (const tr of kids(tbl, 'tr')) {
+  for (const [ri, tr] of trs.entries()) {
     const cells: CellB[] = [];
     let g = 0;
     const th = kid(kid(tr, 'trPr'), 'trHeight');
@@ -933,8 +965,24 @@ function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
         g += span;
         continue;
       }
+      // Условное форматирование стиля таблицы: от общего к частному (полосы → столбцы → строки).
+      const hit: TblCond[] = [];
+      if (conds.size) {
+        const body = ri - (L.firstRow ? 1 : 0);
+        const get = (k: string) => { const c = conds.get(k); if (c) hit.push(c); };
+        if (!L.noH && !(L.firstRow && ri === 0) && !(L.lastRow && ri === trs.length - 1)) get(body % 2 === 0 ? 'band1Horz' : 'band2Horz');
+        if (L.firstCol && g === 0) get('firstCol');
+        if (L.lastCol && g + span >= grid.length) get('lastCol');
+        if (L.firstRow && ri === 0) get('firstRow');
+        if (L.lastRow && ri === trs.length - 1) get('lastRow');
+      }
+      ctx.cellR = hit.length ? Object.assign({}, ...hit.map((c) => c.r)) : undefined;
+      ctx.cellP = hit.length ? Object.assign({}, ...hit.map((c) => c.p)) : undefined;
+      const condFill = [...hit].reverse().find((c) => c.fill)?.fill ?? null;
       ctx.cellFormula = null;
       let content = walkBlocks(ctx, tc);
+      ctx.cellR = undefined;
+      ctx.cellP = undefined;
       const formula = ctx.cellFormula;
       ctx.cellFormula = null;
       if (!content.length) content = [schema.nodes.paragraph.create()];
@@ -942,7 +990,7 @@ function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
       const fill = attr(kid(pr, 'shd'), 'fill');
       const va = attr(kid(pr, 'vAlign'), 'val');
       const td = attr(kid(pr, 'textDirection'), 'val');
-      const cb: CellB = { dir: td === 'btLr' || td === 'tbRl' ? td : null, formula, col: g, span, rowspan: 1, widths: widths && widths.every((w) => w > 0) ? widths : null, bg: fill && fill !== 'auto' && /^[0-9a-f]{6}$/i.test(fill) ? `#${fill}` : null, content, tc, valign: va === 'center' ? 'middle' : va === 'bottom' ? 'bottom' : null };
+      const cb: CellB = { dir: td === 'btLr' || td === 'tbRl' ? td : null, formula, col: g, span, rowspan: 1, widths: widths && widths.every((w) => w > 0) ? widths : null, bg: fill && fill !== 'auto' && /^[0-9a-f]{6}$/i.test(fill) ? `#${fill}` : condFill, content, tc, valign: va === 'center' ? 'middle' : va === 'bottom' ? 'bottom' : null };
       cells.push(cb);
       for (let k = 0; k < span; k++) active[g + k] = restart ? cb : null;
       g += span;
@@ -984,7 +1032,7 @@ function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
   const lookEl = kid(pr, 'tblLook');
   const lookOn = (n: string) => attr(lookEl, n) === '1' || attr(lookEl, n) === 'true';
   const look = style && /^ENS-/.test(style) ? { style: style.slice(4), header: lookOn('firstRow'), total: lookOn('lastRow'), banded: !lookOn('noHBand'), firstCol: lookOn('firstColumn') } : null;
-  const mar = kid(pr, 'tblCellMar');
+  const mar = kid(pr, 'tblCellMar') ?? (style && !/^ENS-/.test(style) ? tableCellMar(ctx, style) : undefined);
   const m = (n: string, alt: string) => { const v = num(attr(kid(mar, n) ?? kid(mar, alt), 'w')); return v == null ? null : v / 20; };
   const padRaw = mar ? [m('top', 'top'), m('right', 'end'), m('bottom', 'bottom'), m('left', 'start')] : null;
   const pad = padRaw && padRaw.some((v) => v != null) ? [padRaw[0] ?? 0, padRaw[1] ?? 5.4, padRaw[2] ?? 0, padRaw[3] ?? 5.4] : null;

@@ -4904,6 +4904,36 @@ await test('«Вставить»: clipboard.readText() не завершаетс
   await p.waitForFunction(() => document.body.innerText.includes('нажмите Ctrl+V'), null, { timeout: 5000 });
   await p.context().close();
 });
+// Стиль таблицы: условное форматирование (w:tblStylePr: первая строка, полосы), поля ячеек (w:tblCellMar), как в Word.
+await test('импорт docx: стиль таблицы — первая строка, полосы, поля ячеек', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens;
+    const enc = (t) => new TextEncoder().encode(t);
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const cell = (t) => `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
+    const row = (a, b) => `<w:tr>${cell(a)}${cell(b)}</w:tr>`;
+    const doc = `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body><w:tbl><w:tblPr><w:tblStyle w:val="TS"/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>${row('A1', 'B1')}${row('A2', 'B2')}${row('A3', 'B3')}</w:tbl><w:p/></w:body></w:document>`;
+    const styles = `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}><w:style w:type="table" w:styleId="TS"><w:name w:val="TS"/><w:tblPr><w:tblCellMar><w:left w:w="200" w:type="dxa"/><w:right w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+      '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="1F4E79"/></w:tcPr></w:tblStylePr>' +
+      '<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/></w:tcPr></w:tblStylePr></w:style></w:styles>';
+    const ct = '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    const drels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    const bytes = E.zip({ '[Content_Types].xml': enc(ct), '_rels/.rels': enc(rels), 'word/document.xml': enc(doc), 'word/styles.xml': enc(styles), 'word/_rels/document.xml.rels': enc(drels) });
+    const im = E.importDocx(bytes);
+    const out = { pad: null, bg: [], bold: [] };
+    im.doc.descendants((n) => {
+      if (n.type.name === 'table') out.pad = n.attrs.pad;
+      if (n.type.name === 'table_cell') { out.bg.push(n.attrs.background); let b = false; n.descendants((x) => { if (x.isText && x.marks.some((m) => m.type.name === 'bold' || m.type.name === 'strong')) b = true; }); out.bold.push(b); }
+    });
+    return out;
+  });
+  eq(r.pad, [0, 10, 0, 10], 'поля ячеек из стиля таблицы (200 twips = 10 pt)');
+  eq(r.bg, ['#1F4E79', '#1F4E79', '#DDEEFF', '#DDEEFF', null, null], 'заливка: первая строка; первая полоса — первая строка после заголовка; вторая полоса без заливки');
+  eq(r.bold, [true, true, false, false, false, false], 'жирный в первой строке');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
