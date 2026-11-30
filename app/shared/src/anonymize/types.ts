@@ -2,7 +2,10 @@
 // Типы движка обезличивания (ADR-021).
 
 /** Что нашли. «custom» — пользовательское правило, «word» — слово из списка. */
-export type Category = 'fio' | 'phone' | 'email' | 'passport' | 'snils' | 'inn' | 'card' | 'address' | 'custom' | 'word';
+export type Category =
+  | 'fio' | 'phone' | 'email' | 'passport' | 'snils' | 'inn' | 'card' | 'address'
+  | 'plate' | 'place' | 'unit' | 'org' | 'equipment'
+  | 'custom' | 'word';
 
 /** Подсказка редактора: значение целиком относится к категории (режим «по столбцам»), без угадывания. */
 export type Hint = Exclude<Category, 'custom' | 'word'>;
@@ -34,6 +37,12 @@ export interface Rules {
   surnames?: Set<string>;
   custom?: CustomRule[];
   words?: { value: string; replacement?: string }[];
+  /** Словари security-data (parsePhraseList): названия населённых пунктов, подразделений, марки и модели техники. */
+  places?: string[];
+  units?: string[];
+  /** Названия организаций («Ютагаз»): правило по суффиксу -газ и этот словарь. */
+  orgs?: string[];
+  equipment?: string[];
 }
 
 export interface Finding {

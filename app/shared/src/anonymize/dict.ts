@@ -70,3 +70,13 @@ export function parseRules(text: string): { rules: CustomRule[]; errors: string[
   });
   return { rules, errors };
 }
+
+/** Список названий (населённые пункты, подразделения, техника): по одному в строке, первый столбец; «#» — комментарий. */
+export function parsePhraseList(text: string): string[] {
+  const out: string[] = [];
+  for (const l of lines(text)) {
+    const v = l.split(/[;\t]/)[0].trim();
+    if (v) out.push(v);
+  }
+  return out;
+}
