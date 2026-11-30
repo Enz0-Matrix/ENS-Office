@@ -531,8 +531,50 @@ function parseVmlTextBox(ctx: Ctx, pict: Element, acc: InlineAcc): boolean {
   return true;
 }
 
+/** Прямая линия или стрелка из DrawingML (wps:wsp, prstGeom «straightConnector1»/«line»): рисунок-SVG с плавающим положением, как у фигур программы. */
+function parseConnector(el: Element, acc: InlineAcc, marks: readonly Mark[]): boolean {
+  const geom = descendants(el, 'prstGeom')[0];
+  const prst = dattr(geom, 'prst');
+  if (!descendants(el, 'wsp').length || (prst !== 'straightConnector1' && prst !== 'line')) return false;
+  const extent = descendants(el, 'extent')[0];
+  const w = Math.max(0, (num(extent?.getAttribute('cx') ?? null) ?? 0) / 9525);
+  const h = Math.max(0, (num(extent?.getAttribute('cy') ?? null) ?? 0) / 9525);
+  const xfrm = descendants(el, 'xfrm')[0];
+  const flipH = xfrm?.getAttribute('flipH') === '1' || xfrm?.getAttribute('flipH') === 'true';
+  const flipV = xfrm?.getAttribute('flipV') === '1' || xfrm?.getAttribute('flipV') === 'true';
+  const ln = descendants(el, 'ln')[0];
+  const color = hexColor(dattr(descendants(ln ?? el, 'srgbClr')[0], 'val')) ?? '#000000';
+  const sw = Math.max(0.75, ((num(ln?.getAttribute('w') ?? null) ?? 9525) / 9525));
+  const arrow = (n: string) => { const t = ln ? dattr(kids(ln, n)[0], 'type') : null; return !!t && t !== 'none'; };
+  const P = Math.ceil(Math.max(6, sw * 4)) + 2; // поле вокруг линии: влезает наконечник
+  const x1 = P + (flipH ? w : 0), y1 = P + (flipV ? h : 0), x2 = P + (flipH ? 0 : w), y2 = P + (flipV ? 0 : h);
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const head = (x: number, y: number, dx: number, dy: number) => {
+    const L = Math.max(6, sw * 4), Wd = L * 0.6;
+    return `<polygon points="${x},${y} ${x - dx * L - dy * Wd / 2},${y - dy * L + dx * Wd / 2} ${x - dx * L + dy * Wd / 2},${y - dy * L - dx * Wd / 2}" fill="${color}"/>`;
+  };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w + 2 * P}" height="${h + 2 * P}" viewBox="0 0 ${w + 2 * P} ${h + 2 * P}">` +
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${sw}"/>` +
+    (arrow('headEnd') ? head(x1, y1, -ux, -uy) : '') + (arrow('tailEnd') ? head(x2, y2, ux, uy) : '') + '</svg>';
+  const anchor = descendants(el, 'anchor')[0];
+  let float: Float | null = null;
+  if (anchor) {
+    float = parseAnchor(anchor);
+    // Поле вокруг линии сдвигает рисунок: возвращаем положение на место.
+    if (float) { const d = P * 0.75; if (float.hOff != null) float = { ...float, hOff: float.hOff - d }; if (float.vOff != null) float = { ...float, vOff: float.vOff - d }; }
+  }
+  acc.nodes.push(schema.nodes.image.create({
+    src: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`,
+    alt: dattr(descendants(el, 'docPr')[0], 'name') ?? 'Линия',
+    width: Math.round(w + 2 * P), height: Math.round(h + 2 * P), crop: null, float,
+  }, null, marks));
+  return true;
+}
+
 function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mark[]): void {
   if (parseTextBox(ctx, el, acc)) return;
+  if (parseConnector(el, acc, marks)) return;
   const blip = descendants(el, 'blip')[0];
   const embed = blip ? relAttr(blip, 'embed') : null;
   const rel = embed ? ctx.rels.get(embed) : undefined;
