@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обезличить документ</title>
+<style>
+  :root { --bg: #f6f7f9; --fg: #1b1f24; --card: #fff; --line: #cdd3da; --acc: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --warnbg: #fff8c5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14171b; --fg: #e6e9ed; --card: #1d2228; --line: #38414b; --acc: #58a6ff; --ok: #3fb950; --warn: #d29922; --warnbg: #3a2f10; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 16px; color: inherit; opacity: .85; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 12px 0; }
+  .drop { border: 2px dashed var(--line); text-align: center; padding: 32px 16px; cursor: pointer; }
+  .drop.over { border-color: var(--acc); }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--acc); background: var(--acc); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--acc); }
+  .warn { background: var(--warnbg); border: 1px solid var(--warn); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+  .ok { color: var(--ok); font-weight: 600; }
+  ul { margin: 4px 0 4px 20px; padding: 0; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  small { opacity: .8; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Обезличить документ Word (.docx)</h1>
+  <p class="lead">Страница работает у вас в браузере: файл никуда не отправляется, интернет не нужен. Разметка и оформление остаются, как были.</p>
+
+  <div class="card">
+    <strong>Что произойдёт с копией файла</strong>
+    <ul>
+      <li>Все буквы текста станут «х» (заглавные — «Х»), цифры — «0».</li>
+      <li>Имена авторов правок и примечаний станут «Автор».</li>
+      <li>Свойства файла (автор, даты, название) и свои свойства будут стёрты; название программы и версия остаются.</li>
+      <li>Рисунки, миниатюра, встроенные файлы и настройки принтера заменятся заглушками; внешние ссылки — на пустой адрес.</li>
+    </ul>
+    <small>Исходный файл не меняется: вы получите новый.</small>
+  </div>
+
+  <div class="card drop" id="drop" tabindex="0" role="button" aria-label="Выбрать файл .docx">
+    <p><strong>Перетащите сюда файл .docx</strong><br>или нажмите, чтобы выбрать</p>
+    <input id="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+  </div>
+
+  <div class="card" id="result" hidden>
+    <p class="ok" id="done"></p>
+    <p><button id="save">Скачать обезличенный файл</button> <button class="secondary" id="again">Другой файл</button></p>
+    <div id="stats"></div>
+    <div id="warns"></div>
+    <p><strong>Так начинается текст результата</strong> <small>(убедитесь, что личных данных нет):</small></p>
+    <pre id="preview"></pre>
+    <div class="warn">Полное обезличивание не гарантируется. Откройте результат в Word или Р7-Офис и просмотрите его глазами, прежде чем отправлять или публиковать.</div>
+  </div>
+
+  <div class="warn" id="error" hidden></div>
+</main>
+<script>
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const drop = $('drop'), file = $('file');
+let outBytes = null, outName = '';
+
+async function handle(f) {
+  $('error').hidden = true;
+  $('result').hidden = true;
+  try {
+    const { bytes, report } = await scrubDocx(new Uint8Array(await f.arrayBuffer()));
+    outBytes = bytes;
+    outName = f.name.replace(/\.docx$/i, '') + ' (обезличен).docx';
+    $('done').textContent = `Готово: «${outName}»`;
+    $('stats').innerHTML = `<ul><li>Текстовых фрагментов обезличено: ${report.textRuns}</li><li>Атрибутов (имена, подписи к рисункам): ${report.attrs}</li><li>Внешних ссылок заменено: ${report.rels}</li><li>Рисунков заменено: ${report.images}</li>${report.removed.map((r) => `<li>Очищено: ${r.replace(/[<&]/g, '')}</li>`).join('')}</ul>`;
+    $('warns').innerHTML = report.warnings.map((w) => `<div class="warn">${w.replace(/[<&]/g, '')}</div>`).join('');
+    $('preview').textContent = await previewText(bytes, 300) || '(текст не найден)';
+    $('result').hidden = false;
+  } catch (e) {
+    $('error').textContent = 'Не получилось: ' + (e && e.message ? e.message : e);
+    $('error').hidden = false;
+  }
+}
+drop.addEventListener('click', () => file.click());
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
+file.addEventListener('change', () => { if (file.files[0]) handle(file.files[0]); });
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) handle(e.dataTransfer.files[0]); });
+$('save').addEventListener('click', () => {
+  if (!outBytes) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([outBytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  a.download = outName;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+$('again').addEventListener('click', () => { file.value = ''; $('result').hidden = true; outBytes = null; });
+</script>
+</body>
+</html>
