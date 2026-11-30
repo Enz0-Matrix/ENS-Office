@@ -7,3 +7,10 @@
   `vite-shared.ts`; для проверки типов — `paths` для `@tauri-apps/*` в `tsconfig.json` редактора.
 - Отсюда нельзя импортировать код редакторов (`app/table`, `app/text`, …).
 - Любая правка — отдельным PR с тестами всех редакторов (корневой `CLAUDE.md`).
+
+## Обезличивание (`src/anonymize`, ADR-021)
+
+Чистый TypeScript без зависимостей: детекторы (ФИО, телефон, email, паспорт, СНИЛС, ИНН, карта, адрес), словари и
+правила пользователя из `security-data`, общая таблица соответствия («Лицо 1», …) и запись `.ensmap.xlsx`.
+Пакетный API: `new Anonymizer().scan(items, rules)` → находки для окна выбора, `apply(items, selected, документ)` →
+`Map<id, новый текст>`. Тесты без браузера: `node app/shared/tests/run.mjs` (нужен `npm ci` в `app/text`).
