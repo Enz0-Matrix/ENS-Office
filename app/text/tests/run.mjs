@@ -4934,6 +4934,13 @@ await test('импорт docx: стиль таблицы — первая стр
   eq(r.bold, [true, true, false, false, false, false], 'жирный в первой строке');
   await p.context().close();
 });
+await test('обезличивание: у команды в ленте есть значок', async () => {
+  const p = await page();
+  await p.click('.tab:has-text("Проверка")');
+  const n = await p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /Обезличить/.test(b.textContent ?? '') && b.querySelector('svg')).length);
+  ok(n >= 1, `кнопка «Обезличить» со значком: ${n}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
