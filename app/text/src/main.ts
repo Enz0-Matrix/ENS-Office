@@ -774,19 +774,30 @@ function pasteSpecialDialog(): void {
       const mode = (box.querySelector<HTMLInputElement>('input[name=paste-mode]:checked')?.value ?? 'keep') as PasteMode;
       close();
       // Сначала пробуем прочитать буфер сами; если окно программы не даёт — ждём Ctrl+V.
+      // В Chromium 128 (РЕД ОС 7) read() без разрешения не отклоняется, а ждёт ответа на запрос и может не завершиться:
+      // через 600 мс включаем запасной путь (Ctrl+V). Если чтение всё же завершится позже, а Ctrl+V ещё не нажат — вставляем сами.
+      let fallback = false;
+      const wait = () => {
+        pendingPaste = mode;
+        fallback = true;
+        toast('Нажмите Ctrl+V — вставка выбранным способом.');
+        active().focus();
+      };
+      const timer = setTimeout(wait, 600);
       try {
         const items = await navigator.clipboard.read();
+        clearTimeout(timer);
         let html = '', text = '';
         for (const it of items) {
           if (it.types.includes('text/html')) html = await (await it.getType('text/html')).text();
           if (it.types.includes('text/plain')) text = await (await it.getType('text/plain')).text();
         }
         if (!html && !text) throw new Error('пусто');
+        if (fallback) { if (pendingPaste !== mode) return; pendingPaste = null; }
         pasteAs(mode, html, text);
       } catch {
-        pendingPaste = mode;
-        toast('Нажмите Ctrl+V — вставка выбранным способом.');
-        active().focus();
+        clearTimeout(timer);
+        if (!fallback) wait();
       }
     };
     box.append(
