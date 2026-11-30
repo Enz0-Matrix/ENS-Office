@@ -4816,6 +4816,67 @@ await test('рисунки: Shift сохраняет пропорции на л�
   await p.context().close();
 });
 
+
+await test('обезличивание: окно, колонтитул, сноска, примечание; результат — новый файл, исходник не тронут', async () => {
+  const p = await page();
+  const files = [];
+  p.on('download', (d) => files.push(d));
+  // Chromium без окна называет скачанные файлы с кириллицей просто «download»: имена берём из атрибута ссылки.
+  await p.evaluate(() => {
+    window.__dl = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push(this.download); return click.call(this); };
+  });
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const doc = (t) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+    const fn = s.nodes.footnote.create({ content: [{ type: 'paragraph', content: [{ type: 'text', text: 'См. приказ, исполнитель Сидоров С. С.' }] }], end: false });
+    const cm = s.marks.comment.create({ id: 1, author: 'Кузнецова Анна Петровна', date: '', text: 'Позвоните +7 916 123-45-67', replies: [], done: false });
+    const m = E.getMeta();
+    m.hf = { ...m.hf, header: doc('Директор А. Б. Петров') };
+    E.loadDoc(s.nodes.doc.create(null, [
+      s.nodes.paragraph.create(null, [s.text('Подписал Иванов Иван Иванович, почта ivan@example.org. Снова Иванов Иван Иванович.'), fn]),
+      s.nodes.paragraph.create(null, s.text('Это примечание', [cm])),
+    ]), m, 'anon');
+  });
+  const before = await p.evaluate(() => window.ens.view.state.doc.textContent);
+  await p.evaluate(() => window.ens.run('review.anonymize'));
+  await p.waitForSelector('.anon-modal');
+  ok(await p.$eval('.anon-warn', (e) => /не гарантирует полноты/.test(e.textContent)), 'предупреждение о неполноте видно');
+  await p.click('.anon-modal button.primary');
+  await p.waitForSelector('.anon-row');
+  const rows = await p.$$eval('.anon-row', (r) => r.map((x) => x.querySelector('.anon-orig').textContent + ' → ' + x.querySelector('.anon-alias').textContent));
+  ok(rows.includes('Иванов Иван Иванович → Лицо 1'), `найдено ФИО: ${rows.join(' | ')}`);
+  ok(rows.some((x) => x.startsWith('ivan@example.org')), 'найдена почта');
+  ok(rows.some((x) => x.includes('Петров')), 'найден колонтитул');
+  ok(rows.some((x) => x.startsWith('Сидоров С. С.')), 'найдена сноска');
+  ok(rows.some((x) => x.startsWith('+7 916 123-45-67')), 'найден телефон в примечании');
+  await p.click('.anon-modal button:has-text("Создать копию")');
+  await p.waitForFunction(() => document.querySelector('#toast') && /Создана копия/.test(document.querySelector('#toast').textContent));
+  await p.waitForTimeout(300);
+  ok(files.length === 2, `скачано файлов: ${files.length}`);
+  const names = await p.evaluate(() => window.__dl);
+  ok(names.includes('anon (обезличено).docx') && names.includes('anon.ensmap.xlsx'), `имена: ${names.join(', ')}`);
+  const docFile = files[0];
+  const bytes = await new Promise((res) => docFile.createReadStream().then((st) => { const c = []; st.on('data', (d) => c.push(d)); st.on('end', () => res([...Buffer.concat(c)])); }));
+  const after = await p.evaluate((b) => {
+    const E = window.ens;
+    const r = E.importDocx(new Uint8Array(b));
+    const flat = (j) => JSON.stringify(j);
+    const fnNodes = [];
+    r.doc.descendants((n) => { if (n.type.name === 'footnote') fnNodes.push(flat(n.attrs.content)); });
+    const cm = [];
+    r.doc.descendants((n) => { n.marks.forEach((m) => { if (m.type.name === 'comment') cm.push(m.attrs.author + '|' + m.attrs.text); }); });
+    return { text: r.doc.textContent, fn: fnNodes.join(), cm: cm.join(), hdr: flat(r.meta.hf.header), orig: E.view.state.doc.textContent };
+  }, bytes);
+  ok(/^Подписал Лицо 1, почта Email 1\. Снова Лицо 1\./.test(after.text), `текст: ${after.text}`);
+  ok(!/Иванов|ivan@/.test(after.text + after.fn + after.cm + after.hdr), 'в копии нет исходных данных');
+  ok(/Лицо \d/.test(after.fn), `сноска: ${after.fn}`);
+  ok(/Лицо \d\|Позвоните Телефон 1/.test(after.cm), `примечание: ${after.cm}`);
+  ok(/Лицо \d/.test(after.hdr), `колонтитул: ${after.hdr}`);
+  eq(after.orig, before, 'открытый документ не изменился');
+  await p.context().close();
+});
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
 await browser.close();
 server.kill();

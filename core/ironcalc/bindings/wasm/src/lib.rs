@@ -476,6 +476,16 @@ impl Model {
         self.model.set_last_modified_by(name)
     }
 
+    #[wasm_bindgen(js_name = "getCreator")]
+    pub fn get_creator(&self) -> String {
+        self.model.get_creator()
+    }
+
+    #[wasm_bindgen(js_name = "setCreator")]
+    pub fn set_creator(&mut self, name: &str) {
+        self.model.set_creator(name)
+    }
+
     /// ENS-Office: область печати листа [r1, c1, r2, c2] или пустой массив.
     #[wasm_bindgen(js_name = "getPrintArea")]
     pub fn get_print_area(&self, sheet: u32) -> Result<Vec<i32>, JsError> {

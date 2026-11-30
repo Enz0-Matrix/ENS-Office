@@ -647,3 +647,18 @@ svg.ic-l, svg.ic-m { display: none; }
 .sg-label { position: absolute; transform: translate(-50%, 4px); padding: 1px 6px; font-size: 11px; line-height: 16px; color: #fff; background: #d4308a; border-radius: 3px; white-space: nowrap; }
 .sg-match { outline: 1px dashed #d4308a !important; outline-offset: 1px; }
 @media print { .sg-layer { display: none; } .sg-match { outline: none !important; } }
+
+/* Окно «Обезличивание» */
+.anon-modal { width: min(720px, 94vw); }
+.anon-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 8px 0; }
+.anon-cat { display: flex; gap: 6px; align-items: flex-start; }
+.anon-body textarea { width: 100%; box-sizing: border-box; margin: 4px 0 8px; font: inherit; }
+.anon-warn { background: #fff4ce; color: #3b2f00; border: 1px solid #e3c766; border-radius: 4px; padding: 8px 10px; margin: 8px 0; }
+.anon-note { color: var(--text-dim, #666); font-size: 12px; }
+.anon-summary { font-weight: 600; margin-bottom: 6px; }
+.anon-tools { display: flex; gap: 8px; margin-bottom: 6px; }
+.anon-list { max-height: 42vh; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 4px; padding: 4px 8px; }
+.anon-list h3 { margin: 8px 0 2px; font-size: 13px; }
+.anon-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 0.6fr) auto; gap: 8px; align-items: center; padding: 2px 0; }
+.anon-orig, .anon-alias, .anon-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anon-where { color: var(--text-dim, #666); font-size: 12px; }
