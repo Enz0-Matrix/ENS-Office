@@ -4877,6 +4877,22 @@ await test('обезличивание: окно, колонтитул, снос
   eq(after.orig, before, 'открытый документ не изменился');
   await p.context().close();
 });
+// Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
+// интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
+await test('образец Р7: импорт и число страниц', async () => {
+  const p = await page();
+  const r = await p.evaluate(async (b) => {
+    const E = window.ens;
+    const im = E.importDocx(new Uint8Array(b));
+    E.loadDoc(im.doc, im.meta, 'r7.docx', false);
+    await new Promise((res) => setTimeout(res, 2500));
+    return { lossy: im.meta.lossy, w: im.meta.page.w, h: im.meta.page.h, pages: E.pageCount() };
+  }, [...readFileSync(join(here, 'fixtures', 'r-7', '0. Бланк_письма_пример.docx'))]);
+  eq([Math.round(r.w), Math.round(r.h)], [595, 842], 'лист A4');
+  ok(r.lossy.some((x) => x.startsWith('фигуры и надписи')), `потери названы: ${r.lossy.join('; ')}`);
+  eq(r.pages, 2, 'страниц, как в PDF-эталоне Р7');
+  await p.context().close();
+});
 ok(errors.length === 0, `ошибки страницы: ${errors.join('; ')}`);
 await browser.close();
 server.kill();
