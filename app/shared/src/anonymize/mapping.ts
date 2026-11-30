@@ -6,6 +6,9 @@ import { stem } from './dict';
 import { LABELS } from './detectors';
 import type { Category, MapRow } from './types';
 
+const LAT2CYR: Record<string, string> = { A: 'А', B: 'В', E: 'Е', K: 'К', M: 'М', H: 'Н', O: 'О', P: 'Р', C: 'С', T: 'Т', Y: 'У', X: 'Х' };
+const PLACE_PREFIX_RE = /^(?:г\.|гор\.|город|пос\.|посёлок|поселок|п\.|с\.|село|д\.|дер\.|деревня|ст\.|станция|х\.|хутор|ст-ца|станица|р\.п\.|пгт|аул)[\s\u00a0]*/i;
+
 /** Ключ, по которому одинаковые значения получают один псевдоним (регистр, пробелы, формат номера, падеж ФИО). */
 export function normalizeKey(category: Category, original: string): string {
   const t = original.trim().replace(/\s+/g, ' ');
@@ -21,6 +24,15 @@ export function normalizeKey(category: Category, original: string): string {
       return digitsOf(t).join('');
     case 'email':
       return t.toLowerCase();
+    case 'plate':
+      // Регистр, пробелы и латинские двойники кириллических букв не различаются: «Е438КН761» = «e 438 kh 761».
+      return t.toUpperCase().replace(/[\s\u00a0]+/g, '').replace(/[ABEKMHOPCTYX]/g, (c) => LAT2CYR[c]);
+    case 'place':
+      return t.replace(PLACE_PREFIX_RE, '').split(/[\s\u00a0\-]+/).filter(Boolean).map(stem).join(' ');
+    case 'unit':
+      return t.toLowerCase().replace(/[\s\u00a0\-–№]+/g, ' ');
+    case 'equipment':
+      return t.split(/[\s\u00a0\-]+/).filter(Boolean).map(stem).join(' ');
     case 'fio':
       return t
         .toLowerCase()
@@ -53,6 +65,8 @@ export class Mapping {
 
   private static categoryOf(label: string): Category {
     for (const [c, l] of Object.entries(LABELS)) if (l === label) return c as Category;
+    // Подразделения-сокращения нумеруются по своему названию («РСУ 1», «УГГ 2»).
+    if (/^[А-ЯЁ]{2,8}$/.test(label)) return 'unit';
     return 'custom';
   }
 

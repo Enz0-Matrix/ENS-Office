@@ -14,11 +14,11 @@ import type { Category, Finding, Item, Rules } from './types';
 
 export * from './types';
 export { Mapping, normalizeKey } from './mapping';
-export { parseNameList, parseRules, parseWordList } from './dict';
+export { parseNameList, parsePhraseList, parseRules, parseWordList } from './dict';
 export { validCard, validInn, validSnils } from './checks';
 export { writeEnsmap, zipStore, crc32 } from './xlsx';
 export type { EnsmapInfo } from './xlsx';
-export { AUTO_CATEGORIES, LABELS } from './detectors';
+export { AUTO_CATEGORIES, BUILTIN_EQUIPMENT, LABELS } from './detectors';
 
 /** Предупреждение для окна: обязательно показывать рядом со списком (ADR-021). */
 export const COMPLETENESS_WARNING =

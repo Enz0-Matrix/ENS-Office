@@ -27,13 +27,17 @@ export const LABELS: Record<Category, string> = {
   inn: 'ИНН',
   card: 'Карта',
   address: 'Адрес',
+  plate: 'Госномер',
+  place: 'Населённый пункт',
+  unit: 'Подразделение',
+  equipment: 'Техника',
   custom: 'Значение',
   word: 'Слово',
 };
 
-export const AUTO_CATEGORIES: Category[] = ['fio', 'phone', 'email', 'passport', 'snils', 'inn', 'card', 'address'];
+export const AUTO_CATEGORIES: Category[] = ['fio', 'phone', 'email', 'passport', 'snils', 'inn', 'card', 'address', 'plate', 'place', 'unit', 'equipment'];
 
-const PRIO: Record<Category, number> = { custom: 0, word: 0, email: 1, card: 2, snils: 3, inn: 4, passport: 5, phone: 6, address: 7, fio: 8 };
+const PRIO: Record<Category, number> = { custom: 0, word: 0, email: 1, card: 2, snils: 3, inn: 4, passport: 5, plate: 5.5, phone: 6, address: 7, unit: 7.2, equipment: 7.4, place: 7.6, fio: 8 };
 
 // ---------- регулярные выражения ----------
 const RE_EMAIL = /[\p{L}\d._%+\-]+@[\p{L}\d\-]+(?:\.[\p{L}\d\-]+)+/gu;
@@ -75,9 +79,45 @@ export function looksLikeSurname(w: string): boolean {
   return w.length >= 4 && RE_SURNAME_END.test(w);
 }
 
+// ---------- госномера, населённые пункты, подразделения, техника (ADR-022) ----------
+/** Буквы, разрешённые в российских номерах: кириллица и латинские двойники. */
+const PL = '[АВЕКМНОРСТУХABEKMHOPCTYX]';
+const SP = '[ \\u00a0]?';
+const RE_PLATE = new RegExp(`(?<![\\p{L}\\d])${PL}${SP}(\\d{3})${SP}${PL}{2}${SP}(\\d{2,3})(?![\\p{L}\\d])`, 'giu');
+const RE_TRAILER = new RegExp(`(?<![\\p{L}\\d])${PL}{2}${SP}(\\d{4})${SP}(\\d{2,3})(?![\\p{L}\\d])`, 'giu');
+/** Трёхзначные коды регионов (кроме тех, что строятся как 1xx/7xx от двузначных). */
+function validRegion(r: string): boolean {
+  if (r.length === 2) return r !== '00';
+  return /^[127]\d\d$/.test(r) && r.slice(1) !== '00';
+}
+
+const CAPN = '[А-ЯЁ][а-яё]+(?:-[А-Яа-яЁё]+)*';
+const PLACE_PREFIX = '(?:г\\.|гор\\.|город|пос\\.|посёлок|поселок|п\\.|с\\.|село|д\\.|дер\\.|деревня|ст\\.|станция|х\\.|хутор|ст-ца|станица|р\\.п\\.|пгт|аул)';
+const PLACE_MOD = '(?:Нижн|Верхн|Нов|Стар|Велик|Средн|Красн|Бел|Черн|Больш|Мал)[а-яё]{2,3}';
+const RE_PLACE = new RegExp(`(?<![\\p{L}\\d])(?<!\\d[ \\u00a0]?)${PLACE_PREFIX}[ \\u00a0]?(?:${PLACE_MOD}[ \\u00a0]${CAPN}|${CAPN})`, 'gu');
+
+const UNIT_ABBR = 'РСУ|МРУЭГХ|ЭГХ|УГГ|УМГ|УГТ|АТУ';
+const UNIT_STOP = new Set(['Директор', 'Начальник', 'Главный', 'Заместитель', 'Приказ', 'Согласовано', 'Утверждаю', 'Подпись', 'Дата', 'Адрес', 'Телефон', 'Тел', 'Далее', 'Также', 'Если', 'Для', 'При', 'Все', 'Это']);
+const RE_UNIT_ABBR = new RegExp(`(?<![\\p{L}\\d])(${UNIT_ABBR})(?![\\p{L}\\d])(?:[ \\u00a0\\-]?№?[ \\u00a0]?\\d{1,3}(?!\\d)|[ \\u00a0](${CAPN}))?`, 'gu');
+const RE_BRANCH = new RegExp(`(?<![\\p{L}\\d])[Фф]илиал(?:а|у|ом|е|ы|ов)?[ \\u00a0]+(?:«[^»\\n]{1,80}»|"[^"\\n]{1,80}"|${CAPN}(?:[ \\u00a0]${CAPN})?)`, 'gu');
+
+/** Марки и модели техники, которые ищем всегда (пользователь дополняет своим списком). */
+export const BUILTIN_EQUIPMENT = [
+  'КамАЗ', 'МАЗ', 'УАЗ', 'ГАЗ', 'ГАЗель', 'Газон', 'ЗИЛ', 'ВАЗ', 'МТЗ', 'ЮМЗ', 'Беларус', 'ЛиАЗ', 'ПАЗ', 'КАвЗ', 'ТО-18',
+  'JCB', 'Komatsu', 'Caterpillar', 'Liebherr', 'Hitachi', 'Volvo', 'Scania', 'Mercedes', 'Hyundai', 'Toyota', 'Lada', 'Isuzu', 'Bobcat',
+  'Doosan', 'Terex', 'Manitou', 'Hino', 'Kia', 'Mitsubishi', 'Nissan', 'Renault', 'Chevrolet', 'Shacman', 'FAW', 'Howo', 'Sitrak', 'Iveco',
+  'Skoda', 'Opel', 'BMW', 'Audi', 'Lexus', 'Subaru', 'Suzuki', 'Mazda', 'Honda', 'Daewoo', 'Tatra', 'XCMG', 'SANY', 'Hidromek',
+];
+const RE_MODEL = /(?<![\p{L}\d])(?:К|Т|ДТ|ЭО|ЭД|ДЗ|МТЗ|ЮМЗ|ПК)-\d{2,5}[А-Я]?(?![\p{L}\d])/gu;
+const EQUIP_SUFFIX = '(?:[ \\u00a0\\-]\\d{2,5}[А-Яа-яA-Za-z]{0,2})?';
+
 // ---------- компиляция правил ----------
 export interface Compiled {
   enabled: Set<Category>;
+  /** Словари названий: населённые пункты, подразделения, техника. */
+  places?: RegExp;
+  units?: RegExp;
+  equipment?: RegExp;
   names?: Set<string>;
   surnames?: Set<string>;
   custom: { re: RegExp; rule: CustomRule }[];
@@ -86,9 +126,31 @@ export interface Compiled {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&');
 
+const INFL = '(?:ом|ем|ой|ей|ов|ев|ам|ям|ах|ях|ами|ями|а|я|у|ю|е|ы)?';
+
+/** Регулярное выражение по списку названий: падежные окончания допускаются, регистр не важен, внутри слов не срабатывает. */
+export function phraseRegex(phrases: string[], suffix = ''): RegExp | undefined {
+  const alts: string[] = [];
+  for (const ph of [...phrases].map((x) => x.trim()).filter((x) => x.length >= 3).sort((a, b) => b.length - a.length)) {
+    const toks = ph.split(/[\s\-]+/).filter(Boolean);
+    const parts = toks.map((t) => {
+      const cyr = /[А-Яа-яЁё]/.test(t);
+      if (!cyr) return escapeRe(t);
+      const stemmed = t.length >= 4 && /[аяоеыиуюё]$/i.test(t) ? t.slice(0, -1) : t;
+      return `${escapeRe(stemmed)}${INFL}`;
+    });
+    alts.push(parts.join('[ \\u00a0\\-]'));
+  }
+  if (!alts.length) return undefined;
+  return new RegExp(`(?<![\\p{L}\\d])(?:${alts.join('|')})${suffix}(?![\\p{L}\\d])`, 'giu');
+}
+
 export function compile(rules: Rules): Compiled {
   const enabled = new Set<Category>(rules.categories ?? AUTO_CATEGORIES);
   const c: Compiled = { enabled, names: rules.names, surnames: rules.surnames, custom: [] };
+  if (rules.places?.length) c.places = phraseRegex(rules.places);
+  if (rules.units?.length) c.units = phraseRegex(rules.units);
+  c.equipment = phraseRegex([...BUILTIN_EQUIPMENT, ...(rules.equipment ?? [])], EQUIP_SUFFIX);
   for (const r of rules.custom ?? []) {
     let src = r.kind === 'regex' ? r.pattern : escapeRe(r.pattern);
     if (r.kind === 'text') src = `(?<![\\p{L}\\d])${src}(?![\\p{L}\\d])`;
@@ -188,8 +250,27 @@ export function detect(text: string, c: Compiled): Raw[] {
       }
     }
     if (on.has('address')) for (const m of text.matchAll(RE_ADDRESS)) push(out, 'address', m.index!, m.index! + m[0].length);
-  } else if (on.has('address')) {
-    // Адрес без цифр (дом обязателен в шаблоне), поэтому здесь ничего не ищем.
+    if (on.has('plate')) {
+      for (const m of text.matchAll(RE_PLATE)) if (m[1] !== '000' && validRegion(m[2])) push(out, 'plate', m.index!, m.index! + m[0].length);
+      for (const m of text.matchAll(RE_TRAILER)) if (m[1] !== '0000' && validRegion(m[2])) push(out, 'plate', m.index!, m.index! + m[0].length);
+    }
+  }
+  if (on.has('place')) {
+    for (const m of text.matchAll(RE_PLACE)) push(out, 'place', m.index!, m.index! + m[0].length);
+    if (c.places) for (const m of text.matchAll(c.places)) push(out, 'place', m.index!, m.index! + m[0].length);
+  }
+  if (on.has('unit')) {
+    for (const m of text.matchAll(RE_UNIT_ABBR)) {
+      let end = m.index! + m[0].length;
+      if (m[2] && UNIT_STOP.has(m[2])) end -= m[2].length + 1;
+      push(out, 'unit', m.index!, end, { label: m[1] });
+    }
+    for (const m of text.matchAll(RE_BRANCH)) push(out, 'unit', m.index!, m.index! + m[0].length);
+    if (c.units) for (const m of text.matchAll(c.units)) push(out, 'unit', m.index!, m.index! + m[0].length);
+  }
+  if (on.has('equipment')) {
+    if (c.equipment) for (const m of text.matchAll(c.equipment)) push(out, 'equipment', m.index!, m.index! + m[0].length);
+    if (hasDigit) for (const m of text.matchAll(RE_MODEL)) push(out, 'equipment', m.index!, m.index! + m[0].length);
   }
   if (on.has('fio') && /[А-ЯЁ]/.test(text)) detectFio(text, c, out);
   for (const { re, rule } of c.custom) {
