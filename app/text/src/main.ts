@@ -936,8 +936,14 @@ register(
     id: 'clipboard.paste', label: 'Вставить (Ctrl+V)',
     run: () => {
       active().focus();
-      (desktop.isDesktop ? readText() : navigator.clipboard.readText()).then((t) => { if (t) active().dispatch(active().state.tr.insertText(t).scrollIntoView()); })
-        .catch(() => toast('Браузер не дал доступ к буферу обмена — нажмите Ctrl+V'));
+      // Chromium 128 (РЕД ОС 7): readText() без разрешения может не завершиться; через 600 мс просим Ctrl+V и поздний ответ не используем (иначе двойная вставка).
+      let late = false;
+      const hint = () => toast('Браузер не дал доступ к буферу обмена — нажмите Ctrl+V');
+      const timer = setTimeout(() => { late = true; hint(); }, 600);
+      (desktop.isDesktop ? readText() : navigator.clipboard.readText()).then((t) => {
+        clearTimeout(timer);
+        if (!late && t) active().dispatch(active().state.tr.insertText(t).scrollIntoView());
+      }).catch(() => { clearTimeout(timer); if (!late) hint(); });
     },
   },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },

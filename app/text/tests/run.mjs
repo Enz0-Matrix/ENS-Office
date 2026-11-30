@@ -4896,6 +4896,14 @@ await test('специальная вставка: clipboard.read() не зав�
   await p.waitForSelector('.ProseMirror table', { timeout: 5000 });
   await p.context().close();
 });
+await test('«Вставить»: clipboard.readText() не завершается (Chromium 128) — подсказка «нажмите Ctrl+V»', async () => {
+  const p = await page();
+  await p.evaluate(() => { navigator.clipboard.readText = () => new Promise(() => {}); });
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('clipboard.paste'));
+  await p.waitForFunction(() => document.body.innerText.includes('нажмите Ctrl+V'), null, { timeout: 5000 });
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
