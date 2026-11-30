@@ -6,6 +6,7 @@
 //  * обычный браузер: скачивание копии, без восстановления.
 
 import { invoke } from '@tauri-apps/api/core';
+import { CLIPBOARD_READ_TIMEOUT_MS, withTimeout } from './timeout';
 
 export const isTauri = '__TAURI_INTERNALS__' in window;
 
@@ -179,13 +180,16 @@ export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text).catch(() => {});
 }
 
+export { CLIPBOARD_READ_TIMEOUT_MS, withTimeout } from './timeout';
+
 export async function readText(): Promise<string> {
   if (isTauri) {
     const { readText: read } = await import('@tauri-apps/plugin-clipboard-manager');
     return (await read()) ?? internalClipboard;
   }
   try {
-    return await navigator.clipboard.readText();
+    // В Chromium 128 вызов без разрешения может не завершиться никогда (см. timeout.ts): ждём ограниченное время.
+    return await withTimeout(navigator.clipboard.readText(), CLIPBOARD_READ_TIMEOUT_MS, 'чтение буфера обмена');
   } catch {
     if (internalClipboard) return internalClipboard;
     throw new Error('буфер обмена недоступен');
