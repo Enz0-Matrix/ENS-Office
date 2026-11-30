@@ -46,9 +46,12 @@ const RE_CARD = /(?<!\d)(?:\d[ \-]?){14,18}\d(?!\d)/g;
 const RE_SNILS_FMT = /(?<!\d)\d{3}-\d{3}-\d{3}[ \-]\d{2}(?!\d)/g;
 const RE_BARE11 = /(?<!\d)\d{11}(?!\d)/g;
 const RE_BARE_INN = /(?<!\d)(?:\d{12}|\d{10})(?!\d)/g;
+/** «ИНН …» рядом с числом из 10 или 12 цифр: контрольную сумму не проверяем (в примерах и черновиках числа бывают неверными). */
+const RE_INN_CTX = /(?<![\p{L}\d])ИНН[^\d\n]{0,15}((?:\d{12}|\d{10}))(?!\d)/giud;
 const RE_PASSPORT_SP = /(?<!\d)\d{2}\s\d{2}\s\d{6}(?!\d)/g;
 const RE_PASSPORT_CTX = /(?:паспорт\p{L}*|сери[яи])[^\d\n]{0,25}(\d{2}\s?\d{2}\s*(?:№|N|номер)?\s*\d{6})(?!\d)/giud;
-const RE_PHONE_INTL = /(?<![\d\w])(?:\+7|8|7)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}(?!\d)/g;
+// Телефон: +7/8/7 и ещё 10 цифр (с «+7» допускается и 11: опечатка в лишней цифре всё равно телефон); между цифрами — до двух пробелов, дефисов, точек или скобок (любая группировка: «+7 918 76898657», «8(918)768-98-65»).
+const RE_PHONE_INTL = /(?<![\d\w])(?:\+7|[78])(?:[\s\-.()]{0,2}\d){10,11}(?!\d)/g;
 const RE_PHONE_AREA = /(?<![\d\w+])\(?\d{3,5}\)?[\s\-]\d{2,3}[\s\-]\d{2}[\s\-]\d{2}(?!\d)/g;
 
 const STREET = '(?:ул\\.|улица|пр-т|пр-кт|пр\\.|проспект|пер\\.|переулок|ш\\.|шоссе|б-р|бульвар|наб\\.|набережная|пл\\.|площадь|проезд|тупик|аллея)';
@@ -250,6 +253,7 @@ export function detect(text: string, c: Compiled): Raw[] {
       for (const m of text.matchAll(RE_BARE11)) if (validSnils(m[0])) push(out, 'snils', m.index!, m.index! + m[0].length);
     }
     if (on.has('inn')) for (const m of text.matchAll(RE_BARE_INN)) if (validInn(m[0])) push(out, 'inn', m.index!, m.index! + m[0].length);
+    if (on.has('inn')) for (const m of text.matchAll(RE_INN_CTX)) { const g = m.indices![1]!; push(out, 'inn', g[0], g[1]); }
     if (on.has('passport')) {
       for (const m of text.matchAll(RE_PASSPORT_SP)) push(out, 'passport', m.index!, m.index! + m[0].length);
       for (const m of text.matchAll(RE_PASSPORT_CTX)) {
@@ -260,7 +264,7 @@ export function detect(text: string, c: Compiled): Raw[] {
     if (on.has('phone')) {
       for (const m of text.matchAll(RE_PHONE_INTL)) {
         const n = digitsOf(m[0]).length;
-        if (n === 11 || (n === 10 && /[3-9]/.test(m[0][0]))) push(out, 'phone', m.index!, m.index! + m[0].length);
+        if (n === 11 || (n === 12 && m[0].startsWith('+7') && /[\s\-.()]/.test(m[0]))) push(out, 'phone', m.index!, m.index! + m[0].length);
       }
       for (const m of text.matchAll(RE_PHONE_AREA)) {
         if (digitsOf(m[0]).length === 10) push(out, 'phone', m.index!, m.index! + m[0].length);

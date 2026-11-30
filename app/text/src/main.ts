@@ -1627,7 +1627,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'review.dictionary', icon: 'document_text', label: 'Словарь' },
         ],
       },
-      { name: 'Защита', items: [{ type: 'large', command: 'review.anonymize', icon: 'shield', label: 'Обезличить' }] },
+      { name: 'Защита', items: [{ type: 'large', command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить' }] },
       { name: 'Чтение', items: [{ type: 'large', command: 'view.focusPara', icon: 'target', label: 'Фокус абзаца' }, { type: 'large', command: 'view.night', icon: 'paint_brush', label: 'Ночной лист' }] },
     ],
   },
