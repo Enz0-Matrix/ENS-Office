@@ -189,6 +189,8 @@ interface Ctx {
   rels: Map<string, { target: string; type: string; external: boolean }>;
   styles: Map<string, StyleInfo>;
   defaultPara?: StyleInfo;
+  /** Свойства абзаца из стиля таблицы (w:tblStyle/w:pPr): действуют на абзацы ячеек под стилем абзаца и прямым форматированием. */
+  tableP?: PFmt;
   defaults: DocDefaults;
   /** numId → уровни. */
   nums: Map<number, ListInfo[]>;
@@ -777,7 +779,7 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   const level = headingLevel(ctx, direct.styleId);
   // Стиль заголовка рисует сама программа; остальные стили переносятся прямым форматированием.
   const fromStyle = level ? { p: {}, r: {} } : resolveStyle(ctx, styleId);
-  const para: PFmt = { ...fromStyle.p, ...direct };
+  const para: PFmt = { ...(ctx.tableP ?? {}), ...fromStyle.p, ...direct };
   const info = listInfo(ctx, para.numId, para.ilvl ?? 0);
   const d = ctx.defaults;
 
@@ -899,6 +901,14 @@ function parseEdge(e: Element | undefined): Edge | null | undefined {
 const isDefaultEdge = (e: Edge | null | undefined): boolean => !!e && e.s === 'solid' && e.c === '#000000' && e.w >= 0.25 && e.w <= 1;
 
 function parseTable(ctx: Ctx, tbl: Element): PMNode {
+  // Стиль таблицы задаёт интервалы абзацев в ячейках (например «Сетка таблицы»: после 0, одинарный): иначе они берутся из docDefaults.
+  const saved = ctx.tableP;
+  const sid = attr(kid(kid(tbl, 'tblPr'), 'tblStyle'), 'val');
+  ctx.tableP = sid && ctx.styles.get(sid)?.type === 'table' ? resolveStyle(ctx, sid).p : undefined;
+  try { return parseTableCells(ctx, tbl); } finally { ctx.tableP = saved; }
+}
+
+function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
   const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((c) => (num(attr(c, 'w')) ?? 0) / 15);
   interface CellB { dir: string | null; formula: string | null; col: number; span: number; rowspan: number; widths: number[] | null; bg: string | null; content: PMNode[]; tc: Element; valign: string | null }
   const rows: CellB[][] = [];
