@@ -639,6 +639,15 @@ svg.ic-l, svg.ic-m { display: none; }
 .fn-note .fn-label { font-size: 0.75em; vertical-align: super; line-height: 0; }
 :root[data-night-sheet] .paper .fn-area { color: #ddd; }
 
+/* Умные направляющие: линии совпадения размера и отступов, подсветка совпавшего объекта */
+.sg-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 30; pointer-events: none; }
+.sg-line { position: absolute; border: 0 dashed #d4308a; }
+.sg-line.h { border-top-width: 1px; }
+.sg-line.v { border-left-width: 1px; }
+.sg-label { position: absolute; transform: translate(-50%, 4px); padding: 1px 6px; font-size: 11px; line-height: 16px; color: #fff; background: #d4308a; border-radius: 3px; white-space: nowrap; }
+.sg-match { outline: 1px dashed #d4308a !important; outline-offset: 1px; }
+@media print { .sg-layer { display: none; } .sg-match { outline: none !important; } }
+
 /* Окно «Обезличивание» */
 .anon-modal { width: min(720px, 94vw); }
 .anon-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 8px 0; }

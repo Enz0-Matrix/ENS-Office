@@ -4730,6 +4730,93 @@ await test('окно, закрытое при построении (опусте
   ok(await p.$eval('#dialog', (d) => !d.hidden && d.textContent.includes('Проверка')), 'обычное окно видно');
   await p.context().close();
 });
+
+await test('рисунки: Shift сохраняет пропорции на любой ручке, фигура без Shift свободна; умные направляющие по размеру и отступам', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  const load = (imgs) => p.evaluate(({ png, imgs }) => {
+    const E = window.ens, s = E.schema;
+    const kids = [];
+    imgs.forEach((o, i) => { if (i) kids.push(s.text(' ')); kids.push(s.nodes.image.create({ src: png, ...o })); });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, kids), s.nodes.paragraph.create(null, s.text('Вторая строка'))]), E.getMeta(), 'sg');
+  }, { png: PNG, imgs });
+  const all = () => p.evaluate(() => { const a = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') a.push(n.attrs); }); return a; });
+  const drag = async (sel, dx, dy, shift = false, hold = false) => {
+    const b = await (await p.$(sel)).boundingBox();
+    await p.mouse.move(b.x + 4, b.y + 4);
+    if (shift) await p.keyboard.down('Shift');
+    await p.mouse.down();
+    await p.mouse.move(b.x + 4 + dx, b.y + 4 + dy, { steps: 6 });
+    if (hold) return;
+    await p.mouse.up();
+    if (shift) await p.keyboard.up('Shift');
+    await p.waitForTimeout(200);
+  };
+  const select = async (i) => {
+    const boxes = await p.$$('.ProseMirror img[src^="data:"]');
+    const b = await boxes[i].boundingBox();
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
+  };
+
+  // Shift + боковая ручка: пропорции сохраняются (без Shift менялась бы только ширина)
+  await load([{ width: 120, height: 80 }]);
+  await p.waitForTimeout(300);
+  await select(0);
+  await drag('.img-h-e', 60, 0, true);
+  let a = (await all())[0];
+  ok(Math.abs(a.width - 180) <= 2 && Math.abs(a.height - 120) <= 2, `Shift+боковая: ${a.width}×${a.height}, пропорции 3:2`);
+  // Shift + нижняя ручка: меняется и ширина
+  await drag('.img-h-s', 0, 30, true);
+  a = (await all())[0];
+  ok(Math.abs(a.width / a.height - 1.5) < 0.03 && a.height > 140, `Shift+нижняя: ${a.width}×${a.height}, пропорции 3:2`);
+
+  // Фигура: угловая ручка свободна, с Shift — пропорции
+  await load([{ width: 120, height: 80, alt: 'Фигура: прямоугольник' }]);
+  await p.waitForTimeout(300);
+  await select(0);
+  await drag('.img-h-se', 60, 10);
+  a = (await all())[0];
+  ok(Math.abs(a.width - 180) <= 2 && Math.abs(a.height - 90) <= 2, `фигура без Shift свободна: ${a.width}×${a.height}`);
+  await drag('.img-h-se', 30, 0, true);
+  a = (await all())[0];
+  ok(Math.abs(a.width / a.height - 2) < 0.04, `фигура с Shift держит пропорции: ${a.width}×${a.height}`);
+
+  // Умные направляющие: ширина второго рисунка «прилипает» к ширине первого и подписана
+  await load([{ width: 120, height: 80 }, { width: 100, height: 50 }]);
+  await p.waitForTimeout(300);
+  await select(1);
+  await drag('.img-h-e', 18, 0, false, true);
+  eq(await p.$eval('.sg-label', (e) => e.textContent).catch(() => ''), 'Та же ширина', 'при перетаскивании показана подпись «Та же ширина»');
+  eq((await p.$$('.sg-match')).length, 1, 'совпавший объект подсвечен');
+  await p.mouse.up();
+  await p.waitForTimeout(200);
+  a = (await all())[1];
+  eq(a.width, 120, 'ширина привязалась к ширине соседа');
+  ok((await p.$$('.sg-layer')).length === 0 && (await p.$$('.sg-match')).length === 0, 'после отпускания направляющие убраны');
+
+  // Плавающие: левый край выравнивается по соседу
+  const fl = (hOff, vOff) => ({ mode: 'behind', hRel: 'page', hOff, hAlign: null, vRel: 'page', vOff, vAlign: null, dist: [0, 0, 8, 8] });
+  await load([{ width: 120, height: 80, float: fl(200, 300) }, { width: 100, height: 60, float: fl(400, 520) }]);
+  await p.waitForTimeout(400);
+  const fb = await (await p.$$('.ProseMirror img.fl-behind'))[1].boundingBox();
+  await p.keyboard.down('Alt');
+  await p.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2);
+  await p.keyboard.up('Alt');
+  await p.waitForSelector('.img-ov.abs:not([hidden])');
+  const body = await (await p.$('.img-ov-body')).boundingBox();
+  await p.mouse.move(body.x + 20, body.y + 20);
+  await p.mouse.down();
+  await p.mouse.move(body.x + 20 - 197, body.y + 20 - 3, { steps: 8 });
+  ok((await p.$$eval('.sg-label', (l) => l.map((x) => x.textContent))).includes('По левому краю'), 'при переносе показана подпись «По левому краю»');
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  a = (await all())[1];
+  eq(a.float.hOff, 200, 'левый край привязался к левому краю соседа');
+  await p.context().close();
+});
+
+
 await test('обезличивание: окно, колонтитул, сноска, примечание; результат — новый файл, исходник не тронут', async () => {
   const p = await page();
   const files = [];
