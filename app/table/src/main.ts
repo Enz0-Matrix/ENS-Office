@@ -37,6 +37,7 @@ import { localeId, refreshShared, saveSettings, settings } from '../../shared/sr
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
+import { perfRecording, recordPerfReport } from './perfreport';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -3948,6 +3949,21 @@ register(
   { id: 'chart.bar', label: 'Диаграмма: столбцы', keywords: ['chart', 'column chart', 'диаграмма', 'гистограмма', 'график'], run: () => insertChart(0) },
   { id: 'chart.line', label: 'Диаграмма: линии', keywords: ['line chart', 'график', 'диаграмма'], run: () => insertChart(1) },
   { id: 'chart.pie', label: 'Диаграмма: круговая', keywords: ['pie chart', 'круговая', 'диаграмма'], run: () => insertChart(2) },
+  { id: 'view.perfReport', label: 'Записать отчёт о скорости…', keywords: ['perf', 'speed', 'скорость', 'тормозит', 'медленно', 'диагностика', 'профиль'], run: () => {
+    if (perfRecording()) return;
+    void recordPerfReport({
+      model: () => model, grid, version: APP_VERSION, toast: showToast,
+      save: (name, text) => desk.saveTextFile(name, text),
+      extra: () => ({
+        shell: isTauri ? 'tauri' : isDesktop ? 'redos7-helper' : 'browser',
+        ribbonCompact: document.body.classList.contains('ribbon-compact'),
+        zoom: grid.zoom,
+        sheets: model.getWorksheetsProperties().length,
+        activeSheet: grid.sheet,
+        filters: model.getWorksheetsProperties().map((_, i) => filtersOf(i).map((f) => ({ rows: f.r2 - f.r1, columns: f.c2 - f.c1 + 1, filteredColumns: f.criteria.size }))),
+      }),
+    });
+  } },
   { id: 'chart.edit', label: 'Изменить диаграмму', keywords: ['edit chart'], run: () => editSelectedChart() },
   { id: 'insert.image', label: 'Вставить рисунок', keywords: ['picture', 'image', 'рисунок', 'картинка', 'изображение', 'фото'],
     run: () => imageInput.click() },

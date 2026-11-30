@@ -1091,6 +1091,100 @@ impl Model {
         self.model.set_auto_filter(sheet, r).map_err(to_js_error)
     }
 
+    /// ENS-Office: параметры книги для отчёта о скорости (без содержимого ячеек): по листам — размеры, число
+    /// формул, летучих формул (СЕГОДНЯ, СМЕЩ, ДВССЫЛ и т. п.), объединений, условного форматирования, примечаний,
+    /// картинок, диаграмм, фигур, скрытых строк. Один проход по ячейкам.
+    #[wasm_bindgen(js_name = "perfStats")]
+    pub fn perf_stats(&self) -> Result<JsValue, JsError> {
+        use ironcalc_base::types::Cell;
+        const VOLATILE: [&str; 18] = [
+            "NOW(", "TODAY(", "RAND(", "RANDBETWEEN(", "OFFSET(", "INDIRECT(", "INFO(", "CELL(",
+            "СЕГОДНЯ(", "ТДАТА(", "СЛЧИС(", "СЛУЧМЕЖДУ(", "СМЕЩ(", "ДВССЫЛ(", "ИНФОРМ(", "ЯЧЕЙКА(", "RANDARRAY(", "СЛМАССИВ(",
+        ];
+        #[derive(Serialize)]
+        struct SheetStats {
+            index: usize,
+            rows: i32,
+            columns: i32,
+            cells: u64,
+            formulas: u64,
+            volatile_formulas: u64,
+            unique_formulas: usize,
+            merged: usize,
+            conditional_formats: usize,
+            comments: usize,
+            images: usize,
+            charts: usize,
+            shapes: usize,
+            validations: usize,
+            hidden_rows: usize,
+            custom_rows: usize,
+        }
+        #[derive(Serialize)]
+        struct BookStats {
+            sheets: Vec<SheetStats>,
+            defined_names: usize,
+            tables: usize,
+            shared_strings: usize,
+            styles_cell_xfs: usize,
+        }
+        let wb = &self.model.get_model().workbook;
+        let mut sheets = Vec::new();
+        for (index, ws) in wb.worksheets.iter().enumerate() {
+            let volatile: Vec<bool> = ws
+                .shared_formulas
+                .iter()
+                .map(|f| {
+                    let up = f.to_uppercase();
+                    VOLATILE.iter().any(|v| up.contains(v))
+                })
+                .collect();
+            let (mut cells, mut formulas, mut vol) = (0u64, 0u64, 0u64);
+            let (mut max_row, mut max_col) = (0, 0);
+            for (row, column, cell) in ws.sheet_data.cells() {
+                cells += 1;
+                max_row = max_row.max(row);
+                max_col = max_col.max(column);
+                let f = match &*cell {
+                    Cell::CellFormula { f, .. } | Cell::ArrayFormula { f, .. } => Some(*f),
+                    _ => None,
+                };
+                if let Some(f) = f {
+                    formulas += 1;
+                    if volatile.get(f as usize).copied().unwrap_or(false) {
+                        vol += 1;
+                    }
+                }
+            }
+            sheets.push(SheetStats {
+                index,
+                rows: max_row,
+                columns: max_col,
+                cells,
+                formulas,
+                volatile_formulas: vol,
+                unique_formulas: ws.shared_formulas.len(),
+                merged: ws.merged_cells.len(),
+                conditional_formats: ws.conditional_formatting.len(),
+                comments: ws.comments.len(),
+                images: ws.ens_images.len(),
+                charts: ws.ens_charts.len(),
+                shapes: ws.ens_shapes.len(),
+                validations: ws.ens_validations.len(),
+                hidden_rows: ws.rows.iter().filter(|r| r.hidden).count(),
+                custom_rows: ws.rows.iter().filter(|r| r.custom_height).count(),
+            });
+        }
+        let stats = BookStats {
+            sheets,
+            defined_names: wb.defined_names.len(),
+            tables: wb.tables.len(),
+            shared_strings: wb.shared_strings.len(),
+            styles_cell_xfs: wb.styles.cell_xfs.len(),
+        };
+        serde_wasm_bindgen::to_value(&stats).map_err(|e| to_js_error(e.to_string()))
+    }
+
     /// ENS-Office: used range [min_row, min_column, max_row, max_column].
     #[wasm_bindgen(js_name = "getSheetDimension")]
     pub fn get_sheet_dimension(&self, sheet: u32) -> Result<Vec<i32>, JsError> {

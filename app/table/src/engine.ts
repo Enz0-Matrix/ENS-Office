@@ -97,6 +97,13 @@ export interface EngineClipboard {
 }
 
 /** Методы движка, которыми пользуется интерфейс. */
+export interface PerfSheetStats {
+  index: number; rows: number; columns: number; cells: number; formulas: number; volatile_formulas: number; unique_formulas: number;
+  merged: number; conditional_formats: number; comments: number; images: number; charts: number; shapes: number; validations: number;
+  hidden_rows: number; custom_rows: number;
+}
+export interface PerfBookStats { sheets: PerfSheetStats[]; defined_names: number; tables: number; shared_strings: number; styles_cell_xfs: number }
+
 export interface Model {
   setUserInput(sheet: number, row: number, column: number, input: string): void;
   getFormattedCellValue(sheet: number, row: number, column: number): string;
@@ -107,6 +114,8 @@ export interface Model {
   getMergedCells(sheet: number): MergedCell[];
   /** Занятая часть листа: [первая строка, первый столбец, последняя строка, последний столбец]. */
   getSheetDimension(sheet: number): number[];
+  /** Параметры книги для отчёта о скорости (без содержимого ячеек). */
+  perfStats?(): PerfBookStats;
   /** Строки с нестандартной высотой: [строка, высота, …] (скрытые — 0). */
   getRowLayout(sheet: number): Float64Array;
   /** Сортировка по нескольким столбцам: keys = [столбец, по убыванию 0/1, …]; blanks: 0 — в конце, 1 — в начале, 2 — как ноль;
