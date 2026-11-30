@@ -347,6 +347,8 @@ export class Grid {
   }
   private colX: number[] = [0];
   private extentRows = 1000;
+  /** Последняя занятая строка листа (из движка); листаем как минимум до неё, а не до выделенной ячейки. */
+  private dataRows = 0;
   private extentCols = 52;
   private dragging = false;
   /** Протяжка по заголовкам: какие линии и от какой. */
@@ -365,7 +367,7 @@ export class Grid {
     host.append(this.scroller);
     this.ctx = this.canvas.getContext('2d')!;
 
-    this.scroller.addEventListener('scroll', () => this.render());
+    this.scroller.addEventListener('scroll', () => { this.growExtent(); this.render(); });
     // Вложенный шрифт (fonts.ts) догрузился — перерисовать текст им, а не запасным.
     document.fonts?.addEventListener?.('loadingdone', () => this.render());
     // Ctrl + колесо: масштаб листа, а не всей страницы (лента и панели остаются как есть).
@@ -545,6 +547,7 @@ export class Grid {
 
   /** Ширины столбцов могли измениться (новый файл, лист). */
   invalidateLayout(): void {
+    try { this.dataRows = this.model().getSheetDimension(this.sheet)[2] ?? 0; } catch { this.dataRows = 0; }
     this.colX = [0];
     this.layoutLoaded = false;
     this.readFrozen();
@@ -552,10 +555,21 @@ export class Grid {
     this.render();
   }
 
+  /** Прокрутка к концу листа растягивает его вниз (раньше лист кончался на 1000-й строке или на выделенной + 200). */
+  private growExtent(): void {
+    if (this.extentRows >= LAST_ROW) return;
+    const bottom = this.sTop + this.viewH;
+    const end = this.y(this.extentRows + 1);
+    if (bottom < end - this.viewH * 2) return;
+    const visible = Math.ceil(this.viewH / ROW_H);
+    this.extentRows = Math.min(LAST_ROW, this.extentRows + Math.max(500, visible * 4));
+    this.spacer.style.height = `${(this.headerH + this.y(this.extentRows + 1)) * this.zoom}px`;
+  }
+
   private updateExtent(): void {
     // Выделен весь столбец — не растягиваем лист до миллионной строки.
     const last = this.sel.r1 === 1 && this.sel.r2 === LAST_ROW ? this.sel.row : this.sel.r2;
-    this.extentRows = Math.min(LAST_ROW, Math.max(1000, last + 200, this.extentRows));
+    this.extentRows = Math.min(LAST_ROW, Math.max(1000, last + 200, this.dataRows + 200, this.extentRows));
     const lastCol = this.sel.c1 === 1 && this.sel.c2 === LAST_COLUMN ? this.sel.column : this.sel.c2;
     this.extentCols = Math.min(LAST_COLUMN, Math.max(52, lastCol + 10, this.extentCols));
     this.spacer.style.height = `${(this.headerH + this.y(this.extentRows + 1)) * this.zoom}px`;
