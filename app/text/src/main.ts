@@ -774,19 +774,30 @@ function pasteSpecialDialog(): void {
       const mode = (box.querySelector<HTMLInputElement>('input[name=paste-mode]:checked')?.value ?? 'keep') as PasteMode;
       close();
       // Сначала пробуем прочитать буфер сами; если окно программы не даёт — ждём Ctrl+V.
+      // В Chromium 128 (РЕД ОС 7) read() без разрешения не отклоняется, а ждёт ответа на запрос и может не завершиться:
+      // через 600 мс включаем запасной путь (Ctrl+V). Если чтение всё же завершится позже, а Ctrl+V ещё не нажат — вставляем сами.
+      let fallback = false;
+      const wait = () => {
+        pendingPaste = mode;
+        fallback = true;
+        toast('Нажмите Ctrl+V — вставка выбранным способом.');
+        active().focus();
+      };
+      const timer = setTimeout(wait, 600);
       try {
         const items = await navigator.clipboard.read();
+        clearTimeout(timer);
         let html = '', text = '';
         for (const it of items) {
           if (it.types.includes('text/html')) html = await (await it.getType('text/html')).text();
           if (it.types.includes('text/plain')) text = await (await it.getType('text/plain')).text();
         }
         if (!html && !text) throw new Error('пусто');
+        if (fallback) { if (pendingPaste !== mode) return; pendingPaste = null; }
         pasteAs(mode, html, text);
       } catch {
-        pendingPaste = mode;
-        toast('Нажмите Ctrl+V — вставка выбранным способом.');
-        active().focus();
+        clearTimeout(timer);
+        if (!fallback) wait();
       }
     };
     box.append(
@@ -925,8 +936,14 @@ register(
     id: 'clipboard.paste', label: 'Вставить (Ctrl+V)',
     run: () => {
       active().focus();
-      (desktop.isDesktop ? readText() : navigator.clipboard.readText()).then((t) => { if (t) active().dispatch(active().state.tr.insertText(t).scrollIntoView()); })
-        .catch(() => toast('Браузер не дал доступ к буферу обмена — нажмите Ctrl+V'));
+      // Chromium 128 (РЕД ОС 7): readText() без разрешения может не завершиться; через 600 мс просим Ctrl+V и поздний ответ не используем (иначе двойная вставка).
+      let late = false;
+      const hint = () => toast('Браузер не дал доступ к буферу обмена — нажмите Ctrl+V');
+      const timer = setTimeout(() => { late = true; hint(); }, 600);
+      (desktop.isDesktop ? readText() : navigator.clipboard.readText()).then((t) => {
+        clearTimeout(timer);
+        if (!late && t) active().dispatch(active().state.tr.insertText(t).scrollIntoView());
+      }).catch(() => { clearTimeout(timer); if (!late) hint(); });
     },
   },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },

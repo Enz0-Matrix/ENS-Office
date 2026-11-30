@@ -3383,7 +3383,7 @@ await test('вставка из Excel: таблица с живыми форму
   await p.waitForSelector('#dialog:not([hidden]) .paste-opts');
   await p.check('#dialog input[value="table"]');
   await p.click('#dialog button.primary');
-  await p.waitForTimeout(200);
+  await p.waitForFunction(() => document.body.innerText.includes('Нажмите Ctrl+V'));
   await paste('', '10\t20\n30\t40\n\t');
   await p.waitForSelector('.ProseMirror table');
   // Ставим формулу в последнюю ячейку первого столбца.
@@ -4875,6 +4875,33 @@ await test('обезличивание: окно, колонтитул, снос
   ok(/Лицо \d\|Позвоните Телефон 1/.test(after.cm), `примечание: ${after.cm}`);
   ok(/Лицо \d/.test(after.hdr), `колонтитул: ${after.hdr}`);
   eq(after.orig, before, 'открытый документ не изменился');
+  await p.context().close();
+});
+// Chromium 128 (РЕД ОС 7): clipboard.read() без разрешения не отклоняется, а ждёт ответа и не завершается.
+// Специальная вставка не должна зависать: через ~600 мс включается запасной путь «Нажмите Ctrl+V».
+await test('специальная вставка: clipboard.read() не завершается (Chromium 128) — запасной путь Ctrl+V', async () => {
+  const p = await page();
+  await p.evaluate(() => { navigator.clipboard.read = () => new Promise(() => {}); });
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.schema.nodes.doc.create(null, [E.schema.nodes.paragraph.create()]), E.getMeta(), 'n'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.press('Control+Alt+KeyV');
+  await p.waitForSelector('#dialog:not([hidden]) .paste-opts');
+  await p.check('#dialog input[value="table"]');
+  await p.click('#dialog button.primary');
+  await p.waitForFunction(() => document.body.innerText.includes('Нажмите Ctrl+V'), null, { timeout: 5000 });
+  await p.evaluate(() => {
+    const dt = new DataTransfer(); dt.setData('text/plain', '10\t20\n30\t40');
+    window.ens.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await p.waitForSelector('.ProseMirror table', { timeout: 5000 });
+  await p.context().close();
+});
+await test('«Вставить»: clipboard.readText() не завершается (Chromium 128) — подсказка «нажмите Ctrl+V»', async () => {
+  const p = await page();
+  await p.evaluate(() => { navigator.clipboard.readText = () => new Promise(() => {}); });
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('clipboard.paste'));
+  await p.waitForFunction(() => document.body.innerText.includes('нажмите Ctrl+V'), null, { timeout: 5000 });
   await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
