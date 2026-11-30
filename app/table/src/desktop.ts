@@ -485,6 +485,28 @@ export async function saveAnonymizedFiles(files: { name: string; bytes: Uint8Arr
   return written;
 }
 
+/** Сохранить небольшой текстовый файл (отчёт о скорости): в браузере — скачивание, в окне — выбор места. Ответ — куда записано. */
+export async function saveTextFile(name: string, text: string): Promise<string | null> {
+  const bytes = new TextEncoder().encode(text);
+  if (!isDesktop) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return name;
+  }
+  const doc = host.doc();
+  const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const sep = doc.path.includes('\\') ? '\\' : '/';
+  const picked = await pickSave(dir ? `${dir}${sep}${name}` : name);
+  if (!picked) return null;
+  await saveFile(picked, bytes, 0, true);
+  return picked;
+}
+
 let osName: Promise<string> | null = null;
 /** Кто сохраняет — для журнала изменений: имя из «Параметров» или из системы. */
 export async function currentUser(): Promise<string> {

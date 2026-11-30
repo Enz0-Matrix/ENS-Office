@@ -33,7 +33,7 @@ git subtree pull --prefix=core/ironcalc https://github.com/ironcalc/IronCalc <т
 
 Отдельно (вне рабочего пространства): `generate_language/` (названия функций и ошибок по языкам → `base/src/language/language.bin`),
 `generate_locale/` (локали → `base/src/locale/locales.bin`), `webapp/` и `docs/` — от upstream, в ENS-Table не нужны.
-Измерения на синтетическом листе: `core/ens-bench` (нативная программа на `ironcalc_base`).
+Метод `perfStats` (`bindings/wasm/src/lib.rs`) отдаёт интерфейсу параметры книги для отчёта о скорости (см. table.md, §8а). Измерения на синтетическом листе: `core/ens-bench` (нативная программа на `ironcalc_base`).
 
 Главные типы данных — `base/src/types.rs` (`Workbook`, `Worksheet`, `Cell`, `Table`, ENS-поля `ens_*`). Расчёт — `base/src/evaluation.rs` и
 `base/src/model.rs`; пользовательские операции с отменой — `base/src/user_model/common.rs`. Всё, что вызывает интерфейс, проходит через
