@@ -1308,10 +1308,13 @@ export class Grid {
     }
 
     // Границы — поверх всего.
+    const prevStroke = ctx.strokeStyle, prevLineW = ctx.lineWidth;
     for (const cell of cells) {
       const b = styleOf(cell.r, cell.c)?.border;
       if (b) this.drawBorders(b, cell);
     }
+    this.drawBordersEnd();
+    ctx.strokeStyle = prevStroke; ctx.lineWidth = prevLineW;
     this.drawImages();
     // Стрелка раскрывающегося списка у активной ячейки.
     this.dropdownBtn = null;
@@ -1561,8 +1564,15 @@ export class Grid {
     let y0 = vertical === 'top' ? cell.y + 2
       : vertical === 'center' || vertical === 'justify' || vertical === 'distributed' ? cell.y + (cell.h - blockH) / 2
       : cell.y + cell.h - blockH - 2;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(spillL + 1, cell.y, spillR - spillL - 2, cell.h); ctx.clip();
+    // Короткий текст в одну строку целиком помещается в ячейку: обрезать нечего, обходимся без save/clip/restore
+    // (на большом окне их тысячи на кадр; шрифт и цвет заливки выше уже заданы вне save, как и раньше).
+    const fits = this.lightText && lines.length === 1 && align !== 'justify' && align !== 'fill' && lineH + 2 + Math.abs(shift) <= cell.h
+      && ctx.measureText(lines[0]).width <= cell.w - 8;
+    const prevAlign = ctx.textAlign, prevBase = ctx.textBaseline;
+    if (!fits) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(spillL + 1, cell.y, spillR - spillL - 2, cell.h); ctx.clip();
+    }
     ctx.textBaseline = 'middle';
     ctx.textAlign = align === 'right' ? 'right' : align === 'center' || align === 'centercontinuous' ? 'center' : 'left';
     const tx = ctx.textAlign === 'right' ? cell.x + cell.w - 3 : ctx.textAlign === 'center' ? cell.x + cell.w / 2 : cell.x + 3;
@@ -1592,7 +1602,7 @@ export class Grid {
       }
       y0 += lineH;
     });
-    ctx.restore();
+    if (fits) { ctx.textAlign = prevAlign; ctx.textBaseline = prevBase; } else ctx.restore();
   }
 
   /** Текст ячейки с разным оформлением частей (rich text): слова с переносом, у каждой части свой шрифт. */
@@ -1750,6 +1760,18 @@ export class Grid {
     ctx.restore();
   }
 
+  /** Лёгкая отрисовка текста (без clip, если помещается в ячейку). Выключается только в проверках, чтобы сравнить картинки. */
+  lightText = true;
+
+  /** Штрих линии границы сейчас включён (см. drawBorders: он сбрасывается только при необходимости). */
+  private dashed = false;
+
+  /** Вернуть холсту то, что drawBorders менял без save/restore. */
+  private drawBordersEnd(): void {
+    this.ctx.globalAlpha = 1;
+    if (this.dashed) { this.ctx.setLineDash([]); this.dashed = false; }
+  }
+
   /** Границы ячейки из файла: тонкая, средняя, толстая, двойная, пунктир. */
   private drawBorders(b: CellBorder, cell: { x: number; y: number; w: number; h: number }): void {
     const ctx = this.ctx, model = this.model();
@@ -1759,7 +1781,6 @@ export class Grid {
       if (!item?.style) return;
       const st = item.style;
       const width = st === 'thick' ? 3 : st.startsWith('medium') ? 2 : 1;
-      ctx.save();
       const auto = this.theme.textColor ?? '#000';
       let color = item.color ? model.resolveColor(item.color) || auto : auto;
       ctx.lineWidth = width;
@@ -1767,9 +1788,11 @@ export class Grid {
       const dark = !item.color || (parseRgb(color) !== null && luminance(color) < 0.3);
       if (dark && this.theme.textColor) color = this.theme.textColor; // тёмная тема листа: «чёрные» границы светлые
       ctx.strokeStyle = color;
-      if (dark && width === 1) ctx.globalAlpha = st === 'hair' ? 0.2 : 0.3; // грань соседних ячеек рисуется дважды
-      ctx.setLineDash(st === 'dotted' ? [1, 2] : st === 'mediumdashed' ? [5, 2] : st.includes('dashdotdot') ? [5, 2, 1, 2, 1, 2]
-        : st.includes('dashdot') ? [5, 2, 1, 2] : []);
+      // Без save/restore (их по четыре на ячейку): состояние задаём каждый раз, а штрих и прозрачность возвращает drawBordersEnd().
+      ctx.globalAlpha = dark && width === 1 ? (st === 'hair' ? 0.2 : 0.3) : 1; // грань соседних ячеек рисуется дважды
+      const dash = st === 'dotted' ? [1, 2] : st === 'mediumdashed' ? [5, 2] : st.includes('dashdotdot') ? [5, 2, 1, 2, 1, 2]
+        : st.includes('dashdot') ? [5, 2, 1, 2] : null;
+      if (dash || this.dashed) { ctx.setLineDash(dash ?? []); this.dashed = !!dash; }
       const off = width % 2 ? 0.5 : 0;
       ctx.beginPath();
       if (st === 'double') {
@@ -1782,7 +1805,6 @@ export class Grid {
         ctx.lineTo(vertical ? bx + off : bx, vertical ? by : by + off);
       }
       ctx.stroke();
-      ctx.restore();
     };
     side(b.top, x1, y1, x2, y1, false);
     side(b.bottom, x1, y2, x2, y2, false);
