@@ -4913,10 +4913,14 @@ await test('образец Р7: импорт и число страниц', asyn
     const im = E.importDocx(new Uint8Array(b));
     E.loadDoc(im.doc, im.meta, 'r7.docx', false);
     await new Promise((res) => setTimeout(res, 2500));
-    return { lossy: im.meta.lossy, w: im.meta.page.w, h: im.meta.page.h, pages: E.pageCount() };
+    const cnt = (d) => { let n = 0; d.descendants((x) => { if (x.type.name === 'image' && x.attrs.float && /^data:image\/(svg|png)/.test(x.attrs.src)) n++; }); return n; };
+    const back = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'x'));
+    return { lossy: im.meta.lossy, w: im.meta.page.w, h: im.meta.page.h, pages: E.pageCount(), lines: cnt(im.doc), back: cnt(back.doc) };
   }, [...readFileSync(join(here, 'fixtures', 'r-7', '0. Бланк_письма_пример.docx'))]);
   eq([Math.round(r.w), Math.round(r.h)], [595, 842], 'лист A4');
-  ok(r.lossy.some((x) => x.startsWith('фигуры и надписи')), `потери названы: ${r.lossy.join('; ')}`);
+  ok(r.lossy.some((x) => x === 'фигуры и надписи'), `остался один прямоугольник без текста: ${r.lossy.join('; ')}`);
+  ok(r.lines >= 14, `линии и стрелки бланка стали плавающими рисунками: ${r.lines}`);
+  ok(r.back >= 14, `после «сохранить → открыть» линии на месте: ${r.back}`);
   eq(r.pages, 2, 'страниц, как в PDF-эталоне Р7');
   await p.context().close();
 });
