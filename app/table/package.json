@@ -1,7 +1,7 @@
 {
   "name": "ens-table",
   "private": true,
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "ENS-Table — редактор таблиц ENS-Office (веб-интерфейс, позже в оболочке Tauri)",
   "type": "module",
   "scripts": {
