@@ -6,6 +6,7 @@ import { fromBytes, openCsv, openOtherFormat, openXlsx, type Model } from './eng
 import { APP_VERSION } from './version';
 import { maybeConfetti } from '../../shared/src/eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
+import { xlsxInWorker } from './snapshot-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
@@ -75,17 +76,30 @@ async function track(): Promise<void> {
   if (doc.path || doc.dirty) await snapshot();
 }
 
-async function snapshot(): Promise<void> {
+/** Снимок уже идёт: tick раз в секунду не должен начинать второй (теперь xlsx собирается в другом потоке и ждёт долго). */
+let snapshotRun: Promise<void> | null = null;
+
+function snapshot(): Promise<void> {
+  return (snapshotRun ??= takeSnapshot().finally(() => { snapshotRun = null; }));
+}
+
+async function takeSnapshot(): Promise<void> {
   const m = host.model();
   const pending = m.flushSendQueue();
   if (pending.length > emptyQueue) markChanged();
   if (!isDesktop) return;
-  await recovery.snapshot(host.doc().id, m.toBytes());
-  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления).
-  try { await recovery.snapshotXlsx(host.doc().id, m.toXlsx()); } catch { /* основной снимок уже записан */ }
+  const id = host.doc().id;
+  const bytes = m.toBytes();
+  await recovery.snapshot(id, bytes);
   hasSnapshot = true;
   lastSnapshot = Date.now();
   changedSinceSnapshot = false;
+  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления). Собирается в рабочем потоке
+  // из того же снимка (`bytes`), чтобы окно не замирало; если потока нет — как раньше, здесь же.
+  try {
+    const xlsx = (await xlsxInWorker(bytes)) ?? m.toXlsx();
+    await recovery.snapshotXlsx(id, xlsx);
+  } catch { /* основной снимок уже записан */ }
 }
 
 function markChanged(): void {
