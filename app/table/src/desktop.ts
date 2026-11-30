@@ -444,6 +444,47 @@ export async function saveAs(): Promise<boolean> {
   return writeTo(path, true);
 }
 
+/**
+ * Записать обезличенную копию и файл соответствия (ADR-021). Документ приложения не трогаем: путь, заголовок и признак
+ * «изменён» остаются прежними; исходный файл перезаписать нельзя. Ответ — куда записано, `null` — отмена.
+ */
+export async function saveAnonymizedFiles(files: { name: string; bytes: Uint8Array }[]): Promise<string[] | null> {
+  const doc = host.doc();
+  if (!isDesktop) {
+    for (const f of files) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([new Uint8Array(f.bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = f.name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+    return files.map((f) => f.name);
+  }
+  const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const sep = doc.path.includes('\\') ? '\\' : '/';
+  const picked = await pickSave(dir ? `${dir}${sep}${files[0].name}` : files[0].name);
+  if (!picked) return null;
+  const main = /\.xlsx$/i.test(picked) ? picked : `${picked.replace(/\.(xls|xlsm|ods)$/i, '')}.xlsx`;
+  const mapPath = main.replace(/\.xlsx$/i, '.ensmap.xlsx');
+  const same = (a: string, b: string) => !!b && a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+  if (same(main, doc.path) || same(mapPath, doc.path)) {
+    host.toast('Исходный файл перезаписывать нельзя: выберите другое имя.');
+    return null;
+  }
+  const written: string[] = [];
+  for (const [path, bytes] of [[main, files[0].bytes], [mapPath, files[1].bytes]] as const) {
+    try {
+      await saveFile(path, bytes, 0);
+    } catch (e) {
+      if (!String(e).includes('CHANGED_ON_DISK')) { host.toast(String(e)); return written.length ? written : null; }
+      if (!(await ask(`Файл «${path.split(/[\\/]/).pop()}» уже есть. Перезаписать его?`, 'Перезаписать', 'Отмена'))) return written.length ? written : null;
+      try { await saveFile(path, bytes, 0, true); } catch (e2) { host.toast(String(e2)); return written.length ? written : null; }
+    }
+    written.push(path);
+  }
+  return written;
+}
+
 let osName: Promise<string> | null = null;
 /** Кто сохраняет — для журнала изменений: имя из «Параметров» или из системы. */
 export async function currentUser(): Promise<string> {

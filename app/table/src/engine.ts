@@ -198,6 +198,11 @@ export interface Model {
   setChangeLog(json: string): void;
   getLastModifiedBy(): string;
   setLastModifiedBy(name: string): void;
+  getCreator(): string;
+  setCreator(name: string): void;
+  /** Пакет правок: пока пауза, пересчёт не идёт (после — resumeEvaluation и один пересчёт). */
+  pauseEvaluation(): void;
+  resumeEvaluation(): void;
   setPageSetup(sheet: number, json: string): void;
   /** Имена (используются для второго и следующих фильтров листа). */
   getDefinedNameList(): { name: string; scope?: number | null; formula: string }[];
