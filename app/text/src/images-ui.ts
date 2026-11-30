@@ -8,6 +8,7 @@ import type { PageBox } from './pagination';
 import { PX } from './pagination';
 import type { Float } from './floats';
 import { schema } from './schema';
+import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
 import { dialog, el, toast } from './ui';
 
 export interface ImgHost {
@@ -89,6 +90,74 @@ export function updateOverlay(): void {
   Object.assign(overlay.style, { left: `${(r.left - s.left) / k}px`, top: `${(r.top - s.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
 }
 
+// ---------------------------------------------------------------- умные направляющие
+
+/** Допуск привязки: 6 экранных px, пересчитанные в px листа. Alt — без привязки. */
+const snapTol = (): number => 6 / host.scale();
+
+/** Какой элемент листа соответствует прямоугольнику соседа (чтобы подсветить совпавший объект). */
+const nbEls = new Map<Box, HTMLElement>();
+function markMatch(b: Box): HTMLElement {
+  const n = nbEls.get(b)!;
+  n.classList.add('sg-match');
+  return n;
+}
+
+/** Остальные рисунки, фигуры и надписи листа: к ним привязываем размер и отступы. */
+function neighbours(except: HTMLElement | null): Box[] {
+  const s = host.sheet.getBoundingClientRect();
+  const k = host.scale();
+  const out: Box[] = [];
+  nbEls.clear();
+  host.sheet.querySelectorAll<HTMLElement>('.ProseMirror img:not(.crop-ghost), .ProseMirror .frame-box').forEach((n) => {
+    if (n === except || n.closest('.img-ov')) return;
+    const r = n.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return;
+    const box = { left: (r.left - s.left) / k, top: (r.top - s.top) / k, w: r.width / k, h: r.height / k };
+    nbEls.set(box, n);
+    out.push(box);
+  });
+  return out;
+}
+
+let guideLayer: HTMLElement | null = null;
+const matched: HTMLElement[] = [];
+
+function clearGuides(): void {
+  guideLayer?.remove();
+  guideLayer = null;
+  matched.splice(0).forEach((n) => n.classList.remove('sg-match'));
+}
+
+function showGuides(guides: Guide[]): void {
+  clearGuides();
+  if (!guides.length) return;
+  guideLayer = document.createElement('div');
+  guideLayer.className = 'sg-layer';
+  const seen = new Set<string>();
+  for (const g of guides) {
+    const key = `${Math.round(g.x1)}:${Math.round(g.y1)}:${Math.round(g.x2)}:${Math.round(g.y2)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const line = document.createElement('div');
+    line.className = 'sg-line';
+    const horizontal = Math.abs(g.y2 - g.y1) < 1;
+    Object.assign(line.style, horizontal
+      ? { left: `${Math.min(g.x1, g.x2)}px`, top: `${g.y1}px`, width: `${Math.abs(g.x2 - g.x1)}px`, height: '0' }
+      : { left: `${g.x1}px`, top: `${Math.min(g.y1, g.y2)}px`, width: '0', height: `${Math.abs(g.y2 - g.y1)}px` });
+    line.classList.add(horizontal ? 'h' : 'v');
+    guideLayer.append(line);
+    if (g.label) {
+      const t = document.createElement('div');
+      t.className = 'sg-label';
+      t.textContent = g.label;
+      Object.assign(t.style, { left: `${(g.x1 + g.x2) / 2}px`, top: `${(g.y1 + g.y2) / 2}px` });
+      guideLayer.append(t);
+    }
+  }
+  host.sheet.append(guideLayer);
+}
+
 interface Drag {
   kind: 'size' | 'crop' | 'move';
   handle?: Handle;
@@ -106,6 +175,8 @@ interface Drag {
   frame: boolean;
   /** Последнее значение: что записать при отпускании. */
   out?: { w: number; h: number; crop: number[] };
+  /** Соседние объекты (для умных направляющих), считаются один раз за перетаскивание. */
+  others?: Box[];
   moved?: { left: number; top: number };
 }
 
@@ -165,13 +236,30 @@ function onMove(e: MouseEvent): void {
     if (east) w = d.w + dx; else if (west) w = d.w - dx;
     if (south) hh = d.h + dy; else if (north) hh = d.h - dy;
     const corner = (west || east) && (north || south);
-    if (corner && !e.shiftKey && !d.frame) {
-      const f = Math.max(w / d.w, hh / d.h);
+    // Shift — размер меняется с сохранением пропорций на любой ручке. Без Shift рисунок держит пропорции за угловые
+    // ручки (как в Word), а фигура и надпись меняются свободно.
+    const shape = String(d.node.attrs.alt ?? '').startsWith('Фигура');
+    const lock = e.shiftKey || (corner && !d.frame && !shape);
+    if (lock) {
+      let f: number;
+      if (corner) f = Math.max(w / d.w, hh / d.h);
+      else if (west || east) f = w / d.w;
+      else f = hh / d.h;
       w = d.w * f;
       hh = d.h * f;
     }
     w = Math.max(12, w);
     hh = Math.max(12, hh);
+    if (!e.altKey) {
+      // «Умные направляющие»: тот же размер, что у соседнего объекта.
+      const sn = snapSize(w, hh, (d.others ??= neighbours(dom)), snapTol(), lock ? d.h / d.w : undefined);
+      const changeW = lock || west || east, changeH = lock || north || south;
+      if (changeW) w = sn.w;
+      if (changeH) hh = sn.h;
+      showGuides(sn.guides.filter((g) => (g.label === 'Та же ширина' ? changeW : changeH)));
+      if (sn.sameW && changeW) matched.push(markMatch(sn.sameW));
+      if (sn.sameH && changeH) matched.push(markMatch(sn.sameH));
+    } else clearGuides();
   } else {
     // Обрезка: двигаем край, рисунок «вырезается» без изменения масштаба.
     const full = { w: d.w / (1 - crop[0] - crop[2]), h: d.h / (1 - crop[1] - crop[3]) };
@@ -196,6 +284,7 @@ function onUp(): void {
   const d = drag;
   drag = null;
   hideGhost();
+  clearGuides();
   if (!d) return;
   if (!d.out) return;
   const next: Record<string, unknown> = { width: Math.round(d.out.w), height: Math.round(d.out.h) };
@@ -275,8 +364,17 @@ function build(): void {
         left: (r.left - s.left) / k, top: (r.top - s.top) / k, pos: img.pos, node: img.node, dom: img.dom, frame: img.frame,
       };
       drag = d;
+      const others = neighbours(img.dom);
       const mv = (ev: MouseEvent) => {
-        const dx = (ev.clientX - start.x) / k, dy = (ev.clientY - start.y) / k;
+        let dx = (ev.clientX - start.x) / k, dy = (ev.clientY - start.y) / k;
+        if (!ev.altKey) {
+          // «Умные направляющие»: выравнивание по краям и центрам соседей, одинаковые отступы.
+          const sn = snapMove({ left: d.left + dx, top: d.top + dy, w: d.w, h: d.h }, others, snapTol());
+          dx += sn.dx;
+          dy += sn.dy;
+          showGuides(sn.guides);
+          sn.guides.forEach((g) => { if (g.other) matched.push(markMatch(g.other)); });
+        } else clearGuides();
         img.dom!.style.left = `${start.l + dx}px`;
         img.dom!.style.top = `${start.t + dy}px`;
         d.moved = { left: d.left + dx, top: d.top + dy };
@@ -285,6 +383,7 @@ function build(): void {
       const up = (ev: MouseEvent) => {
         document.removeEventListener('mousemove', mv);
         drag = null;
+        clearGuides();
         // Щелчок без сдвига по букве над рисунком «за текстом» ставит курсор в текст, а не держит рисунок.
         if (!d.moved && floatOf(d.node)?.mode === 'behind') {
           overlay.hidden = true;
