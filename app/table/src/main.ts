@@ -13,7 +13,7 @@ import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
 import { boltCell } from './bolt-table';
-import { suggestArgumentFix, type FormulaFix } from './formulafix';
+import { colonDividesCells, fixColonDivision, suggestArgumentFix, type FormulaFix } from './formulafix';
 import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
@@ -263,7 +263,9 @@ function commitEdit(dRow: number, dCol: number): void {
   if (!editing) return;
   endPoint();
   const s = editCell;
-  const value = activeValue();
+  // «:» не у ячеек — деление (=10:2, =(A1+B1):C1): при вводе заменяем на «/» (Р7 и школьная запись); диапазоны не трогаем.
+  const colon = fixColonDivision(activeValue(), colonDividesCells());
+  const value = colon.fixed;
   if (isEnsEgg(value)) { cancelEdit(); showToast(ensMessage()); return; }
   const before = model.getCellStyle(s.sheet, s.row, s.column).style.num_fmt;
   const mark = model.undoMark();
@@ -312,6 +314,7 @@ function commitEdit(dRow: number, dCol: number): void {
     inp.focus();
     return;
   }
+  if (colon.count) showToast(`«:» в формуле заменено на «/» (деление): ${value}. Ctrl+Z отменяет ввод.`);
   editing = false;
   rich = null;
   editor.classList.remove('editing', 'away');
