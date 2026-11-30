@@ -4330,7 +4330,7 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const tableTabs = TABS.map((t) => t.id === 'review' ? {
   ...t,
-  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'lock_closed', label: 'Обезличить документ' }] }],
+  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }] }],
 } : t.id !== 'insert' ? t : {
   ...t,
   groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
