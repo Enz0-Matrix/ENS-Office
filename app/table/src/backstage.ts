@@ -5,6 +5,7 @@ import { FONTS, icon } from '../../shared/src/ribbon';
 import { settings, saveSettings } from '../../shared/src/settings';
 import { isDesktop } from '../../shared/src/platform';
 import { DONATE_URL } from './modules';
+import { colonDividesCells, setColonDividesCells } from './formulafix';
 import { DEFAULT_PRINT, FOOTER_PRESETS, HEADER_PRESETS, marginsOf, resetPreviewPage, type PrintOptions } from './print';
 
 let printOpts: PrintOptions = { ...DEFAULT_PRINT };
@@ -288,6 +289,8 @@ function render(section: Section): void {
       <label class="bs-row"><input type="checkbox" data-set="helper"> Помощник «У. Болт»: подсказывает по ошибкам в формулах (скептик, но добрый)</label>
       <label class="bs-row"><input type="checkbox" data-set="helperLock"> Уложенный «У. Болт» (двойной щелчок) защищает текущий лист от правок, поднятый — снимает защиту</label>
       <label class="bs-row"><input type="checkbox" data-set="recognizeDates"> Распознавать даты при вводе в ячейки «Общий»</label>
+      <label class="bs-row"><input type="checkbox" data-set="colonDivides"> Двоеточие между ячейками вне функций — деление (=A1:B1 станет =A1/B1; диапазоны внутри функций и формулы из файлов не меняются)</label>
+      <p class="bs-muted">«:» рядом с числом, скобками или текстом (=10:2, =(A1+B1):C1) всегда считается делением и при вводе заменяется на «/».</p>
       <label class="bs-row">Шрифт по умолчанию для новых книг
         <select data-set="defaultFont">${FONTS.map((f) => `<option>${f.label}</option>`).join('')}</select>
         <input type="number" min="6" max="72" data-set="defaultFontSize" style="width:64px"></label>
@@ -335,6 +338,9 @@ function render(section: Section): void {
     const dates = body.querySelector<HTMLInputElement>('[data-set="recognizeDates"]')!;
     dates.checked = settings.recognizeDates;
     dates.addEventListener('change', () => { settings.recognizeDates = dates.checked; saveSettings(); host.applySettings(); });
+    const colonBox = body.querySelector<HTMLInputElement>('[data-set="colonDivides"]')!;
+    colonBox.checked = colonDividesCells();
+    colonBox.addEventListener('change', () => setColonDividesCells(colonBox.checked));
     if (isDesktop) {
       const mins = body.querySelector<HTMLInputElement>('[data-set="autosaveMinutes"]')!;
       mins.value = String(settings.autosaveMinutes);
