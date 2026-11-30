@@ -1,0 +1,52 @@
+# Общий код интерфейса (`app/shared`)
+
+Документ для разработчиков. Составлен 30.11.2026 по коду `main`. Ссылки `файл:строка` — на текущий код, строки могут сместиться: ищите по имени. Что не проверялось — помечено «не проверено». Решение — ADR-016 в [`docs/02-decisions.md`](../02-decisions.md). Редакторы описаны в [text.md](text.md) и [table.md](table.md) (при слиянии `docs/tech-table-core`); движок таблиц — в [core.md](core.md).
+
+## 1. Правила
+
+- `app/shared` — код, которым пользуются **все** редакторы (ENS-Table, ENS-Text, ENS-Slides): лента, команды, платформа, настройки, шрифты, значки, темы, стили, обезличивание.
+- Своих зависимостей нет (нет `package.json` и `node_modules`): Tauri, шрифты `@fontsource`, значки Fluent ставит каждый редактор у себя. Импорты «голых» пакетов из файлов `app/shared/src` разрешаются плагином `sharedDeps(appRoot)` из `app/shared/vite-shared.ts` так, как если бы их написал сам редактор (в его `node_modules`); для проверки типов у редактора в `tsconfig.json` задан `paths` для `@tauri-apps/*`.
+- Отсюда нельзя импортировать код редакторов (`app/table`, `app/text`, `app/slides`).
+- Любая правка — **отдельным PR** с проверкой всех редакторов: `npm run check` в `app/table` (без собранного `src/engine-pkg` падает на импорте движка, это не от правок), `app/text`, `app/slides`; тесты редактора, на котором работали. Тесты движка обезличивания — `node app/shared/tests/run.mjs` (нужен `npm ci` в `app/text`).
+- Заголовок файлов: `// SPDX-License-Identifier: AGPL-3.0-or-later`.
+
+## 2. Что где лежит (`app/shared/src`)
+
+| Файл | Что делает |
+|---|---|
+| `commands.ts` | реестр команд (ADR-003): `register(...)`, `command(id)`; лента, меню, горячие клавиши и поиск вызывают одну и ту же команду по `id`; сочетания записываются по физической клавише (`event.code`, например `Ctrl+Shift+KeyL`), поэтому работают и в русской раскладке |
+| `ribbon.ts` | лента в стиле Office 2021–2024, описана данными: `RibbonItem` → `RibbonGroup` → `RibbonTab`; `renderRibbon(tabsEl, bodyEl, onFile, tabs)`; общие списки `FONTS`, `FONT_SIZES`, `NUMBER_FORMATS`; выбор цвета `pickColor` |
+| `platform.ts` | платформа: признаки `isTauri` (`__TAURI_INTERNALS__`), `isLocalApp` (помощник РЕД ОС 7 по токену), `isDesktop`; окна открытия и сохранения (`pickOpen`, `pickSave`, `setDialogProfile`), `readFile`, `saveFile` (атомарное сохранение; ошибка `CHANGED_ON_DISK`, если файл изменили снаружи), восстановление после сбоя (`recovery`), копии версий (`historyStore`, `historyList`), буфер обмена, `openWindow`, `closeGuardLocal` |
+| `settings.ts` | настройки пользователя (хранятся в браузере, в оболочке Tauri — в профиле): `settings`, `saveSettings`, общие списки `recent`/`pinned` (`updateShared`); среди прочего `decimal`, `autosaveMinutes`, `saveReminderMinutes`, `theme` |
+| `themes.ts`, `themes.css`, `themes2.css`, `gridtheme.ts` | темы оформления: встроенные (`THEMES`) и свои из файлов (`parseThemeFile`, `themeTemplate`), `applyTheme`; цвета сетки |
+| `fonts.ts`, `font-catalog.ts`, `font-picker.ts/.css` | встроенные свободные шрифты (OFL) с теми же размерами символов, что у Times New Roman, Arial, Calibri, Cambria (`BUNDLED_FONTS`, `FALLBACK_FONT = 'Carlito'`, `fontStack`, `loadFonts`); каталог распространённых шрифтов Windows/Linux/macOS; окно выбора шрифта «как в Word» |
+| `icons.ts` | значки Fluent UI System Icons (MIT): только используемые; у ENS-Text дополнительные — `app/text/src/icons.ts` |
+| `styles.css` | общие стили интерфейса (поля ввода, диалоги, лента и др.) |
+| `save-reminder.ts` | напоминание «документ не сохранялся более N минут» (`createSaveReminder`): плашка убирается сама, как только документ сохранён любым способом; настройка `saveReminderMinutes`. Подключено в ENS-Text (`app/text/src/main.ts`); в ENS-Table и ENS-Slides на `main` не найдено |
+| `bolt.ts`, `eggs.ts` | необязательный помощник «У. Болт» (выключен по умолчанию) и безобидные пасхалки (`configureEggs`: название, версия, благодарности) |
+| `anonymize/` | движок обезличивания (см. §3) |
+| `assets/logo-128.png` | логотип |
+
+## 3. Движок обезличивания (`anonymize/`, ADR-021, ADR-022)
+
+Чистый TypeScript без зависимостей; только то, что есть в Chromium 128 (регулярные выражения с lookbehind, Unicode-классами, флагом `d`). Редакторы дают ему обход содержимого и записывают результат обратно (ENS-Text: `app/text/src/anonymize.ts`; ENS-Table: `app/table/src/anonymize-*.ts`).
+
+| Файл | Что делает |
+|---|---|
+| `index.ts` | класс `Anonymizer`: `scan(items, rules)`, `scanAsync(...)` (пакетами, для больших книг), `apply(items, selected, документ)`, `commit(finding)`, `toEnsmap()`; `defaultSelection` (без находок в формулах); `COMPLETENESS_WARNING` |
+| `detectors.ts` | детекторы: ФИО, телефон, email, паспорт, СНИЛС, ИНН, карта, адрес, госномер, населённый пункт, подразделение, организация, техника; разрешение пересечений по приоритету; правила и списки слов |
+| `checks.ts` | контрольные суммы: ИНН (10 и 12), СНИЛС, алгоритм Луна |
+| `dict.ts` | разбор словарей и правил пользователя (CSV/TXT, UTF-8): `parseNameList`, `parseWordList`, `parseRules`, `parsePhraseList`; основа слова `stem` |
+| `mapping.ts` | таблица соответствия: стабильные псевдонимы («Лицо 1», «РСУ 1»), общие для листов и документов; `normalizeKey` |
+| `xlsx.ts` | запись `….ensmap.xlsx` без зависимостей (минимальный zip + разметка xlsx; листы «Соответствия» и «Сведения») |
+| `types.ts` | `Item`, `Finding`, `Rules`, `Category`, `MapRow` |
+
+Находка: `key` = `id#начало`, `itemId`, `category`, `label`, `start`/`end` (позиции в тексте элемента), `original`, `alias`, `inFormula`. Элемент с `kind: 'formula'` ищется только внутри строковых литералов. Подсказка `hint` заменяет значение целиком. Тесты — `app/shared/tests/anonymize.test.cjs` (запуск `run.mjs` собирает TypeScript через `tsc` из `app/text/node_modules`), в том числе на файлах из `app/text/tests/fixtures`; скорость — 100 тыс. ячеек ≈1–2 с (измерено в тесте на синтетике, не на реальных данных).
+
+Не сделано: чтение каталога `security-data` (словари подаются в движок редактором, но готового чтения каталога нет), обратная операция «Вернуть как было» по `.ensmap.xlsx`.
+
+## 4. Что не проверено
+
+- ENS-Slides подключает общий код частично (список в `app/slides/src` и `ribbon.ts` не сверялся построчно); поведение общего кода в ENS-Slides отдельно не проверялось.
+- Работа `platform.ts` в оболочке РЕД ОС 7 и в Tauri на Windows проверяется только в CI сборками и вручную пользователем; здесь автоматических тестов нет.
+- Пасхалки и «У. Болт» тестами не покрыты (в `tests/` ENS-Text есть тест пасхалки с благодарностями — не сверялся).
