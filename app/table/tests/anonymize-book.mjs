@@ -45,23 +45,18 @@ const r = await page.evaluate(async () => {
   const findings = scan(items);
   const selected = new Set(findings.map((f) => f.key));
   const t0 = performance.now();
-  const res = A.buildAnonymized(m, items, findings, selected, 'Тест.xlsx');
+  const res = A.buildAnonymized(m, items, findings, selected);
   const dt = performance.now() - t0;
 
   const out = E.openXlsx(res.xlsx, 'Тест (обезличено).xlsx', 'ru');
   const props = out.getWorksheetsProperties().map((p) => p.name);
   const cells = (s) => [[2, 1], [2, 2], [2, 3], [2, 4], [3, 1], [3, 2], [3, 3], [3, 4], [4, 4], [4, 5]].map(([r, c]) => [out.getCellContent(s, r, c), out.getFormattedCellValue(s, r, c)]);
-  const mapBytes = A.mapBookXlsx(res.mapRows);
-  const mb = E.openXlsx(mapBytes, 'Соответствия.ensmap.xlsx', 'ru');
-  const mapNames = mb.getWorksheetsProperties().map((p) => p.name);
-  const mapRowsCount = mb.getRowsWithData(0, 1).length;
-  const mapA2 = mb.getCellContent(0, 2, 2);
   return {
     itemIds: items.map((i) => i.id), findings: findings.length, stats: res.stats, warnings: res.warnings, dt,
     props, cells: cells(0), hidden: out.getCellContent(1, 1, 1), hiddenState: out.getWorksheetsProperties()[1].state,
     comment: out.getComments(0), creator: out.getCreator(), by: out.getLastModifiedBy(), log: out.getChangeLog(),
     srcUnchanged: m.toBytes().length === before && m.getCellContent(0, 2, 1) === beforeA2 && m.getWorksheetsProperties()[0].name === 'Иванов Иван' && m.getCreator() === 'Козлов Кирилл',
-    mapNames, mapRowsCount, mapA2, fileName: [A.anonymizedFileName('Отчёт.xlsx'), A.mapFileName('Отчёт.xlsx'), A.anonymizedFileName('без расширения')],
+    fileName: [A.anonymizedFileName('Отчёт.xlsx'), A.mapFileName('Отчёт.xlsx'), A.anonymizedFileName('без расширения')],
   };
 });
 console.log(JSON.stringify(r, null, 1));
@@ -76,7 +71,6 @@ ok(r.cells[8][1] !== '#ERROR!' && r.cells[9][1] !== '#REF!' && !/#/.test(r.cells
 ok(/Лицо/.test(r.hidden) && r.hiddenState !== 'visible', `скрытый лист обработан и остался скрытым: ${r.hidden}, ${r.hiddenState}`);
 ok(r.comment.length === 1 && !/Козлов|Петров/.test(r.comment[0].text + r.comment[0].author), `примечание и его автор заменены: ${JSON.stringify(r.comment)}`);
 ok(!/Козлов/.test(r.creator + r.by) && r.log === '[]', `свойства файла и журнал очищены: ${r.creator} / ${r.by} / ${r.log}`);
-ok(r.mapNames[0] === 'Соответствия' && r.mapNames[1] === 'Сведения' && r.mapRowsCount > 3, `файл соответствия читается как книга: ${r.mapNames}, строк ${r.mapRowsCount}`);
 ok(r.fileName[0] === 'Отчёт (обезличено).xlsx' && r.fileName[1] === 'Отчёт (обезличено).ensmap.xlsx' && r.fileName[2] === 'без расширения (обезличено).xlsx', `имена файлов: ${r.fileName}`);
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();

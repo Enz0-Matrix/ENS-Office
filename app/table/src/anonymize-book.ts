@@ -7,13 +7,13 @@
 //   здесь:  обойти книгу, отдать движку строки, записать выбранные замены обратно, не ломая формулы.
 // Исходная книга и файл не меняются никогда: все правки идут в копию (`toBytes` → `fromBytes`).
 
-import { fromBytes, isExternalSheet, newWorkbook, type Model } from './engine';
+import { fromBytes, isExternalSheet, type Model } from './engine';
 
 export type ItemKind = 'cell' | 'formula' | 'sheet' | 'comment' | 'commentAuthor' | 'shape' | 'chart' | 'meta';
 
 /** Одна строка книги, которую смотрит движок правил. */
 export interface AnonItem {
-  /** Устойчивый адрес: `c:лист:строка:столбец`, `f:лист:строка:столбец:номер`, `s:лист`, `n:лист:ссылка`, `a:лист:ссылка`, `p:лист:номер`, `t:лист:номер:title|x|y`, `m:creator|modifiedBy`. */
+  /** Устойчивый адрес: `c:лист:строка:столбец`, `f:лист:строка:столбец` (формула целиком), `s:лист`, `n:лист:ссылка`, `a:лист:ссылка`, `p:лист:номер`, `t:лист:номер:title|x|y`, `m:creator|modifiedBy`. */
   id: string;
   kind: ItemKind;
   text: string;
@@ -113,9 +113,10 @@ export function collectItems(m: Model, opts: CollectOptions): AnonItem[] {
         const ref = `${colName(col)}${row}`;
         if (content.startsWith('=')) {
           if (byColumn) continue; // формулы не заменяем значениями
-          formulaLiterals(content).forEach((lit, k) => {
-            if (lit.text.trim()) items.push({ id: `f:${sh.index}:${row}:${col}:${k}`, kind: 'formula', text: lit.text, where: `${where}, ${ref}, в формуле`, inFormula: true });
-          });
+          // Формула целиком: движок ищет только внутри строковых литералов, позиции находок — в тексте формулы.
+          if (formulaLiterals(content).some((lit) => lit.text.trim())) {
+            items.push({ id: `f:${sh.index}:${row}:${col}`, kind: 'formula', text: content, where: `${where}, ${ref}, в формуле`, inFormula: true });
+          }
           continue;
         }
         const type = m.getCellType(sh.index, row, col);
@@ -175,8 +176,6 @@ function sheetNameFor(alias: string, taken: Set<string>): string {
 export interface AnonResult {
   /** Копия книги: xlsx без исходных данных; исходная книга не затронута. */
   xlsx: Uint8Array;
-  /** Строки файла соответствия: [тип, оригинал, псевдоним, документ]. */
-  mapRows: [string, string, string, string][];
   stats: { replaced: number; items: number; sheetsRenamed: number };
   /** Что программа не обработала: говорим об этом честно (ADR-021). */
   warnings: string[];
@@ -184,9 +183,10 @@ export interface AnonResult {
 
 /**
  * Применяет выбранные находки к КОПИИ книги и возвращает её в xlsx. Источник не меняется.
- * `selected` — ключи (`AnonFinding.key`) отмеченных находок; остальные остаются как есть.
+ * `selected` — ключи (`AnonFinding.key`) отмеченных находок; остальные остаются как есть. Псевдонимы (`alias`) — окончательные:
+ * вызывающий сначала занёс их в таблицу соответствия (`Anonymizer.commit`). Файл соответствия пишет движок (`toEnsmap`).
  */
-export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFinding[], selected: Set<string>, docName: string): AnonResult {
+export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFinding[], selected: Set<string>): AnonResult {
   const copy = fromBytes(src.toBytes());
   try {
     const byId = new Map<string, AnonFinding[]>();
@@ -195,12 +195,10 @@ export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFin
       (byId.get(f.itemId) ?? byId.set(f.itemId, []).get(f.itemId)!).push(f);
     }
     const itemOf = new Map(items.map((i) => [i.id, i]));
-    const mapRows: AnonResult['mapRows'] = [];
     const warnings: string[] = [];
     let replaced = 0;
     for (const list of byId.values()) {
       replaced += list.length;
-      for (const f of list) mapRows.push([f.label, f.original, f.alias, docName]);
     }
     const newText = (id: string): string | null => {
       const list = byId.get(id);
@@ -208,30 +206,16 @@ export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFin
     };
 
     copy.pauseEvaluation();
-    // Ячейки и строки в формулах — по листам, формула собирается один раз на ячейку.
-    const formulaEdits = new Map<string, { sheet: number; row: number; col: number; lits: Map<number, string> }>();
+    // Ячейки и формулы: новый текст уже собран по находкам (у формулы позиции — в тексте самой формулы).
     for (const id of byId.keys()) {
-      const [kind, a, b, c, d] = id.split(':');
+      const [kind, a, b, c] = id.split(':');
+      const text = newText(id)!;
       if (kind === 'c') {
-        const text = newText(id)!;
         // Результат — всегда текст: «=…» и числовой вид не должны превратиться в формулу или число.
         copy.setUserInput(Number(a), Number(b), Number(c), /^[=+\-@]/.test(text) || /^\d+([.,]\d+)?$/.test(text) ? `'${text}` : text);
       } else if (kind === 'f') {
-        const key = `${a}:${b}:${c}`;
-        const e = formulaEdits.get(key) ?? { sheet: Number(a), row: Number(b), col: Number(c), lits: new Map() };
-        e.lits.set(Number(d), newText(id)!);
-        formulaEdits.set(key, e);
+        copy.setUserInput(Number(a), Number(b), Number(c), text);
       }
-    }
-    for (const e of formulaEdits.values()) {
-      const original = copy.getCellContent(e.sheet, e.row, e.col);
-      const lits = formulaLiterals(original);
-      let out = original;
-      for (const k of [...e.lits.keys()].sort((x, y) => y - x)) {
-        const lit = lits[k];
-        if (lit) out = out.slice(0, lit.start) + e.lits.get(k)!.replace(/"/g, '""') + out.slice(lit.end);
-      }
-      copy.setUserInput(e.sheet, e.row, e.col, out);
     }
     // Примечания, фигуры, диаграммы.
     const sheets = realSheets(copy);
@@ -296,7 +280,7 @@ export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFin
     for (const sh of realSheets(copy)) {
       try { if ((copy.getImages?.(sh.index) ?? []).length) { warnings.push('Рисунки не обрабатывались (метаданные EXIF и текст на картинках остаются).'); break; } } catch { /* нет метода */ }
     }
-    return { xlsx: copy.toXlsx(), mapRows, stats: { replaced, items: items.length, sheetsRenamed }, warnings };
+    return { xlsx: copy.toXlsx(), stats: { replaced, items: items.length, sheetsRenamed }, warnings };
   } finally {
     copy.free();
   }
@@ -307,41 +291,3 @@ export const anonymizedFileName = (name: string): string => `${name.replace(/\.[
 
 /** Имя файла соответствия: «Отчёт.xlsx» → «Отчёт (обезличено).ensmap.xlsx». */
 export const mapFileName = (name: string): string => anonymizedFileName(name).replace(/\.xlsx$/i, '.ensmap.xlsx');
-
-/**
- * Файл соответствия — обычная книга (открывается в ENS-Table и Excel): лист «Соответствия» (тип, оригинал,
- * псевдоним, документ) и «Сведения» (Поле | Значение: формат, версия, дата, программа, `encryption` пустое в версии 1; ADR-021).
- */
-export function mapBookXlsx(rows: AnonResult['mapRows'], when = new Date()): Uint8Array {
-  const m = newWorkbook('ru', 'Соответствия');
-  try {
-    m.renameSheet(0, 'Соответствия');
-    m.pauseEvaluation();
-    ['Тип', 'Оригинал', 'Псевдоним', 'Документ'].forEach((h, c) => m.setUserInput(0, 1, c + 1, h));
-    // Дубли (одно значение в разных местах) пишем один раз.
-    const seen = new Set<string>();
-    let r = 2;
-    for (const row of rows) {
-      const key = row.join('\u0000');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      // Оригинал и псевдоним — только текстом: «+7…», «8-900…» и цифры не должны стать формулой или числом.
-      row.forEach((v, c) => m.setUserInput(0, r, c + 1, `'${v}`));
-      r++;
-    }
-    m.newSheet();
-    m.renameSheet(1, 'Сведения');
-    // Как у движка правил (ENS-Text): вертикальные пары «Поле | Значение», чтобы файл читался любым редактором.
-    [['Поле', 'Значение'], ['Формат', 'ENS-Anonymize'], ['Версия формата', '1'], ['Дата', when.toISOString().slice(0, 10)], ['Программа', 'ENS-Table'], ['encryption', '']].forEach(([k, v], i) => {
-      m.setUserInput(1, i + 1, 1, k);
-      if (v) m.setUserInput(1, i + 1, 2, `'${v}`);
-    });
-    m.setCreator('ENS-Office');
-    m.setLastModifiedBy('ENS-Office');
-    m.resumeEvaluation();
-    m.evaluate();
-    return m.toXlsx();
-  } finally {
-    m.free();
-  }
-}

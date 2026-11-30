@@ -34,6 +34,7 @@ await page.evaluate(async () => {
         })));
     },
     async scanAsync(items) { window.__scanCalls++; return this.scan(items); },
+    commit: (f) => f.alias, toEnsmap: () => new Uint8Array([1, 2, 3]),
   };
   A.openAnonymize({ model: () => m, title: () => 'Тест', engine: async () => engine, save: async (files) => { window.__saved = files.map((f) => ({ name: f.name, size: f.bytes.length })); window.__savedBytes = files.map((f) => Array.from(f.bytes)); return files.map((f) => f.name); }, toast: (t) => { window.__toast = t; }, focus: () => {} });
 });
@@ -66,7 +67,7 @@ ok(out.a2 !== 'Петров Пётр' || out.a3 !== 'Сидорова Анна',
 ok(/Петров Пётр/.test(out.f2), `находка внутри формулы не заменена (не была отмечена): ${out.f2}`);
 await page.locator('#recovery .rec-actions button.primary').click();
 // режим «по столбцам»
-await page.evaluate(async () => { const A = await import('/src/anonymize-ui.ts'); window.__saved = null; A.openAnonymize({ model: () => window.__ens.model(), title: () => 'Тест', engine: async () => ({ scan: (items) => items.map((it) => ({ key: `${it.id}#0`, itemId: it.id, category: it.hint, label: it.hint === 'phone' ? 'Телефон' : 'Лицо', start: 0, end: it.text.length, original: it.text, alias: 'X ' + it.id })) }), save: async (f) => { window.__saved = f.map((x) => x.name); return window.__saved; }, toast: (t) => { window.__toast = t; }, focus: () => {} }); });
+await page.evaluate(async () => { const A = await import('/src/anonymize-ui.ts'); window.__saved = null; A.openAnonymize({ model: () => window.__ens.model(), title: () => 'Тест', engine: async () => ({ commit: (f) => f.alias, toEnsmap: () => new Uint8Array([1]), scan: (items) => items.map((it) => ({ key: `${it.id}#0`, itemId: it.id, category: it.hint, label: it.hint === 'phone' ? 'Телефон' : 'Лицо', start: 0, end: it.text.length, original: it.text, alias: 'X ' + it.id })) }), save: async (f) => { window.__saved = f.map((x) => x.name); return window.__saved; }, toast: (t) => { window.__toast = t; }, focus: () => {} }); });
 await modal.locator('[name="mode"][value="columns"]').click();
 await modal.getByRole('button', { name: 'Найти' }).click();
 await page.waitForTimeout(200);

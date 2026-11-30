@@ -3,7 +3,8 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
-import { openAnonymize } from './anonymize-ui';
+import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
+import { Anonymizer } from './anonymize-engine';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
@@ -4039,8 +4040,8 @@ register(
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({
       model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''),
-      // Движок правил — общий код (ADR-021, PR ENS-Text); до его слияния окно сообщает, что поиск недоступен.
-      engine: async () => { throw new Error('движок правил обезличивания ещё не подключён.'); },
+      // Один Anonymizer на окно: нумерация псевдонимов и таблица соответствия сквозные.
+      engine: async () => new Anonymizer() as unknown as AnonEngineFull,
       save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid,
     }) },
   { id: 'view.ribbonCompact', label: 'Компактная лента (2 ряда)', keywords: ['ribbon', 'лента', 'компактная', 'высота ленты', 'два ряда'],

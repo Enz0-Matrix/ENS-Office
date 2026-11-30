@@ -5,15 +5,17 @@
 
 import { isExternalSheet, type Model } from './engine';
 import {
-  buildAnonymized, collectItems, mapBookXlsx, type AnonEngine, type AnonFinding, type AnonItem, type ColumnRule,
+  buildAnonymized, collectItems, type AnonEngine, type AnonFinding, type AnonItem, type ColumnRule,
 } from './anonymize-book';
 
 /** Движок правил с необязательными расширениями (`Anonymizer` из общего кода). */
 export interface AnonEngineFull extends AnonEngine {
   /** Пакетами, с передачей управления между ними: интерфейс не замирает на больших книгах. */
   scanAsync?(items: Parameters<AnonEngine['scan']>[0], rules?: unknown, opts?: { chunk: number }): Promise<AnonFinding[]>;
-  /** Что отмечено по умолчанию (находки внутри формул — нет). */
-  defaultSelection?(findings: AnonFinding[]): AnonFinding[];
+  /** Принять находку: занести в таблицу соответствия и вернуть окончательный псевдоним (в порядке поиска). */
+  commit(finding: AnonFinding, document?: string): string;
+  /** Содержимое файла «….ensmap.xlsx». */
+  toEnsmap(info?: { date?: string; program?: string }): Uint8Array;
 }
 
 export interface AnonHost {
@@ -29,7 +31,7 @@ export interface AnonHost {
 
 const HINTS: [string, string][] = [
   ['fio', 'ФИО'], ['phone', 'Телефон'], ['email', 'Email'], ['inn', 'ИНН'], ['passport', 'Паспорт'],
-  ['snils', 'СНИЛС'], ['card', 'Номер карты'], ['address', 'Адрес'], ['custom', 'Другое (значение целиком)'],
+  ['snils', 'СНИЛС'], ['card', 'Номер карты'], ['address', 'Адрес'],
 ];
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -57,6 +59,9 @@ export function openAnonymize(host: AnonHost): void {
   const close = () => { overlay.hidden = true; host.focus(); };
   const m = host.model();
   const cols = columnsOf(m);
+  // Один движок на окно: нумерация псевдонимов и таблица соответствия сквозные между поиском и записью.
+  let enginePromise: Promise<AnonEngineFull> | null = null;
+  const getEngine = () => (enginePromise ??= host.engine());
   overlay.innerHTML = `<div class="modal"><h2>Обезличить документ</h2>
     <p>Программа найдёт ФИО, телефоны, email, паспорта, СНИЛС, ИНН, номера карт и адреса, заменит их псевдонимами («Лицо 1», «Телефон 2») и сохранит
     <b>новый файл</b> «… (обезличено).xlsx». Исходная книга и файл не меняются. Таблица соответствия — отдельным файлом «… .ensmap.xlsx»: <b>в нём
@@ -103,11 +108,11 @@ export function openAnonymize(host: AnonHost): void {
       const items = collectItems(m, { mode, extras, headerRows });
       progress(`Просматриваю ${items.length.toLocaleString('ru-RU')} строк…`);
       await new Promise((r) => setTimeout(r, 0));
-      const engine = await host.engine();
+      const engine = await getEngine();
       const payload = items.map((i) => ({ id: i.id, kind: i.kind, text: i.text, hint: i.hint, inFormula: i.inFormula }));
       const findings = engine.scanAsync ? await engine.scanAsync(payload, undefined, { chunk: 2000 }) : engine.scan(payload);
       if (cancelled) return;
-      const chosen = new Set((engine.defaultSelection ? engine.defaultSelection(findings) : findings.filter((f) => !f.inFormula)).map((f) => f.key));
+      const chosen = new Set(findings.filter((f) => !f.inFormula).map((f) => f.key));
       review(items, findings, chosen);
     } catch (err) {
       if (cancelled) return;
@@ -125,7 +130,7 @@ export function openAnonymize(host: AnonHost): void {
     const shown = new Map<string, number>([...groups.keys()].map((k) => [k, PAGE]));
     const draw = () => {
       box.innerHTML = `<h2>Найдено: ${findings.length.toLocaleString('ru-RU')}</h2>
-        <p>${findings.length ? `Отмеченные замены войдут в копию. Снимите отметку с того, что менять не нужно${inFormula ? `; находки внутри формул (${inFormula}) по умолчанию не отмечены: заменяется текст в самой формуле` : ''}.` : 'Ничего не найдено. Автопоиск неполон: это не значит, что персональных данных в книге нет.'}</p>
+        <p>${findings.length ? `Отмеченные замены войдут в копию. Снимите отметку с того, что менять не нужно${inFormula ? `; находки внутри формул (${inFormula}) по умолчанию не отмечены, потому что заменяется текст в самой формуле. Если то же значение заменено в ячейках, а в формуле оставлено, формула перестанет его находить (например, сравнение с именем даст ложь): отметьте и их` : ''}.` : 'Ничего не найдено. Автопоиск неполон: это не значит, что персональных данных в книге нет.'}</p>
         <div style="max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">
         ${[...groups.entries()].map(([label, list]) => {
           const on = list.filter((f) => chosen.has(f.key)).length;
@@ -167,11 +172,14 @@ export function openAnonymize(host: AnonHost): void {
 
   async function save(items: AnonItem[], findings: AnonFinding[], chosen: Set<string>): Promise<void> {
     try {
-      const res = buildAnonymized(m, items, findings, chosen, host.title());
+      const engine = await getEngine();
       const base = host.title();
+      // Окончательные псевдонимы выдаёт таблица соответствия движка: заносим выбранные находки в порядке поиска.
+      const final = findings.filter((f) => chosen.has(f.key)).map((f) => ({ ...f, alias: engine.commit(f, `${base}.xlsx`) }));
+      const res = buildAnonymized(m, items, final, new Set(final.map((f) => f.key)));
       const files = [
         { name: `${base} (обезличено).xlsx`, bytes: res.xlsx },
-        { name: `${base} (обезличено).ensmap.xlsx`, bytes: mapBookXlsx(res.mapRows) },
+        { name: `${base} (обезличено).ensmap.xlsx`, bytes: engine.toEnsmap({ program: 'ENS-Table' }) },
       ];
       const where = await host.save(files);
       if (!where) return;
