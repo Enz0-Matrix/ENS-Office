@@ -501,6 +501,13 @@ impl Model {
         self.model.set_last_modified_by(name)
     }
 
+    /// ENS-Office: which program wrote the file (`docProps/app.xml`, «Application»); decides whether the stored
+    /// values of its formulas are trusted at once or recalculated after the file is shown.
+    #[wasm_bindgen(js_name = "getApplication")]
+    pub fn get_application(&self) -> String {
+        self.model.get_model().workbook.metadata.application.clone()
+    }
+
     #[wasm_bindgen(js_name = "getCreator")]
     pub fn get_creator(&self) -> String {
         self.model.get_creator()

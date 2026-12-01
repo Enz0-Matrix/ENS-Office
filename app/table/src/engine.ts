@@ -116,6 +116,8 @@ export interface Model {
   getMergedCellsIn?(sheet: number, row1: number, column1: number, row2: number, column2: number): MergedCell[];
   /** Занятая часть листа: [первая строка, первый столбец, последняя строка, последний столбец]. */
   getSheetDimension(sheet: number): number[];
+  /** Какая программа записала файл (docProps/app.xml). */
+  getApplication?(): string;
   /** Параметры книги для отчёта о скорости (без содержимого ячеек). */
   perfStats?(): PerfBookStats;
   /** Строки с нестандартной высотой: [строка, высота, …] (скрытые — 0). */

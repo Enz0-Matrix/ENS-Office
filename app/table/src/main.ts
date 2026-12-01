@@ -39,6 +39,8 @@ import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
 import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
+import { BIG_BOOK_HINT, BIG_BOOK_NOTE } from './snapshot-guard';
+import { scheduleRecalcOnOpen } from './recalc-open';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -3284,6 +3286,7 @@ fileInput.addEventListener('change', async () => {
     setModel(next, { ...desk.newDoc(title) });
     const t3 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: 0, afterOpenMs: 0, linksMs: 0, totalMs: Math.round(t3 - t0) });
+    scheduleRecalcOnOpen(next, () => model, () => { grid.render(); updateFormulaBar(); updateStatus(); }, showToast);
     let lost: string[] = [];
     try { lost = next.lostFeatures?.() ?? []; } catch { /* старый движок */ }
     if (lost.length) showToast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. Исходный файл не изменится.`);
@@ -3992,6 +3995,12 @@ register(
         filters: model.getWorksheetsProperties().map((_, i) => filtersOf(i).map((f) => ({ rows: f.r2 - f.r1, columns: f.c2 - f.c1 + 1, filteredColumns: f.criteria.size }))),
       }),
     });
+  } },
+  { id: 'formulas.recalc', label: 'Пересчитать книгу', keywords: ['recalc', 'calculate', 'F9', 'пересчёт', 'пересчитать'], keys: ['F9'], run: () => {
+    const t0 = performance.now();
+    model.evaluate();
+    grid.render(); updateFormulaBar(); updateStatus();
+    showToast(`Книга пересчитана за ${((performance.now() - t0) / 1000).toFixed(1)} с.`);
   } },
   { id: 'chart.edit', label: 'Изменить диаграмму', keywords: ['edit chart'], run: () => editSelectedChart() },
   { id: 'insert.image', label: 'Вставить рисунок', keywords: ['picture', 'image', 'рисунок', 'картинка', 'изображение', 'фото'],
@@ -4717,6 +4726,13 @@ await desk.start({
   toast: showToast,
   goTo: goToArea,
   refresh: () => { grid.render(); updateFormulaBar(); updateStatus(); },
+  snapshotNote: (off) => {
+    const el = $('status-note');
+    if (off && el.hidden) showToast(BIG_BOOK_NOTE);
+    el.hidden = !off;
+    el.textContent = off ? 'Запасная копия xlsx отключена (большая книга)' : '';
+    el.title = BIG_BOOK_HINT;
+  },
   currentSheet: () => grid.sheet,
 });
 // Новая книга, открытая ради переноса листов из другой: просим их.
