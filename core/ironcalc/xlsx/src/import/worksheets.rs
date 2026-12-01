@@ -287,6 +287,13 @@ fn load_merge_cells(ws: &XmlNode) -> Result<Vec<MergedCell>, XlsxError> {
     // invariants are that merged ranges span more than one cell and never
     // intersect each other.
     let mut merged_cells: Vec<MergedCell> = Vec::new();
+    // ENS-Office: «does it intersect an earlier one» was a walk over all earlier ranges, so n ranges cost n²/2 checks:
+    // a 1C export with 605 thousand merged ranges spent 6 of its 7 minutes here. The earlier ranges are indexed by blocks of
+    // rows instead (a range lives in every block it touches; the very tall ones in a short list of their own).
+    const BLOCK: i32 = 64;
+    const TALL_BLOCKS: i32 = 256;
+    let mut blocks: std::collections::HashMap<i32, Vec<u32>> = std::collections::HashMap::new();
+    let mut tall: Vec<u32> = Vec::new();
     let merge_cells_nodes = ws
         .children()
         .filter(|n| n.has_tag_name("mergeCells"))
@@ -305,11 +312,27 @@ fn load_merge_cells(ws: &XmlNode) -> Result<Vec<MergedCell>, XlsxError> {
             if width < 1 || height < 1 || (width == 1 && height == 1) {
                 continue;
             }
-            if merged_cells
-                .iter()
-                .any(|m| m.intersects(row, column, width, height))
-            {
+            let first_block = row / BLOCK;
+            let last_block = last_row / BLOCK;
+            let hits = |index: &u32| merged_cells[*index as usize].intersects(row, column, width, height);
+            let is_tall = last_block - first_block > TALL_BLOCKS;
+            // A tall range is rare: it is checked against every earlier one.
+            let overlaps = if is_tall {
+                merged_cells.iter().any(|m| m.intersects(row, column, width, height))
+            } else {
+                tall.iter().any(hits)
+                    || (first_block..=last_block).any(|b| blocks.get(&b).is_some_and(|list| list.iter().any(hits)))
+            };
+            if overlaps {
                 continue;
+            }
+            let index = merged_cells.len() as u32;
+            if is_tall {
+                tall.push(index);
+            } else {
+                for b in first_block..=last_block {
+                    blocks.entry(b).or_default().push(index);
+                }
             }
             merged_cells.push(MergedCell {
                 row,
@@ -539,6 +562,11 @@ pub(super) fn get_cell_from_excel(
                         s: cell_style,
                     }
                 }
+            }
+            // ENS-Office: an error cell with no value at all (`<c r="B2" s="2" t="e"/>`, which 1C writes by the million
+            // for empty cells) is an empty cell with a style, not an error: it showed «#ОШИБКА!» all over the sheet.
+            "e" if anchor_cell.is_none() && cell_value.is_none_or(|v| v.trim().is_empty()) => {
+                Cell::EmptyCell { s: cell_style }
             }
             "e" => {
                 // For compatibility reasons Excel does not put the value #SPILL! but adds it as a metadata
@@ -986,6 +1014,7 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
     let state = &settings.state;
 
     let file = archive.by_name(path)?;
+    let sheet_size = file.size();
     // One parser for the whole sheet: building one clones the defined names
     // and tables, which is far too much to do once per formula cell.
     let mut parser = new_parser_english(worksheets.to_owned(), defined_names, tables.clone());
@@ -998,7 +1027,7 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
         rows,
         shared_formulas,
     } = read_sheet_data(
-        BufReader::new(file),
+        BufReader::new(super::progress::Counting::new(file, sheet_size)),
         sheet_name,
         &mut parser,
         shared_strings,
@@ -1329,6 +1358,7 @@ pub(super) fn load_sheets<R: Read + std::io::Seek>(
                 comments: comments.to_vec(),
                 hyperlink_rels: hyperlink_rels.clone(),
             };
+            super::progress::begin_sheet(sheet_index as usize, workbook.worksheets.len());
             let (s, is_selected) = load_sheet(
                 archive,
                 &path,
