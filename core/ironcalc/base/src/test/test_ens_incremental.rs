@@ -471,3 +471,19 @@ fn ens_ifs_snapshots_match_cell_walk() {
         assert_eq!(a, b, "критерий {} (формула №{f})", criteria[c]);
     }
 }
+
+#[test]
+fn ens_incremental_book_without_formulas_then_first_formula() {
+    // Без формул отпечатки ячеек не хранятся (память); первая формула вычисляется целиком и верно, дальше — по зависимостям.
+    let mut model = new_model();
+    for row in 1..=50 {
+        model.set_user_input(0, row, 1, &row.to_string()).unwrap();
+    }
+    model.evaluate();
+    model.set_user_input(0, 10, 1, "100").unwrap();
+    model.set_user_input(0, 1, 2, "=SUM(A1:A50)").unwrap();
+    assert_eq!(text(&model, (1, 2)), "1365");
+    model.set_user_input(0, 20, 1, "0").unwrap();
+    assert_eq!(text(&model, (1, 2)), "1345");
+    assert_eq!(ran(&model), LastEvaluation::Incremental(1));
+}
