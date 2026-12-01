@@ -1,0 +1,864 @@
+{
+  "format": "ens-table-perf/1",
+  "privacy": "Содержимого ячеек, имён листов и файлов, значений и путей в отчёте нет.",
+  "app": {
+    "name": "ENS-Table",
+    "version": "1.6.5"
+  },
+  "createdAt": "2026-12-01T06:05:29.304Z",
+  "recordedSeconds": 51.5,
+  "environment": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64; Chromium GOST) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+    "platform": "Linux x86_64",
+    "language": "ru-RU",
+    "cores": 12,
+    "deviceMemoryGB": 8,
+    "devicePixelRatio": 1.100000023841858,
+    "screen": "1920x1080",
+    "window": "1745x908",
+    "jsHeapMB": {
+      "start": 56,
+      "end": 83
+    },
+    "shell": "redos7-helper",
+    "ribbonCompact": false,
+    "zoom": 1,
+    "sheets": 5,
+    "activeSheet": 0,
+    "filters": [
+      [
+        {
+          "rows": 3500,
+          "columns": 27,
+          "filteredColumns": 2
+        }
+      ],
+      [],
+      [],
+      [],
+      []
+    ]
+  },
+  "book": {
+    "sheets": [
+      {
+        "index": 0,
+        "rows": 3501,
+        "columns": 27,
+        "cells": 94527,
+        "formulas": 49000,
+        "volatile_formulas": 0,
+        "unique_formulas": 14,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 3497,
+        "custom_rows": 1
+      },
+      {
+        "index": 1,
+        "rows": 2001,
+        "columns": 3,
+        "cells": 6003,
+        "formulas": 0,
+        "volatile_formulas": 0,
+        "unique_formulas": 0,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 0,
+        "custom_rows": 1
+      },
+      {
+        "index": 2,
+        "rows": 6,
+        "columns": 15,
+        "cells": 90,
+        "formulas": 70,
+        "volatile_formulas": 0,
+        "unique_formulas": 15,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 0,
+        "custom_rows": 1
+      },
+      {
+        "index": 3,
+        "rows": 3501,
+        "columns": 7,
+        "cells": 24507,
+        "formulas": 24500,
+        "volatile_formulas": 0,
+        "unique_formulas": 8,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 0,
+        "custom_rows": 1
+      },
+      {
+        "index": 4,
+        "rows": 13,
+        "columns": 6,
+        "cells": 78,
+        "formulas": 60,
+        "volatile_formulas": 0,
+        "unique_formulas": 27,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 2,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 0,
+        "custom_rows": 1
+      }
+    ],
+    "defined_names": 1,
+    "tables": 0,
+    "shared_strings": 7425,
+    "styles_cell_xfs": 6
+  },
+  "bookStatsMs": 4.1,
+  "engineCalls": {
+    "getCellStyle": {
+      "calls": 640559,
+      "totalMs": 4200.9,
+      "maxMs": 36.3
+    },
+    "getFormattedCellValue": {
+      "calls": 1223947,
+      "totalMs": 3970.1,
+      "maxMs": 2.8
+    },
+    "resolveColor": {
+      "calls": 3041318,
+      "totalMs": 1177.3,
+      "maxMs": 1.1
+    },
+    "getFormattedCellColor": {
+      "calls": 607986,
+      "totalMs": 1117,
+      "maxMs": 3.7
+    },
+    "getCellType": {
+      "calls": 606798,
+      "totalMs": 279.3,
+      "maxMs": 0.5
+    },
+    "getRowsWithData": {
+      "calls": 108,
+      "totalMs": 29.5,
+      "maxMs": 0.9
+    },
+    "getSheetDimension": {
+      "calls": 12,
+      "totalMs": 26.8,
+      "maxMs": 3.2
+    },
+    "setRowsHiddenRuns": {
+      "calls": 2,
+      "totalMs": 12.8,
+      "maxMs": 7.9
+    },
+    "getDefinedNameList": {
+      "calls": 72,
+      "totalMs": 10.4,
+      "maxMs": 0.4
+    },
+    "getRowOutline": {
+      "calls": 70,
+      "totalMs": 5.4,
+      "maxMs": 0.2
+    },
+    "flushSendQueue": {
+      "calls": 29,
+      "totalMs": 4.8,
+      "maxMs": 0.3
+    },
+    "getMergedCells": {
+      "calls": 245,
+      "totalMs": 3.3,
+      "maxMs": 0.1
+    },
+    "getRowLayout": {
+      "calls": 12,
+      "totalMs": 2,
+      "maxMs": 0.4
+    },
+    "richTextCellsIn": {
+      "calls": 132,
+      "totalMs": 1,
+      "maxMs": 0.4
+    },
+    "getFrozenRowsCount": {
+      "calls": 68,
+      "totalMs": 0.9,
+      "maxMs": 0.2
+    },
+    "getComments": {
+      "calls": 66,
+      "totalMs": 0.8,
+      "maxMs": 0.1
+    },
+    "hasDropdown": {
+      "calls": 132,
+      "totalMs": 0.7,
+      "maxMs": 0.1
+    },
+    "getOutlineSummary": {
+      "calls": 70,
+      "totalMs": 0.6,
+      "maxMs": 0.1
+    },
+    "getColumnOutline": {
+      "calls": 70,
+      "totalMs": 0.5,
+      "maxMs": 0.1
+    },
+    "canUndo": {
+      "calls": 70,
+      "totalMs": 0.5,
+      "maxMs": 0.1
+    },
+    "getCharts": {
+      "calls": 66,
+      "totalMs": 0.5,
+      "maxMs": 0.1
+    },
+    "getShowGridLines": {
+      "calls": 66,
+      "totalMs": 0.5,
+      "maxMs": 0.1
+    },
+    "getFrozenColumnsCount": {
+      "calls": 68,
+      "totalMs": 0.3,
+      "maxMs": 0.1
+    },
+    "getPageBreaks": {
+      "calls": 66,
+      "totalMs": 0.3,
+      "maxMs": 0.1
+    },
+    "setAutoFilter": {
+      "calls": 2,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "setFilterCriteria": {
+      "calls": 2,
+      "totalMs": 0.2,
+      "maxMs": 0.2
+    },
+    "getCellContent": {
+      "calls": 8,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "getShapes": {
+      "calls": 66,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "getImages": {
+      "calls": 66,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "canRedo": {
+      "calls": 70,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getWorksheetsProperties": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getColumnWidth": {
+      "calls": 106,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getValidationPrompt": {
+      "calls": 8,
+      "totalMs": 0,
+      "maxMs": 0
+    }
+  },
+  "grid": {
+    "draw": {
+      "calls": 66,
+      "totalMs": 27489.6,
+      "maxMs": 2853.9
+    }
+  },
+  "frames": {
+    "count": 1456,
+    "over50ms": 17,
+    "maxGapMs": 2864.4
+  },
+  "longTasks": {
+    "count": 12,
+    "totalMs": 27200,
+    "top": [
+      {
+        "ms": 2856,
+        "at": 15148.8
+      },
+      {
+        "ms": 2777,
+        "at": 18694.2
+      },
+      {
+        "ms": 2730,
+        "at": 22098.2
+      },
+      {
+        "ms": 2712,
+        "at": 26791.9
+      },
+      {
+        "ms": 2656,
+        "at": 12474.3
+      },
+      {
+        "ms": 2369,
+        "at": 46448.7
+      },
+      {
+        "ms": 2292,
+        "at": 40662.1
+      },
+      {
+        "ms": 2267,
+        "at": 33772.7
+      },
+      {
+        "ms": 2211,
+        "at": 37677.5
+      },
+      {
+        "ms": 2148,
+        "at": 43721.4
+      },
+      {
+        "ms": 2073,
+        "at": 10399.5
+      },
+      {
+        "ms": 109,
+        "at": 2204.7
+      }
+    ]
+  },
+  "inputEvents": [
+    {
+      "type": "pointerup",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1679.8,
+      "at": 10793.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 4488,
+      "processingMs": 0.5,
+      "delayMs": 1679.8,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerout",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "mouseout",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "mouseleave",
+      "ms": 4488,
+      "processingMs": 0,
+      "delayMs": 1680.5,
+      "at": 10793.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 3968,
+      "processingMs": 0.1,
+      "delayMs": 1016.8,
+      "at": 14116.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 3968,
+      "processingMs": 12.5,
+      "delayMs": 1016.9,
+      "at": 14116.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 3888,
+      "processingMs": 0,
+      "delayMs": 955.7,
+      "at": 14192.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 3888,
+      "processingMs": 0.1,
+      "delayMs": 955.7,
+      "at": 14192.8
+    },
+    {
+      "type": "click",
+      "ms": 3888,
+      "processingMs": 0,
+      "delayMs": 955.8,
+      "at": 14192.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 2896,
+      "processingMs": 0,
+      "delayMs": 2.3,
+      "at": 18672.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 2896,
+      "processingMs": 13.5,
+      "delayMs": 2.3,
+      "at": 18672.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 2840,
+      "processingMs": 0.1,
+      "delayMs": 2.4,
+      "at": 26770.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 2840,
+      "processingMs": 12.1,
+      "delayMs": 2.5,
+      "at": 26770.8
+    },
+    {
+      "type": "pointerover",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "mouseover",
+      "ms": 2824,
+      "processingMs": 0,
+      "delayMs": 20.3,
+      "at": 12454.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 2800,
+      "processingMs": 0,
+      "delayMs": 2.8,
+      "at": 22079.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 2800,
+      "processingMs": 11.2,
+      "delayMs": 2.9,
+      "at": 22079.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 2752,
+      "processingMs": 0,
+      "delayMs": 2753.4,
+      "at": 18718.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 2752,
+      "processingMs": 0.8,
+      "delayMs": 2753.4,
+      "at": 18718.8
+    },
+    {
+      "type": "click",
+      "ms": 2752,
+      "processingMs": 0,
+      "delayMs": 2754.2,
+      "at": 18718.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 2688,
+      "processingMs": 0,
+      "delayMs": 2684.5,
+      "at": 22143.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 2688,
+      "processingMs": 0,
+      "delayMs": 2684.6,
+      "at": 22143.8
+    },
+    {
+      "type": "click",
+      "ms": 2688,
+      "processingMs": 0,
+      "delayMs": 2684.6,
+      "at": 22143.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 2664,
+      "processingMs": 0.1,
+      "delayMs": 2660.3,
+      "at": 26843.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 2664,
+      "processingMs": 0.1,
+      "delayMs": 2660.4,
+      "at": 26843.8
+    },
+    {
+      "type": "click",
+      "ms": 2664,
+      "processingMs": 0,
+      "delayMs": 2660.5,
+      "at": 26843.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 128,
+      "processingMs": 0.1,
+      "delayMs": 3.3,
+      "at": 2200.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 128,
+      "processingMs": 0.5,
+      "delayMs": 3.4,
+      "at": 2200.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 80,
+      "processingMs": 0,
+      "delayMs": 65.8,
+      "at": 2251.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 80,
+      "processingMs": 2.2,
+      "delayMs": 65.8,
+      "at": 2251.8
+    },
+    {
+      "type": "click",
+      "ms": 80,
+      "processingMs": 0,
+      "delayMs": 68.1,
+      "at": 2251.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 72,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 7024.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 72,
+      "processingMs": 0.1,
+      "delayMs": 1.8,
+      "at": 7024.8
+    },
+    {
+      "type": "click",
+      "ms": 72,
+      "processingMs": 41.9,
+      "delayMs": 1.9,
+      "at": 7024.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 2.4,
+      "at": 4819.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0.1,
+      "delayMs": 2.3,
+      "at": 4819.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 3.1,
+      "at": 5580.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 3,
+      "at": 5580.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 32,
+      "processingMs": 0.1,
+      "delayMs": 1.9,
+      "at": 5636.8
+    },
+    {
+      "type": "mouseup",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 2,
+      "at": 5636.8
+    },
+    {
+      "type": "click",
+      "ms": 32,
+      "processingMs": 0.6,
+      "delayMs": 4,
+      "at": 5636.8
+    },
+    {
+      "type": "click",
+      "ms": 32,
+      "processingMs": 2.6,
+      "delayMs": 2,
+      "at": 5636.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 8.4,
+      "at": 6352.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0.1,
+      "delayMs": 8.3,
+      "at": 6352.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 2.3,
+      "at": 9985.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 2.3,
+      "at": 9985.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 2.3,
+      "at": 9985.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 0.1,
+      "delayMs": 3.1,
+      "at": 31481.8
+    }
+  ],
+  "slowCalls": [
+    {
+      "name": "draw",
+      "ms": 2070.2,
+      "at": 12470.6
+    },
+    {
+      "name": "draw",
+      "ms": 2653.2,
+      "at": 15128.7
+    },
+    {
+      "name": "getCellStyle",
+      "ms": 31.8,
+      "at": 15589
+    },
+    {
+      "name": "draw",
+      "ms": 2853.9,
+      "at": 18003
+    },
+    {
+      "name": "draw",
+      "ms": 2774.6,
+      "at": 21469.1
+    },
+    {
+      "name": "getCellStyle",
+      "ms": 36.3,
+      "at": 22439.9
+    },
+    {
+      "name": "draw",
+      "ms": 2727.6,
+      "at": 24826.1
+    },
+    {
+      "name": "draw",
+      "ms": 2708.4,
+      "at": 29500.7
+    },
+    {
+      "name": "draw",
+      "ms": 2264.6,
+      "at": 36037.7
+    },
+    {
+      "name": "draw",
+      "ms": 2203.6,
+      "at": 39881.3
+    },
+    {
+      "name": "draw",
+      "ms": 2288.3,
+      "at": 42950.6
+    },
+    {
+      "name": "draw",
+      "ms": 2142,
+      "at": 45864.2
+    },
+    {
+      "name": "draw",
+      "ms": 2364.3,
+      "at": 48814.1
+    }
+  ],
+  "note": "Вызовы дольше 30 мс перечислены в slowCalls; суммы по методам — в engineCalls и grid."
+}
