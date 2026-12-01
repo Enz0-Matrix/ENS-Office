@@ -45,7 +45,24 @@ ok(first.v === '#Н/Д', `сразу после открытия показан�
 ok(/Дата предоставления лицензии/.test(after.v) && /Дата предоставления лицензии/.test(after.v2), `после пересчёта верные значения: ${after.v}`);
 ok(after.st && after.st.ms > 0, `время пересчёта записано для отчёта о скорости: ${JSON.stringify(after.st)}`);
 
-// 3. Файл, сохранённый нами, заново не пересчитывается.
+// 3. Очень большая книга: сами не пересчитываем (окно замёрзло бы), говорим об этом; F9 пересчитывает по требованию.
+const big = await page.evaluate(async () => {
+  const R = await import('/src/recalc-open.ts');
+  const m = window.__ens.model();
+  m.setUserInput(2, 22, 20, '#Н/Д'); // как будто значение устарело снова
+  const stale = '#Н/Д';
+  let said = '';
+  R.scheduleRecalcOnOpen(m, () => m, () => {}, (t) => { said = t; }, 1000); // предел 1000 формул: у этой книги их ≈32 тысячи
+  await new Promise((res) => setTimeout(res, 600));
+  return { said, st: R.lastRecalc(), stale };
+});
+ok(/пересчёт при открытии пропущен/.test(big.said) && /F9/.test(big.said) && big.st?.skipped > 1000, `большая книга: ${big.said.slice(0, 90)}…`);
+await page.mouse.move(600, 400);
+await page.keyboard.press('F9');
+await page.waitForFunction(() => document.body.innerText.includes('Книга пересчитана'), null, { timeout: 30000 }).catch(() => {});
+ok(await page.evaluate(() => document.body.innerText.includes('Книга пересчитана')), 'F9 пересчитывает книгу и сообщает время');
+
+// 4. Файл, сохранённый нами, заново не пересчитывается.
 const own = await page.evaluate(async () => {
   const E = await import('/src/engine.ts'), R = await import('/src/recalc-open.ts');
   const m = E.newWorkbook('ru'); m.setUserInput(0, 1, 1, '5'); m.setUserInput(0, 1, 2, '=A1*2'); m.evaluate();
