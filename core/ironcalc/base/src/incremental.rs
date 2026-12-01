@@ -196,6 +196,8 @@ struct Scan {
     /// Formulas still `Unevaluated` (entered again with the same text).
     unevaluated: Vec<CellKey>,
     has_arrays: bool,
+    /// There were no fingerprints to compare with, so what changed is not known.
+    unknown: bool,
 }
 
 impl Model<'_> {
@@ -327,8 +329,17 @@ impl Model<'_> {
             formula_count: 0,
             unevaluated: Vec::new(),
             has_arrays: false,
+            unknown: false,
         };
         let old = std::mem::take(&mut self.deps.fingerprints);
+        // ENS-Office: a workbook with no formulas has nothing that depends on a cell: the fingerprints (24 bytes
+        // for each of millions of cells, ≈200 MB on a big export) are not kept. If a formula appears later, the
+        // empty list tells `evaluate_incremental` to evaluate everything once (`unknown`).
+        if self.workbook.worksheets.iter().all(|ws| ws.shared_formulas.is_empty()) {
+            return scan;
+        }
+        scan.unknown = !reset && old.is_empty();
+        let reset = reset || scan.unknown;
         let mut fingerprints: Vec<(CellKey, u64)> = Vec::with_capacity(old.len() + 16);
         let mut previous = old.iter().peekable();
         for (sheet, ws) in self.workbook.worksheets.iter().enumerate() {
@@ -422,7 +433,7 @@ impl Model<'_> {
             return;
         }
         let scan = self.scan_cells(false);
-        if scan.has_arrays {
+        if scan.has_arrays || scan.unknown {
             self.evaluate();
             return;
         }
