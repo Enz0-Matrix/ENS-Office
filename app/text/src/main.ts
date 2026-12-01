@@ -517,6 +517,7 @@ function rowFit(z: number): number {
 function setPerRow(k: number): void {
   if (layout.perRow === k) return;
   layout.perRow = k;
+  view.dom.classList.toggle('pg-grid', k > 1);
   replan(view);
 }
 
