@@ -8,7 +8,7 @@ import { Anonymizer } from './anonymize-engine';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
-import { type BorderType, type CellStyle, type MergedCell, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
+import { type BorderType, type CellStyle, type MergedCell, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, wasmMemoryMB, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
@@ -64,7 +64,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');

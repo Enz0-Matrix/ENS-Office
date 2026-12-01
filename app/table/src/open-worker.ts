@@ -37,6 +37,7 @@ self.onmessage = async (e: MessageEvent<{ bytes: Uint8Array; name: string; local
     stages['fromXlsx-total'] = Math.round(t2 - t1);
     stages['toBytes'] = Math.round(t3 - t2);
     stages['wasmMemoryMB'] = wasmMemoryMB();
+    stages['snapshotMB'] = Math.round(snapshot.length / 1048576);
     post({ t: 'done', snapshot, stages, curve }, [snapshot.buffer as ArrayBuffer]);
   } catch (err) {
     post({ t: 'error', message: String(err) });

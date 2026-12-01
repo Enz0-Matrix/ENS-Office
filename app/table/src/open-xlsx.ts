@@ -3,7 +3,7 @@
 // Разбор xlsx из 1С на 400 мегабайт XML длится секунды и минуты; в главном потоке окно при этом замирает и кажется зависшим.
 // Поэтому файлы крупнее порога разбираются в рабочем потоке (open-worker.ts): окно живо, видны проценты, отмена обрывает поток сразу.
 // Если потока нет (версия одним файлом, старый браузер) или он не запустился — открываем на месте, как раньше.
-import { fromBytes, openXlsx, type Model } from './engine';
+import { fromBytes, openXlsx, wasmMemoryMB, type Model } from './engine';
 import type { WorkerMessage } from './open-worker';
 
 /** Файлы крупнее этого (байт) открываются с окном прогресса и в рабочем потоке; мелкие — сразу на месте. */
@@ -100,7 +100,11 @@ export async function openXlsxLarge(bytes: Uint8Array, name: string, locale: str
     });
     ui.update('Открытие книги в окне…', null);
     await new Promise((r) => setTimeout(r, 30)); // дать нарисоваться подписи
-    return fromBytes(snapshot);
+    const before = wasmMemoryMB();
+    const model = fromBytes(snapshot);
+    const stages = lastOpenStages as Record<string, number> | null;
+    if (stages) { stages['mainWasmBeforeMB'] = before; stages['mainWasmAfterMB'] = wasmMemoryMB(); }
+    return model;
   } finally {
     ui.close();
     worker.terminate();
