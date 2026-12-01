@@ -20,12 +20,28 @@ export function openErrorText(err: unknown, name: string): string {
   return `Не удалось открыть «${name}»:\n${text}`;
 }
 
+/** Логотип ENS-Table: буква «E» из ячеек таблицы и жёлтая рамка активной ячейки; ячейки «зажигаются» по очереди, рамка идёт по ним (только CSS). */
+const LOGO_CELLS: [number, number][] = [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 2], [2, 2], [0, 3], [0, 4], [1, 4], [2, 4]];
+const LOGO_CSS = `
+.ens-open-logo{display:block;margin:0 auto 10px;width:64px;height:78px}
+.ens-open-logo .c{fill:#e8f0fb;opacity:.28;animation:ens-open-cell 2.2s ease-in-out infinite}
+.ens-open-logo .f{fill:none;stroke:#ffb400;stroke-width:2.2;animation:ens-open-frame 2.2s steps(1,end) infinite}
+@keyframes ens-open-cell{0%,100%{opacity:.28}18%{opacity:1}40%{opacity:.28}}
+@keyframes ens-open-frame{${LOGO_CELLS.map(([x, y], i) => `${Math.round((i * 100) / LOGO_CELLS.length)}%{transform:translate(${x * 20}px,${y * 16}px)}`).join('')}}
+@media (prefers-reduced-motion: reduce){.ens-open-logo .c{animation:none;opacity:1}.ens-open-logo .f{animation:none;display:none}}`;
+
+function logoSvg(): string {
+  const cells = LOGO_CELLS.map(([x, y], i) => `<rect class="c" x="${2 + x * 20}" y="${4 + y * 16}" width="17" height="13" rx="2.5" style="animation-delay:${(i * 0.2).toFixed(2)}s"/>`).join('');
+  return `<svg class="ens-open-logo" viewBox="0 0 64 80" aria-hidden="true"><rect width="64" height="80" rx="9" fill="#17375e"/>${cells}<rect class="f" x="1" y="3" width="19" height="15" rx="3"/></svg>`;
+}
+
 function overlay(name: string, size: number): { update: (text: string, fraction: number | null) => void; close: () => void; cancelled: Promise<void> } {
   const el = document.createElement('div');
   el.setAttribute('style', 'position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font:14px "Segoe UI",sans-serif');
   const mb = (size / 1048576).toFixed(1).replace('.', ',');
   el.innerHTML = `<div style="background:var(--bg,#fff);color:var(--fg,#222);min-width:380px;max-width:560px;padding:20px 24px;border-radius:8px;box-shadow:0 6px 28px rgba(0,0,0,.4)" role="dialog" aria-live="polite">
-    <div style="font-weight:600;margin-bottom:6px">Открытие файла</div>
+    <style>${LOGO_CSS}</style>${logoSvg()}
+    <div style="font-weight:600;margin-bottom:6px;text-align:center">Открытие файла</div>
     <div data-f="name" style="opacity:.8;margin-bottom:10px;word-break:break-all"></div>
     <div data-f="text" style="margin-bottom:8px">Чтение…</div>
     <div style="height:8px;background:rgba(128,128,128,.3);border-radius:4px;overflow:hidden"><div data-f="bar" style="height:100%;width:0;background:#217346;transition:width .2s"></div></div>
