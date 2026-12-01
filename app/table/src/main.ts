@@ -12,7 +12,7 @@ import { type BorderType, type CellStyle, type MergedCell, type RichRun, columnN
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
-import { boltCell } from './bolt-table';
+import { boltCell, boltSlowOpen } from './bolt-table';
 import { colonDividesCells, fixColonDivision, suggestArgumentFix, type FormulaFix } from './formulafix';
 import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
@@ -3286,6 +3286,7 @@ fileInput.addEventListener('change', async () => {
     setModel(next, { ...desk.newDoc(title) });
     const t3 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: 0, afterOpenMs: 0, linksMs: 0, totalMs: Math.round(t3 - t0) });
+    boltSlowOpen(t3 - t0);
     scheduleRecalcOnOpen(next, () => model, () => { grid.render(); updateFormulaBar(); updateStatus(); }, showToast);
     let lost: string[] = [];
     try { lost = next.lostFeatures?.() ?? []; } catch { /* старый движок */ }
