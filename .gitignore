@@ -5,6 +5,8 @@ tests/corpus/private/
 !tests/corpus/public/**
 # Синтетические образцы для проверок ENS-Text (создаёт app/text/tests/make_fixtures.py), не реальные документы
 !app/text/tests/fixtures/*.docx
+# Собранная нами документация (docs/export), не реальные документы компаний
+!docs/export/*.docx
 target/
 node_modules/
 prototypes/*/vendor/
