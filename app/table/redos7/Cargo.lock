@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "ens-table-redos7"
-version = "1.6.4"
+version = "1.6.6"
 dependencies = [
  "serde",
  "serde_json",

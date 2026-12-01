@@ -6,6 +6,10 @@ import { fromBytes, openCsv, openOtherFormat, openXlsx, type Model } from './eng
 import { APP_VERSION } from './version';
 import { maybeConfetti } from '../../shared/src/eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
+import { noteOpen } from './perfreport';
+import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
+import { bookCells, HUGE_SAVE_CELLS, skipXlsxSnapshot } from './snapshot-guard';
+import { scheduleRecalcOnOpen } from './recalc-open';
 import { xlsxInWorker } from './snapshot-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
@@ -45,6 +49,8 @@ export interface Host {
   refresh?(): void;
   /** Номер листа, который сейчас открыт. */
   currentSheet?(): number;
+  /** Запасная копия в xlsx для этой книги отключена (большая книга) или снова включена: показать в строке состояния. */
+  snapshotNote?(off: boolean): void;
 }
 
 const newId = () => `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -94,12 +100,19 @@ async function takeSnapshot(): Promise<void> {
   hasSnapshot = true;
   lastSnapshot = Date.now();
   changedSinceSnapshot = false;
-  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления). Собирается в рабочем потоке
-  // из того же снимка (`bytes`), чтобы окно не замирало; если потока нет — как раньше, здесь же.
-  try {
-    const xlsx = (await xlsxInWorker(bytes)) ?? m.toXlsx();
-    await recovery.snapshotXlsx(id, xlsx);
-  } catch { /* основной снимок уже записан */ }
+  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления). У очень больших книг её не строим:
+  // `toXlsx` занимает гигабайты памяти и замораживает окно (ADR-026); основной снимок уже записан. Остальным она собирается
+  // в рабочем потоке из того же снимка (`bytes`), чтобы окно не замирало (потоку для больших книг не даём: второй экземпляр
+  // движка и копия книги удвоили бы память); если потока нет — как раньше, здесь же.
+  const cells = bookCells(m);
+  const big = skipXlsxSnapshot(m, cells);
+  host.snapshotNote?.(big);
+  if (!big) {
+    try {
+      const xlsx = (await xlsxInWorker(bytes)) ?? m.toXlsx();
+      await recovery.snapshotXlsx(id, xlsx);
+    } catch { /* основной снимок уже записан */ }
+  }
 }
 
 function markChanged(): void {
@@ -262,22 +275,31 @@ export async function openPath(path: string): Promise<void> {
         (info.kind === 'docx' ? '; документы Word будет открывать ENS-Text.' : '.'));
       return;
     }
+    const t0 = performance.now();
     const bytes = await readFile(path);
-    const model = openXlsx(bytes, info.name, localeId());
+    const t1 = performance.now();
+    const model = await openXlsxLarge(bytes, info.name, localeId());
+    const t2 = performance.now();
     if (isDesktop) await recovery.forget(doc.id).catch(() => {});
     const lost = lostOf(model);
     host.setModel(model, { id: newId(), path, title: baseName(path), modifiedMs: info.modified_ms, dirty: false, lost: lost.length ? lost : undefined });
+    const t3 = performance.now();
     await track();
+    const t4 = performance.now();
     try { model.clearEnsChanges(); } catch { /* старый движок */ } // подготовка листа после открытия — не правка
     onOpened(model, path, await currentUser(), host);
+    const t5 = performance.now();
     await updateLinks(true); // как Excel: значения из закрытых книг-источников — свежие
+    scheduleRecalcOnOpen(model, () => host.model(), () => host.refresh?.(), (t) => host.toast(t));
+    const t6 = performance.now();
+    noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: Math.round(t4 - t3), afterOpenMs: Math.round(t5 - t4), linksMs: Math.round(t6 - t5), totalMs: Math.round(t6 - t0) });
     if (info.readonly) host.toast('Файл только для чтения: изменения можно сохранить под другим именем.');
     if (lost.length) {
       host.toast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. ` +
         'Исходный файл не будет перезаписан без вашего согласия: сохраняйте под другим именем.');
     }
   } catch (e) {
-    host.toast(String(e));
+    host.toast(e instanceof OpenCancelled ? 'Открытие отменено.' : openErrorText(e, baseName(path)));
   }
 }
 
@@ -499,6 +521,28 @@ export async function saveAnonymizedFiles(files: { name: string; bytes: Uint8Arr
   return written;
 }
 
+/** Сохранить небольшой текстовый файл (отчёт о скорости): в браузере — скачивание, в окне — выбор места. Ответ — куда записано. */
+export async function saveTextFile(name: string, text: string): Promise<string | null> {
+  const bytes = new TextEncoder().encode(text);
+  if (!isDesktop) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return name;
+  }
+  const doc = host.doc();
+  const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const sep = doc.path.includes('\\') ? '\\' : '/';
+  const picked = await pickSave(dir ? `${dir}${sep}${name}` : name);
+  if (!picked) return null;
+  await saveFile(picked, bytes, 0, true);
+  return picked;
+}
+
 let osName: Promise<string> | null = null;
 /** Кто сохраняет — для журнала изменений: имя из «Параметров» или из системы. */
 export async function currentUser(): Promise<string> {
@@ -516,11 +560,21 @@ function celebrate(m: Model): void {
 
 async function writeTo(path: string, isNew: boolean): Promise<boolean> {
   const m = host.model();
+  if (!(await confirmHugeSave(m))) return false;
   const oldLog = beforeSave(m, await currentUser());
   const ok = await writeBytes(path, isNew);
   if (ok) { afterSave(m, path); celebrate(m); }
   else m.setChangeLog(oldLog);
   return ok;
+}
+
+/** Книга в десятки миллионов ячеек: запись xlsx занимает гигабайты памяти, спрашиваем до начала (данные пользователя важнее). */
+async function confirmHugeSave(m: Model): Promise<boolean> {
+  const cells = bookCells(m);
+  if (cells <= HUGE_SAVE_CELLS) return true;
+  const gb = Math.round((cells * 140) / 1e8) / 10;
+  return ask(`В книге ${(cells / 1e6).toFixed(1).replace('.', ',')} млн ячеек: сохранение займёт много памяти (около ${gb} ГБ) и времени, окно на это время замрёт. ` +
+    'Закройте другие программы и убедитесь, что оперативной памяти достаточно, иначе сохранение может не завершиться. Продолжить?', 'Сохранить', 'Отмена');
 }
 
 async function writeBytes(path: string, isNew: boolean): Promise<boolean> {

@@ -180,6 +180,16 @@ impl Row {
         Some(&mut cells[index].1)
     }
 
+    /// The first and the last column that has a cell, without reading the cells (`None` for a row with none).
+    pub(super) fn column_span(&self) -> Option<(i32, i32)> {
+        match self {
+            Row::Cells(cells) => Some((cells.first()?.0, cells.last()?.0)),
+            Row::Numbers { first_column, values, .. } => {
+                if values.is_empty() { None } else { Some((*first_column, *first_column + values.len() as i32 - 1)) }
+            }
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         match self {
             Row::Cells(cells) => cells.is_empty(),

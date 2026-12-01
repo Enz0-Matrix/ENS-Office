@@ -4,6 +4,8 @@ pub(crate) mod shared_strings;
 mod drawings;
 mod external_links;
 mod other_formats;
+mod progress;
+pub use progress::set_progress;
 pub use other_formats::{load_from_csv_bytes, load_from_other_bytes};
 mod sheet_data;
 mod styles;
