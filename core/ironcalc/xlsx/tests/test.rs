@@ -447,6 +447,55 @@ fn test_import_sanitizes_merged_cells() {
     assert_eq!(model.is_empty_cell(0, 2, 3), Ok(true));
 }
 
+// ENS-Office: styles.xml without `<cellStyles>` (written by generators that only list the cell formats) is a valid file:
+// the import used to stop with «unreachable». no_cell_styles.xlsx is date1904.xlsx with that element removed.
+#[test]
+fn test_import_styles_without_cell_styles_element() {
+    let model = load_from_xlsx("tests/ens/no_cell_styles.xlsx", "en", "UTC", "en").unwrap();
+    assert_eq!(model.get_formatted_cell_value(0, 1, 1).is_ok(), true);
+    assert!(model.workbook.worksheets.first().is_some());
+}
+
+// ENS-Office: a 1C export has hundreds of thousands of merged ranges; the import checked each against every earlier one
+// (n²/2 checks, 6 of 7 minutes). Many ranges, one very tall range among them, all kept and the time stays small.
+#[test]
+fn test_import_many_merged_cells_is_fast() {
+    use ironcalc_base::expressions::types::Area;
+    let mut model = UserModel::new_empty("many", "en", "UTC", "en").unwrap();
+    model.pause_evaluation();
+    for row in 1..=3_000 {
+        model
+            .merge_cells(&Area { sheet: 0, row, column: 1, width: 3, height: 1 })
+            .unwrap();
+    }
+    // A tall range in its own columns, beyond the short ones.
+    model
+        .merge_cells(&Area { sheet: 0, row: 1, column: 6, width: 2, height: 2_500 })
+        .unwrap();
+    let temp_file_name = "temp_file_test_many_merged.xlsx";
+    save_to_xlsx(model.get_model(), temp_file_name).unwrap();
+    let started = std::time::Instant::now();
+    let back = load_from_xlsx(temp_file_name, "en", "UTC", "en").unwrap();
+    let elapsed = started.elapsed();
+    fs::remove_file(temp_file_name).unwrap();
+    let merged = &back.workbook.worksheets.first().unwrap().merged_cells;
+    assert_eq!(merged.len(), 3_001);
+    assert!(merged.iter().any(|m| m.height == 2_500 && m.column == 6));
+    assert!(elapsed.as_secs() < 30, "import took {elapsed:?}");
+}
+
+// ENS-Office: 1C writes `<c r="B2" s="2" t="e"/>` (an error cell with no value) for every empty cell; it is an empty cell
+// with a style, not «#ОШИБКА!». A real error (`<v>#N/A</v>`) stays an error. empty_error_cells.xlsx: D9 and F9 (no value),
+// E9 (#N/A), made from date1904.xlsx.
+#[test]
+fn test_import_error_cell_without_value_is_empty() {
+    let model = load_from_xlsx("tests/ens/empty_error_cells.xlsx", "en", "UTC", "en").unwrap();
+    assert_eq!(model.is_empty_cell(0, 9, 4), Ok(true), "D9: no value");
+    assert_eq!(model.is_empty_cell(0, 9, 6), Ok(true), "F9: empty <v>");
+    assert_eq!(model.get_formatted_cell_value(0, 9, 4), Ok(String::new()));
+    assert_eq!(model.get_formatted_cell_value(0, 9, 5), Ok("#N/A".to_string()), "E9: a real error stays");
+}
+
 #[test]
 fn test_user_model() {
     let temp_file_name = "temp_file_test_user_model.xlsx";

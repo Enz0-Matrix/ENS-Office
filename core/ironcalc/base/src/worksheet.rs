@@ -771,36 +771,14 @@ impl Worksheet {
             };
         }
 
-        let mut row_range: Option<(i32, i32)> = None;
-        let mut column_range: Option<(i32, i32)> = None;
-
-        for (row_index, column_index, _) in self.sheet_data.cells() {
-            row_range = if let Some((current_min, current_max)) = row_range {
-                Some((current_min.min(row_index), current_max.max(row_index)))
-            } else {
-                Some((row_index, row_index))
-            };
-            column_range = if let Some((current_min, current_max)) = column_range {
-                Some((current_min.min(column_index), current_max.max(column_index)))
-            } else {
-                Some((column_index, column_index))
-            };
-        }
-
-        let dimension = if let Some((min_row, max_row)) = row_range {
-            if let Some((min_column, max_column)) = column_range {
-                Some(WorksheetDimension {
-                    min_row,
-                    min_column,
-                    max_row,
-                    max_column,
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        // ENS-Office: from where rows start and end, not from every cell (the walk over all cells ran for each
+        // whole-column reference of each formula, ~0.5 s of a recalculation on a sheet of 100 thousand cells).
+        let dimension = self.sheet_data.bounds().map(|(min_row, max_row, min_column, max_column)| WorksheetDimension {
+            min_row,
+            min_column,
+            max_row,
+            max_column,
+        });
 
         dimension.unwrap_or(WorksheetDimension {
             min_row: 1,

@@ -138,13 +138,14 @@ function negDom(h: number): HTMLElement {
 }
 
 /** Повтор строки заголовка таблицы на новой странице: копия строки (только для показа и печати, не редактируется). */
-function headDom(view: EditorView, headPos: number): HTMLElement {
+function headDom(view: EditorView, headPos: number, style = ''): HTMLElement {
   const src = view.nodeDOM(headPos) as HTMLElement | null;
   const tr = (src?.cloneNode(true) as HTMLElement | undefined) ?? document.createElement('tr');
   tr.classList.add('pg-rhead');
   tr.contentEditable = 'false';
   tr.removeAttribute('title');
   tr.style.position = ''; tr.style.top = ''; tr.style.left = '';
+  if (style) tr.setAttribute('style', style); // в колонках и «Нескольких страницах» копия встаёт на свой лист, как строка под ней
   tr.setAttribute('aria-hidden', 'true');
   return tr;
 }
@@ -519,11 +520,13 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       if ((cols || grid) && !it.row && prevText) out.push({ kind: 'padb', pos: prevText.pos, end: prevText.end, h: padR, cols: 0, padPos: prevText.pos, padEnd: prevText.end });
       else out.push({ kind: it.row ? 'row' : 'pad', pos: it.pos, end: it.end, h: padR, cols: it.cols, padPos: it.padPos, padEnd: it.padEnd });
     }
+    const headItems: number[] = [];
     if (it.row && it.head && pad > 0.5) {
       // Строка ушла на новую страницу: над ней — копии строк заголовка (их высота сдвигает поток так же, как распорка).
       for (const hi of it.head) {
         const hh = r1(nat[hi].bottom - nat[hi].top);
         const hn = items[hi];
+        headItems.push(out.length);
         out.push({ kind: 'rhead', pos: it.pos, end: it.pos, h: hh, cols: 0, padPos: hn.pos, padEnd: hn.pos, key: `${hn.pos}:${hash(JSON.stringify(hn.node.toJSON()))}` });
         acc += hh;
       }
@@ -543,6 +546,8 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       const ldx = dx0 - (parent?.dx ?? 0), ldy = dy0 - (parent?.dy ?? 0);
       out.push({ kind: 'rel', pos: own.from, end: own.to, h: r1(dy0), cols: 0, padPos: own.from, padEnd: own.to, style: `position:relative;left:${r1(ldx)}px;top:${r1(ldy)}px` });
       relStack.push({ to: own.to, dx: dx0, dy: dy0 });
+      // Копии строк заголовка встают на тот же лист, что и строка под ними.
+      for (const i of headItems) out[i].style = `position:relative;left:${r1(ldx)}px;top:${r1(ldy)}px`;
       const contentEnd = it.pos + 1 + it.node.content.size;
       splits.forEach((s, k) => {
         const to = k + 1 < splits.length ? splits[k + 1].pos : contentEnd;
@@ -591,7 +596,7 @@ function toDecos(out: Planned[]): Decoration[] {
     if (p.kind === 'rel') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-col', style: p.style ?? '' }, { pg: 'rel', h: p.h });
     if (p.kind === 'seg') return Decoration.inline(p.padPos, p.padEnd, { class: 'pg-colseg', style: p.style ?? '' }, { pg: 'seg', h: p.h });
     if (p.kind === 'w') return Decoration.node(p.padPos, p.padEnd, { style: p.style ?? '' }, { pg: 'w', h: 0, key: p.style });
-    if (p.kind === 'rhead') return Decoration.widget(p.pos, (view) => headDom(view, p.padPos), { side: -1, key: `rhead${p.h}:${p.key}`, pg: 'rhead', h: p.h });
+    if (p.kind === 'rhead') return Decoration.widget(p.pos, (view) => headDom(view, p.padPos, p.style), { side: -1, key: `rhead${p.h}:${p.key}:${p.style ?? ''}`, pg: 'rhead', h: p.h });
     if (p.kind === 'row') return Decoration.widget(p.pos, () => rowDom(p.h, p.cols), { side: -2, key: `row${p.h}:${p.cols}`, pg: 'row', h: p.h });
     return Decoration.widget(p.pos, () => splitDom(p.h), { side: -1, key: `split${p.h}`, pg: 'split', h: p.h });
   });

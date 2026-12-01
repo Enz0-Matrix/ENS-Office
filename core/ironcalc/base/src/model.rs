@@ -1769,12 +1769,18 @@ impl<'a> Model<'a> {
 
     pub(crate) fn get_sheet_index_by_name(&self, name: &str) -> Option<u32> {
         let worksheets = &self.workbook.worksheets;
-        for (index, worksheet) in worksheets.iter().enumerate() {
-            if worksheet.get_name().to_uppercase() == name.to_uppercase() {
-                return Some(index as u32);
-            }
+        // ENS-Office: formulas almost always spell the sheet as it is named, so the exact match comes first:
+        // the upper-casing below allocates two strings per sheet per call, and on a book of 138 sheets with
+        // tens of thousands of formulas it took most of the recalculation (Сверка ТС-2: 3 of 4.8 s).
+        // Two sheets whose names differ only in case cannot exist, so the answer is the same.
+        if let Some(index) = worksheets.iter().position(|w| w.name == name) {
+            return Some(index as u32);
         }
-        None
+        let wanted = name.to_uppercase();
+        worksheets
+            .iter()
+            .position(|w| w.name.to_uppercase() == wanted)
+            .map(|index| index as u32)
     }
 
     /// Returns a model from an internal binary representation of a workbook
@@ -1926,7 +1932,10 @@ impl<'a> Model<'a> {
     /// ```
     pub fn parse_reference(&self, s: &str) -> Option<CellReferenceIndex> {
         let bytes = s.as_bytes();
-        let mut sheet_name = "".to_string();
+        // ENS-Office: the sheet name is collected as bytes and decoded as UTF-8. It used to be built with
+        // `byte as char`, which turned every Cyrillic name into mojibake: it never matched a sheet, so the lookup
+        // scanned and upper-cased all sheets for nothing and the caller fell back to the reading cell.
+        let mut sheet_bytes: Vec<u8> = Vec::new();
         let mut column = "".to_string();
         let mut row = "".to_string();
         let mut state = "sheet"; // "sheet", "col", "row"
@@ -1936,7 +1945,7 @@ impl<'a> Model<'a> {
                     if byte == b'!' {
                         state = "col"
                     } else {
-                        sheet_name.push(byte as char);
+                        sheet_bytes.push(byte);
                     }
                 }
                 "col" => {
@@ -1952,6 +1961,7 @@ impl<'a> Model<'a> {
                 }
             }
         }
+        let sheet_name = String::from_utf8_lossy(&sheet_bytes);
         let sheet = self.get_sheet_index_by_name(&sheet_name)?;
         let row = match row.parse::<i32>() {
             Ok(r) => r,

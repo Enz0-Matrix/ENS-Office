@@ -181,6 +181,31 @@ impl Model {
         })
     }
 
+    /// ENS-Office: as `fromXlsx`, and `progress(sheet, sheetCount, fraction)` is called while a big sheet is read
+    /// (about every 4 MB of its XML), so that a worker can show «Чтение листа 1 из 3: 35 %».
+    #[cfg(feature = "xlsx")]
+    #[wasm_bindgen(js_name = "fromXlsxProgress")]
+    pub fn from_xlsx_progress(
+        bytes: &[u8],
+        name: &str,
+        locale: &str,
+        timezone: &str,
+        language_id: &str,
+        progress: js_sys::Function,
+    ) -> Result<Model, JsError> {
+        ironcalc::import::set_progress(Some(Box::new(move |sheet, count, fraction| {
+            let _ = progress.call3(
+                &JsValue::NULL,
+                &JsValue::from_f64(sheet as f64),
+                &JsValue::from_f64(count as f64),
+                &JsValue::from_f64(fraction),
+            );
+        })));
+        let result = Self::from_xlsx(bytes, name, locale, timezone, language_id);
+        ironcalc::import::set_progress(None);
+        result
+    }
+
     pub fn undo(&mut self) -> Result<(), JsError> {
         self.model.undo().map_err(to_js_error)
     }
@@ -474,6 +499,13 @@ impl Model {
     #[wasm_bindgen(js_name = "setLastModifiedBy")]
     pub fn set_last_modified_by(&mut self, name: &str) {
         self.model.set_last_modified_by(name)
+    }
+
+    /// ENS-Office: which program wrote the file (`docProps/app.xml`, «Application»); decides whether the stored
+    /// values of its formulas are trusted at once or recalculated after the file is shown.
+    #[wasm_bindgen(js_name = "getApplication")]
+    pub fn get_application(&self) -> String {
+        self.model.get_model().workbook.metadata.application.clone()
     }
 
     #[wasm_bindgen(js_name = "getCreator")]
@@ -1091,6 +1123,100 @@ impl Model {
         self.model.set_auto_filter(sheet, r).map_err(to_js_error)
     }
 
+    /// ENS-Office: параметры книги для отчёта о скорости (без содержимого ячеек): по листам — размеры, число
+    /// формул, летучих формул (СЕГОДНЯ, СМЕЩ, ДВССЫЛ и т. п.), объединений, условного форматирования, примечаний,
+    /// картинок, диаграмм, фигур, скрытых строк. Один проход по ячейкам.
+    #[wasm_bindgen(js_name = "perfStats")]
+    pub fn perf_stats(&self) -> Result<JsValue, JsError> {
+        use ironcalc_base::types::Cell;
+        const VOLATILE: [&str; 18] = [
+            "NOW(", "TODAY(", "RAND(", "RANDBETWEEN(", "OFFSET(", "INDIRECT(", "INFO(", "CELL(",
+            "СЕГОДНЯ(", "ТДАТА(", "СЛЧИС(", "СЛУЧМЕЖДУ(", "СМЕЩ(", "ДВССЫЛ(", "ИНФОРМ(", "ЯЧЕЙКА(", "RANDARRAY(", "СЛМАССИВ(",
+        ];
+        #[derive(Serialize)]
+        struct SheetStats {
+            index: usize,
+            rows: i32,
+            columns: i32,
+            cells: u64,
+            formulas: u64,
+            volatile_formulas: u64,
+            unique_formulas: usize,
+            merged: usize,
+            conditional_formats: usize,
+            comments: usize,
+            images: usize,
+            charts: usize,
+            shapes: usize,
+            validations: usize,
+            hidden_rows: usize,
+            custom_rows: usize,
+        }
+        #[derive(Serialize)]
+        struct BookStats {
+            sheets: Vec<SheetStats>,
+            defined_names: usize,
+            tables: usize,
+            shared_strings: usize,
+            styles_cell_xfs: usize,
+        }
+        let wb = &self.model.get_model().workbook;
+        let mut sheets = Vec::new();
+        for (index, ws) in wb.worksheets.iter().enumerate() {
+            let volatile: Vec<bool> = ws
+                .shared_formulas
+                .iter()
+                .map(|f| {
+                    let up = f.to_uppercase();
+                    VOLATILE.iter().any(|v| up.contains(v))
+                })
+                .collect();
+            let (mut cells, mut formulas, mut vol) = (0u64, 0u64, 0u64);
+            let (mut max_row, mut max_col) = (0, 0);
+            for (row, column, cell) in ws.sheet_data.cells() {
+                cells += 1;
+                max_row = max_row.max(row);
+                max_col = max_col.max(column);
+                let f = match &*cell {
+                    Cell::CellFormula { f, .. } | Cell::ArrayFormula { f, .. } => Some(*f),
+                    _ => None,
+                };
+                if let Some(f) = f {
+                    formulas += 1;
+                    if volatile.get(f as usize).copied().unwrap_or(false) {
+                        vol += 1;
+                    }
+                }
+            }
+            sheets.push(SheetStats {
+                index,
+                rows: max_row,
+                columns: max_col,
+                cells,
+                formulas,
+                volatile_formulas: vol,
+                unique_formulas: ws.shared_formulas.len(),
+                merged: ws.merged_cells.len(),
+                conditional_formats: ws.conditional_formatting.len(),
+                comments: ws.comments.len(),
+                images: ws.ens_images.len(),
+                charts: ws.ens_charts.len(),
+                shapes: ws.ens_shapes.len(),
+                validations: ws.ens_validations.len(),
+                hidden_rows: ws.rows.iter().filter(|r| r.hidden).count(),
+                custom_rows: ws.rows.iter().filter(|r| r.custom_height).count(),
+            });
+        }
+        let stats = BookStats {
+            sheets,
+            defined_names: wb.defined_names.len(),
+            tables: wb.tables.len(),
+            shared_strings: wb.shared_strings.len(),
+            styles_cell_xfs: wb.styles.cell_xfs.len(),
+        };
+        serde_wasm_bindgen::to_value(&stats).map_err(|e| to_js_error(e.to_string()))
+    }
+
     /// ENS-Office: used range [min_row, min_column, max_row, max_column].
     #[wasm_bindgen(js_name = "getSheetDimension")]
     pub fn get_sheet_dimension(&self, sheet: u32) -> Result<Vec<i32>, JsError> {
@@ -1256,6 +1382,27 @@ impl Model {
     pub fn get_merged_cells(&self, sheet: u32) -> Result<JsValue, JsError> {
         let merged_cells = self.model.get_merged_cells(sheet).map_err(to_js_error)?;
         serde_wasm_bindgen::to_value(&merged_cells).map_err(|e| to_js_error(e.to_string()))
+    }
+
+    /// ENS-Office: only the merged ranges that touch the rectangle (rows `row1..=row2`, columns `column1..=column2`).
+    /// The sheet draws and hit-tests with this: a 1C export has 605 thousand merged ranges, and handing all of them to
+    /// JavaScript on every frame cost 140 ms plus the walk over them there.
+    #[wasm_bindgen(js_name = "getMergedCellsIn", unchecked_return_type = "MergedCell[]")]
+    pub fn get_merged_cells_in(&self, sheet: u32, row1: i32, column1: i32, row2: i32, column2: i32) -> Result<JsValue, JsError> {
+        // Straight from the sheet, no copy of all the ranges (the public getter clones them: 13 ms for 605 thousand).
+        let all = &self
+            .model
+            .get_model()
+            .workbook
+            .worksheet(sheet)
+            .map_err(to_js_error)?
+            .merged_cells;
+        let inside: Vec<_> = all
+            .iter()
+            .filter(|m| m.row <= row2 && m.last_row() >= row1 && m.column <= column2 && m.last_column() >= column1)
+            .cloned()
+            .collect();
+        serde_wasm_bindgen::to_value(&inside).map_err(|e| to_js_error(e.to_string()))
     }
 
     #[wasm_bindgen(js_name = "getCellStyle", unchecked_return_type = "ExtendedCellStyle")]
