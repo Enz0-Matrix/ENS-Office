@@ -38,7 +38,7 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
-import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
+import { OpenCancelled, lastOpenCurve, lastOpenStages, openErrorText, openXlsxLarge } from './open-xlsx';
 import { BIG_BOOK_HINT, BIG_BOOK_NOTE } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
 
@@ -64,7 +64,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');

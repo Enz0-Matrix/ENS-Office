@@ -168,6 +168,7 @@ impl Model {
     ) -> Result<Model, JsError> {
         let workbook = ironcalc::import::load_from_xlsx_bytes(bytes, name, locale, timezone)
             .map_err(|e| to_js_error(e.to_string()))?;
+        ironcalc::import::stage("tail");
         let language_id = leak_str(language_id);
         // ENS-Office: в файле без кэша значений (openpyxl и др.) формулы «не вычислены»: считаем при открытии.
         let needs_evaluation = ironcalc_base::Model::workbook_has_unevaluated_formulas(&workbook);
@@ -176,9 +177,21 @@ impl Model {
         if needs_evaluation {
             calc_model.evaluate();
         }
+        ironcalc::import::stage("model-build");
         Ok(Model {
             model: BaseModel::from_model(calc_model),
         })
+    }
+
+    /// ENS-Office: время по этапам последнего чтения xlsx через `fromXlsxProgress`: JSON `{"имя": мс, ...}`.
+    #[cfg(feature = "xlsx")]
+    #[wasm_bindgen(js_name = "takeOpenStages")]
+    pub fn take_open_stages() -> String {
+        let parts: Vec<String> = ironcalc::import::take_stages()
+            .into_iter()
+            .map(|(n, ms)| format!("\"{n}\":{}", ms.round() as i64))
+            .collect();
+        format!("{{{}}}", parts.join(","))
     }
 
     /// ENS-Office: as `fromXlsx`, and `progress(sheet, sheetCount, fraction)` is called while a big sheet is read
@@ -193,6 +206,7 @@ impl Model {
         language_id: &str,
         progress: js_sys::Function,
     ) -> Result<Model, JsError> {
+        ironcalc::import::set_clock(Some(js_sys::Date::now));
         ironcalc::import::set_progress(Some(Box::new(move |sheet, count, fraction| {
             let _ = progress.call3(
                 &JsValue::NULL,
