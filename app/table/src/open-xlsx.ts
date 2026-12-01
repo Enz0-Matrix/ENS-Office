@@ -28,7 +28,8 @@ const LOGO_CSS = `
 .ens-open-logo .f{fill:none;stroke:#ffb400;stroke-width:2.2;animation:ens-open-frame 2.2s steps(1,end) infinite}
 @keyframes ens-open-cell{0%,100%{opacity:.28}18%{opacity:1}40%{opacity:.28}}
 @keyframes ens-open-frame{${LOGO_CELLS.map(([x, y], i) => `${Math.round((i * 100) / LOGO_CELLS.length)}%{transform:translate(${x * 20}px,${y * 16}px)}`).join('')}}
-@media (prefers-reduced-motion: reduce){.ens-open-logo .c{animation:none;opacity:1}.ens-open-logo .f{animation:none;display:none}}`;
+@keyframes ens-open-soft{0%,100%{opacity:.55}50%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.ens-open-logo .c{animation:ens-open-soft 3.2s ease-in-out infinite}.ens-open-logo .f{animation:none;display:none}}`;
 
 function logoSvg(): string {
   const cells = LOGO_CELLS.map(([x, y], i) => `<rect class="c" x="${2 + x * 20}" y="${4 + y * 16}" width="17" height="13" rx="2.5" style="animation-delay:${(i * 0.2).toFixed(2)}s"/>`).join('');
