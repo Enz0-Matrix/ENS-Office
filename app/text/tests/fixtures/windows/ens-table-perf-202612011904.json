@@ -1,0 +1,625 @@
+{
+  "format": "ens-table-perf/1",
+  "privacy": "Содержимого ячеек, имён листов и файлов, значений и путей в отчёте нет.",
+  "app": {
+    "name": "ENS-Table",
+    "version": "1.6.7"
+  },
+  "createdAt": "2026-12-01T19:04:43.347Z",
+  "recordedSeconds": 115.9,
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36 Edg/154.0.0.0",
+    "platform": "Win32",
+    "language": "ru",
+    "cores": 4,
+    "deviceMemoryGB": 16,
+    "devicePixelRatio": 1,
+    "screen": "2560x1080",
+    "window": "1280x820",
+    "jsHeapMB": {
+      "start": 4,
+      "end": 91
+    },
+    "shell": "tauri",
+    "ribbonCompact": false,
+    "zoom": 1,
+    "sheets": 1,
+    "activeSheet": 0,
+    "filters": [
+      []
+    ]
+  },
+  "lastOpen": null,
+  "recalcAfterOpen": null,
+  "book": {
+    "sheets": [
+      {
+        "index": 0,
+        "rows": 0,
+        "columns": 0,
+        "cells": 0,
+        "formulas": 0,
+        "volatile_formulas": 0,
+        "unique_formulas": 0,
+        "merged": 0,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 0,
+        "custom_rows": 0
+      }
+    ],
+    "defined_names": 0,
+    "tables": 0,
+    "shared_strings": 0,
+    "styles_cell_xfs": 1
+  },
+  "bookStatsMs": 2.1,
+  "engineCalls": {
+    "getCellStyle": {
+      "calls": 644,
+      "totalMs": 25.2,
+      "maxMs": 1.8
+    },
+    "flushSendQueue": {
+      "calls": 79,
+      "totalMs": 23.8,
+      "maxMs": 0.7
+    },
+    "getRowOutline": {
+      "calls": 197,
+      "totalMs": 5.9,
+      "maxMs": 1
+    },
+    "getDefinedNameList": {
+      "calls": 197,
+      "totalMs": 4.5,
+      "maxMs": 0.2
+    },
+    "getFormattedCellValue": {
+      "calls": 644,
+      "totalMs": 3.2,
+      "maxMs": 0.5
+    },
+    "getOutlineSummary": {
+      "calls": 197,
+      "totalMs": 2.1,
+      "maxMs": 0.3
+    },
+    "getColumnOutline": {
+      "calls": 197,
+      "totalMs": 1.3,
+      "maxMs": 0.1
+    },
+    "canRedo": {
+      "calls": 197,
+      "totalMs": 0.7,
+      "maxMs": 0.1
+    },
+    "canUndo": {
+      "calls": 197,
+      "totalMs": 0.3,
+      "maxMs": 0.1
+    },
+    "getPageBreaks": {
+      "calls": 2,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "getMergedCellsIn": {
+      "calls": 6,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "getFrozenRowsCount": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getFrozenColumnsCount": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getComments": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getImages": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getCharts": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getShapes": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getShowGridLines": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "richTextCellsIn": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "hasDropdown": {
+      "calls": 2,
+      "totalMs": 0,
+      "maxMs": 0
+    }
+  },
+  "grid": {
+    "draw": {
+      "calls": 2,
+      "totalMs": 52.1,
+      "maxMs": 31.4
+    }
+  },
+  "drawCells": {
+    "frames": 2,
+    "cells": 644,
+    "perFrame": 322,
+    "maxPerFrame": 322
+  },
+  "frames": {
+    "count": 4703,
+    "over50ms": 2,
+    "maxGapMs": 37349.1
+  },
+  "longTasks": {
+    "count": 2,
+    "totalMs": 37422,
+    "top": [
+      {
+        "ms": 37344,
+        "at": 78590.5
+      },
+      {
+        "ms": 78,
+        "at": 9820.2
+      }
+    ]
+  },
+  "inputEvents": [
+    {
+      "type": "pointerup",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.9,
+      "at": 1625.6
+    },
+    {
+      "type": "mouseup",
+      "ms": 56,
+      "processingMs": 0.1,
+      "delayMs": 0.9,
+      "at": 1625.6
+    },
+    {
+      "type": "click",
+      "ms": 56,
+      "processingMs": 2.7,
+      "delayMs": 1,
+      "at": 1625.6
+    },
+    {
+      "type": "pointerout",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.3,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerleave",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerleave",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerleave",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerover",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerenter",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerenter",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 9925.9
+    },
+    {
+      "type": "mouseout",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.5,
+      "at": 9925.9
+    },
+    {
+      "type": "mouseover",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 0.5,
+      "at": 9925.9
+    },
+    {
+      "type": "pointerout",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 6.2,
+      "at": 12812.7
+    },
+    {
+      "type": "pointerover",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 6.2,
+      "at": 12812.7
+    },
+    {
+      "type": "pointerenter",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 6.2,
+      "at": 12812.7
+    },
+    {
+      "type": "mouseout",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 6.2,
+      "at": 12812.7
+    },
+    {
+      "type": "mouseover",
+      "ms": 56,
+      "processingMs": 0,
+      "delayMs": 6.2,
+      "at": 12812.7
+    },
+    {
+      "type": "pointerout",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerover",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "mouseout",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "mouseover",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 0.4,
+      "at": 1632.8
+    },
+    {
+      "type": "pointerout",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 4.3,
+      "at": 12714.8
+    },
+    {
+      "type": "pointerleave",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 4.4,
+      "at": 12714.8
+    },
+    {
+      "type": "pointerover",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 4.4,
+      "at": 12714.8
+    },
+    {
+      "type": "mouseout",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 4.4,
+      "at": 12714.8
+    },
+    {
+      "type": "mouseover",
+      "ms": 48,
+      "processingMs": 0,
+      "delayMs": 4.4,
+      "at": 12714.8
+    },
+    {
+      "type": "pointerdown",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 0.8,
+      "at": -1.8
+    },
+    {
+      "type": "mousedown",
+      "ms": 32,
+      "processingMs": 1.9,
+      "delayMs": 0.9,
+      "at": -1.8
+    },
+    {
+      "type": "pointerup",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 0.9,
+      "at": 3017.6
+    },
+    {
+      "type": "mouseup",
+      "ms": 32,
+      "processingMs": 0.1,
+      "delayMs": 0.9,
+      "at": 3017.6
+    },
+    {
+      "type": "click",
+      "ms": 32,
+      "processingMs": 1.2,
+      "delayMs": 1,
+      "at": 3017.6
+    },
+    {
+      "type": "pointerout",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.2,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.2,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "mouseout",
+      "ms": 32,
+      "processingMs": 0,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "mouseleave",
+      "ms": 32,
+      "processingMs": 0.3,
+      "delayMs": 1.3,
+      "at": 4217.1
+    },
+    {
+      "type": "pointerout",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerleave",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerleave",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerleave",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerover",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerenter",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerenter",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "mouseout",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "mouseover",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 0.2,
+      "at": 6.2
+    },
+    {
+      "type": "pointerout",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 4.8,
+      "at": 1191.6
+    },
+    {
+      "type": "pointerleave",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 4.8,
+      "at": 1191.6
+    },
+    {
+      "type": "pointerover",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 4.8,
+      "at": 1191.6
+    },
+    {
+      "type": "mouseout",
+      "ms": 24,
+      "processingMs": 0,
+      "delayMs": 4.8,
+      "at": 1191.6
+    }
+  ],
+  "slowCalls": [
+    {
+      "name": "draw",
+      "ms": 31.4,
+      "at": 4362.6
+    }
+  ],
+  "note": "Вызовы дольше 30 мс перечислены в slowCalls; суммы по методам — в engineCalls и grid."
+}
