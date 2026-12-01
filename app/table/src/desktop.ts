@@ -7,6 +7,7 @@ import { APP_VERSION } from './version';
 import { maybeConfetti } from '../../shared/src/eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
 import { noteOpen } from './perfreport';
+import { scheduleRecalcOnOpen } from './recalc-open';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
@@ -264,6 +265,7 @@ export async function openPath(path: string): Promise<void> {
     onOpened(model, path, await currentUser(), host);
     const t5 = performance.now();
     await updateLinks(true); // как Excel: значения из закрытых книг-источников — свежие
+    scheduleRecalcOnOpen(model, () => host.model(), () => host.refresh?.());
     const t6 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: Math.round(t4 - t3), afterOpenMs: Math.round(t5 - t4), linksMs: Math.round(t6 - t5), totalMs: Math.round(t6 - t0) });
     if (info.readonly) host.toast('Файл только для чтения: изменения можно сохранить под другим именем.');

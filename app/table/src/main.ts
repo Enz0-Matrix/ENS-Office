@@ -38,6 +38,7 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { scheduleRecalcOnOpen } from './recalc-open';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -3262,6 +3263,7 @@ fileInput.addEventListener('change', async () => {
     setModel(next, { ...desk.newDoc(title) });
     const t3 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: 0, afterOpenMs: 0, linksMs: 0, totalMs: Math.round(t3 - t0) });
+    scheduleRecalcOnOpen(next, () => model, () => { grid.render(); updateFormulaBar(); updateStatus(); });
     let lost: string[] = [];
     try { lost = next.lostFeatures?.() ?? []; } catch { /* старый движок */ }
     if (lost.length) showToast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. Исходный файл не изменится.`);
