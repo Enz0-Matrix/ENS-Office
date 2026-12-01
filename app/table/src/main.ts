@@ -38,6 +38,7 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { BIG_BOOK_HINT, BIG_BOOK_NOTE } from './snapshot-guard';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -4693,6 +4694,13 @@ await desk.start({
   toast: showToast,
   goTo: goToArea,
   refresh: () => { grid.render(); updateFormulaBar(); updateStatus(); },
+  snapshotNote: (off) => {
+    const el = $('status-note');
+    if (off && el.hidden) showToast(BIG_BOOK_NOTE);
+    el.hidden = !off;
+    el.textContent = off ? 'Запасная копия xlsx отключена (большая книга)' : '';
+    el.title = BIG_BOOK_HINT;
+  },
   currentSheet: () => grid.sheet,
 });
 // Новая книга, открытая ради переноса листов из другой: просим их.
