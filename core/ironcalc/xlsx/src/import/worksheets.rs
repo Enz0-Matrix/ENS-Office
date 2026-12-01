@@ -1032,6 +1032,7 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
         &mut parser,
         shared_strings,
     )?;
+    super::progress::stage("sheet-xml-cells");
     let ws = &worksheet;
 
     let dimension = load_dimension(ws);
@@ -1062,6 +1063,7 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
         }
     }
 
+    super::progress::stage("merged-cells");
     let links = load_hyperlinks(ws, &settings.hyperlink_rels)?;
 
     let conditional_formatting = load_conditional_formatting(ws, theme, dxfs)?;

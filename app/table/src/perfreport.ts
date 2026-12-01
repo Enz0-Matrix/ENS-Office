@@ -4,6 +4,7 @@
 // поэтому файл можно присылать. Запись замедляет программу совсем немного (замеры вокруг вызовов движка и отрисовки).
 import type { Model, PerfBookStats } from './engine';
 import { lastRecalc } from './recalc-open';
+import { lastOpenCurve, lastOpenStages } from './open-xlsx';
 
 export interface PerfHost {
   model: () => Model;
@@ -162,7 +163,7 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
       jsHeapMB: { start: heapStart, end: mem() },
       ...h.extra(),
     },
-    lastOpen,
+    lastOpen: lastOpen && lastOpenStages ? { ...lastOpen, stages: lastOpenStages, curve: lastOpenCurve } : lastOpen,
     recalcAfterOpen: lastRecalc(),
     book,
     bookStatsMs: statsMs,

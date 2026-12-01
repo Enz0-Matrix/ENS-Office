@@ -3,11 +3,16 @@
 // Разбор xlsx из 1С на 400 мегабайт XML длится секунды и минуты; в главном потоке окно при этом замирает и кажется зависшим.
 // Поэтому файлы крупнее порога разбираются в рабочем потоке (open-worker.ts): окно живо, видны проценты, отмена обрывает поток сразу.
 // Если потока нет (версия одним файлом, старый браузер) или он не запустился — открываем на месте, как раньше.
-import { fromBytes, openXlsx, type Model } from './engine';
+import { fromBytes, openXlsx, wasmMemoryMB, type Model } from './engine';
 import type { WorkerMessage } from './open-worker';
 
 /** Файлы крупнее этого (байт) открываются с окном прогресса и в рабочем потоке; мелкие — сразу на месте. */
 export const OPEN_WORKER_MIN_BYTES = 3 << 20;
+
+/** Этапы разбора последнего открытия в рабочем потоке (мс); в отчёт о скорости попадают вместе с lastOpen. */
+export let lastOpenStages: Record<string, number> | null = null;
+/** Кривая чтения листа: [мс, %, мс, %, …]. */
+export let lastOpenCurve: number[] | null = null;
 
 export class OpenCancelled extends Error { constructor() { super('Открытие отменено.'); this.name = 'OpenCancelled'; } }
 
@@ -67,8 +72,12 @@ function overlay(name: string, size: number): { update: (text: string, fraction:
  * Ошибки не глотает (вызывающий показывает `openErrorText`); отмена — `OpenCancelled`.
  */
 export async function openXlsxLarge(bytes: Uint8Array, name: string, locale: string): Promise<Model> {
+  lastOpenStages = null;
+  lastOpenCurve = null;
   const embedded = !!(globalThis as { __ENS_WASM_B64__?: string }).__ENS_WASM_B64__;
-  if (bytes.length < OPEN_WORKER_MIN_BYTES || embedded || typeof Worker === 'undefined') return openXlsx(bytes, name, locale);
+  let noWorker = false;
+  try { noWorker = localStorage.getItem('ens-table.openInWorker') === '0'; } catch { /* нет хранилища */ }
+  if (bytes.length < OPEN_WORKER_MIN_BYTES || embedded || noWorker || typeof Worker === 'undefined') return openXlsx(bytes, name, locale);
   let worker: Worker;
   try { worker = new Worker(new URL('./open-worker.ts', import.meta.url), { type: 'module' }); } catch { return openXlsx(bytes, name, locale); }
   const ui = overlay(name, bytes.length);
@@ -84,14 +93,18 @@ export async function openXlsxLarge(bytes: Uint8Array, name: string, locale: str
           const total = m.count || 1;
           ui.update(total > 1 ? `Чтение листа ${m.sheet + 1} из ${total}… ${Math.round(m.fraction * 100)} %` : `Чтение листа… ${Math.round(m.fraction * 100)} %`, (m.sheet + m.fraction) / total);
         } else if (m.t === 'phase') ui.update(m.text, null);
-        else if (m.t === 'done') resolve(m.snapshot);
+        else if (m.t === 'done') { lastOpenStages = m.stages; lastOpenCurve = m.curve; resolve(m.snapshot); }
         else reject(new Error(m.message));
       };
       worker.postMessage({ bytes, name, locale });
     });
     ui.update('Открытие книги в окне…', null);
     await new Promise((r) => setTimeout(r, 30)); // дать нарисоваться подписи
-    return fromBytes(snapshot);
+    const before = wasmMemoryMB();
+    const model = fromBytes(snapshot);
+    const stages = lastOpenStages as Record<string, number> | null;
+    if (stages) { stages['mainWasmBeforeMB'] = before; stages['mainWasmAfterMB'] = wasmMemoryMB(); }
+    return model;
   } finally {
     ui.close();
     worker.terminate();

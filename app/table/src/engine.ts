@@ -346,6 +346,7 @@ import init, { Model as EngineModel } from './engine-pkg/engine.js';
 interface EngineStatic {
   new (name: string, locale: string, timezone: string, language: string): Model;
   fromXlsx(bytes: Uint8Array, name: string, locale: string, timezone: string, language: string): Model;
+  takeOpenStages?(): string;
   fromXlsxProgress?(bytes: Uint8Array, name: string, locale: string, timezone: string, language: string, progress: (sheet: number, count: number, fraction: number) => void): Model;
   fromOtherFormat?(bytes: Uint8Array, name: string, locale: string, timezone: string, language: string): Model;
   fromCsv?(bytes: Uint8Array, name: string, locale: string, timezone: string, language: string): Model;
@@ -380,11 +381,15 @@ export async function loadEngine(): Promise<void> {
     const bin = atob(embedded);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    await init({ module_or_path: bytes });
+    wasmMemory = (await init({ module_or_path: bytes })).memory;
     return;
   }
-  await init();
+  wasmMemory = (await init()).memory;
 }
+
+let wasmMemory: WebAssembly.Memory | null = null;
+/** Сколько мегабайт занимает линейная память движка в этом потоке (растёт, но не уменьшается). */
+export function wasmMemoryMB(): number { return wasmMemory ? Math.round(wasmMemory.buffer.byteLength / 1048576) : 0; }
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -426,6 +431,11 @@ export function openXlsx(bytes: Uint8Array, name: string, locale: string): Model
 export function openXlsxProgress(bytes: Uint8Array, name: string, locale: string, progress: (sheet: number, count: number, fraction: number) => void): Model {
   if (!Engine.fromXlsxProgress) return Engine.fromXlsx(bytes, name, locale, TZ, LANGUAGE);
   return Engine.fromXlsxProgress(bytes, name, locale, TZ, LANGUAGE, progress);
+}
+
+/** Время по этапам последнего чтения xlsx (мс): zip, строки, стили, XML ячеек, объединения, сборка модели; пусто, если движок старый. */
+export function takeOpenStages(): Record<string, number> {
+  try { return Engine.takeOpenStages ? JSON.parse(Engine.takeOpenStages()) : {}; } catch { return {}; }
 }
 
 /** `.xls` (Excel 97–2003) или `.ods`: листы, значения, формулы, даты; оформление не переносится. */
