@@ -230,6 +230,43 @@ impl UserModel<'_> {
         Ok(())
     }
 
+    /// ENS-Office: marks many rows as collapsed or not in ONE undo step
+    /// (`items`: row, collapsed). Rows already in the requested state are skipped.
+    pub fn set_rows_collapsed_list(&mut self, sheet: u32, items: &[(i32, bool)]) -> Result<(), String> {
+        let mut diff_list = Vec::new();
+        for &(row, collapsed) in items {
+            let ws = self.model.workbook.worksheet_mut(sheet)?;
+            let old = ws.row_outline(row);
+            let new = (old.0, collapsed);
+            if old != new {
+                ws.set_row_outline(row, new.0, new.1)?;
+                diff_list.push(Diff::SetRowOutline { sheet, row, new_value: new, old_value: old });
+            }
+        }
+        if !diff_list.is_empty() {
+            self.push_diff_list(diff_list);
+        }
+        Ok(())
+    }
+
+    /// ENS-Office: same as [`Self::set_rows_collapsed_list`] for columns.
+    pub fn set_columns_collapsed_list(&mut self, sheet: u32, items: &[(i32, bool)]) -> Result<(), String> {
+        let mut diff_list = Vec::new();
+        for &(column, collapsed) in items {
+            let ws = self.model.workbook.worksheet_mut(sheet)?;
+            let old = ws.column_outline(column);
+            let new = (old.0, collapsed);
+            if old != new {
+                ws.set_column_outline(column, new.0, new.1)?;
+                diff_list.push(Diff::SetColumnOutline { sheet, column, new_value: new, old_value: old });
+            }
+        }
+        if !diff_list.is_empty() {
+            self.push_diff_list(diff_list);
+        }
+        Ok(())
+    }
+
     /// ENS-Office: sets the outline level of columns `c1..=c2` (one undo step).
     pub fn set_columns_outline(&mut self, sheet: u32, c1: i32, c2: i32, level: u8) -> Result<(), String> {
         let mut diff_list = Vec::new();
@@ -1430,6 +1467,19 @@ mod tests {
         // Вставка строки над группой сдвигает её вместе со строками.
         m.insert_rows(0, 1, 1).unwrap();
         assert_eq!(&m.get_row_outline(0).unwrap()[..3], [3, 1, 0]);
+    }
+
+    #[test]
+    fn ens_collapsed_list_is_one_undo_step() {
+        let mut m = model();
+        m.set_rows_outline(0, 2, 6, 1).unwrap();
+        let before = m.get_row_outline(0).unwrap();
+        m.set_rows_collapsed_list(0, &[(7, true), (7, true), (3, true)]).unwrap();
+        assert_eq!(m.get_row_outline(0).unwrap().len(), before.len() + 3);
+        m.set_rows_collapsed_list(0, &[(3, false), (7, false)]).unwrap();
+        m.undo().unwrap();
+        m.undo().unwrap();
+        assert_eq!(m.get_row_outline(0).unwrap(), before);
     }
 
     #[test]
