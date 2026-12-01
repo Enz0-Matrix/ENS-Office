@@ -60,6 +60,8 @@ npm run test:desktop   # tests/desktop.mjs: оболочка РЕД ОС 7 (не
 - **РЕД ОС 7**: помощник `app/text/redos7` (пакет `ens-text-redos7`, `packaging/` — `.spec`, `.desktop`, `install-user.sh`) открывает окно на системном Chromium 128. WebKitGTK на РЕД ОС 7 нет. Не проверено на реальной машине: закрытие окна, значок, «Сохранить как», вложенные шрифты.
 - Выпуск: тег `text-vX.Y.Z` или `workflow_dispatch` с `release_text` (`.github/workflows/ci.yml`, задания `text`, `desktop-text`, `release-text`); версия поднимается отдельным PR (список файлов — в `docs/handoff/text-2.md`).
 
+**Формулы Excel в буфере (`paste-special.ts`):** Excel на Windows пишет `x:fmla` в стиле R1C1 (`=SUM(RC[-2]:RC[-1])`, `R[-2]C`), LibreOffice и ENS-Table — в A1. R1C1 переводится в адреса вставленной таблицы от положения самой ячейки (`r1c1ToA1`; абсолютные ссылки на лист не переводятся — остаётся значение), A1 — с подбором смещения; результат всегда сверяется с показанными числами.
+
 **Буфер обмена на Chromium 128 (РЕД ОС 7):** `navigator.clipboard.read()`/`readText()` без разрешения здесь не отклоняются, а могут не завершиться; поэтому «Специальная вставка» (`go()`) и команда «Вставить» (`clipboard.paste`) через 600 мс переходят на запасной путь «Нажмите Ctrl+V» (`main.ts`); общий помощник `withTimeout` — `app/shared/src/timeout.ts`. Тесты в `tests/run.mjs` («clipboard.read() не завершается…»). На самом Chromium 128 прогон делала сессия ENS-Table, результат здесь не подтверждён.
 
 ## 6. Обезличивание (ADR-021, ADR-022)
