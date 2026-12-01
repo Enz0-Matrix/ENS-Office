@@ -867,6 +867,20 @@ impl Model {
         self.model.set_row_collapsed(sheet, row, collapsed).map_err(to_js_error)
     }
 
+    /// ENS-Office: пакетная метка «свёрнуто» у строк, одна отмена. `flat`: [строка, 0/1, ...].
+    #[wasm_bindgen(js_name = "setRowsCollapsedList")]
+    pub fn set_rows_collapsed_list(&mut self, sheet: u32, flat: Vec<i32>) -> Result<(), JsError> {
+        let items: Vec<(i32, bool)> = flat.chunks_exact(2).map(|c| (c[0], c[1] != 0)).collect();
+        self.model.set_rows_collapsed_list(sheet, &items).map_err(to_js_error)
+    }
+
+    /// ENS-Office: то же для столбцов.
+    #[wasm_bindgen(js_name = "setColumnsCollapsedList")]
+    pub fn set_columns_collapsed_list(&mut self, sheet: u32, flat: Vec<i32>) -> Result<(), JsError> {
+        let items: Vec<(i32, bool)> = flat.chunks_exact(2).map(|c| (c[0], c[1] != 0)).collect();
+        self.model.set_columns_collapsed_list(sheet, &items).map_err(to_js_error)
+    }
+
     /// ENS-Office: уровень группы столбцов c1..c2.
     #[wasm_bindgen(js_name = "setColumnsOutline")]
     pub fn set_columns_outline(&mut self, sheet: u32, c1: i32, c2: i32, level: u8) -> Result<(), JsError> {

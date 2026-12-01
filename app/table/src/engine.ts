@@ -230,6 +230,8 @@ export interface Model {
   setOutlineSummary(sheet: number, below: boolean, right: boolean): void;
   setRowsOutline(sheet: number, r1: number, r2: number, level: number): void;
   setRowCollapsed(sheet: number, row: number, collapsed: boolean): void;
+  setRowsCollapsedList(sheet: number, flat: Int32Array): void;
+  setColumnsCollapsedList(sheet: number, flat: Int32Array): void;
   setColumnsOutline(sheet: number, c1: number, c2: number, level: number): void;
   setColumnCollapsed(sheet: number, column: number, collapsed: boolean): void;
   /** Новые книги — по центру по вертикали. */
