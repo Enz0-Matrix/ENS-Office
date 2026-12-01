@@ -1318,6 +1318,7 @@ version = "0.9.0"
 dependencies = [
  "ironcalc",
  "ironcalc_base",
+ "js-sys",
  "serde",
  "serde-wasm-bindgen",
  "time",

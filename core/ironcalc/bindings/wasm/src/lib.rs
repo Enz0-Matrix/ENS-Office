@@ -181,6 +181,31 @@ impl Model {
         })
     }
 
+    /// ENS-Office: as `fromXlsx`, and `progress(sheet, sheetCount, fraction)` is called while a big sheet is read
+    /// (about every 4 MB of its XML), so that a worker can show «Чтение листа 1 из 3: 35 %».
+    #[cfg(feature = "xlsx")]
+    #[wasm_bindgen(js_name = "fromXlsxProgress")]
+    pub fn from_xlsx_progress(
+        bytes: &[u8],
+        name: &str,
+        locale: &str,
+        timezone: &str,
+        language_id: &str,
+        progress: js_sys::Function,
+    ) -> Result<Model, JsError> {
+        ironcalc::import::set_progress(Some(Box::new(move |sheet, count, fraction| {
+            let _ = progress.call3(
+                &JsValue::NULL,
+                &JsValue::from_f64(sheet as f64),
+                &JsValue::from_f64(count as f64),
+                &JsValue::from_f64(fraction),
+            );
+        })));
+        let result = Self::from_xlsx(bytes, name, locale, timezone, language_id);
+        ironcalc::import::set_progress(None);
+        result
+    }
+
     pub fn undo(&mut self) -> Result<(), JsError> {
         self.model.undo().map_err(to_js_error)
     }
@@ -474,6 +499,13 @@ impl Model {
     #[wasm_bindgen(js_name = "setLastModifiedBy")]
     pub fn set_last_modified_by(&mut self, name: &str) {
         self.model.set_last_modified_by(name)
+    }
+
+    /// ENS-Office: which program wrote the file (`docProps/app.xml`, «Application»); decides whether the stored
+    /// values of its formulas are trusted at once or recalculated after the file is shown.
+    #[wasm_bindgen(js_name = "getApplication")]
+    pub fn get_application(&self) -> String {
+        self.model.get_model().workbook.metadata.application.clone()
     }
 
     #[wasm_bindgen(js_name = "getCreator")]
@@ -1350,6 +1382,27 @@ impl Model {
     pub fn get_merged_cells(&self, sheet: u32) -> Result<JsValue, JsError> {
         let merged_cells = self.model.get_merged_cells(sheet).map_err(to_js_error)?;
         serde_wasm_bindgen::to_value(&merged_cells).map_err(|e| to_js_error(e.to_string()))
+    }
+
+    /// ENS-Office: only the merged ranges that touch the rectangle (rows `row1..=row2`, columns `column1..=column2`).
+    /// The sheet draws and hit-tests with this: a 1C export has 605 thousand merged ranges, and handing all of them to
+    /// JavaScript on every frame cost 140 ms plus the walk over them there.
+    #[wasm_bindgen(js_name = "getMergedCellsIn", unchecked_return_type = "MergedCell[]")]
+    pub fn get_merged_cells_in(&self, sheet: u32, row1: i32, column1: i32, row2: i32, column2: i32) -> Result<JsValue, JsError> {
+        // Straight from the sheet, no copy of all the ranges (the public getter clones them: 13 ms for 605 thousand).
+        let all = &self
+            .model
+            .get_model()
+            .workbook
+            .worksheet(sheet)
+            .map_err(to_js_error)?
+            .merged_cells;
+        let inside: Vec<_> = all
+            .iter()
+            .filter(|m| m.row <= row2 && m.last_row() >= row1 && m.column <= column2 && m.last_column() >= column1)
+            .cloned()
+            .collect();
+        serde_wasm_bindgen::to_value(&inside).map_err(|e| to_js_error(e.to_string()))
     }
 
     #[wasm_bindgen(js_name = "getCellStyle", unchecked_return_type = "ExtendedCellStyle")]

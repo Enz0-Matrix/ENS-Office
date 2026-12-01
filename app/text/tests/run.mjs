@@ -4960,6 +4960,30 @@ await test('специальная вставка: буфер прочитан �
   ok(cells.some((c) => c[1]), `формулы сохранились: ${JSON.stringify(cells)}`);
   await p.context().close();
 });
+await test('вид: «Несколько страниц» — строки длинной таблицы и копии строки заголовка лежат на своих листах', async () => {
+  const p = await longPage((s, P) => {
+    const cell = (t, h) => s.nodes[h ? 'table_header' : 'table_cell'].create(null, P(t));
+    const rows = [s.nodes.table_row.create({ header: true }, [cell('Номер', 1), cell('Наименование', 1)])];
+    for (let i = 1; i <= 120; i++) rows.push(s.nodes.table_row.create(null, [cell(String(i)), cell('Строка таблицы ' + i)]));
+    return [P('Перед таблицей'), s.nodes.table.create(null, rows), P('После таблицы')];
+  });
+  await p.click('.tab:has-text("Вид")');
+  await p.click('#ribbon [data-command="view.multiPage"]');
+  await p.waitForTimeout(800);
+  const r = await p.evaluate(() => {
+    const papers = [...document.querySelectorAll('.paper')].map((e) => e.getBoundingClientRect());
+    const inside = (b) => papers.some((q) => b.left >= q.left - 1 && b.right <= q.right + 1 && b.top >= q.top - 1 && b.bottom <= q.bottom + 1);
+    const trs = [...document.querySelectorAll('.ProseMirror tr')];
+    const bad = trs.filter((t) => t.textContent.trim() && !inside(t.getBoundingClientRect())).map((t) => t.textContent.slice(0, 20));
+    const heads = document.querySelectorAll('.pg-rhead').length;
+    const onSecond = trs.filter((t) => { const b = t.getBoundingClientRect(); return b.left > papers[1].left && b.right < papers[1].right && b.top > papers[1].top; }).length;
+    return { bad, heads, onSecond, rows: trs.length };
+  });
+  eq(r.bad, [], 'каждая строка таблицы целиком на каком-то листе');
+  ok(r.onSecond > 10, `на втором листе строки таблицы: ${r.onSecond}`);
+  ok(r.heads >= 2, `копии строки заголовка на следующих листах: ${r.heads}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

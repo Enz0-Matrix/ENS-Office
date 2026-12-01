@@ -3,6 +3,7 @@
 // В отчёте НЕТ содержимого ячеек, имён листов, имён файлов и значений: только длительности, размеры, счётчики, версия и окружение,
 // поэтому файл можно присылать. Запись замедляет программу совсем немного (замеры вокруг вызовов движка и отрисовки).
 import type { Model, PerfBookStats } from './engine';
+import { lastRecalc } from './recalc-open';
 
 export interface PerfHost {
   model: () => Model;
@@ -29,6 +30,11 @@ function top(map: Map<string, Agg>, count = 40): Record<string, { calls: number;
     .forEach(([k, v]) => { out[k] = { calls: v.n, totalMs: round(v.total), maxMs: round(v.max) }; });
   return out;
 }
+
+/** Время последнего открытия книги по шагам (мс): пишется всегда, в отчёт попадает последнее (там нет имён и путей). */
+export interface OpenStats { bytes: number; readMs: number; parseMs: number; setModelMs: number; trackMs: number; afterOpenMs: number; linksMs: number; totalMs: number }
+let lastOpen: OpenStats | null = null;
+export function noteOpen(stats: OpenStats): void { lastOpen = stats; }
 
 let active = false;
 export const perfRecording = (): boolean => active;
@@ -99,6 +105,10 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
 
   const mem = (): number | null => { const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory; return m ? Math.round(m.usedJSHeapSize / 1048576) : null; };
   const heapStart = mem();
+  // Сколько ячеек обработала отрисовка за кадр: на листе с фильтром это было всё скрытое, а не видимое окно.
+  const ds = (h.grid as { drawStats?: { frames: number; cells: number; maxCells: number } }).drawStats;
+  const ds0 = ds ? { ...ds } : null;
+  if (ds) ds.maxCells = 0;
 
   // Баннер с остановкой.
   const bar = document.createElement('div');
@@ -152,10 +162,13 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
       jsHeapMB: { start: heapStart, end: mem() },
       ...h.extra(),
     },
+    lastOpen,
+    recalcAfterOpen: lastRecalc(),
     book,
     bookStatsMs: statsMs,
     engineCalls: top(engineAgg),
     grid: top(gridAgg),
+    drawCells: ds && ds0 ? { frames: ds.frames - ds0.frames, cells: ds.cells - ds0.cells, perFrame: ds.frames > ds0.frames ? Math.round((ds.cells - ds0.cells) / (ds.frames - ds0.frames)) : 0, maxPerFrame: ds.maxCells } : null,
     frames: { count: frames, over50ms: slowFrames, maxGapMs: round(maxGap) },
     longTasks: { count: longtasks.length, totalMs: round(longtasks.reduce((s, x) => s + x.ms, 0)), top: [...longtasks].sort((a, b) => b.ms - a.ms).slice(0, 30) },
     inputEvents: [...events].sort((a, b) => b.ms - a.ms).slice(0, 60),
