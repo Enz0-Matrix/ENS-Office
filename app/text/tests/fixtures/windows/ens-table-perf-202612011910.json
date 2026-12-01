@@ -1,0 +1,1324 @@
+{
+  "format": "ens-table-perf/1",
+  "privacy": "Содержимого ячеек, имён листов и файлов, значений и путей в отчёте нет.",
+  "app": {
+    "name": "ENS-Table",
+    "version": "1.6.7"
+  },
+  "createdAt": "2026-12-01T19:10:39.286Z",
+  "recordedSeconds": 69.5,
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36 Edg/154.0.0.0",
+    "platform": "Win32",
+    "language": "ru",
+    "cores": 4,
+    "deviceMemoryGB": 16,
+    "devicePixelRatio": 1,
+    "screen": "2560x1080",
+    "window": "1280x820",
+    "jsHeapMB": {
+      "start": 101,
+      "end": 55
+    },
+    "shell": "tauri",
+    "ribbonCompact": false,
+    "zoom": 1,
+    "sheets": 1,
+    "activeSheet": 0,
+    "filters": [
+      []
+    ]
+  },
+  "lastOpen": {
+    "bytes": 30754667,
+    "readMs": 824,
+    "parseMs": 106034,
+    "setModelMs": 619,
+    "trackMs": 5921,
+    "afterOpenMs": 19,
+    "linksMs": 2,
+    "totalMs": 113418
+  },
+  "recalcAfterOpen": {
+    "application": "Unknown application",
+    "ms": 1049
+  },
+  "book": {
+    "sheets": [
+      {
+        "index": 0,
+        "rows": 404123,
+        "columns": 18,
+        "cells": 7274126,
+        "formulas": 0,
+        "volatile_formulas": 0,
+        "unique_formulas": 0,
+        "merged": 604859,
+        "conditional_formats": 0,
+        "comments": 0,
+        "images": 0,
+        "charts": 0,
+        "shapes": 0,
+        "validations": 0,
+        "hidden_rows": 402480,
+        "custom_rows": 404123
+      }
+    ],
+    "defined_names": 0,
+    "tables": 0,
+    "shared_strings": 167567,
+    "styles_cell_xfs": 51
+  },
+  "bookStatsMs": 125.7,
+  "engineCalls": {
+    "setRowsHidden": {
+      "calls": 121,
+      "totalMs": 53245.5,
+      "maxMs": 542.5
+    },
+    "getCellStyle": {
+      "calls": 32407,
+      "totalMs": 685.1,
+      "maxMs": 0.8
+    },
+    "getRowOutline": {
+      "calls": 37,
+      "totalMs": 334.6,
+      "maxMs": 11.4
+    },
+    "getFormattedCellValue": {
+      "calls": 32655,
+      "totalMs": 287.2,
+      "maxMs": 6.7
+    },
+    "getSheetDimension": {
+      "calls": 11,
+      "totalMs": 203.2,
+      "maxMs": 27.6
+    },
+    "getMergedCellsIn": {
+      "calls": 78,
+      "totalMs": 118.7,
+      "maxMs": 7.2
+    },
+    "resolveColor": {
+      "calls": 129258,
+      "totalMs": 78.3,
+      "maxMs": 0.6
+    },
+    "getFormattedCellColor": {
+      "calls": 14013,
+      "totalMs": 63.1,
+      "maxMs": 0.5
+    },
+    "getRowLayout": {
+      "calls": 1,
+      "totalMs": 16,
+      "maxMs": 16
+    },
+    "flushSendQueue": {
+      "calls": 16,
+      "totalMs": 4,
+      "maxMs": 0.7
+    },
+    "getCharts": {
+      "calls": 9,
+      "totalMs": 1.6,
+      "maxMs": 1.6
+    },
+    "getDefinedNameList": {
+      "calls": 36,
+      "totalMs": 0.8,
+      "maxMs": 0.1
+    },
+    "getOutlineSummary": {
+      "calls": 37,
+      "totalMs": 0.4,
+      "maxMs": 0.1
+    },
+    "getCellContent": {
+      "calls": 10,
+      "totalMs": 0.3,
+      "maxMs": 0.1
+    },
+    "canUndo": {
+      "calls": 36,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "getFrozenRowsCount": {
+      "calls": 10,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "getColumnOutline": {
+      "calls": 37,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "getPageBreaks": {
+      "calls": 9,
+      "totalMs": 0.2,
+      "maxMs": 0.1
+    },
+    "mergeUndoSince": {
+      "calls": 1,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "getComments": {
+      "calls": 9,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "getShapes": {
+      "calls": 9,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "canRedo": {
+      "calls": 36,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "getImages": {
+      "calls": 9,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "hasDropdown": {
+      "calls": 8,
+      "totalMs": 0.1,
+      "maxMs": 0.1
+    },
+    "undoMark": {
+      "calls": 1,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "setRowCollapsed": {
+      "calls": 1,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getFrozenColumnsCount": {
+      "calls": 10,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getColumnWidth": {
+      "calls": 53,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getValidationPrompt": {
+      "calls": 10,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getShowGridLines": {
+      "calls": 9,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "richTextCellsIn": {
+      "calls": 9,
+      "totalMs": 0,
+      "maxMs": 0
+    },
+    "getCellType": {
+      "calls": 1,
+      "totalMs": 0,
+      "maxMs": 0
+    }
+  },
+  "grid": {
+    "draw": {
+      "calls": 9,
+      "totalMs": 2971.5,
+      "maxMs": 400.7
+    }
+  },
+  "drawCells": {
+    "frames": 9,
+    "cells": 963,
+    "perFrame": 107,
+    "maxPerFrame": 107
+  },
+  "frames": {
+    "count": 729,
+    "over50ms": 10,
+    "maxGapMs": 54392.3
+  },
+  "longTasks": {
+    "count": 10,
+    "totalMs": 57396,
+    "top": [
+      {
+        "ms": 54264,
+        "at": 2783.9
+      },
+      {
+        "ms": 519,
+        "at": 57049
+      },
+      {
+        "ms": 391,
+        "at": 59886.1
+      },
+      {
+        "ms": 345,
+        "at": 66022.8
+      },
+      {
+        "ms": 343,
+        "at": 64983.3
+      },
+      {
+        "ms": 324,
+        "at": 62163.2
+      },
+      {
+        "ms": 323,
+        "at": 65500.4
+      },
+      {
+        "ms": 301,
+        "at": 61319.8
+      },
+      {
+        "ms": 294,
+        "at": 64423.7
+      },
+      {
+        "ms": 292,
+        "at": 63432.2
+      }
+    ]
+  },
+  "inputEvents": [
+    {
+      "type": "pointerdown",
+      "ms": 54824,
+      "processingMs": 0,
+      "delayMs": 0.8,
+      "at": 2783.3
+    },
+    {
+      "type": "mousedown",
+      "ms": 54824,
+      "processingMs": 54263.9,
+      "delayMs": 0.9,
+      "at": 2783.3
+    },
+    {
+      "type": "pointerup",
+      "ms": 54688,
+      "processingMs": 0,
+      "delayMs": 54131.6,
+      "at": 2917.5
+    },
+    {
+      "type": "mouseup",
+      "ms": 54688,
+      "processingMs": 7.2,
+      "delayMs": 54131.6,
+      "at": 2917.5
+    },
+    {
+      "type": "click",
+      "ms": 54688,
+      "processingMs": 0,
+      "delayMs": 54138.8,
+      "at": 2917.5
+    },
+    {
+      "type": "pointerdown",
+      "ms": 42968,
+      "processingMs": 0.3,
+      "delayMs": 42429.7,
+      "at": 14638.6
+    },
+    {
+      "type": "mousedown",
+      "ms": 42968,
+      "processingMs": 35.5,
+      "delayMs": 42430,
+      "at": 14638.6
+    },
+    {
+      "type": "pointerup",
+      "ms": 42800,
+      "processingMs": 0.2,
+      "delayMs": 42307,
+      "at": 14802.4
+    },
+    {
+      "type": "mouseup",
+      "ms": 42800,
+      "processingMs": 1.7,
+      "delayMs": 42307.2,
+      "at": 14802.4
+    },
+    {
+      "type": "click",
+      "ms": 42800,
+      "processingMs": 0,
+      "delayMs": 42308.9,
+      "at": 14802.4
+    },
+    {
+      "type": "pointerdown",
+      "ms": 2432,
+      "processingMs": 0.2,
+      "delayMs": 1941,
+      "at": 55175.1
+    },
+    {
+      "type": "mousedown",
+      "ms": 2432,
+      "processingMs": 34,
+      "delayMs": 1941.3,
+      "at": 55175.1
+    },
+    {
+      "type": "pointerup",
+      "ms": 2240,
+      "processingMs": 0,
+      "delayMs": 1790.5,
+      "at": 55365.2
+    },
+    {
+      "type": "mouseup",
+      "ms": 2240,
+      "processingMs": 2.1,
+      "delayMs": 1790.5,
+      "at": 55365.2
+    },
+    {
+      "type": "click",
+      "ms": 2240,
+      "processingMs": 0,
+      "delayMs": 1792.6,
+      "at": 55365.2
+    },
+    {
+      "type": "pointerdown",
+      "ms": 456,
+      "processingMs": 0.1,
+      "delayMs": 0.8,
+      "at": 59852.5
+    },
+    {
+      "type": "mousedown",
+      "ms": 456,
+      "processingMs": 27.3,
+      "delayMs": 0.9,
+      "at": 59852.5
+    },
+    {
+      "type": "keydown",
+      "ms": 400,
+      "processingMs": 24.7,
+      "delayMs": 0.7,
+      "at": 64957.9
+    },
+    {
+      "type": "keyup",
+      "ms": 400,
+      "processingMs": 0,
+      "delayMs": 25,
+      "at": 64959
+    },
+    {
+      "type": "keydown",
+      "ms": 392,
+      "processingMs": 24.2,
+      "delayMs": 0.8,
+      "at": 65997.6
+    },
+    {
+      "type": "keyup",
+      "ms": 392,
+      "processingMs": 0,
+      "delayMs": 24.1,
+      "at": 65998.7
+    },
+    {
+      "type": "pointerdown",
+      "ms": 384,
+      "processingMs": 0,
+      "delayMs": 0.8,
+      "at": 62127.4
+    },
+    {
+      "type": "mousedown",
+      "ms": 384,
+      "processingMs": 29.6,
+      "delayMs": 0.8,
+      "at": 62127.4
+    },
+    {
+      "type": "pointerdown",
+      "ms": 368,
+      "processingMs": 0,
+      "delayMs": 0.7,
+      "at": 61287.2
+    },
+    {
+      "type": "mousedown",
+      "ms": 368,
+      "processingMs": 26.7,
+      "delayMs": 0.8,
+      "at": 61287.2
+    },
+    {
+      "type": "keydown",
+      "ms": 368,
+      "processingMs": 21.7,
+      "delayMs": 1,
+      "at": 65477.5
+    },
+    {
+      "type": "keyup",
+      "ms": 360,
+      "processingMs": 0,
+      "delayMs": 21.6,
+      "at": 65478.8
+    },
+    {
+      "type": "keydown",
+      "ms": 352,
+      "processingMs": 21.1,
+      "delayMs": 0.9,
+      "at": 63410
+    },
+    {
+      "type": "keyup",
+      "ms": 344,
+      "processingMs": 0.1,
+      "delayMs": 20.7,
+      "at": 63411.4
+    },
+    {
+      "type": "keydown",
+      "ms": 336,
+      "processingMs": 20.6,
+      "delayMs": 0.8,
+      "at": 64402.2
+    },
+    {
+      "type": "keyup",
+      "ms": 336,
+      "processingMs": 0,
+      "delayMs": 20.6,
+      "at": 64403.1
+    },
+    {
+      "type": "pointerup",
+      "ms": 296,
+      "processingMs": 0,
+      "delayMs": 263.9,
+      "at": 60013.6
+    },
+    {
+      "type": "mouseup",
+      "ms": 296,
+      "processingMs": 1.5,
+      "delayMs": 263.9,
+      "at": 60013.6
+    },
+    {
+      "type": "click",
+      "ms": 296,
+      "processingMs": 0,
+      "delayMs": 265.4,
+      "at": 60013.6
+    },
+    {
+      "type": "pointerup",
+      "ms": 240,
+      "processingMs": 0,
+      "delayMs": 201.8,
+      "at": 61419.2
+    },
+    {
+      "type": "mouseup",
+      "ms": 240,
+      "processingMs": 1.5,
+      "delayMs": 201.9,
+      "at": 61419.2
+    },
+    {
+      "type": "click",
+      "ms": 240,
+      "processingMs": 0,
+      "delayMs": 203.5,
+      "at": 61419.2
+    },
+    {
+      "type": "pointerup",
+      "ms": 216,
+      "processingMs": 0,
+      "delayMs": 212.3,
+      "at": 62275.3
+    },
+    {
+      "type": "mouseup",
+      "ms": 216,
+      "processingMs": 1.7,
+      "delayMs": 212.3,
+      "at": 62275.3
+    },
+    {
+      "type": "click",
+      "ms": 216,
+      "processingMs": 0,
+      "delayMs": 214,
+      "at": 62275.3
+    },
+    {
+      "type": "pointerdown",
+      "ms": 24,
+      "processingMs": 0.3,
+      "delayMs": 0.8,
+      "at": -1.5
+    },
+    {
+      "type": "mousedown",
+      "ms": 24,
+      "processingMs": 1.3,
+      "delayMs": 1.1,
+      "at": -1.5
+    },
+    {
+      "type": "pointerout",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerleave",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerover",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerenter",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "mouseout",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "mouseover",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 0.1,
+      "at": 3.1
+    },
+    {
+      "type": "pointerout",
+      "ms": 16,
+      "processingMs": 0.1,
+      "delayMs": 1.7,
+      "at": 234.8
+    },
+    {
+      "type": "pointerover",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 234.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 234.8
+    },
+    {
+      "type": "pointerenter",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 234.8
+    },
+    {
+      "type": "mouseout",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 234.8
+    },
+    {
+      "type": "mouseover",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 1.8,
+      "at": 234.8
+    },
+    {
+      "type": "pointerout",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 2.8,
+      "at": 250.4
+    },
+    {
+      "type": "pointerleave",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 2.9,
+      "at": 250.4
+    },
+    {
+      "type": "pointerleave",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 2.9,
+      "at": 250.4
+    },
+    {
+      "type": "pointerover",
+      "ms": 16,
+      "processingMs": 0,
+      "delayMs": 2.9,
+      "at": 250.4
+    }
+  ],
+  "slowCalls": [
+    {
+      "name": "setRowsHidden",
+      "ms": 464.4,
+      "at": 3248.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 440.6,
+      "at": 3689.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 503.8,
+      "at": 4193.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 475.7,
+      "at": 4669.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 471.6,
+      "at": 5141
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 439.3,
+      "at": 5580.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 489.3,
+      "at": 6069.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 443.5,
+      "at": 6513.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 448.3,
+      "at": 6961.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 340.6,
+      "at": 7302
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 435.6,
+      "at": 7737.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 435,
+      "at": 8172.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 453.4,
+      "at": 8626
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 432.3,
+      "at": 9058.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 542.5,
+      "at": 9600.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 478.7,
+      "at": 10079.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 439.6,
+      "at": 10519.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 454.6,
+      "at": 10973.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 431.4,
+      "at": 11405.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 452.8,
+      "at": 11858
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 376.7,
+      "at": 12234.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 382.9,
+      "at": 12617.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 470.2,
+      "at": 13087.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 522.8,
+      "at": 13610.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 492,
+      "at": 14102.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 452.9,
+      "at": 14555.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 422.8,
+      "at": 14978.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 469.7,
+      "at": 15448.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 404.2,
+      "at": 15852.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 416.3,
+      "at": 16268.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 421.9,
+      "at": 16690.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 458.4,
+      "at": 17149.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 411.3,
+      "at": 17560.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 453.1,
+      "at": 18013.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 452.6,
+      "at": 18466.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 430.6,
+      "at": 18896.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 410.5,
+      "at": 19307.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 366.4,
+      "at": 19673.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 441.3,
+      "at": 20114.9
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 432.6,
+      "at": 20547.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 433.9,
+      "at": 20981.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 431.7,
+      "at": 21413.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 462,
+      "at": 21875.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 447.3,
+      "at": 22322.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 430.9,
+      "at": 22753.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 451.8,
+      "at": 23205.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 385.1,
+      "at": 23590.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 454.2,
+      "at": 24044.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 432.4,
+      "at": 24477
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 408.3,
+      "at": 24885.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 464.3,
+      "at": 25349.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 465.8,
+      "at": 25815.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 462.7,
+      "at": 26278.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 422.2,
+      "at": 26700.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 434.8,
+      "at": 27135.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 411,
+      "at": 27546.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 440,
+      "at": 27986.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 420.7,
+      "at": 28406.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 344.1,
+      "at": 28750.9
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 437.6,
+      "at": 29188.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 421.3,
+      "at": 29609.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 453.4,
+      "at": 30063.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 427.7,
+      "at": 30490.9
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 428.9,
+      "at": 30919.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 443.9,
+      "at": 31363.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 446.9,
+      "at": 31810.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 455.4,
+      "at": 32266
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 476.4,
+      "at": 32742.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 460.3,
+      "at": 33202.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 446.7,
+      "at": 33649.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 455.4,
+      "at": 34104.9
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 429.8,
+      "at": 34534.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 438.3,
+      "at": 34973
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 435.6,
+      "at": 35408.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 445.2,
+      "at": 35853.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 428.5,
+      "at": 36282.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 431.4,
+      "at": 36713.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 395.7,
+      "at": 37109.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 433.6,
+      "at": 37543.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 407,
+      "at": 37950.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 433.7,
+      "at": 38383.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 430.4,
+      "at": 38814.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 448.7,
+      "at": 39263
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 454,
+      "at": 39717.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 419.6,
+      "at": 40136.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 434.3,
+      "at": 40571
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 467.3,
+      "at": 41038.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 447.7,
+      "at": 41486
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 426.9,
+      "at": 41913
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 468.8,
+      "at": 42381.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 474.3,
+      "at": 42856.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 428,
+      "at": 43284.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 417.3,
+      "at": 43701.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 450.6,
+      "at": 44152.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 425.7,
+      "at": 44577.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 430.3,
+      "at": 45008.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 429.1,
+      "at": 45437.2
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 413.1,
+      "at": 45850.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 415,
+      "at": 46265.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 435.9,
+      "at": 46701.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 436.4,
+      "at": 47137.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 436.6,
+      "at": 47574.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 418.2,
+      "at": 47992.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 396.1,
+      "at": 48388.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 365.9,
+      "at": 48754.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 445,
+      "at": 49199.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 438.9,
+      "at": 49638.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 437,
+      "at": 50075.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 415.7,
+      "at": 50491.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 436.5,
+      "at": 50927.8
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 444.3,
+      "at": 51372.1
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 437.2,
+      "at": 51809.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 530.3,
+      "at": 52339.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 427.9,
+      "at": 52767.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 484.1,
+      "at": 53251.7
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 503.9,
+      "at": 53755.6
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 456.8,
+      "at": 54212.4
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 452.1,
+      "at": 54664.5
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 409.7,
+      "at": 55074.3
+    },
+    {
+      "name": "setRowsHidden",
+      "ms": 428.4,
+      "at": 55502.7
+    }
+  ],
+  "note": "Вызовы дольше 30 мс перечислены в slowCalls; суммы по методам — в engineCalls и grid."
+}

@@ -10,6 +10,7 @@ import { noteOpen } from './perfreport';
 import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
 import { bookCells, HUGE_SAVE_CELLS, skipXlsxSnapshot } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
+import { xlsxInWorker } from './snapshot-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
@@ -81,21 +82,37 @@ async function track(): Promise<void> {
   if (doc.path || doc.dirty) await snapshot();
 }
 
-async function snapshot(): Promise<void> {
+/** Снимок уже идёт: tick раз в секунду не должен начинать второй (теперь xlsx собирается в другом потоке и ждёт долго). */
+let snapshotRun: Promise<void> | null = null;
+
+function snapshot(): Promise<void> {
+  return (snapshotRun ??= takeSnapshot().finally(() => { snapshotRun = null; }));
+}
+
+async function takeSnapshot(): Promise<void> {
   const m = host.model();
   const pending = m.flushSendQueue();
   if (pending.length > emptyQueue) markChanged();
   if (!isDesktop) return;
-  await recovery.snapshot(host.doc().id, m.toBytes());
-  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления). У очень больших книг её не строим:
-  // `toXlsx` занимает гигабайты памяти и замораживает окно (ADR-026); основной снимок уже записан.
-  const cells = bookCells(m);
-  const big = skipXlsxSnapshot(m, cells);
-  host.snapshotNote?.(big);
-  if (!big) try { await recovery.snapshotXlsx(host.doc().id, m.toXlsx()); } catch { /* основной снимок уже записан */ }
+  const id = host.doc().id;
+  const bytes = m.toBytes();
+  await recovery.snapshot(id, bytes);
   hasSnapshot = true;
   lastSnapshot = Date.now();
   changedSinceSnapshot = false;
+  // Запасная копия в xlsx: её откроет и другая версия программы (после обновления). У очень больших книг её не строим:
+  // `toXlsx` занимает гигабайты памяти и замораживает окно (ADR-026); основной снимок уже записан. Остальным она собирается
+  // в рабочем потоке из того же снимка (`bytes`), чтобы окно не замирало (потоку для больших книг не даём: второй экземпляр
+  // движка и копия книги удвоили бы память); если потока нет — как раньше, здесь же.
+  const cells = bookCells(m);
+  const big = skipXlsxSnapshot(m, cells);
+  host.snapshotNote?.(big);
+  if (!big) {
+    try {
+      const xlsx = (await xlsxInWorker(bytes)) ?? m.toXlsx();
+      await recovery.snapshotXlsx(id, xlsx);
+    } catch { /* основной снимок уже записан */ }
+  }
 }
 
 function markChanged(): void {

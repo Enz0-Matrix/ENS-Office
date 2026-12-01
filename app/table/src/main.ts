@@ -3660,20 +3660,55 @@ function changeOutline(delta: 1 | -1): void {
   focusGrid();
 }
 
+/** Сливает отрезки a..b в непересекающиеся, по возрастанию. */
+function mergeRanges(list: Array<[number, number]>): Array<[number, number]> {
+  list.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const out: Array<[number, number]> = [];
+  for (const [a, b] of list) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + 1) { if (b > last[1]) last[1] = b; } else out.push([a, b]);
+  }
+  return out;
+}
+
+/** Скрыть/показать пакетом: один вызов движка, один пересчёт, одна отмена. */
+function applyHiddenRuns(kind: 'row' | 'column', runs: Array<[number, number, boolean]>): void {
+  if (!runs.length) return;
+  if (kind === 'row') {
+    const flat = new Int32Array(runs.length * 3);
+    runs.forEach(([a, b, h], i) => { flat[i * 3] = a; flat[i * 3 + 1] = b; flat[i * 3 + 2] = h ? 1 : 0; });
+    model.setRowsHiddenRuns(grid.sheet, flat);
+  } else {
+    for (const [a, b, h] of runs) model.setColumnsHidden(grid.sheet, a, b, h);
+  }
+}
+
+/** Пакетная метка «свёрнуто». */
+function applyCollapsed(kind: 'row' | 'column', items: Array<[number, boolean]>): void {
+  if (!items.length) return;
+  const flat = new Int32Array(items.length * 2);
+  items.forEach(([i, c], k) => { flat[k * 2] = i; flat[k * 2 + 1] = c ? 1 : 0; });
+  if (kind === 'row') model.setRowsCollapsedList(grid.sheet, flat);
+  else model.setColumnsCollapsedList(grid.sheet, flat);
+}
+
 /** «+/−»: свернуть или развернуть группу (вложенные свёрнутые остаются свёрнутыми). */
 function toggleGroup(g: OutlineGroup, collapse: boolean): void {
   const mark = model.undoMark();
   try {
     if (collapse) {
-      hideLines(g.kind, g.a, g.b, true);
-      setLinesCollapsed(g.kind, g.s, true);
+      applyHiddenRuns(g.kind, [[g.a, g.b, true]]);
+      applyCollapsed(g.kind, [[g.s, true]]);
     } else {
-      hideLines(g.kind, g.a, g.b, false);
-      setLinesCollapsed(g.kind, g.s, false);
       const groups = g.kind === 'row' ? grid.rowGroups : grid.colGroups;
+      const runs: Array<[number, number, boolean]> = [[g.a, g.b, false]];
+      const inner: Array<[number, number]> = [];
       for (const n of groups) {
-        if (n.level > g.level && n.a >= g.a && n.b <= g.b && n.collapsed) hideLines(g.kind, n.a, n.b, true);
+        if (n.level > g.level && n.a >= g.a && n.b <= g.b && n.collapsed) inner.push([n.a, n.b]);
       }
+      for (const [a, b] of mergeRanges(inner)) runs.push([a, b, true]);
+      applyHiddenRuns(g.kind, runs);
+      applyCollapsed(g.kind, [[g.s, false]]);
     }
   } catch (e) {
     showToast(`Не получилось: ${e}`);
@@ -3688,9 +3723,19 @@ function showOutlineLevel(kind: 'row' | 'column', n: number): void {
   const groups = kind === 'row' ? grid.rowGroups : grid.colGroups;
   const mark = model.undoMark();
   try {
-    for (const g of groups) hideLines(kind, g.a, g.b, false);
-    for (const g of groups) setLinesCollapsed(kind, g.s, g.level >= n);
-    for (const g of groups) if (g.level >= n) hideLines(kind, g.a, g.b, true);
+    const all: Array<[number, number]> = [];
+    const deep: Array<[number, number]> = [];
+    const flags: Array<[number, boolean]> = [];
+    for (const g of groups) {
+      all.push([g.a, g.b]);
+      if (g.level >= n) deep.push([g.a, g.b]);
+      flags.push([g.s, g.level >= n]);
+    }
+    const runs: Array<[number, number, boolean]> = [];
+    for (const [a, b] of mergeRanges(all)) runs.push([a, b, false]);
+    for (const [a, b] of mergeRanges(deep)) runs.push([a, b, true]);
+    applyHiddenRuns(kind, runs);
+    applyCollapsed(kind, flags);
   } catch (e) {
     showToast(`Не получилось: ${e}`);
   }

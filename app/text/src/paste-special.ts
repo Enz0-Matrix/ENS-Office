@@ -27,6 +27,28 @@ export function shiftFormula(f: string, dr: number, dc: number, rows: number, co
   return bad ? null : out;
 }
 
+// Ссылка в стиле R1C1 (так Excel пишет x:fmla в буфере обмена на Windows): RC[-1], R[-2]C, R2C3, R[1]C[1].
+const RE_R1C1 = /(?<![A-Za-z_\d.])R(?:\[(-?\d+)\]|(\d+))?C(?:\[(-?\d+)\]|(\d+))?(?![A-Za-z_\d(])/g;
+
+/** Формула в стиле R1C1? (хотя бы одна ссылка вида RC, R[-1]C, R2C3). */
+export const isR1C1 = (f: string): boolean => { RE_R1C1.lastIndex = 0; return RE_R1C1.test(f); };
+
+/**
+ * R1C1 → A1 для ячейки (r, c) вставленной таблицы. Относительные ссылки (RC[-1], R[-2]C) считаются от самой ячейки, поэтому
+ * смещение подбирать не нужно; абсолютные (R2C3) привязаны к листу Excel, их положение в таблице неизвестно: null.
+ * Ссылка вне таблицы — тоже null.
+ */
+export function r1c1ToA1(f: string, r: number, c: number, rows: number, cols: number): string | null {
+  let bad = false;
+  const out = f.replace(RE_R1C1, (_m, rr: string | undefined, ra: string | undefined, cr: string | undefined, ca: string | undefined) => {
+    if (ra != null || ca != null) { bad = true; return ''; }
+    const tr = r + (rr != null ? parseInt(rr, 10) : 0), tc = c + (cr != null ? parseInt(cr, 10) : 0);
+    if (tr < 0 || tc < 0 || tr >= rows || tc >= cols) { bad = true; return ''; }
+    return `${colName(tc)}${tr + 1}`;
+  });
+  return bad ? null : out;
+}
+
 /** Адреса в формуле: наименьшая строка и столбец (с нуля) — откуда начинать подбор смещения. */
 function refsOf(f: string): { r: number; c: number }[] {
   return [...f.matchAll(/\$?([A-Za-z]{1,3})\$?(\d{1,7})(?![\w(])/g)].map((m) => ({ c: [...m[1].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1, r: parseInt(m[2], 10) - 1 }));
@@ -66,12 +88,19 @@ export function parseSpreadsheetHtml(html: string): PastedTable | null {
   if (raw.length) {
     const text = Array.from({ length: nRows }, (_, r) => Array.from({ length: nCols }, (_, c) => rows[r]?.[c]?.text ?? ''));
     // Кандидаты смещения: адреса формул минус адрес внутри таблицы, от которого они могли прийти.
-    const refs = raw.flatMap((x) => refsOf(x.fmla));
-    const minR = Math.min(...refs.map((x) => x.r)), minC = Math.min(...refs.map((x) => x.c));
+    // Формулы R1C1 (Excel на Windows) переводим в адреса таблицы сразу; A1 (LibreOffice, ENS-Table) — с подбором смещения.
+    const direct = new Set<(typeof raw)[number]>();
+    for (const x of [...raw]) {
+      if (!isR1C1(x.fmla)) continue;
+      const a = r1c1ToA1(x.fmla, x.r, x.c, nRows, nCols);
+      if (a) { x.fmla = a; direct.add(x); } else raw.splice(raw.indexOf(x), 1); // абсолютная ссылка на лист: останется значение
+    }
+    const refs = raw.filter((x) => !direct.has(x)).flatMap((x) => refsOf(x.fmla));
+    const minR = refs.length ? Math.min(...refs.map((x) => x.r)) : 0, minC = refs.length ? Math.min(...refs.map((x) => x.c)) : 0;
     const fits = (dr: number, dc: number): (string | null)[][] | null => {
       const formulas = Array.from({ length: nRows }, () => Array<string | null>(nCols).fill(null));
       for (const x of raw) {
-        const f = shiftFormula(x.fmla, dr, dc, nRows, nCols);
+        const f = direct.has(x) ? x.fmla : shiftFormula(x.fmla, dr, dc, nRows, nCols);
         if (!f) return null;
         formulas[x.r][x.c] = f;
       }

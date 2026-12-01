@@ -4944,6 +4944,25 @@ await test('обезличивание: у команды в ленте есть
   ok(n >= 1, `кнопка «Обезличить» со значком: ${n}`);
   await p.context().close();
 });
+// Специальная вставка, когда браузер отдаёт буфер сам (clipboard.read() успешен, HTML Excel с x:fmla): таблица с формулами.
+await test('специальная вставка: буфер прочитан через clipboard.read() — таблица с формулами из Excel', async () => {
+  const p = await page();
+  const html = '<table><tr><td x:num="10">10</td><td x:num="20">20</td></tr><tr><td x:num="30">30</td><td x:num="40">40</td></tr><tr><td x:num="40" x:fmla="=SUM(A1:A2)">40</td><td x:num="60" x:fmla="=SUM(B1:B2)">60</td></tr></table>';
+  await p.evaluate((h) => {
+    navigator.clipboard.read = async () => [{ types: ['text/html', 'text/plain'], getType: async (t) => new Blob([t === 'text/html' ? h : '10\t20\n30\t40\n40\t60'], { type: t }) }];
+  }, html);
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.schema.nodes.doc.create(null, [E.schema.nodes.paragraph.create()]), E.getMeta(), 'n'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.press('Control+Alt+KeyV');
+  await p.waitForSelector('#dialog:not([hidden]) .paste-opts');
+  await p.check('#dialog input[value="table"]');
+  await p.click('#dialog button.primary');
+  await p.waitForSelector('.ProseMirror table', { timeout: 5000 });
+  const cells = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_cell') o.push([n.textContent, n.attrs.formula]); }); return o; });
+  console.log('  ячейки:', JSON.stringify(cells));
+  ok(cells.some((c) => c[1]), `формулы сохранились: ${JSON.stringify(cells)}`);
+  await p.context().close();
+});
 await test('вид: «Несколько страниц» — строки длинной таблицы и копии строки заголовка лежат на своих листах', async () => {
   const p = await longPage((s, P) => {
     const cell = (t, h) => s.nodes[h ? 'table_header' : 'table_cell'].create(null, P(t));
@@ -5000,6 +5019,24 @@ await test('рисунок «перед текстом»: изменение р�
     if (north) ok(near(r1.b, r0.b) && near(r1.t, r0.t + 20), `${h}: верхний край сдвинут, нижний на месте: ${JSON.stringify([r0, r1])}`);
     if (south) ok(near(r1.t, r0.t) && near(r1.b, r0.b - 20), `${h}: нижний край сдвинут, верхний на месте: ${JSON.stringify([r0, r1])}`);
   }
+  await p.context().close();
+});
+// Excel на Windows пишет формулы в буфер в стиле R1C1 (x:fmla="=SUM(R[-2]C:R[-1]C)"): они должны стать формулами таблицы.
+await test('специальная вставка: формулы Excel в стиле R1C1 (Windows) становятся формулами таблицы', async () => {
+  const p = await page();
+  const html = '<table><tr><td x:num="10">10</td><td x:num="20">20</td><td x:num="30" x:fmla="=SUM(RC[-2]:RC[-1])">30</td></tr><tr><td x:num="30">30</td><td x:num="40">40</td><td x:num="70" x:fmla="=SUM(RC[-2]:RC[-1])">70</td></tr><tr><td x:num="40" x:fmla="=SUM(R[-2]C:R[-1]C)">40</td><td x:num="60" x:fmla="=SUM(R[-2]C:R[-1]C)">60</td><td x:num="100" x:fmla="=SUM(R[-2]C:R[-1]C)">100</td></tr></table>';
+  await p.evaluate((h) => {
+    navigator.clipboard.read = async () => [{ types: ['text/html', 'text/plain'], getType: async (t) => new Blob([t === 'text/html' ? h : '10\t20\t30\n30\t40\t70\n40\t60\t100'], { type: t }) }];
+  }, html);
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.schema.nodes.doc.create(null, [E.schema.nodes.paragraph.create()]), E.getMeta(), 'n'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.press('Control+Alt+KeyV');
+  await p.waitForSelector('#dialog:not([hidden]) .paste-opts');
+  await p.check('#dialog input[value="table"]');
+  await p.click('#dialog button.primary');
+  await p.waitForSelector('.ProseMirror table', { timeout: 5000 });
+  const cells = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_cell') o.push(n.attrs.formula); }); return o; });
+  eq(cells, [null, null, 'SUM(A1:B1)', null, null, 'SUM(A2:B2)', 'SUM(A1:A2)', 'SUM(B1:B2)', 'SUM(C1:C2)'].map((x) => x && '=' + x), 'формулы R1C1 переведены в адреса таблицы');
   await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
