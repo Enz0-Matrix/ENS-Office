@@ -7,6 +7,7 @@
 
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import type { Float } from './floats';
 import { ICON_SET } from './icon-set';
 import { schema } from './schema';
 import { tableAt } from './tables-ui';
@@ -33,10 +34,13 @@ export function svgToPng(svg: string, w: number, h: number): Promise<string> {
 }
 
 /** Вставить готовую картинку у курсора; href — ссылка на рисунке (видео). */
-async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string): Promise<void> {
+/** Положение «по умолчанию» для новой фигуры: плавающая, перед текстом, у начала абзаца с курсором (её можно сразу перетащить). */
+const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
+
+async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false): Promise<void> {
   const src = await svgToPng(svg, w, h);
   const { from, to } = view.state.selection;
-  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt }, null, href ? [schema.marks.link.create({ href })] : []);
+  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
   view.dispatch(view.state.tr.replaceWith(from, to, img).scrollIntoView());
   view.focus();
 }
@@ -92,7 +96,7 @@ export function shapeDialog(view: EditorView): void {
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
         const [w, h] = size();
         close();
-        void insertPicture(view, shapeSvg(kind, w, h, fill.value, line.value, text.value), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`);
+        void insertPicture(view, shapeSvg(kind, w, h, fill.value, line.value, text.value), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`, undefined, true);
       } })));
     draw();
   }, false);

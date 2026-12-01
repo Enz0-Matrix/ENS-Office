@@ -4495,6 +4495,9 @@ await test('иллюстрации: фигура с текстом и значо
   eq(await p.$$eval('.graphics-dialog .gfx-grid button', (b) => b.length), 1, 'поиск значка по-русски');
   await p.click('.graphics-dialog .gfx-grid button');
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 2; });
+  // Фигура вставляется плавающей (перед текстом) и сразу перетаскивается; значок — строчный, как раньше.
+  const fl = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') o.push(n.attrs.float?.mode ?? null); }); return o; });
+  eq(fl, ['front', null], 'фигура плавающая «перед текстом», значок строчный');
   const r = await images(p);
   eq(r.map((x) => [x.src, x.alt]), [['data:image/png;base64,', 'Фигура: звезда — Важно'], ['data:image/png;base64,', 'Значок: почта']], 'картинки PNG с описанием');
   eq([r[0].w, r[0].h, r[1].w], [151, 95, 76], 'размеры: 4×2,5 см и средний значок');
@@ -4982,6 +4985,40 @@ await test('вид: «Несколько страниц» — строки дл�
   eq(r.bad, [], 'каждая строка таблицы целиком на каком-то листе');
   ok(r.onSecond > 10, `на втором листе строки таблицы: ${r.onSecond}`);
   ok(r.heads >= 2, `копии строки заголовка на следующих листах: ${r.heads}`);
+  await p.context().close();
+});
+// «Перед текстом»: ручки слева и сверху двигают свой край, противоположный стоит на месте (все 8 ручек).
+await test('рисунок «перед текстом»: изменение размера любой из 8 ручек двигает свой край, а не противоположный', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  const setup = () => p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src: png, width: 200, height: 140, float: { mode: 'front', hRel: 'page', hOff: 300, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Строка '), img, s.text(' текста')])]), E.getMeta(), 'img');
+  }, PNG);
+  const rect = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); return { l: b.x, r: b.x + b.width, t: b.y, b: b.y + b.height }; };
+  for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+    await setup();
+    await p.waitForTimeout(300);
+    const r0 = await rect();
+    await p.mouse.click((r0.l + r0.r) / 2, (r0.t + r0.b) / 2);
+    await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
+    const hb = await (await p.$(`.img-h-${h}`)).boundingBox();
+    const dx = h.includes('w') ? 30 : h.includes('e') ? -30 : 0, dy = h.includes('n') ? 20 : h.includes('s') ? -20 : 0;
+    await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(hb.x + hb.width / 2 + dx, hb.y + hb.height / 2 + dy, { steps: 5 });
+    await p.mouse.up();
+    await p.waitForTimeout(300);
+    const r1 = await rect();
+    const near = (a, b) => Math.abs(a - b) < 2.5;
+    const west = h.includes('w'), east = h.includes('e'), north = h.includes('n'), south = h.includes('s');
+    // Свой край сместился, противоположный остался на месте (в ручках по оси, которой нет, обе стороны стоят).
+    if (west) ok(near(r1.r, r0.r) && near(r1.l, r0.l + 30), `${h}: левый край сдвинут, правый на месте: ${JSON.stringify([r0, r1])}`);
+    if (east) ok(near(r1.l, r0.l) && near(r1.r, r0.r - 30), `${h}: правый край сдвинут, левый на месте: ${JSON.stringify([r0, r1])}`);
+    if (north) ok(near(r1.b, r0.b) && near(r1.t, r0.t + 20), `${h}: верхний край сдвинут, нижний на месте: ${JSON.stringify([r0, r1])}`);
+    if (south) ok(near(r1.t, r0.t) && near(r1.b, r0.b - 20), `${h}: нижний край сдвинут, верхний на месте: ${JSON.stringify([r0, r1])}`);
+  }
   await p.context().close();
 });
 // Excel на Windows пишет формулы в буфер в стиле R1C1 (x:fmla="=SUM(R[-2]C:R[-1]C)"): они должны стать формулами таблицы.
