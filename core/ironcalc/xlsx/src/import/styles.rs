@@ -325,11 +325,13 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
 
     let mut cell_styles = Vec::new();
     let mut style_names = HashMap::new();
+    // ENS-Office: `<cellStyles>` (the names of the styles) is optional: generators that write only the cell formats
+    // leave it out, and `[0]` on the empty list stopped the import with «unreachable».
     let cell_style_nodes = style_sheet
         .children()
         .filter(|n| n.has_tag_name("cellStyles"))
-        .collect::<Vec<&XmlNode>>()[0];
-    for cell_style in cell_style_nodes.children() {
+        .collect::<Vec<&XmlNode>>();
+    for cell_style in cell_style_nodes.first().into_iter().flat_map(|n| n.children()) {
         let name = get_attribute(cell_style, "name")?.to_string();
         let xf_id = get_number(cell_style, "xfId");
         let builtin_id = get_number(cell_style, "builtinId");
