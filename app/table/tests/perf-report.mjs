@@ -43,6 +43,7 @@ ok(r.book?.sheets?.[0]?.formulas === 2 && r.book.sheets[0].volatile_formulas ===
 ok(r.book.sheets[0].cells >= 300, `ячеек ${r.book.sheets[0].cells}`);
 ok(Object.keys(r.engineCalls).length > 3, `вызовы движка: ${Object.keys(r.engineCalls).slice(0, 4).join(', ')}…`);
 ok(r.grid.draw?.calls > 0, `отрисовок сетки: ${r.grid.draw?.calls}`);
+ok(r.drawCells && r.drawCells.frames > 0 && r.drawCells.maxPerFrame > 0, `ячеек за кадр в отчёте: ${JSON.stringify(r.drawCells)}`);
 ok(r.frames.count > 0 && typeof r.environment.userAgent === 'string', 'кадры и окружение записаны');
 ok(r.environment.shell === 'browser', `оболочка: ${r.environment.shell}`);
 const protoAfter = await page.evaluate(() => Object.getPrototypeOf(window.__ens.model()).setUserInput.toString().length);
