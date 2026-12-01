@@ -1104,8 +1104,13 @@ export class Grid {
     });
   }
 
+  /** Для отчёта о скорости: сколько кадров нарисовано и сколько ячеек обработано (perfreport.ts). */
+  readonly drawStats = { frames: 0, cells: 0, maxCells: 0 };
+
   private draw(): void {
     const ctx = this.ctx;
+    const cellsBefore = this.drawStats.cells;
+    this.drawStats.frames++;
     const model = this.model();
     const W = this.viewW, H = this.viewH;
     const sl = this.sLeft, st = this.sTop;
@@ -1184,6 +1189,7 @@ export class Grid {
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let r = ra; r <= rb + 1; r++) {
+        if (r > ra && this.height(r - 1) === 0) continue; // у скрытых (отфильтрованных) строк линия та же, что у соседней
         const y = Math.round(this.sy(r)) + 0.5;
         ctx.moveTo(this.headerW, y); ctx.lineTo(W, y);
       }
@@ -1197,11 +1203,15 @@ export class Grid {
     // Ячейки: обычные и объединённые (одна большая клетка с данными левой верхней).
     const cells: { r: number; c: number; x: number; y: number; w: number; h: number; merged: boolean }[] = [];
     for (let r = ra; r <= rb; r++) {
+      // Скрытые (отфильтрованные) строки высоты не имеют: окно по высоте накрывает их все подряд, и на листе
+      // с фильтром обход шёл по тысячам невидимых строк (на каждую — стиль, формат и тип ячейки у движка).
+      if (this.height(r) === 0) continue;
       for (let c = ca; c <= cb; c++) {
         if (mergeAt(r, c)) continue;
         cells.push({ r, c, ...this.lrect(r, c), merged: false });
       }
     }
+    this.drawStats.cells += cells.length;
     for (const m of merges) {
       const r2 = m.row + m.height - 1, c2 = m.column + m.width - 1;
       if (r2 < ra || m.row > rb || c2 < ca || m.column > cb) continue;
@@ -1491,6 +1501,7 @@ export class Grid {
     ctx.restore();
 
     this.drawHeaders(rowBands, colBands, W, H);
+    this.drawStats.maxCells = Math.max(this.drawStats.maxCells, this.drawStats.cells - cellsBefore);
   }
 
   /** Текст ячейки: шрифт, выравнивание по горизонтали и вертикали, перенос по словам. */

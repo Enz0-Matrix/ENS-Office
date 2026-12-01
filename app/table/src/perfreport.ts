@@ -99,6 +99,10 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
 
   const mem = (): number | null => { const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory; return m ? Math.round(m.usedJSHeapSize / 1048576) : null; };
   const heapStart = mem();
+  // Сколько ячеек обработала отрисовка за кадр: на листе с фильтром это было всё скрытое, а не видимое окно.
+  const ds = (h.grid as { drawStats?: { frames: number; cells: number; maxCells: number } }).drawStats;
+  const ds0 = ds ? { ...ds } : null;
+  if (ds) ds.maxCells = 0;
 
   // Баннер с остановкой.
   const bar = document.createElement('div');
@@ -156,6 +160,7 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
     bookStatsMs: statsMs,
     engineCalls: top(engineAgg),
     grid: top(gridAgg),
+    drawCells: ds && ds0 ? { frames: ds.frames - ds0.frames, cells: ds.cells - ds0.cells, perFrame: ds.frames > ds0.frames ? Math.round((ds.cells - ds0.cells) / (ds.frames - ds0.frames)) : 0, maxPerFrame: ds.maxCells } : null,
     frames: { count: frames, over50ms: slowFrames, maxGapMs: round(maxGap) },
     longTasks: { count: longtasks.length, totalMs: round(longtasks.reduce((s, x) => s + x.ms, 0)), top: [...longtasks].sort((a, b) => b.ms - a.ms).slice(0, 30) },
     inputEvents: [...events].sort((a, b) => b.ms - a.ms).slice(0, 60),
