@@ -37,7 +37,7 @@ import { localeId, refreshShared, saveSettings, settings } from '../../shared/sr
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
-import { perfRecording, recordPerfReport } from './perfreport';
+import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -3252,11 +3252,16 @@ fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   if (!file) return;
   try {
+    const t0 = performance.now();
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const t1 = performance.now();
     const kind = tableKind(file.name);
     const title = file.name.replace(/\.(xlsx|xlsm|xls|ods|csv|txt)$/i, '');
     const next = kind === 'csv' ? openCsv(bytes, title, localeId()) : kind === 'other' ? openOtherFormat(bytes, title, localeId()) : openXlsx(bytes, file.name, localeId());
+    const t2 = performance.now();
     setModel(next, { ...desk.newDoc(title) });
+    const t3 = performance.now();
+    noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: 0, afterOpenMs: 0, linksMs: 0, totalMs: Math.round(t3 - t0) });
     let lost: string[] = [];
     try { lost = next.lostFeatures?.() ?? []; } catch { /* старый движок */ }
     if (lost.length) showToast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. Исходный файл не изменится.`);

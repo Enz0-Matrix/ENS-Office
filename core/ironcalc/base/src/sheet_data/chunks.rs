@@ -133,6 +133,20 @@ impl SheetData {
         Some(cell)
     }
 
+    /// First and last row and column that hold a cell: `(min_row, max_row, min_column, max_column)`, `None` for none.
+    /// Looks at where each row starts and ends, not at its cells (it was a walk over every cell).
+    pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let mut out: Option<(i32, i32, i32, i32)> = None;
+        for (row, row_data) in self.rows_in_order() {
+            let Some((first, last)) = row_data.column_span() else { continue };
+            out = Some(match out {
+                None => (row, row, first, last),
+                Some((r0, r1, c0, c1)) => (r0.min(row), r1.max(row), c0.min(first), c1.max(last)),
+            });
+        }
+        out
+    }
+
     /// True if the sheet has no rows.
     pub fn is_empty(&self) -> bool {
         self.row_count == 0

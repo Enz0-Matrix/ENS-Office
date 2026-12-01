@@ -134,6 +134,7 @@ mod test_ens_locale_ru;
 mod test_ens_language_ru;
 mod test_ens_long_numbers;
 mod test_ens_filter_rows;
+mod test_ens_sheet_lookup;
 mod test_ens_real_book_fixes;
 mod test_ens_paste_numbers;
 mod test_ens_external;

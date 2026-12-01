@@ -30,6 +30,11 @@ function top(map: Map<string, Agg>, count = 40): Record<string, { calls: number;
   return out;
 }
 
+/** Время последнего открытия книги по шагам (мс): пишется всегда, в отчёт попадает последнее (там нет имён и путей). */
+export interface OpenStats { bytes: number; readMs: number; parseMs: number; setModelMs: number; trackMs: number; afterOpenMs: number; linksMs: number; totalMs: number }
+let lastOpen: OpenStats | null = null;
+export function noteOpen(stats: OpenStats): void { lastOpen = stats; }
+
 let active = false;
 export const perfRecording = (): boolean => active;
 
@@ -156,6 +161,7 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
       jsHeapMB: { start: heapStart, end: mem() },
       ...h.extra(),
     },
+    lastOpen,
     book,
     bookStatsMs: statsMs,
     engineCalls: top(engineAgg),
