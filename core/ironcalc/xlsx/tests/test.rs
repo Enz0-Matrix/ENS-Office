@@ -447,6 +447,15 @@ fn test_import_sanitizes_merged_cells() {
     assert_eq!(model.is_empty_cell(0, 2, 3), Ok(true));
 }
 
+// ENS-Office: styles.xml without `<cellStyles>` (written by generators that only list the cell formats) is a valid file:
+// the import used to stop with «unreachable». no_cell_styles.xlsx is date1904.xlsx with that element removed.
+#[test]
+fn test_import_styles_without_cell_styles_element() {
+    let model = load_from_xlsx("tests/ens/no_cell_styles.xlsx", "en", "UTC", "en").unwrap();
+    assert_eq!(model.get_formatted_cell_value(0, 1, 1).is_ok(), true);
+    assert!(model.workbook.worksheets.first().is_some());
+}
+
 #[test]
 fn test_user_model() {
     let temp_file_name = "temp_file_test_user_model.xlsx";
