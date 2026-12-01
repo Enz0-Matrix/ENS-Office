@@ -69,7 +69,7 @@ const after = await page.evaluate(() => [window.__ens.model().getSheetDimension(
 ok(after[0] === before && after[1] === 'метка', 'отмена: прежняя книга осталась, открытие оборвано');
 ok(alerts.length === 0, `отмена не показывает сообщений об ошибке (${alerts.length})`);
 
-// 3б. «Уменьшить движение» в системе: анимации нет, логотип статичен.
+// 3б. «Уменьшить движение» в системе (на Windows бывает включено из-за удалённого стола или виртуальной машины): рамка не движется, ячейки мягко мерцают.
 await page.emulateMedia({ reducedMotion: 'reduce' });
 const still = [];
 const poll2 = setInterval(async () => {
@@ -82,7 +82,7 @@ await page.click('[role=dialog] [data-f=cancel]', { timeout: 1500 }).catch(() =>
 await page.waitForFunction(() => !document.querySelector('[role=dialog] [data-f=cancel]'), null, { timeout: 30000 });
 clearInterval(poll2);
 await page.emulateMedia({ reducedMotion: 'no-preference' });
-ok(still.length > 0 && still.every((a) => a === 'none'), `prefers-reduced-motion: анимации нет (проверено ${still.length})`);
+ok(still.length > 0 && still.every((a) => a === 'ens-open-soft'), `prefers-reduced-motion: ячейки мягко мерцают, рамка не движется (проверено ${still.length}: ${[...new Set(still)].join(', ')})`);
 
 // 4. Понятное сообщение о нехватке памяти.
 const msg = await page.evaluate(async () => {
