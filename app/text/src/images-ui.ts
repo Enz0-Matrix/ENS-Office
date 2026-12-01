@@ -174,10 +174,13 @@ interface Drag {
   dom: HTMLElement;
   frame: boolean;
   /** Последнее значение: что записать при отпускании. */
-  out?: { w: number; h: number; crop: number[] };
+  out?: { w: number; h: number; crop: number[]; dl?: number; dt?: number };
   /** Соседние объекты (для умных направляющих), считаются один раз за перетаскивание. */
   others?: Box[];
   moved?: { left: number; top: number };
+  /** Положение плавающего рисунка (style.left/top) в начале перетаскивания, px. */
+  l0?: number;
+  t0?: number;
 }
 
 let drag: Drag | null = null;
@@ -214,6 +217,8 @@ function startDrag(e: MouseEvent, kind: Drag['kind'], handle?: Handle): void {
     crop: (img.node.attrs.crop as number[] | null) ?? [0, 0, 0, 0],
     left: (r.left - s.left) / k, top: (r.top - s.top) / k, pos: img.pos, node: img.node, dom: img.dom, frame: img.frame,
   };
+  drag.l0 = parseFloat(img.dom.style.left) || 0;
+  drag.t0 = parseFloat(img.dom.style.top) || 0;
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp, { once: true });
   if (kind === 'crop') showGhost(drag, drag.crop, drag.w, drag.h);
@@ -269,6 +274,12 @@ function onMove(e: MouseEvent): void {
     if (south) { const c = clamp(d.crop[3] - dy / full.h, 0, 0.95 - d.crop[1]); crop[3] = c; hh = full.h * (1 - crop[1] - crop[3]); }
   }
   d.out = { w, h: hh, crop };
+  // Плавающий рисунок (перед/за текстом): ручки слева и сверху двигают свой край, а не противоположный.
+  const fl = floatOf(d.node);
+  if (fl && isAbs(fl) && fl.hAlign == null && fl.vAlign == null) {
+    if (west) { d.out.dl = d.w - w; dom.style.left = `${(d.l0 ?? 0) + d.out.dl}px`; }
+    if (north) { d.out.dt = d.h - hh; dom.style.top = `${(d.t0 ?? 0) + d.out.dt}px`; }
+  }
   dom.style.width = `${w}px`;
   if (d.frame) dom.style.minHeight = `${hh}px`;
   else { dom.style.height = `${hh}px`; dom.style.aspectRatio = `${w} / ${hh}`; }
@@ -289,6 +300,8 @@ function onUp(): void {
   if (!d.out) return;
   const next: Record<string, unknown> = { width: Math.round(d.out.w), height: Math.round(d.out.h) };
   if (d.kind === 'crop') next.crop = d.out.crop.some((x) => x > 0.0005) ? d.out.crop.map((x) => Math.round(x * 1e5) / 1e5) : null;
+  const f0 = floatOf(d.node);
+  if (f0 && (d.out.dl || d.out.dt)) next.float = { ...f0, hOff: (f0.hOff ?? 0) + Math.round(d.out.dl ?? 0), vOff: (f0.vOff ?? 0) + Math.round(d.out.dt ?? 0) };
   setAttrs(d.pos, d.node, next);
   host.relayout();
 }

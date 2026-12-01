@@ -5,7 +5,7 @@ mod drawings;
 mod external_links;
 mod other_formats;
 mod progress;
-pub use progress::set_progress;
+pub use progress::{set_clock, set_progress, stage, take_stages};
 pub use other_formats::{load_from_csv_bytes, load_from_other_bytes};
 mod sheet_data;
 mod styles;
@@ -104,10 +104,12 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     tz: &str,
 ) -> Result<Workbook, XlsxError> {
     let mut archive = zip::ZipArchive::new(reader)?;
+    progress::stage("zip-directory");
 
     let strings = read_shared_strings(&mut archive)?;
     let ens_rich = read_rich_runs(&mut archive);
     let mut shared_strings = SharedStringTable::new_excluding(strings, &ens_rich);
+    progress::stage("shared-strings");
     let mut workbook = load_workbook(&mut archive)?;
     let rels = load_relationships(&mut archive)?;
     let theme_path = resolve_theme_path(&rels);
@@ -118,6 +120,7 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     // append to `styles.dxfs`, referencing them back by index from the rule.
     let mut styles = load_styles(&mut archive, &theme)?;
     // ENS-Office: книги-источники внешних ссылок и их листы (служебные, после настоящих).
+    progress::stage("styles-theme");
     let external = external_links::load_external_links(&mut archive, &rels);
     let book_files: Vec<String> = external.iter().map(|b| b.file.clone()).collect();
     let external_sheet_names: Vec<String> = external
@@ -136,6 +139,7 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
         &book_files,
         &external_sheet_names,
     )?;
+    progress::stage("sheets-other");
     let mut next_sheet_id = worksheets.iter().map(|w| w.sheet_id).max().unwrap_or(0) + 1;
     for book in external.iter().filter(|b| !b.file.is_empty()) {
         for (name, values) in &book.sheets {
@@ -207,6 +211,7 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
         );
     }
     let (ens_structure_locked, ens_structure_attrs) = load_structure_locked(&mut archive);
+    progress::stage("tail");
     let mut views = HashMap::new();
     views.insert(
         0,

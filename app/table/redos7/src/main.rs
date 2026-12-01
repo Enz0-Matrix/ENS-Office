@@ -427,6 +427,18 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
     }
 }
 
+/// Сервер на 127.0.0.1. Порт прошлого запуска занимаем снова, если он свободен: `localStorage` окна привязан к адресу вместе с портом,
+/// и на новом порту тема, настройки, закреплённые и недавние файлы пропадали бы при каждом запуске. Занят или файла нет: любой свободный.
+fn bind_server() -> Result<Server, Box<dyn std::error::Error + Send + Sync>> {
+    let last = fs::read_to_string(data_dir().join("port")).ok().and_then(|t| t.trim().parse::<u16>().ok()).filter(|p| *p >= 1024);
+    if let Some(port) = last {
+        if let Ok(server) = Server::http(format!("127.0.0.1:{port}")) {
+            return Ok(server);
+        }
+    }
+    Server::http("127.0.0.1:0")
+}
+
 /// Уже запущенный экземпляр: окно для нового файла открывает он.
 fn existing_instance() -> Option<(u16, String)> {
     let v: Value = serde_json::from_slice(&fs::read(data_dir().join("instance.json")).ok()?).ok()?;
@@ -455,7 +467,8 @@ fn main() {
             return;
         }
     }
-    let server = match Server::http("127.0.0.1:0") {
+    let _ = fs::create_dir_all(data_dir());
+    let server = match bind_server() {
         Ok(s) => s,
         Err(e) => {
             message(&format!("Не удалось запустить {}: {e}", ident::NAME));
@@ -463,7 +476,7 @@ fn main() {
         }
     };
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
-    let _ = fs::create_dir_all(data_dir());
+    let _ = fs::write(data_dir().join("port"), port.to_string());
     let app = Arc::new(App {
         token: random_token(),
         port,
