@@ -3,6 +3,7 @@
 // В отчёте НЕТ содержимого ячеек, имён листов, имён файлов и значений: только длительности, размеры, счётчики, версия и окружение,
 // поэтому файл можно присылать. Запись замедляет программу совсем немного (замеры вокруг вызовов движка и отрисовки).
 import type { Model, PerfBookStats } from './engine';
+import { lastRecalc } from './recalc-open';
 
 export interface PerfHost {
   model: () => Model;
@@ -162,6 +163,7 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
       ...h.extra(),
     },
     lastOpen,
+    recalcAfterOpen: lastRecalc(),
     book,
     bookStatsMs: statsMs,
     engineCalls: top(engineAgg),
