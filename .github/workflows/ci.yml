@@ -106,7 +106,16 @@ jobs:
         run: cargo test --release
       - name: Сборка приложения
         working-directory: app/table
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          # Загрузка NSIS при сборке установщика Windows иногда падает с «hash mismatch of downloaded file» (сбой сети GitHub).
+          # Повторяем сборку до 3 раз с паузой; повтор быстрый: код уже собран.
+          for attempt in 1 2 3; do
+            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            echo "::warning::Сборка не удалась (попытка $attempt из 3)"
+            sleep 20
+          done
+          exit 1
       - name: Версия для браузера одним файлом (для старых систем)
         if: matrix.name == 'linux'
         working-directory: app/table
@@ -250,7 +259,16 @@ jobs:
         run: cargo test --release
       - name: Сборка приложения
         working-directory: app/text
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          # Загрузка NSIS при сборке установщика Windows иногда падает с «hash mismatch of downloaded file» (сбой сети GitHub).
+          # Повторяем сборку до 3 раз с паузой; повтор быстрый: код уже собран.
+          for attempt in 1 2 3; do
+            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            echo "::warning::Сборка не удалась (попытка $attempt из 3)"
+            sleep 20
+          done
+          exit 1
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
         if: matrix.name == 'linux'
         run: |
@@ -446,7 +464,16 @@ jobs:
         run: cargo test --release
       - name: Сборка приложения
         working-directory: app/slides
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          # Загрузка NSIS при сборке установщика Windows иногда падает с «hash mismatch of downloaded file» (сбой сети GitHub).
+          # Повторяем сборку до 3 раз с паузой; повтор быстрый: код уже собран.
+          for attempt in 1 2 3; do
+            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            echo "::warning::Сборка не удалась (попытка $attempt из 3)"
+            sleep 20
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ens-slides-${{ matrix.name }}
