@@ -4965,6 +4965,24 @@ await test('вид: «Несколько страниц» — строки дл�
   ok(r.heads >= 2, `копии строки заголовка на следующих листах: ${r.heads}`);
   await p.context().close();
 });
+// Excel на Windows пишет формулы в буфер в стиле R1C1 (x:fmla="=SUM(R[-2]C:R[-1]C)"): они должны стать формулами таблицы.
+await test('специальная вставка: формулы Excel в стиле R1C1 (Windows) становятся формулами таблицы', async () => {
+  const p = await page();
+  const html = '<table><tr><td x:num="10">10</td><td x:num="20">20</td><td x:num="30" x:fmla="=SUM(RC[-2]:RC[-1])">30</td></tr><tr><td x:num="30">30</td><td x:num="40">40</td><td x:num="70" x:fmla="=SUM(RC[-2]:RC[-1])">70</td></tr><tr><td x:num="40" x:fmla="=SUM(R[-2]C:R[-1]C)">40</td><td x:num="60" x:fmla="=SUM(R[-2]C:R[-1]C)">60</td><td x:num="100" x:fmla="=SUM(R[-2]C:R[-1]C)">100</td></tr></table>';
+  await p.evaluate((h) => {
+    navigator.clipboard.read = async () => [{ types: ['text/html', 'text/plain'], getType: async (t) => new Blob([t === 'text/html' ? h : '10\t20\t30\n30\t40\t70\n40\t60\t100'], { type: t }) }];
+  }, html);
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.schema.nodes.doc.create(null, [E.schema.nodes.paragraph.create()]), E.getMeta(), 'n'); });
+  await p.click('.ProseMirror');
+  await p.keyboard.press('Control+Alt+KeyV');
+  await p.waitForSelector('#dialog:not([hidden]) .paste-opts');
+  await p.check('#dialog input[value="table"]');
+  await p.click('#dialog button.primary');
+  await p.waitForSelector('.ProseMirror table', { timeout: 5000 });
+  const cells = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'table_cell') o.push(n.attrs.formula); }); return o; });
+  eq(cells, [null, null, 'SUM(A1:B1)', null, null, 'SUM(A2:B2)', 'SUM(A1:A2)', 'SUM(B1:B2)', 'SUM(C1:C2)'].map((x) => x && '=' + x), 'формулы R1C1 переведены в адреса таблицы');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
