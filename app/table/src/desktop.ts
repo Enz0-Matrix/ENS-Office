@@ -7,6 +7,7 @@ import { APP_VERSION } from './version';
 import { maybeConfetti } from '../../shared/src/eggs';
 import { afterSave, beforeSave, onOpened, userName } from './changelog';
 import { noteOpen } from './perfreport';
+import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
@@ -252,7 +253,7 @@ export async function openPath(path: string): Promise<void> {
     const t0 = performance.now();
     const bytes = await readFile(path);
     const t1 = performance.now();
-    const model = openXlsx(bytes, info.name, localeId());
+    const model = await openXlsxLarge(bytes, info.name, localeId());
     const t2 = performance.now();
     if (isDesktop) await recovery.forget(doc.id).catch(() => {});
     const lost = lostOf(model);
@@ -272,7 +273,7 @@ export async function openPath(path: string): Promise<void> {
         'Исходный файл не будет перезаписан без вашего согласия: сохраняйте под другим именем.');
     }
   } catch (e) {
-    host.toast(String(e));
+    host.toast(e instanceof OpenCancelled ? 'Открытие отменено.' : openErrorText(e, baseName(path)));
   }
 }
 

@@ -8,7 +8,7 @@ import { Anonymizer } from './anonymize-engine';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
 import { newShape, SHAPE_GALLERY, SHAPE_NAMES, shapeSvgPath } from './shapes';
-import { type BorderType, type CellStyle, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
+import { type BorderType, type CellStyle, type MergedCell, type RichRun, columnName, isExternalSheet, openCsv, openOtherFormat, realSheetCount, tableKind, columnNumber, fromBytes, loadEngine, newBookFont, newWorkbook, nextSheetName, openXlsx, type Area, type CellLinkInfo, type Model, type Validation } from './engine';
 import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
@@ -38,6 +38,7 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
 
 configureEggs({ name: 'ENS-Table', version: APP_VERSION, credits: [
   'Движок таблиц: IronCalc (MIT/Apache-2.0), доработан под русский интерфейс',
@@ -860,9 +861,25 @@ function updateStatus(): void {
   });
   const total = ranges.reduce((n, r) => n + (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1), 0);
   if (total > 1 && cells <= 2_000_000) {
-    const hiddenRows = hiddenRowSet(grid.sheet);
+    // Небольшой диапазон (в том числе объединённая ячейка из 1С): опрашиваем сами ячейки. Список заполненных строк столбца и набор скрытых
+    // строк листа строятся по всему листу (на 400 тысячах строк — по 250 мс на каждый щелчок).
+    const small = cells <= 5_000;
+    const hiddenRows = small ? new Set<number>() : hiddenRowSet(grid.sheet);
     for (const s of clipped) {
       for (let c = s.c1; c <= s.c2; c++) {
+        if (small) {
+          for (let r = s.r1; r <= s.r2; r++) {
+            if (grid.rowHidden(r)) continue;
+            const text = model.getFormattedCellValue(grid.sheet, r, c);
+            if (!text) continue;
+            count++;
+            if (model.getCellType(grid.sheet, r, c) === 1) {
+              const v = parseShown(text);
+              if (Number.isFinite(v)) { numbers++; sum += v; }
+            }
+          }
+          continue;
+        }
         // Заполненные строки столбца — одним вызовом: пустые ячейки не опрашиваем.
         for (const r of model.getRowsWithData(grid.sheet, c)) {
           if (r < s.r1 || r > s.r2 || hiddenRows.has(r)) continue; // скрытые и отфильтрованные не считаем
@@ -1518,7 +1535,7 @@ function cellMenu(x: number, y: number, header: 'row' | 'column' | 'corner' | nu
     items.push({ label: 'Объединить ячейки', run: () => merge('plain') });
     if (rows > 1) items.push({ label: 'Объединить по строкам', run: () => merge('across') });
   }
-  if (!header && model.getMergedCells(grid.sheet).some((m) => m.row <= s.r2 && m.row + m.height - 1 >= s.r1 && m.column <= s.c2 && m.column + m.width - 1 >= s.c1)) {
+  if (!header && mergedIn(s.r1, s.c1, s.r2, s.c2).length > 0) {
     items.push({ label: 'Отменить объединение ячеек', run: () => merge('undo') });
   }
   if (header !== 'row') items.push({ label: 'Ширина столбца…', separator: true, run: () => askSize('column') });
@@ -2461,7 +2478,7 @@ function fitColumn(column: number): number {
 function fitRow(row: number): number {
   let need = 22;
   // Как Excel: объединённые ячейки в автоподгонке высоты не участвуют.
-  const merged = model.getMergedCells(grid.sheet).filter((m) => m.row <= row && row <= m.row + m.height - 1);
+  const merged = mergedIn(row, 1, row, 16_384);
   for (const c of model.getColumnsWithData(grid.sheet, row)) {
     if (merged.some((m) => c >= m.column && c <= m.column + m.width - 1)) continue;
     const st = model.getCellStyle(grid.sheet, row, c).style;
@@ -2518,9 +2535,14 @@ function fitRows(r1: number, r2: number): void {
 }
 
 /** Активная ячейка входит в объединение (кнопка «Объединить» нажата). */
+/** Объединения листа, задевающие прямоугольник (без выдачи всех: их бывают сотни тысяч). */
+function mergedIn(r1: number, c1: number, r2: number, c2: number): MergedCell[] {
+  return model.getMergedCellsIn ? model.getMergedCellsIn(grid.sheet, r1, c1, r2, c2) : model.getMergedCells(grid.sheet).filter((m) => m.row <= r2 && m.row + m.height - 1 >= r1 && m.column <= c2 && m.column + m.width - 1 >= c1);
+}
+
 function inMerge(): boolean {
   const s = grid.sel;
-  return model.getMergedCells(grid.sheet).some((m) => m.row <= s.row && s.row < m.row + m.height && m.column <= s.column && s.column < m.column + m.width);
+  return mergedIn(s.row, s.column, s.row, s.column).length > 0;
 }
 
 /** Объединение ячеек, как в Excel: если данных несколько — останется левое верхнее значение. */
@@ -2532,7 +2554,7 @@ function merge(kind: 'center' | 'plain' | 'across' | 'undo'): void {
 function mergeOne(kind: 'center' | 'plain' | 'across' | 'undo'): void {
   const area = selectionArea();
   const s = grid.sel;
-  const inside = model.getMergedCells(grid.sheet).filter((m) => m.row <= s.r2 && m.row + m.height - 1 >= s.r1 && m.column <= s.c2 && m.column + m.width - 1 >= s.c1);
+  const inside = mergedIn(s.r1, s.c1, s.r2, s.c2);
   try {
     if (kind === 'undo' || (kind === 'center' && inside.length)) {
       model.unmergeCells(area);
@@ -3018,7 +3040,7 @@ function toggleFilter(): void {
     // Одна ячейка: пропускаем строки названия (объединены по ширине) и верхние
     // этажи многострочной шапки (объединения, уходящие ниже), как сделал бы человек.
     header = region.r1;
-    const merges = model.getMergedCells(grid.sheet);
+    const merges = mergedIn(region.r1, region.c1, region.r2, region.c2);
     for (let guard = 0; guard < 20 && header < region.r2; guard++) {
       const inRow = merges.filter((m) => m.row <= header && m.row + m.height - 1 >= header && m.column <= region.c2 && m.column + m.width - 1 >= region.c1);
       const title = inRow.some((m) => m.width > 1 && m.row === header && m.height === 1);
@@ -3257,7 +3279,7 @@ fileInput.addEventListener('change', async () => {
     const t1 = performance.now();
     const kind = tableKind(file.name);
     const title = file.name.replace(/\.(xlsx|xlsm|xls|ods|csv|txt)$/i, '');
-    const next = kind === 'csv' ? openCsv(bytes, title, localeId()) : kind === 'other' ? openOtherFormat(bytes, title, localeId()) : openXlsx(bytes, file.name, localeId());
+    const next = kind === 'csv' ? openCsv(bytes, title, localeId()) : kind === 'other' ? openOtherFormat(bytes, title, localeId()) : await openXlsxLarge(bytes, file.name, localeId());
     const t2 = performance.now();
     setModel(next, { ...desk.newDoc(title) });
     const t3 = performance.now();
@@ -3266,7 +3288,7 @@ fileInput.addEventListener('change', async () => {
     try { lost = next.lostFeatures?.() ?? []; } catch { /* старый движок */ }
     if (lost.length) showToast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. Исходный файл не изменится.`);
   } catch (err) {
-    alert(`Не удалось открыть «${file.name}»:\n${err}`);
+    if (!(err instanceof OpenCancelled)) alert(openErrorText(err, file.name));
   }
   fileInput.value = '';
 });
@@ -3541,7 +3563,9 @@ function syncOutline(force = false): void {
   let rows: ArrayLike<number> = [], cols: ArrayLike<number> = [];
   try { rows = model.getRowOutline(grid.sheet); cols = model.getColumnOutline(grid.sheet); } catch { /* старый движок */ }
   const [below, right] = outlineSummary();
-  const key = `${grid.sheet}|${below}${right}|${Array.from(rows).join()}|${Array.from(cols).join()}`;
+  // Ключ — длина и свёртка чисел, а не склеенная строка: на листе из 1С групп сотни тысяч, склейка миллионов чисел на каждое действие занимала сотни миллисекунд.
+  const fold = (a: ArrayLike<number>): string => { let h = 2166136261; for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619); return `${a.length}:${h >>> 0}`; };
+  const key = `${grid.sheet}|${below}${right}|${fold(rows)}|${fold(cols)}`;
   if (!force && key === outlineKey) return;
   outlineKey = key;
   grid.setOutline(rows, cols, below === 1, right === 1);

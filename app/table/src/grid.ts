@@ -52,7 +52,8 @@ export interface OutlineGroup { kind: 'row' | 'column'; a: number; b: number; le
 function groupsOf(kind: 'row' | 'column', levels: Map<number, { level: number; collapsed: boolean }>, after: boolean): OutlineGroup[] {
   const out: OutlineGroup[] = [];
   const idx = [...levels.keys()].filter((i) => levels.get(i)!.level > 0).sort((x, y) => x - y);
-  const max = Math.max(0, ...idx.map((i) => levels.get(i)!.level));
+  let max = 0; // не Math.max(...): на листе из 1С сотни тысяч строк с группами — «Maximum call stack size exceeded»
+  for (const i of idx) { const l = levels.get(i)!.level; if (l > max) max = l; }
   for (let L = 1; L <= max; L++) {
     let start = 0, prev = 0;
     const flush = () => {
@@ -236,8 +237,9 @@ export class Grid {
     };
     this.rowGroups = groupsOf('row', parse(rows), below);
     this.colGroups = groupsOf('column', parse(cols), right);
-    this.rowLevels = Math.max(0, ...this.rowGroups.map((g) => g.level));
-    this.colLevels = Math.max(0, ...this.colGroups.map((g) => g.level));
+    const top = (list: OutlineGroup[]) => list.reduce((m, g) => (g.level > m ? g.level : m), 0); // не Math.max(...): групп сотни тысяч
+    this.rowLevels = top(this.rowGroups);
+    this.colLevels = top(this.colGroups);
     const w = this.rowLevels ? (this.rowLevels + 1) * OUTLINE_STEP + 4 : 0;
     const h = this.colLevels ? (this.colLevels + 1) * OUTLINE_STEP + 4 : 0;
     if (w !== this.outlineW || h !== this.outlineH) {
@@ -280,8 +282,10 @@ export class Grid {
   }
 
   /** Полоса структуры: линии групп, «+/−», кнопки уровней. */
-  private drawOutline(W: number, H: number): void {
+  private drawOutline(W: number, H: number, rowBands: Band[], colBands: Band[]): void {
     if (!this.outlineW && !this.outlineH) return;
+    // Группы вне видимых полос не рисуем (на листе из 1С их 400 тысяч, а каждая стоила бы три пересчёта положения).
+    const seen = (a: number, b: number, s: number, bands: Band[]) => bands.some(([x, y]) => (b >= x - 1 && a <= y + 1) || (s >= x && s <= y));
     const ctx = this.ctx;
     ctx.save();
     const box = (x: number, y: number, label: string) => {
@@ -313,6 +317,7 @@ export class Grid {
     if (this.outlineW) {
       ctx.save(); ctx.beginPath(); ctx.rect(0, this.headerH, this.outlineW, H); ctx.clip();
       for (const g of this.rowGroups) {
+        if (!seen(g.a, g.b, g.s, rowBands)) continue;
         const x = 2 + (g.level - 1) * OUTLINE_STEP;
         const top = this.lrect(g.a, 1), bot = this.lrect(g.b, 1), sum = this.lrect(g.s, 1);
         if (!g.collapsed) {
@@ -330,6 +335,7 @@ export class Grid {
     if (this.outlineH) {
       ctx.save(); ctx.beginPath(); ctx.rect(this.headerW, 0, W, this.outlineH); ctx.clip();
       for (const g of this.colGroups) {
+        if (!seen(g.a, g.b, g.s, colBands)) continue;
         const y = 2 + (g.level - 1) * OUTLINE_STEP;
         const left = this.lrect(1, g.a), right = this.lrect(1, g.b), sum = this.lrect(1, g.s);
         if (!g.collapsed) {
@@ -780,10 +786,14 @@ export class Grid {
     this.select(row, column, extend);
   }
 
+  /** Строка скрыта (отфильтрована или скрыта вручную). */
+  rowHidden(row: number): boolean { return this.height(row) === 0; }
+
   /** Объединённая ячейка, в которую входит (row, column). */
   mergeOf(row: number, column: number): MergedCell | undefined {
+    const model = this.model();
     let merges: MergedCell[] = [];
-    try { merges = this.model().getMergedCells(this.sheet) ?? []; } catch { /* нет листа */ }
+    try { merges = model.getMergedCellsIn ? model.getMergedCellsIn(this.sheet, row, column, row, column) ?? [] : model.getMergedCells(this.sheet) ?? []; } catch { /* нет листа */ }
     return merges.find((m) => row >= m.row && row < m.row + m.height && column >= m.column && column < m.column + m.width);
   }
 
@@ -1155,8 +1165,19 @@ export class Grid {
       return st;
     };
     const styleOf = (r: number, c: number): CellStyle | null => extOf(r, c)?.style ?? null;
+    // Объединения — только те, что задевают видимые полосы (на листе из 1С их 600 тысяч: все сразу на каждый кадр — 140 мс и обход в JS).
     let merges: MergedCell[] = [];
-    try { merges = model.getMergedCells(this.sheet) ?? []; } catch { merges = []; }
+    try {
+      if (model.getMergedCellsIn) {
+        const seen = new Set<number>();
+        for (const [ra, rb] of rowBands) for (const [ca, cb] of colBands) {
+          for (const m of model.getMergedCellsIn(this.sheet, ra, ca, rb, cb) ?? []) {
+            const key = m.row * 16_385 + m.column;
+            if (!seen.has(key)) { seen.add(key); merges.push(m); }
+          }
+        }
+      } else merges = model.getMergedCells(this.sheet) ?? [];
+    } catch { merges = []; }
     // Объединения → по ячейкам видимых полос: поиск за один шаг (на листах с тысячами объединений
     // перебор списка для каждой ячейки тормозил отрисовку).
     const mergeIdx = new Map<number, MergedCell>();
@@ -2058,7 +2079,7 @@ export class Grid {
     ctx.moveTo(0, this.headerH + 0.5); ctx.lineTo(W, this.headerH + 0.5);
     ctx.moveTo(this.headerW + 0.5, 0); ctx.lineTo(this.headerW + 0.5, H);
     ctx.stroke();
-    this.drawOutline(W, H);
+    this.drawOutline(W, H, rowBands, colBands);
   }
 }
 
