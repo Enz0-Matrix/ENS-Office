@@ -401,3 +401,72 @@ fn equality_is_about_cells_not_about_chunks() {
     b.set_cell(1, 2, number(1.0));
     assert_ne!(a, b);
 }
+
+fn is_packed(data: &SheetData, row: i32) -> bool {
+    matches!(data.row(row), Some(Row::Packed(_)))
+}
+
+#[test]
+fn a_row_of_empties_text_and_numbers_is_packed_and_behaves_like_cells() {
+    // Выгрузка из другой программы: пустые ячейки со стилем, текст, числа с пропусками, булево.
+    let cells = vec![
+        (1, Cell::SharedString { si: 7, s: 2 }),
+        (2, Cell::EmptyCell { s: 2 }),
+        (4, number(1.5)),
+        (5, Cell::BooleanCell { v: true, s: 3 }),
+        (9, Cell::EmptyCell { s: 0 }),
+        (12, Cell::NumberCell { v: f64::NEG_INFINITY, s: 536_870_911 }),
+        (13, Cell::SharedString { si: -1, s: 1 }),
+    ];
+    let mut data = SheetData::new();
+    data.set_row(3, cells.clone());
+    assert!(is_packed(&data, 3));
+    assert!(std::mem::size_of::<super::row::Packed>() <= 16);
+    // читается так же, как лежит в строке из ячеек
+    for (column, cell) in &cells {
+        assert_eq!(data.cell(3, *column).as_deref(), Some(cell), "столбец {column}");
+    }
+    assert_eq!(data.cell(3, 3), None);
+    assert_eq!(data.cells_in_row(3).len(), cells.len());
+    assert_eq!(data.columns_in_row(3), vec![1, 2, 4, 5, 9, 12, 13]);
+    assert_eq!(data.bounds(), Some((3, 3, 1, 13)));
+    // свой тип в той же ячейке и новая ячейка между прочими: строка остаётся упакованной
+    assert_eq!(data.set_cell(3, 2, number(2.0)), Some(Cell::EmptyCell { s: 2 }));
+    assert_eq!(data.set_cell(3, 3, Cell::EmptyCell { s: 5 }), None);
+    assert_eq!(data.set_cell(3, 20, Cell::SharedString { si: 1, s: 1 }), None);
+    assert!(is_packed(&data, 3));
+    assert_eq!(data.columns_in_row(3), vec![1, 2, 3, 4, 5, 9, 12, 13, 20]);
+    assert_eq!(data.remove_cell(3, 3), Some(Cell::EmptyCell { s: 5 }));
+    assert_eq!(data.remove_cell(3, 3), None);
+    assert!(is_packed(&data, 3));
+    // формулу в упакованную строку: строка становится строкой из ячеек, остальные ячейки на месте
+    let formula = Cell::CellFormula { f: 0, s: 0, v: crate::types::FormulaValue::Unevaluated };
+    data.set_cell(3, 6, formula.clone());
+    assert!(!is_packed(&data, 3));
+    assert_eq!(data.cell(3, 6).as_deref(), Some(&formula));
+    assert_eq!(data.cell(3, 13).as_deref(), Some(&Cell::SharedString { si: -1, s: 1 }));
+    assert_eq!(data.cells_in_row(3).len(), 9);
+}
+
+#[test]
+fn a_style_too_large_or_negative_keeps_the_row_as_cells() {
+    let mut data = SheetData::new();
+    data.set_row(1, vec![(1, Cell::EmptyCell { s: 1 << 29 })]);
+    assert!(!is_packed(&data, 1));
+    data.set_row(2, vec![(1, Cell::EmptyCell { s: -1 })]);
+    assert!(!is_packed(&data, 2));
+    assert_eq!(data.cell(1, 1).as_deref(), Some(&Cell::EmptyCell { s: 1 << 29 }));
+}
+
+#[test]
+fn a_packed_row_is_saved_as_its_cells_and_comes_back_packed() {
+    let mut data = SheetData::new();
+    let cells = vec![(1, Cell::EmptyCell { s: 4 }), (2, Cell::SharedString { si: 3, s: 4 }), (6, number(8.0))];
+    data.set_row(2, cells.clone());
+    assert!(is_packed(&data, 2));
+    let bytes = bitcode::encode(&data);
+    let back: SheetData = bitcode::decode(&bytes).unwrap();
+    assert!(is_packed(&back, 2));
+    assert_eq!(back, data);
+    assert_eq!(back.cells_in_row(2).into_iter().map(|(c, cell)| (c, cell.into_owned())).collect::<Vec<_>>(), cells);
+}
