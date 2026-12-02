@@ -1054,10 +1054,14 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
                 if row == merged_cell.row && column == merged_cell.column {
                     continue;
                 }
-                if let Some(cell) = sheet_data.cell_mut(row, column) {
-                    *cell = Cell::EmptyCell {
-                        s: cell.get_style(),
-                    };
+                // Only a cell that holds something is touched: asking for a cell to change turns a packed row of
+                // millions into full-size cells.
+                if sheet_data.cell(row, column).is_some_and(|c| !matches!(&*c, Cell::EmptyCell { .. })) {
+                    if let Some(cell) = sheet_data.cell_mut(row, column) {
+                        *cell = Cell::EmptyCell {
+                            s: cell.get_style(),
+                        };
+                    }
                 }
             }
         }
