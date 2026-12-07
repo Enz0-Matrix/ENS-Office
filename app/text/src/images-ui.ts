@@ -29,6 +29,8 @@ export interface ImgHost {
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+/** Угол направления ручки (по часовой от верха), градусы. */
+const HANDLE_ANGLE: Record<string, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 };
 const CM = 96 / 2.54;
 
 let host: ImgHost;
@@ -88,7 +90,25 @@ export function updateOverlay(): void {
   overlay.hidden = false;
   overlay.classList.toggle('crop', cropMode);
   overlay.classList.toggle('abs', isAbs(floatOf(img.node)));
-  Object.assign(overlay.style, { left: `${(r.left - s.left) / k}px`, top: `${(r.top - s.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
+  const rot = Number(img.node.attrs.rot) || 0;
+  if (rot && !img.frame && img.dom.offsetHeight) {
+    // Повёрнутый рисунок: рамка по его неповёрнутому размеру вокруг того же центра и поворот на тот же угол.
+    const a = rot * Math.PI / 180, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+    const ratio = img.dom.offsetWidth / img.dom.offsetHeight;
+    const h = (r.width / k) / (ratio * c + sn), w = h * ratio;
+    const cx = (r.left + r.width / 2 - s.left) / k, cy = (r.top + r.height / 2 - s.top) / k;
+    Object.assign(overlay.style, { left: `${cx - w / 2}px`, top: `${cy - h / 2}px`, width: `${w}px`, height: `${h}px`, transform: `rotate(${rot}deg)` });
+  } else {
+    Object.assign(overlay.style, { left: `${(r.left - s.left) / k}px`, top: `${(r.top - s.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px`, transform: '' });
+  }
+  // Курсор над ручкой: направление изменения размера с учётом поворота.
+  const cursors = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'];
+  overlay.querySelectorAll<HTMLElement>('.img-h').forEach((n) => {
+    const hd = HANDLES.find((x) => n.classList.contains(`img-h-${x}`));
+    if (!hd) return;
+    const base = HANDLE_ANGLE[hd];
+    n.style.cursor = cursors[(((Math.round((base + rot) / 45) % 8) + 8) % 8) % 4];
+  });
 }
 
 // ---------------------------------------------------------------- умные направляющие
@@ -205,6 +225,16 @@ function showGhost(d: Drag, crop: number[], w: number, hh: number): void {
 }
 const hideGhost = () => { ghost?.remove(); ghost = null; };
 
+/** Размер рисунка без поворота, px листа: у повёрнутого рисунка рамка на экране шире и выше самого рисунка. */
+function unrotatedSize(dom: HTMLElement, r: DOMRect, k: number, node: PMNode, frame: boolean): { w: number; h: number } {
+  const rot = Number(node.attrs.rot) || 0;
+  if (!rot || frame || !dom.offsetHeight) return { w: r.width / k, h: r.height / k };
+  const a = rot * Math.PI / 180, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+  const ratio = dom.offsetWidth / dom.offsetHeight;
+  const h = (r.width / k) / (ratio * c + sn);
+  return { w: h * ratio, h };
+}
+
 function startDrag(e: MouseEvent, kind: Drag['kind'], handle?: Handle): void {
   const img = selectedImage();
   if (!img?.dom) return;
@@ -213,8 +243,9 @@ function startDrag(e: MouseEvent, kind: Drag['kind'], handle?: Handle): void {
   const s = host.sheet.getBoundingClientRect();
   const r = img.dom.getBoundingClientRect();
   const k = host.scale();
+  const un = unrotatedSize(img.dom, r, k, img.node, img.frame);
   drag = {
-    kind, handle, sx: e.clientX, sy: e.clientY, w: r.width / k, h: r.height / k,
+    kind, handle, sx: e.clientX, sy: e.clientY, w: un.w, h: un.h,
     crop: (img.node.attrs.crop as number[] | null) ?? [0, 0, 0, 0],
     left: (r.left - s.left) / k, top: (r.top - s.top) / k, pos: img.pos, node: img.node, dom: img.dom, frame: img.frame,
   };
@@ -225,15 +256,69 @@ function startDrag(e: MouseEvent, kind: Drag['kind'], handle?: Handle): void {
   if (kind === 'crop') showGhost(drag, drag.crop, drag.w, drag.h);
 }
 
+// ---------------------------------------------------------------- поворот и отражение
+
+const flipCss = (n: PMNode) => `scale(${n.attrs.flipH ? -1 : 1},${n.attrs.flipV ? -1 : 1})`;
+
+/** Перетаскивание ручки поворота: угол от центра рисунка к мыши; Shift: шаг 15°. */
+function startRotate(e: MouseEvent): void {
+  const img = selectedImage();
+  if (!img?.dom || img.frame) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const dom = img.dom, node = img.node, pos = img.pos;
+  const r = dom.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const angle = (ev: MouseEvent) => {
+    let a = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90;
+    a = ((a % 360) + 360) % 360;
+    return Math.round(ev.shiftKey ? Math.round(a / 15) * 15 : a) % 360;
+  };
+  let cur = Number(node.attrs.rot) || 0;
+  const mv = (ev: MouseEvent) => {
+    cur = angle(ev);
+    dom.style.transform = `rotate(${cur}deg) ${flipCss(node)}`;
+    updateOverlay();
+  };
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('mouseup', () => {
+    document.removeEventListener('mousemove', mv);
+    setAttrs(pos, node, { rot: cur });
+    host.relayout();
+  }, { once: true });
+}
+
+/** Повернуть выделенный рисунок на delta градусов (по часовой). */
+export function rotateImage(delta: number): void {
+  const img = selectedImage();
+  if (!img || img.frame) { toast('Сначала выделите рисунок или фигуру (щёлкните по ним).'); return; }
+  setAttrs(img.pos, img.node, { rot: ((((Number(img.node.attrs.rot) || 0) + delta) % 360) + 360) % 360 });
+  host.relayout();
+}
+
+/** Отразить выделенный рисунок слева направо (h) или сверху вниз (v). */
+export function flipImage(axis: 'h' | 'v'): void {
+  const img = selectedImage();
+  if (!img || img.frame) { toast('Сначала выделите рисунок или фигуру (щёлкните по ним).'); return; }
+  setAttrs(img.pos, img.node, axis === 'h' ? { flipH: !img.node.attrs.flipH } : { flipV: !img.node.attrs.flipV });
+  host.relayout();
+}
+
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 function onMove(e: MouseEvent): void {
   const d = drag;
   if (!d) return;
   const k = host.scale();
-  const dx = (e.clientX - d.sx) / k;
-  const dy = (e.clientY - d.sy) / k;
+  let dx = (e.clientX - d.sx) / k;
+  let dy = (e.clientY - d.sy) / k;
   const dom = d.dom;
+  const rotA = d.kind === 'size' && !d.frame ? ((Number(d.node.attrs.rot) || 0) * Math.PI) / 180 : 0;
+  if (rotA) {
+    // Рисунок повёрнут: смещение мыши переводим в оси самого рисунка.
+    const c = Math.cos(rotA), sn = Math.sin(rotA);
+    [dx, dy] = [dx * c + dy * sn, -dx * sn + dy * c];
+  }
   const h = d.handle!;
   const west = h.includes('w'), east = h.includes('e'), north = h.includes('n'), south = h.includes('s');
   const crop = [...d.crop];
@@ -277,9 +362,16 @@ function onMove(e: MouseEvent): void {
   d.out = { w, h: hh, crop };
   // Плавающий рисунок (перед/за текстом): ручки слева и сверху двигают свой край, а не противоположный.
   const fl = floatOf(d.node);
-  if (fl && isAbs(fl) && fl.hAlign == null && fl.vAlign == null) {
-    if (west) { d.out.dl = d.w - w; dom.style.left = `${(d.l0 ?? 0) + d.out.dl}px`; }
-    if (north) { d.out.dt = d.h - hh; dom.style.top = `${(d.t0 ?? 0) + d.out.dt}px`; }
+  if (fl && isAbs(fl) && fl.hAlign == null && fl.vAlign == null && (west || north || rotA)) {
+    // Противоположная сторона стоит на месте: центр смещается на половину изменения размера, в осях рисунка.
+    const dw = w - d.w, dh = hh - d.h;
+    const sx = east ? 1 : west ? -1 : 0, sy = south ? 1 : north ? -1 : 0;
+    const lx = sx * dw / 2, ly = sy * dh / 2;
+    const c = Math.cos(rotA), sn = Math.sin(rotA);
+    d.out.dl = lx * c - ly * sn - dw / 2;
+    d.out.dt = lx * sn + ly * c - dh / 2;
+    dom.style.left = `${(d.l0 ?? 0) + d.out.dl}px`;
+    dom.style.top = `${(d.t0 ?? 0) + d.out.dt}px`;
   }
   dom.style.width = `${w}px`;
   if (d.frame) dom.style.minHeight = `${hh}px`;
@@ -414,6 +506,11 @@ function build(): void {
     }
   });
   overlay.append(body);
+  const knob = document.createElement('div');
+  knob.className = 'img-rot';
+  knob.title = 'Повернуть (Shift: шаг 15°)';
+  knob.addEventListener('mousedown', startRotate);
+  overlay.append(knob);
   for (const h of HANDLES) {
     const n = document.createElement('div');
     n.className = `img-h img-h-${h}`;
