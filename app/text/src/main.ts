@@ -92,7 +92,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -1108,6 +1108,7 @@ register(
   { id: 'image.front', label: 'Рисунок на передний план', keywords: ['рисунок', 'перед текстом'], run: () => arrangeImage(true) },
   { id: 'image.back', label: 'Рисунок на задний план', keywords: ['рисунок', 'за текстом'], run: () => arrangeImage(false) },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
+  { id: 'image.saveAs', label: 'Сохранить как рисунок…', keywords: ['рисунок', 'фигура', 'сохранить', 'файл', 'png', 'jpg', 'экспорт'], run: () => { void saveImageFile(); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
   { id: 'image.delete', label: 'Удалить рисунок', keywords: ['рисунок', 'удалить'], run: () => deleteImage() },
@@ -1794,6 +1795,7 @@ const TABS: RibbonTab[] = [
         name: 'Рисунок',
         items: [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
+          { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },
         ],
