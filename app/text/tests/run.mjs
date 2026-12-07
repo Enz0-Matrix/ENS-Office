@@ -5180,28 +5180,31 @@ await test('рисунок: курсоры ручек по углу, ручка 
   await p.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
   await p.mouse.down();
   await p.mouse.move(ob.x + ob.width / 2 + 30, ob.y + ob.height / 2 + 10, { steps: 4 });
-  eq(await p.evaluate(() => document.body.style.cursor), 'move', 'во время переноса: move');
+  await p.waitForFunction(() => document.body.style.cursor === 'move', null, { timeout: 3000 }); // во время переноса: move
   await p.mouse.up();
   eq(await p.evaluate(() => document.body.style.cursor), '', 'после переноса курсор снят');
   // Размер: курсор ручки на всей странице, пока тянем.
   b = await box();
   await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
+  await p.waitForTimeout(400); // рамка встаёт на место после переноса
   const hb = await (await p.$('.img-h-se')).boundingBox();
   await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
   await p.mouse.down();
   await p.mouse.move(hb.x + hb.width / 2 + 20, hb.y + hb.height / 2 + 12, { steps: 3 });
-  eq(await p.evaluate(() => document.body.style.cursor), 'nwse-resize', 'во время изменения размера: курсор ручки');
+  await p.waitForFunction(() => document.body.style.cursor === 'nwse-resize', null, { timeout: 3000 }); // во время изменения размера: курсор ручки
   await p.mouse.up();
   eq(await p.evaluate(() => document.body.style.cursor), '', 'после размера курсор снят');
   // Поворот: во время вращения курсор поворота на всей странице.
   b = await box();
   await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  await p.waitForTimeout(400);
   const kb = await (await p.$('.img-rot')).boundingBox();
   await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
   await p.mouse.down();
   await p.mouse.move(kb.x + kb.width / 2 + 60, kb.y + kb.height / 2 + 30, { steps: 4 });
+  await p.waitForFunction(() => document.body.style.cursor.includes('url('), null, { timeout: 3000 });
   const bc = await p.evaluate(() => document.body.style.cursor);
   ok(bc.includes('url(') && bc.includes('grab'), `во время поворота: курсор поворота: ${bc.slice(0, 30)}`);
   await p.mouse.up();
