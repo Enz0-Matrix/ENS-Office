@@ -5158,6 +5158,31 @@ await test('лента: контекстные вкладки показываю
   eq(r.both, ['Файл', 'Главная', 'Вставка', 'Формат фигуры', 'Работа с таблицами'], 'две контекстные вкладки подряд');
   await p.context().close();
 });
+// Заставка при запуске (общий каркас splash.ts, логотип ENS-Text: перо пишет «Е»): показывается, закрывается сама, отключается настройкой.
+await test('заставка: логотип ENS-Text с пером, закрывается сама, в автоматических проверках без неё, параметр в «Файл»', async () => {
+  const p0 = await page();
+  eq(await p0.$('.ens-splash'), null, 'в автоматических проверках заставки нет');
+  await p0.context().close();
+  const p = await page(`http://localhost:${PORT}/?splash=1`);
+  await p.waitForSelector('.ens-splash .ens-logo');
+  const r = await p.evaluate(() => {
+    const l = document.querySelector('.ens-splash .ens-logo');
+    return { motion: l.dataset.motion, phase: l.dataset.phase, name: l.querySelector('.ens-logo-name')?.textContent, e: !!l.querySelector('svg .ens-text-e'), pen: !!l.querySelector('svg .ens-text-pen'), anims: document.getAnimations().map((a) => a.animationName).sort() };
+  });
+  eq([r.motion, r.phase, r.name, r.e, r.pen], ['full', 'start', 'ENS-Text', true, true], 'разметка заставки');
+  ok(['ens-logo-text-draw', 'ens-logo-text-pen'].every((n) => r.anims.includes(n)), `штрих и перо анимируются: ${r.anims}`);
+  // Закрывается сама, не мешает работе (клики проходят сквозь неё).
+  await p.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 8000 });
+  eq(await p.$('.ens-splash'), null, 'после заставки её нет');
+  // Параметр «Показывать заставку при запуске» выключает её.
+  await p.evaluate(() => window.ens.run('file.menu'));
+  await p.click('.text-backstage [data-go="options"]');
+  const cb = await p.waitForSelector('input[data-set="startupSplash"]');
+  ok(await cb.isChecked(), 'по умолчанию включено');
+  await cb.uncheck();
+  eq(await p.evaluate(() => JSON.parse(localStorage.getItem('ens-table.settings') ?? '{}').startupSplash), false, 'настройка сохранена');
+  await p.context().close();
+});
 // Курсоры мыши при работе с рисунком (общий набор app/shared/src/cursors.ts): по ручкам, по углу, при переносе, размере и повороте.
 await test('рисунок: курсоры ручек по углу, ручка поворота, курсор на странице во время переноса, размера и поворота', async () => {
   const p = await page();

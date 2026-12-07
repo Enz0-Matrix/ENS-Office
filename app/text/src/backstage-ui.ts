@@ -246,6 +246,7 @@ function render(section: Section): void {
     row('Версия в истории документа не реже чем раз в', num('autosaveMinutes', settings.autosaveMinutes, 1, 120, (v) => { settings.autosaveMinutes = v; }), ' мин.');
     h2('Правка');
     row('Типограф при наборе: «ёлочки», тире', check('liveQuotes', host.liveQuotes(), (v) => host.setLiveQuotes(v)));
+    row('Показывать заставку при запуске', check('startupSplash', settings.startupSplash !== false, (v) => { settings.startupSplash = v; saveSettings(); }));
     const toggles: [string, string][] = [['view.marks', 'Показывать скрытые знаки (¶ · →)'], ['view.ruler', 'Показывать линейку']];
     for (const [id, label] of toggles) {
       const c = command(id);
