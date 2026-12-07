@@ -606,6 +606,7 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     float,
     ...xfrmOf(el),
     shape: shapeOf(el),
+    ...fxOf(el),
   }, null, marks));
 }
 
@@ -614,6 +615,16 @@ function shapeOf(el: Element): unknown {
   const e = descendants(el, 'shape').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
   if (!e?.textContent) return null;
   try { const v = JSON.parse(e.textContent); return v && typeof v === 'object' && typeof v.kind === 'string' ? v : null; } catch { return null; }
+}
+
+/** Эффекты обычного рисунка и его исходная картинка (см. shapeExt). */
+function fxOf(el: Element): { fx?: unknown; orig?: string } {
+  const e = descendants(el, 'fx').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return {};
+  try {
+    const v = JSON.parse(e.textContent);
+    return v && typeof v.orig === 'string' && v.orig.startsWith('data:image/') && v.fx && typeof v.fx === 'object' ? { fx: v.fx, orig: v.orig } : {};
+  } catch { return {}; }
 }
 
 /** Поворот и отражения рисунка из pic:spPr/a:xfrm (rot в 60000-х долях градуса). */
@@ -1608,7 +1619,10 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
 const SHAPE_EXT = 'urn:ens-office:text:shape';
 function shapeExt(node: PMNode): string {
   const sh = node.attrs.shape;
-  return sh ? `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:shape xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(sh))}</ens:shape></a:ext></a:extLst>` : '';
+  if (sh) return `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:shape xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(sh))}</ens:shape></a:ext></a:extLst>`;
+  // Эффекты обычного рисунка: сами эффекты и исходная картинка (в файле лежит уже готовый рисунок, исходник нужен, чтобы править эффекты).
+  const fx = node.attrs.fx;
+  return fx && node.attrs.orig ? `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:fx xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify({ fx, orig: node.attrs.orig }))}</ens:fx></a:ext></a:extLst>` : '';
 }
 
 /** Атрибуты a:xfrm рисунка: поворот (в 60000-х долях градуса) и отражения. */

@@ -95,42 +95,55 @@ export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C
 /** Поля вокруг фигуры под тень и свечение, px. */
 const FX_MARGIN = 10;
 
-/** SVG фигуры по её свойствам: тень, свечение, сглаживание краёв, отражение (SVG-фильтры и маска; в PNG попадают так же). */
+/** Общие эффекты вокруг содержимого (фигуры или картинки): тень, свечение, сглаживание краёв, отражение. */
+export interface FxFlags { shadow: boolean; glow: boolean; soft?: boolean; reflection?: boolean }
+
+/**
+ * Собрать SVG размера w на h: содержимое `core(iw, ih)` (рисуется в своей системе координат 0..iw, 0..ih) с эффектами.
+ * Поля вокруг оставляются под тень и свечение, нижняя часть высоты уходит под отражение. glowColor: цвет свечения.
+ */
+export function fxSvg(core: (iw: number, ih: number) => string, fx: FxFlags, w: number, h: number, glowColor: string): string {
+  const any = fx.shadow || fx.glow || fx.soft;
+  const m = any ? FX_MARGIN : 0;
+  const iw = w - 2 * m;
+  const total = h - 2 * m;
+  // Отражение занимает нижнюю часть высоты: само содержимое ниже, чем без него.
+  const ih = fx.reflection ? Math.round(total / 1.4) : total;
+  const defs: string[] = [];
+  if (fx.soft) defs.push('<filter id="fx-soft" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="3" result="e"/><feGaussianBlur in="e" stdDeviation="3" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>');
+  if (fx.glow) defs.push(`<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${glowColor}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+  if (fx.shadow) defs.push('<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>');
+  // Само содержимое: сначала сглаживание краёв, затем свечение.
+  let body0 = `<g transform="translate(${m},${m})">${core(iw, ih)}</g>`;
+  if (fx.soft) body0 = `<g filter="url(#fx-soft)">${body0}</g>`;
+  if (fx.glow) body0 = `<g filter="url(#fx-gl)">${body0}</g>`;
+  let body: string;
+  if (fx.reflection) {
+    // Отражение: перевёрнутая копия под содержимым, исчезающая вниз (маска с градиентом).
+    const gap = 3;
+    const axis = m + ih + gap / 2;
+    defs.push(`<g id="shp">${body0}</g>`);
+    defs.push(`<linearGradient id="rf-g" gradientUnits="userSpaceOnUse" x1="0" y1="${m + ih}" x2="0" y2="${m + ih * 0.55}"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+    defs.push(`<mask id="rf-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g transform="translate(0,${2 * axis}) scale(1,-1)"><rect x="0" y="0" width="${w}" height="${m + ih}" fill="url(#rf-g)"/></g></mask>`);
+    const main = fx.shadow ? '<g filter="url(#fx-sh)"><use href="#shp"/></g>' : '<use href="#shp"/>';
+    body = `${main}<g mask="url(#rf-m)"><g transform="translate(0,${2 * axis}) scale(1,-1)"><use href="#shp"/></g></g>`;
+  } else {
+    body = fx.shadow ? `<g filter="url(#fx-sh)">${body0}</g>` : body0;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;
+}
+
+/** SVG фигуры по её свойствам: заливка, контур, текст и общие эффекты (`fxSvg`). */
 export function shapeSvgSpec(spec: ShapeSpec, w: number, h: number): string {
   const kind = SHAPES[spec.kind] ? spec.kind : 'rect';
-  const fx = spec.shadow || spec.glow || spec.soft;
-  const m = fx ? FX_MARGIN : 0;
   const fill = kind === 'line' || spec.noFill ? 'none' : spec.fill;
   const op = kind === 'line' || spec.noFill ? '' : ` fill-opacity="${(1 - Math.min(90, Math.max(0, spec.transparency)) / 100).toFixed(2)}"`;
   const lw = Math.max(0, Math.min(20, spec.lineW));
   const a = `fill="${fill}"${op} stroke="${lw ? spec.line : 'none'}" stroke-width="${lw || 0}"`;
-  const iw = w - 2 * m;
-  const total = h - 2 * m;
-  // Отражение занимает нижнюю часть высоты: сама фигура ниже, чем без него.
-  const ih = spec.reflection ? Math.round(total / 1.4) : total;
-  const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
-  const defs: string[] = [];
-  if (spec.soft) defs.push('<filter id="fx-soft" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="3" result="e"/><feGaussianBlur in="e" stdDeviation="3" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>');
-  if (spec.glow) defs.push(`<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${spec.line}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
-  if (spec.shadow) defs.push('<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>');
-  // Сама фигура: сначала сглаживание краёв, затем свечение.
-  let core = `<g transform="translate(${m},${m})">${SHAPES[kind].draw(iw, ih, a)}${t}</g>`;
-  if (spec.soft) core = `<g filter="url(#fx-soft)">${core}</g>`;
-  if (spec.glow) core = `<g filter="url(#fx-gl)">${core}</g>`;
-  let body: string;
-  if (spec.reflection) {
-    // Отражение: перевёрнутая копия под фигурой, исчезающая вниз (маска с градиентом).
-    const gap = 3;
-    const axis = m + ih + gap / 2;
-    defs.push(`<g id="shp">${core}</g>`);
-    defs.push(`<linearGradient id="rf-g" gradientUnits="userSpaceOnUse" x1="0" y1="${m + ih}" x2="0" y2="${m + ih * 0.55}"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
-    defs.push(`<mask id="rf-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g transform="translate(0,${2 * axis}) scale(1,-1)"><rect x="0" y="0" width="${w}" height="${m + ih}" fill="url(#rf-g)"/></g></mask>`);
-    const main = spec.shadow ? `<g filter="url(#fx-sh)"><use href="#shp"/></g>` : '<use href="#shp"/>';
-    body = `${main}<g mask="url(#rf-m)"><g transform="translate(0,${2 * axis}) scale(1,-1)"><use href="#shp"/></g></g>`;
-  } else {
-    body = spec.shadow ? `<g filter="url(#fx-sh)">${core}</g>` : core;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;
+  return fxSvg((iw, ih) => {
+    const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
+    return SHAPES[kind].draw(iw, ih, a) + t;
+  }, spec, w, h, spec.line);
 }
 
 export function shapeDialog(view: EditorView): void {
@@ -506,6 +519,108 @@ export function shapeFormatDialog(view: EditorView): void {
         close();
         void applyShape(view, pos, { ...spec });
       } })));
+    draw();
+  }, false);
+}
+
+// --- Эффекты обычного рисунка: яркость, контраст, обрезка по фигуре, рамка, тень, свечение, сглаживание краёв, отражение
+
+export interface ImageFx extends FxFlags {
+  /** Вид фигуры, по которой обрезан рисунок (ключ SHAPES), пусто — без обрезки. */
+  clip: string;
+  /** Яркость и контраст, -60..60. */
+  bright: number;
+  contrast: number;
+  border: boolean;
+  borderColor: string;
+  borderW: number;
+}
+
+export const defaultImageFx = (): ImageFx => ({ clip: '', bright: 0, contrast: 0, border: false, borderColor: '#2F528F', borderW: 2, shadow: false, glow: false, soft: false, reflection: false });
+
+/** Есть ли у рисунка хоть один включённый эффект. */
+export const hasImageFx = (fx: ImageFx): boolean => !!(fx.clip || fx.bright || fx.contrast || fx.border || fx.shadow || fx.glow || fx.soft || fx.reflection);
+
+/** SVG рисунка с эффектами: исходная картинка `orig` (адрес data:) внутри `fxSvg`. */
+export function pictureSvgFx(orig: string, fx: ImageFx, w: number, h: number): string {
+  const clip = fx.clip && SHAPES[fx.clip] && fx.clip !== 'line' ? fx.clip : '';
+  const bw = Math.max(0.5, Math.min(20, fx.borderW));
+  return fxSvg((iw, ih) => {
+    const slope = 1 + Math.max(-60, Math.min(60, fx.contrast)) / 100;
+    const icpt = 0.5 * (1 - slope) + Math.max(-60, Math.min(60, fx.bright)) / 200;
+    const f = fx.bright || fx.contrast
+      ? `<filter id="im-bc" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="${slope}" intercept="${icpt}"/><feFuncG type="linear" slope="${slope}" intercept="${icpt}"/><feFuncB type="linear" slope="${slope}" intercept="${icpt}"/></feComponentTransfer></filter>`
+      : '';
+    const cp = clip ? `<clipPath id="im-cp">${SHAPES[clip].draw(iw, ih, 'fill="#000" stroke="none"')}</clipPath>` : '';
+    const img = `<image href="${orig}" xlink:href="${orig}" x="0" y="0" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid meet"${f ? ' filter="url(#im-bc)"' : ''}/>`;
+    const body = clip ? `<g clip-path="url(#im-cp)">${img}</g>` : img;
+    const border = fx.border
+      ? (clip ? SHAPES[clip].draw(iw, ih, `fill="none" stroke="${fx.borderColor}" stroke-width="${bw}"`) : `<rect x="${bw / 2}" y="${bw / 2}" width="${iw - bw}" height="${ih - bw}" fill="none" stroke="${fx.borderColor}" stroke-width="${bw}"/>`)
+      : '';
+    return `${f || cp ? `<defs>${f}${cp}</defs>` : ''}${body}${border}`;
+  }, fx, w, h, fx.borderColor);
+}
+
+/** Выделенный обычный рисунок (не фигура и не надпись) в документе. */
+function selectedPlainImage(view: EditorView): { pos: number; node: import('prosemirror-model').Node } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image || sel.node.attrs.shape) return null;
+  return { pos: sel.from, node: sel.node };
+}
+
+/** Применить эффекты: картинка перерисовывается из исходной в прежнем размере; пустой набор эффектов возвращает исходную. */
+export async function applyImageFx(view: EditorView, pos: number, fx: ImageFx): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const orig = (node.attrs.orig as string | null) ?? (node.attrs.src as string);
+  const w = Number(node.attrs.width) || 200, h = Number(node.attrs.height) || 150;
+  const on = hasImageFx(fx);
+  const src = on ? await svgToPng(pictureSvgFx(orig, fx, w, h), w, h) : orig;
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, orig: on ? orig : null, fx: on ? fx : null });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function imageFxDialog(view: EditorView): void {
+  const cur = selectedPlainImage(view);
+  if (!cur) { toast('Выделите рисунок (щёлкните по нему). У фигур свои свойства: «Формат фигуры».'); return; }
+  const { pos, node } = cur;
+  dialog((box, close) => {
+    box.classList.add('graphics-dialog');
+    const fx: ImageFx = { ...defaultImageFx(), ...(node.attrs.fx as Partial<ImageFx> | null) };
+    const orig = (node.attrs.orig as string | null) ?? (node.attrs.src as string);
+    const clip = el('select', { ariaLabel: 'Обрезка по фигуре' }) as HTMLSelectElement;
+    clip.add(new Option('без обрезки', ''));
+    for (const [k, v] of Object.entries(SHAPES)) if (k !== 'line') clip.add(new Option(v.label, k));
+    clip.value = fx.clip;
+    const range = (label: string, v: number) => el('input', { type: 'range', min: '-60', max: '60', step: '5', value: String(v), ariaLabel: label });
+    const bright = range('Яркость', fx.bright), contrast = range('Контраст', fx.contrast);
+    const border = el('input', { type: 'checkbox', checked: fx.border, ariaLabel: 'Рамка' });
+    const bc = el('input', { type: 'color', value: fx.borderColor, ariaLabel: 'Цвет рамки' });
+    const bwI = el('input', { type: 'number', min: '0.5', max: '20', step: '0.5', value: String(fx.borderW), ariaLabel: 'Толщина рамки, px' });
+    const flag = (label: string, on: boolean) => el('input', { type: 'checkbox', checked: on, ariaLabel: label });
+    const shadow = flag('Тень', fx.shadow), glow = flag('Свечение', fx.glow), soft = flag('Сглаживание краёв', !!fx.soft), refl = flag('Отражение', !!fx.reflection);
+    const preview = el('div', { class: 'gfx-preview' });
+    const W = Number(node.attrs.width) || 200, H = Number(node.attrs.height) || 150;
+    const k = Math.min(1, 260 / W);
+    const read = () => {
+      fx.clip = clip.value; fx.bright = Number(bright.value) || 0; fx.contrast = Number(contrast.value) || 0;
+      fx.border = border.checked; fx.borderColor = bc.value; fx.borderW = Math.max(0.5, Math.min(20, Number(bwI.value) || 2));
+      fx.shadow = shadow.checked; fx.glow = glow.checked; fx.soft = soft.checked; fx.reflection = refl.checked;
+    };
+    const draw = () => { read(); preview.innerHTML = pictureSvgFx(orig, fx, Math.round(W * k), Math.round(H * k)); };
+    for (const c of [clip, bright, contrast, border, bc, bwI, shadow, glow, soft, refl]) c.addEventListener('input', draw);
+    box.append(el('h2', { textContent: 'Эффекты рисунка' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Яркость' }), bright),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контраст' }), contrast),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Обрезка по фигуре' }), clip),
+      el('div', { class: 'dlg-row' }, el('label', {}, border, ' рамка'), bc, bwI, el('span', { textContent: 'px' })),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
+      preview,
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: close }),
+        el('button', { textContent: 'Сбросить', onclick: () => { close(); void applyImageFx(view, pos, defaultImageFx()); } }),
+        el('button', { class: 'primary', textContent: 'Применить', onclick: () => { read(); close(); void applyImageFx(view, pos, { ...fx }); } })));
     draw();
   }, false);
 }
