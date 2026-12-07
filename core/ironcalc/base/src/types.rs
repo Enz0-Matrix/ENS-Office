@@ -442,6 +442,12 @@ pub struct Shape {
     /// A line or an arrow goes from the bottom left to the top right instead of top left to bottom right.
     #[serde(default)]
     pub flip: bool,
+    /// Mirrored left to right / top to bottom (the xfrm `flipH` / `flipV` of the file). For a line or an arrow `flip` is what
+    /// matters (it is `flip_h != flip_v`); for every other shape the figure itself is drawn mirrored.
+    #[serde(default)]
+    pub flip_h: bool,
+    #[serde(default)]
+    pub flip_v: bool,
     /// Clockwise rotation around the centre, degrees 0–359.
     #[serde(default)]
     pub rotation: i32,
@@ -517,6 +523,9 @@ pub struct Image {
     /// "png", "jpeg" or "gif".
     pub ext: String,
     pub data: Vec<u8>,
+    /// Mirrored left to right / top to bottom (`flipH` / `flipV` of the picture's xfrm).
+    pub flip_h: bool,
+    pub flip_v: bool,
 }
 
 /// Internal representation of Excel's sheet_data
