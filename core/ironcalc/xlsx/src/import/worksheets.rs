@@ -861,6 +861,8 @@ struct SheetView {
     frozen_rows: i32,
     range: [i32; 4],
     show_grid_lines: bool,
+    /// ENS-Office: first row and column of the frozen part (`sheetView/@topLeftCell`); 1, 1 when not scrolled.
+    top_left: (i32, i32),
 }
 
 impl Default for SheetView {
@@ -873,6 +875,7 @@ impl Default for SheetView {
             frozen_columns: 0,
             range: [1, 1, 1, 1],
             show_grid_lines: true,
+            top_left: (1, 1),
         }
     }
 }
@@ -902,6 +905,7 @@ fn get_sheet_view(ws: &XmlNode) -> SheetView {
 
     let mut frozen_rows = 0;
     let mut frozen_columns = 0;
+    let mut top_left = (1, 1);
 
     // In IronCalc there can only be one sheetView
     let sheet_views = ws
@@ -942,6 +946,18 @@ fn get_sheet_view(ws: &XmlNode) -> SheetView {
 
             frozen_columns = get_number(pane[0], "xSplit");
             frozen_rows = get_number(pane[0], "ySplit");
+            // ENS-Office: a window scrolled before the panes were frozen starts the frozen part below row 1 / right of
+            // column A (Excel writes that as the sheet view's topLeftCell). The frozen rows are those from there.
+            if let Some(Ok((row, column))) = sheet_view.attribute("topLeftCell").map(parse_cell_reference) {
+                if frozen_rows > 0 {
+                    top_left.0 = row.max(1);
+                    frozen_rows += top_left.0 - 1;
+                }
+                if frozen_columns > 0 {
+                    top_left.1 = column.max(1);
+                    frozen_columns += top_left.1 - 1;
+                }
+            }
         }
     }
     let selections = sheet_view
@@ -975,6 +991,7 @@ fn get_sheet_view(ws: &XmlNode) -> SheetView {
             is_selected,
             show_grid_lines,
             range: [row1, column1, row2, column2],
+            top_left,
         }
     } else {
         SheetView {
@@ -982,6 +999,7 @@ fn get_sheet_view(ws: &XmlNode) -> SheetView {
             frozen_columns,
             is_selected,
             show_grid_lines,
+            top_left,
             ..Default::default()
         }
     }
@@ -1054,10 +1072,14 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
                 if row == merged_cell.row && column == merged_cell.column {
                     continue;
                 }
-                if let Some(cell) = sheet_data.cell_mut(row, column) {
-                    *cell = Cell::EmptyCell {
-                        s: cell.get_style(),
-                    };
+                // Only a cell that holds something is touched: asking for a cell to change turns a packed row of
+                // millions into full-size cells.
+                if sheet_data.cell(row, column).is_some_and(|c| !matches!(&*c, Cell::EmptyCell { .. })) {
+                    if let Some(cell) = sheet_data.cell_mut(row, column) {
+                        *cell = Cell::EmptyCell {
+                            s: cell.get_style(),
+                        };
+                    }
                 }
             }
         }
@@ -1092,8 +1114,8 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
             range: sheet_view.range,
             focus_row,
             focus_column,
-            top_row: 1,
-            left_column: 1,
+            top_row: sheet_view.top_left.0,
+            left_column: sheet_view.top_left.1,
         },
     );
 

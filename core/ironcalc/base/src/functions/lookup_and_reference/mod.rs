@@ -478,11 +478,15 @@ impl<'a> Model<'a> {
                     (c, c)
                 };
                 if row_start == row_end && col_start == col_end {
-                    self.evaluate_cell(CellReferenceIndex {
+                    // ENS-Office: INDEX gives a reference to the cell, as in Excel, not its value: only then
+                    // `INDEX(...):INDEX(...)` and `A1:INDEX(...)` are ranges. A reference to one cell is read as the
+                    // cell's value wherever a value is wanted.
+                    let at = CellReferenceIndex {
                         sheet: left.sheet,
                         row: row_start,
                         column: col_start,
-                    })
+                    };
+                    CalcResult::Range { left: at, right: at }
                 } else {
                     CalcResult::Range {
                         left: CellReferenceIndex {
