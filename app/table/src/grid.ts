@@ -3,7 +3,7 @@
 //  §1 активная ячейка видна всегда, в неактивном окне — бледнее, но заметно;
 //  §2 «перекрестие» (фокус ячейки) до активной ячейки, настраиваемое.
 
-import { cellCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
+import { cellCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor, type Handle } from '../../shared/src/cursors';
 import { columnName, type BorderItem, type CellBorder, type CellStyle, type Chart, type ExtendedStyle, type ImageInfo, type MergedCell, type Model, type RichRun, type Shape } from './engine';
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart, readChartData, type ChartData } from './chart';
@@ -34,6 +34,8 @@ import { CLASSIC_GRID, type GridTheme } from '../../shared/src/gridtheme';
 export { CLASSIC_GRID, type GridTheme };
 
 const ROW_H = 22;
+/** Восемь ручек размера объекта: сначала углы, потом стороны. */
+const OBJECT_HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'];
 const HEADER_H = 22;
 /** Высота строки в движке (IronCalc: 25 = стандартная) → пиксели на экране. */
 const ROW_SCALE = ROW_H / 25;
@@ -175,7 +177,7 @@ export class Grid {
   shapes: Shape[] = [];
   selObj = -1;
   private imgCache = new Map<string, HTMLImageElement | null>();
-  private imgDrag: { mode: 'move' | 'resize' | 'rotate'; rot?: number; i: number; sx: number; sy: number; orig: { x: number; y: number; w: number; h: number }; cur: { x: number; y: number; w: number; h: number } } | null = null;
+  private imgDrag: { mode: 'move' | 'resize' | 'rotate'; handle?: Handle; rot?: number; i: number; sx: number; sy: number; orig: { x: number; y: number; w: number; h: number }; cur: { x: number; y: number; w: number; h: number } } | null = null;
   /** Рисунок перенесён или изменён: индекс, ячейка левого верхнего угла, сдвиг и размер (px). */
   onImagePlace: (kind: 'image' | 'chart' | 'shape', index: number, row: number, column: number, dx: number, dy: number, width: number, height: number) => void = () => {};
   onImageSelect: (index: number) => void = () => {};
@@ -888,20 +890,36 @@ export class Grid {
     this.invalidateLayout();
   }
 
-  /** Что под точкой экрана (px, py в координатах листа): ручка размера и ручка поворота выделенного объекта или сам объект. */
-  private objHit(px: number, py: number): { hit: number; onHandle: boolean; onKnob: boolean } {
+  /** Положение ручки размера в осях объекта (до поворота). */
+  private handlePoint(r: { x: number; y: number; w: number; h: number }, h: Handle): { x: number; y: number } {
+    const x = h.includes('w') ? r.x : h.includes('e') ? r.x + r.w : r.x + r.w / 2;
+    const y = h.includes('n') ? r.y : h.includes('s') ? r.y + r.h : r.y + r.h / 2;
+    return { x, y };
+  }
+
+  /** Что под точкой экрана (px, py в координатах листа): ручка размера (одна из восьми) и ручка поворота выделенного объекта или сам объект. */
+  private objHit(px: number, py: number): { hit: number; handle: Handle | null; onKnob: boolean } {
     const sel = this.selObj >= 0 ? this.imageRect(this.selObj) : null;
     const selRot = this.selObj >= 0 ? this.rotOf(this.selObj) : 0;
     const near = (q: { x: number; y: number }, x: number, y: number) => Math.abs(q.x - x) <= 7 && Math.abs(q.y - y) <= 7;
-    const onHandle = !!sel && near(this.turn(px, py, sel, -selRot), sel.x + sel.w, sel.y + sel.h);
-    const onKnob = !!sel && this.selObj >= 0 && this.objs()[this.selObj].kind === 'shape' && near(this.turn(px, py, sel, -selRot), sel.x + sel.w / 2, sel.y - 22);
-    return { hit: onHandle || onKnob ? this.selObj : this.imageAt(px, py), onHandle, onKnob };
+    let handle: Handle | null = null;
+    let onKnob = false;
+    if (sel) {
+      const q = this.turn(px, py, sel, -selRot);
+      // Углы раньше сторон: у маленького объекта угол важнее.
+      for (const h of OBJECT_HANDLES) {
+        const p = this.handlePoint(sel, h);
+        if (near(q, p.x, p.y)) { handle = h; break; }
+      }
+      onKnob = this.objs()[this.selObj].kind === 'shape' && near(q, sel.x + sel.w / 2, sel.y - 22);
+    }
+    return { hit: handle || onKnob ? this.selObj : this.imageAt(px, py), handle, onKnob };
   }
 
-  /** Курсор для действия с объектом: размер (с учётом поворота), поворот, перемещение. */
-  private objCursor(mode: 'move' | 'resize' | 'rotate', index: number): string {
+  /** Курсор для действия с объектом: размер (по ручке и углу поворота), поворот, перемещение. */
+  private objCursor(mode: 'move' | 'resize' | 'rotate', index: number, handle: Handle = 'se'): string {
     if (mode === 'rotate') return rotateCursor();
-    if (mode === 'resize') return resizeCursor('se', this.rotOf(index));
+    if (mode === 'resize') return resizeCursor(handle, this.rotOf(index));
     return moveCursor;
   }
 
@@ -923,14 +941,14 @@ export class Grid {
     if (this.images.length || this.charts.length || this.shapes.length) {
       const cr1 = this.canvas.getBoundingClientRect();
       const px = (e.clientX - cr1.left) / this.zoom, py = (e.clientY - cr1.top) / this.zoom;
-      const { hit, onHandle, onKnob } = this.objHit(px, py);
+      const { hit, handle, onKnob } = this.objHit(px, py);
       if (hit >= 0 && px > this.headerW && py > this.headerH) {
         e.preventDefault();
         this.selObj = hit;
         const orig = { ...this.imageRect(hit) };
-        this.imgDrag = { mode: onKnob ? 'rotate' : onHandle ? 'resize' : 'move', i: hit, sx: px, sy: py, orig, cur: orig, rot: this.rotOf(hit) };
+        this.imgDrag = { mode: onKnob ? 'rotate' : handle ? 'resize' : 'move', handle: handle ?? undefined, i: hit, sx: px, sy: py, orig, cur: orig, rot: this.rotOf(hit) };
         // На время перетаскивания курсор остаётся тем же, куда бы ни ушла мышь.
-        setBodyCursor(this.objCursor(this.imgDrag.mode, hit));
+        setBodyCursor(this.objCursor(this.imgDrag.mode, hit, handle ?? 'se'));
         this.onImageSelect(hit);
         this.render();
         return;
@@ -1040,19 +1058,32 @@ export class Grid {
         this.render();
         return;
       }
-      // Повёрнутую фигуру тянем за угол в её собственных осях.
+      // Размер: тянем ручку в осях объекта (повёрнутый объект тоже), противоположная сторона остаётся на месте.
       const rot = this.rotOf(d.i) * Math.PI / 180, ddx = px - d.sx, ddy = py - d.sy;
-      const lx = ddx * Math.cos(rot) + ddy * Math.sin(rot), ly = -ddx * Math.sin(rot) + ddy * Math.cos(rot);
-      let w = Math.max(12, d.orig.w + lx), h = Math.max(12, d.orig.h + ly);
-      // Shift: пропорции рамки сохраняются (берём больший из двух масштабов, как в Office); плоскую линию (высота 0) не трогаем.
-      if (d.mode !== 'move' && e.shiftKey && d.orig.w >= 1 && d.orig.h >= 1) {
-        const k = Math.max(w / d.orig.w, h / d.orig.h, 12 / d.orig.w, 12 / d.orig.h);
-        w = d.orig.w * k;
-        h = d.orig.h * k;
+      const cos = Math.cos(rot), sin = Math.sin(rot);
+      const lx = ddx * cos + ddy * sin, ly = -ddx * sin + ddy * cos;
+      const hd = d.handle ?? 'se';
+      let w = d.orig.w, h = d.orig.h;
+      if (d.mode === 'resize') {
+        if (hd.includes('e')) w = Math.max(12, d.orig.w + lx);
+        if (hd.includes('w')) w = Math.max(12, d.orig.w - lx);
+        if (hd.includes('s')) h = Math.max(12, d.orig.h + ly);
+        if (hd.includes('n')) h = Math.max(12, d.orig.h - ly);
+        // Shift: пропорции рамки сохраняются (берём больший из двух масштабов, как в Office); плоскую линию (высота 0) не трогаем.
+        if (e.shiftKey && hd.length === 2 && d.orig.w >= 1 && d.orig.h >= 1) {
+          const k = Math.max(w / d.orig.w, h / d.orig.h, 12 / d.orig.w, 12 / d.orig.h);
+          w = d.orig.w * k;
+          h = d.orig.h * k;
+        }
       }
-      d.cur = d.mode === 'move'
-        ? { ...d.orig, x: d.orig.x + ddx, y: d.orig.y + ddy }
-        : { ...d.orig, w, h };
+      if (d.mode === 'move') d.cur = { ...d.orig, x: d.orig.x + ddx, y: d.orig.y + ddy };
+      else {
+        // Центр сдвигается на половину изменения размера со стороны ручки (в осях объекта), затем переводится в оси листа.
+        const sx = (hd.includes('e') ? 1 : hd.includes('w') ? -1 : 0) * (w - d.orig.w) / 2;
+        const sy = (hd.includes('s') ? 1 : hd.includes('n') ? -1 : 0) * (h - d.orig.h) / 2;
+        const cx = d.orig.x + d.orig.w / 2 + sx * cos - sy * sin, cy = d.orig.y + d.orig.h / 2 + sx * sin + sy * cos;
+        d.cur = { x: cx - w / 2, y: cy - h / 2, w, h };
+      }
       this.render();
       return;
     }
@@ -1103,7 +1134,7 @@ export class Grid {
         const px = (e.clientX - cr.left) / this.zoom, py = (e.clientY - cr.top) / this.zoom;
         if (this.images.length || this.charts.length || this.shapes.length) {
           const o = this.objHit(px, py);
-          if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.objCursor(o.onKnob ? 'rotate' : o.onHandle ? 'resize' : 'move', o.hit);
+          if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.objCursor(o.onKnob ? 'rotate' : o.handle ? 'resize' : 'move', o.hit, o.handle ?? 'se');
         }
         if (!obj) { const h = this.hit(e); if (h.row >= 1 && h.column >= 1) obj = cellCursor; }
       }
@@ -1975,7 +2006,10 @@ export class Grid {
         if (i !== this.selObj) return;
         ctx.strokeStyle = '#1f4e9c'; ctx.lineWidth = 2; ctx.strokeRect(r.x, r.y, r.w, r.h);
         ctx.fillStyle = '#fff'; ctx.lineWidth = 1;
-        ctx.fillRect(r.x + r.w - 5, r.y + r.h - 5, 10, 10); ctx.strokeRect(r.x + r.w - 5.5, r.y + r.h - 5.5, 10, 10);
+        for (const hd of OBJECT_HANDLES) {
+          const p = this.handlePoint(r, hd);
+          ctx.fillRect(p.x - 4, p.y - 4, 8, 8); ctx.strokeRect(p.x - 4.5, p.y - 4.5, 8, 8);
+        }
         if (o.kind === 'shape') {
           // Круглая ручка над фигурой — повернуть (Shift — шагами по 15°).
           ctx.beginPath(); ctx.moveTo(r.x + r.w / 2, r.y); ctx.lineTo(r.x + r.w / 2, r.y - 17); ctx.stroke();
