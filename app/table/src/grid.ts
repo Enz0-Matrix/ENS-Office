@@ -3,6 +3,7 @@
 //  §1 активная ячейка видна всегда, в неактивном окне — бледнее, но заметно;
 //  §2 «перекрестие» (фокус ячейки) до активной ячейки, настраиваемое.
 
+import { cellCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
 import { columnName, type BorderItem, type CellBorder, type CellStyle, type Chart, type ExtendedStyle, type ImageInfo, type MergedCell, type Model, type RichRun, type Shape } from './engine';
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart, readChartData, type ChartData } from './chart';
@@ -887,6 +888,23 @@ export class Grid {
     this.invalidateLayout();
   }
 
+  /** Что под точкой экрана (px, py в координатах листа): ручка размера и ручка поворота выделенного объекта или сам объект. */
+  private objHit(px: number, py: number): { hit: number; onHandle: boolean; onKnob: boolean } {
+    const sel = this.selObj >= 0 ? this.imageRect(this.selObj) : null;
+    const selRot = this.selObj >= 0 ? this.rotOf(this.selObj) : 0;
+    const near = (q: { x: number; y: number }, x: number, y: number) => Math.abs(q.x - x) <= 7 && Math.abs(q.y - y) <= 7;
+    const onHandle = !!sel && near(this.turn(px, py, sel, -selRot), sel.x + sel.w, sel.y + sel.h);
+    const onKnob = !!sel && this.selObj >= 0 && this.objs()[this.selObj].kind === 'shape' && near(this.turn(px, py, sel, -selRot), sel.x + sel.w / 2, sel.y - 22);
+    return { hit: onHandle || onKnob ? this.selObj : this.imageAt(px, py), onHandle, onKnob };
+  }
+
+  /** Курсор для действия с объектом: размер (с учётом поворота), поворот, перемещение. */
+  private objCursor(mode: 'move' | 'resize' | 'rotate', index: number): string {
+    if (mode === 'rotate') return rotateCursor();
+    if (mode === 'resize') return resizeCursor('se', this.rotOf(index));
+    return moveCursor;
+  }
+
   private mouseDown(e: MouseEvent): void {
     if (e.button !== 0) return;
     {
@@ -905,17 +923,14 @@ export class Grid {
     if (this.images.length || this.charts.length || this.shapes.length) {
       const cr1 = this.canvas.getBoundingClientRect();
       const px = (e.clientX - cr1.left) / this.zoom, py = (e.clientY - cr1.top) / this.zoom;
-      const sel = this.selObj >= 0 ? this.imageRect(this.selObj) : null;
-      const selRot = this.selObj >= 0 ? this.rotOf(this.selObj) : 0;
-      const near = (q: { x: number; y: number }, x: number, y: number) => Math.abs(q.x - x) <= 7 && Math.abs(q.y - y) <= 7;
-      const onHandle = !!sel && near(this.turn(px, py, sel, -selRot), sel.x + sel.w, sel.y + sel.h);
-      const onKnob = !!sel && this.selObj >= 0 && this.objs()[this.selObj].kind === 'shape' && near(this.turn(px, py, sel, -selRot), sel.x + sel.w / 2, sel.y - 22);
-      const hit = onHandle || onKnob ? this.selObj : this.imageAt(px, py);
+      const { hit, onHandle, onKnob } = this.objHit(px, py);
       if (hit >= 0 && px > this.headerW && py > this.headerH) {
         e.preventDefault();
         this.selObj = hit;
         const orig = { ...this.imageRect(hit) };
         this.imgDrag = { mode: onKnob ? 'rotate' : onHandle ? 'resize' : 'move', i: hit, sx: px, sy: py, orig, cur: orig, rot: this.rotOf(hit) };
+        // На время перетаскивания курсор остаётся тем же, куда бы ни ушла мышь.
+        setBodyCursor(this.objCursor(this.imgDrag.mode, hit));
         this.onImageSelect(hit);
         this.render();
         return;
@@ -995,6 +1010,7 @@ export class Grid {
     const d = this.imgDrag;
     if (!d) return;
     this.imgDrag = null;
+    setBodyCursor(null);
     if (d.mode === 'rotate') {
       const o = this.objs()[d.i];
       if (o?.kind === 'shape' && (d.rot ?? 0) !== (this.shapes[o.index].rotation || 0)) this.onShapeRotate(o.index, d.rot ?? 0);
@@ -1081,8 +1097,18 @@ export class Grid {
       const cr = this.canvas.getBoundingClientRect();
       const onHandle = Math.abs((e.clientX - cr.left) / this.zoom - this.handle.x) <= 5 && Math.abs((e.clientY - cr.top) / this.zoom - this.handle.y) <= 5;
       const frame = g || onHandle ? null : this.refFrameAt(e);
+      // Над объектом: ручка размера и поворота, сам объект; над ячейками листа: крест ячейки.
+      let obj = '';
+      if (!g && !onHandle && !frame) {
+        const px = (e.clientX - cr.left) / this.zoom, py = (e.clientY - cr.top) / this.zoom;
+        if (this.images.length || this.charts.length || this.shapes.length) {
+          const o = this.objHit(px, py);
+          if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.objCursor(o.onKnob ? 'rotate' : o.onHandle ? 'resize' : 'move', o.hit);
+        }
+        if (!obj) { const h = this.hit(e); if (h.row >= 1 && h.column >= 1) obj = cellCursor; }
+      }
       this.canvas.style.cursor = g ? (g.kind === 'column' ? 'col-resize' : 'row-resize') : onHandle ? 'crosshair'
-        : frame ? (frame.mode === 'resize' ? 'nwse-resize' : 'move') : '';
+        : frame ? (frame.mode === 'resize' ? 'nwse-resize' : 'move') : obj;
     }
     if (e.target === this.canvas && !this.dragging && !this.pointing && this.commentCells.size) {
       const p = this.hit(e);
