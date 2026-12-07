@@ -535,7 +535,7 @@ fn test_ens_range_operator_formulas_round_trip() {
     for r in 1..=9 {
         model.set_user_input(0, r, 1, &(r * 10).to_string()).unwrap();
     }
-    let forms = ["=СУММ(ИНДЕКС(A1:A9;2):ИНДЕКС(A1:A9;4))", "=СУММ(A1:ИНДЕКС(A1:A9;3))", "=СУММ(СМЕЩ(A1;1;0):СМЕЩ(A1;2;0))"];
+    let forms = ["=СУММ(ИНДЕКС(A1:A9;2):ИНДЕКС(A1:A9;4))", "=СУММ(A1:ИНДЕКС(A1:A9;3))", "=СУММ(СМЕЩ(A1;1;0):СМЕЩ(A1;2;0))", "=ОКРУГЛ(СРЗНАЧ(ИНДЕКС(A1:A9;ПОИСКПОЗ(50;A1:A9;0)-2):ИНДЕКС(A1:A9;ПОИСКПОЗ(50;A1:A9;0)))+СРЗНАЧ(ИНДЕКС(A1:A9;1):ИНДЕКС(A1:A9;2));0)"];
     for (i, f) in forms.iter().enumerate() {
         model.set_user_input(0, 1 + i as i32, 3, f).unwrap();
     }
@@ -543,11 +543,11 @@ fn test_ens_range_operator_formulas_round_trip() {
     save_to_xlsx(model.get_model(), name).unwrap();
     let back = load_from_xlsx(name, "ru", "UTC", "ru").unwrap();
     std::fs::remove_file(name).unwrap();
-    let expected = ["90", "60", "50"];
+    let expected = ["90", "60", "50", "55"];
     for (i, want) in expected.iter().enumerate() {
         assert_eq!(model.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want);
         assert_eq!(back.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want, "после «сохранить и открыть»: {}", forms[i]);
-        assert_eq!(back.get_cell_content(0, 1 + i as i32, 3).unwrap(), forms[i]);
+        assert_eq!(back.get_localized_cell_content(0, 1 + i as i32, 3).unwrap(), forms[i]);
     }
 }
 

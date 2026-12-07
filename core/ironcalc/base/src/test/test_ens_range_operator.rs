@@ -73,3 +73,29 @@ fn ens_range_operator_user_formulas_for_other_columns() {
     assert_eq!(text(&m, 5, 1), "8");
 }
 
+
+#[test]
+fn ens_range_operator_five_formulas_of_the_user() {
+    // Пять формул «Сверки»: сумма двух средних по ИНДЕКС:ИНДЕКС для пар столбцов N+O, P+Q, T+U, V+W, и одиночное среднее; на вымышленных данных.
+    let mut m = model();
+    for r in 6..=60 {
+        for (c, k) in [(16, 3), (17, 5), (20, 7), (21, 11), (22, 13), (23, 17)] {
+            m.set_user_input(1, r, c, &(k * r).to_string()).unwrap();
+        }
+    }
+    let pair = |a: &str, b: &str| {
+        let part = |col: &str| format!("СРЗНАЧ(ИНДЕКС('Расходы, лм3'!${col}$6:${col}$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)-4):ИНДЕКС('Расходы, лм3'!${col}$6:${col}$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)))");
+        format!("=ОКРУГЛ({}+{};0)", part(a), part(b))
+    };
+    // Ключ К20 в строке 20; окно строк 16..20, среднее строки 18: N=100*18, O=18, P=3*18, Q=5*18, T=7*18, U=11*18, V=13*18, W=17*18.
+    m.set_user_input(0, 2, 1, &pair("N", "O")).unwrap();
+    m.set_user_input(0, 3, 1, &pair("P", "Q")).unwrap();
+    m.set_user_input(0, 4, 1, &pair("T", "U")).unwrap();
+    m.set_user_input(0, 5, 1, &pair("V", "W")).unwrap();
+    m.set_user_input(0, 6, 1, &pair("N", "P")).unwrap();
+    assert_eq!(text(&m, 2, 1), (1800 + 18).to_string());
+    assert_eq!(text(&m, 3, 1), (54 + 90).to_string());
+    assert_eq!(text(&m, 4, 1), (126 + 198).to_string());
+    assert_eq!(text(&m, 5, 1), (234 + 306).to_string());
+    assert_eq!(text(&m, 6, 1), (1800 + 54).to_string());
+}
