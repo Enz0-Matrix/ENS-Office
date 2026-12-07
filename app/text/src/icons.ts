@@ -75,6 +75,10 @@ import flow24 from '@fluentui/svg-icons/icons/flowchart_24_regular.svg?raw';
 import video24 from '@fluentui/svg-icons/icons/video_24_regular.svg?raw';
 import maximize24 from '@fluentui/svg-icons/icons/arrow_maximize_24_regular.svg?raw';
 import minimize24 from '@fluentui/svg-icons/icons/arrow_minimize_24_regular.svg?raw';
+import rotateRight24 from '@fluentui/svg-icons/icons/rotate_right_24_regular.svg?raw';
+import rotateLeft24 from '@fluentui/svg-icons/icons/rotate_left_24_regular.svg?raw';
+import flipH24 from '@fluentui/svg-icons/icons/flip_horizontal_24_regular.svg?raw';
+import flipV24 from '@fluentui/svg-icons/icons/flip_vertical_24_regular.svg?raw';
 
 Object.assign(ICONS, {
   crop_24: crop24, resize_image_24: resizeImage24, image_edit_24: imageEdit24, image_arrow_counterclockwise_24: imageReset24,
@@ -86,6 +90,7 @@ Object.assign(ICONS, {
   branch_compare_24: compare24, checkmark_circle_24: checkCircle24, arrow_up_24: arrowUp24, arrow_down_24: arrowDown24,
   link_square_24: linkSquare24,
   shapes_24: shapes24, emoji_24: emoji24, flowchart_24: flow24, video_24: video24,
+  rotate_right_24: rotateRight24, rotate_left_24: rotateLeft24, flip_horizontal_24: flipH24, flip_vertical_24: flipV24,
   position_to_front_24: toFront24, position_to_back_24: toBack24, delete_24: delete24, arrow_maximize_24: maximize24, arrow_minimize_24: minimize24,
 });
 
