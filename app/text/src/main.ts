@@ -92,7 +92,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -1107,6 +1107,10 @@ register(
   { id: 'image.next', label: 'Следующий рисунок', keywords: ['рисунок', 'выбрать', 'перейти'], run: () => selectNextImage() },
   { id: 'image.front', label: 'Рисунок на передний план', keywords: ['рисунок', 'перед текстом'], run: () => arrangeImage(true) },
   { id: 'image.back', label: 'Рисунок на задний план', keywords: ['рисунок', 'за текстом'], run: () => arrangeImage(false) },
+  { id: 'image.rotateRight', label: 'Повернуть рисунок на 90° по часовой', keywords: ['рисунок', 'фигура', 'повернуть', 'поворот'], run: () => rotateImage(90) },
+  { id: 'image.rotateLeft', label: 'Повернуть рисунок на 90° против часовой', keywords: ['рисунок', 'фигура', 'повернуть', 'поворот'], run: () => rotateImage(-90) },
+  { id: 'image.flipH', label: 'Отразить рисунок слева направо', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('h') },
+  { id: 'image.flipV', label: 'Отразить рисунок сверху вниз', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('v') },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
@@ -1781,6 +1785,15 @@ const TABS: RibbonTab[] = [
         items: [
           { type: 'select', command: 'image.wrap', width: 170, options: [{ value: '', label: 'Обтекание: выделите рисунок' }, { value: 'inline', label: 'В тексте' }, { value: 'left', label: 'Слева, текст справа' }, { value: 'right', label: 'Справа, текст слева' }, { value: 'behind', label: 'За текстом' }, { value: 'front', label: 'Перед текстом' }] },
           { type: 'select', command: 'image.align', width: 170, options: [{ value: '', label: 'Выровнять на странице…' }, { value: 'left', label: 'По левому краю' }, { value: 'center', label: 'По центру' }, { value: 'right', label: 'По правому краю' }, { value: 'top', label: 'Вверху' }, { value: 'middle', label: 'Посередине по высоте' }, { value: 'bottom', label: 'Внизу' }] },
+        ],
+      },
+      {
+        name: 'Поворот',
+        items: [
+          { type: 'medium', command: 'image.rotateRight', icon: 'rotate_right', label: 'Повернуть вправо' },
+          { type: 'medium', command: 'image.rotateLeft', icon: 'rotate_left', label: 'Повернуть влево' },
+          { type: 'medium', command: 'image.flipH', icon: 'flip_horizontal', label: 'Отразить по горизонтали' },
+          { type: 'medium', command: 'image.flipV', icon: 'flip_vertical', label: 'Отразить по вертикали' },
         ],
       },
       {
