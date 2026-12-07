@@ -5088,6 +5088,49 @@ await test('лента: контекстные вкладки показываю
   eq(r.both, ['Файл', 'Главная', 'Вставка', 'Формат фигуры', 'Работа с таблицами'], 'две контекстные вкладки подряд');
   await p.context().close();
 });
+// Контекстные вкладки ENS-Text: «Формат рисунка», «Формат фигуры», «Конструктор таблиц» и «Таблица» видны только вместе с объектом.
+await test('лента: контекстные вкладки рисунка, фигуры и таблицы появляются с выделением', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  const tabs = () => p.$$eval('#tabs .tab:not([hidden])', (b) => b.map((x) => x.textContent));
+  const act = () => p.$eval('#tabs .tab.active', (x) => x.textContent);
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const cell = (t) => s.nodes.table_cell.create(null, s.nodes.paragraph.create(null, s.text(t)));
+    const tbl = s.nodes.table.create(null, [s.nodes.table_row.create(null, [cell('А'), cell('Б')])]);
+    const pic = s.nodes.image.create({ src: png, width: 120, height: 80, alt: 'Фото' });
+    const shp = s.nodes.image.create({ src: png, width: 120, height: 80, alt: 'Фигура: звезда' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic, s.text(' и '), shp]), tbl, s.nodes.paragraph.create(null, s.text('После'))]), E.getMeta(), 'ctx');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const noCtx = await tabs();
+  ok(!noCtx.includes('Формат рисунка') && !noCtx.includes('Формат фигуры') && !noCtx.includes('Таблица') && !noCtx.includes('Конструктор таблиц'), `без выделения контекстных вкладок нет: ${noCtx}`);
+  // Рисунок: вкладка появляется и открывается сама (была «Главная»).
+  const imgs = await p.$$('.ProseMirror img[src^="data:"]');
+  const b0 = await imgs[0].boundingBox();
+  await p.mouse.click(b0.x + b0.width / 2, b0.y + b0.height / 2);
+  await p.waitForTimeout(200);
+  let t = await tabs();
+  ok(t.includes('Формат рисунка') && !t.includes('Формат фигуры'), `рисунок: ${t}`);
+  eq(await act(), 'Формат рисунка', 'вкладка рисунка открылась сама');
+  const b1 = await imgs[1].boundingBox();
+  await p.mouse.click(b1.x + b1.width / 2, b1.y + b1.height / 2);
+  await p.waitForTimeout(200);
+  t = await tabs();
+  ok(t.includes('Формат фигуры') && !t.includes('Формат рисунка'), `фигура: ${t}`);
+  // Таблица: курсор в ячейке.
+  await p.evaluate(() => { const E = window.ens; let at = 0; E.view.state.doc.descendants((n, pos) => { if (!at && n.type.name === 'table_cell') at = pos + 2; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, at))); });
+  await p.waitForTimeout(200);
+  t = await tabs();
+  ok(t.includes('Таблица') && t.includes('Конструктор таблиц') && !t.includes('Формат фигуры'), `таблица: ${t}`);
+  // Вне таблицы: вкладки пропали, активна обычная.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); });
+  await p.waitForTimeout(200);
+  t = await tabs();
+  ok(!t.includes('Таблица') && !t.includes('Конструктор таблиц'), `вне таблицы: ${t}`);
+  eq(await act(), 'Главная', 'возврат на «Главная»');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
