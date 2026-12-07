@@ -42,6 +42,12 @@ body { display: flex; flex-direction: column; }
 .tab:hover { background: #e6e6e6; }
 .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
 .tab.file { color: var(--accent); font-weight: 600; }
+/* Контекстная вкладка: цветная полоска над названием, цвет задаёт редактор (--ctx-color). */
+.tab.ctx { position: relative; margin-left: 6px; }
+.tab.ctx[hidden] { display: none; }
+.tab.ctx::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--ctx-color, var(--accent)); }
+.tab.ctx { color: var(--ctx-color, var(--text)); }
+@media (forced-colors: active) { .tab.ctx::before { background: Highlight; } .tab.ctx { color: ButtonText; } }
 
 /* Полосы прокрутки: ползунок заметно темнее дорожки, по краям тонкая рамка, при наведении темнеет (темы переопределяют цвета). */
 :root { --sb-track: #e6eaed; --sb-thumb: #7d8a94; --sb-thumb-hover: #5f6c76; }

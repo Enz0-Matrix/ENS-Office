@@ -1140,6 +1140,10 @@ pub(crate) fn parse_date(value: &str, locale: &Locale) -> Result<(i32, String), 
             serial_number,
             format!("{month_format}{separator}{day_format}{separator}{year_format}"),
         ))
+    } else if locale.dates.date_formats.short.contains('.') && month_format.len() <= 2 {
+        // ENS-Office: as in Excel and Р7-Офис a typed date takes the short date of the system, «07.12.2026» in the Russian locale,
+        // whatever separator and digits were typed («7-12-26», «7/12/2026»).
+        Ok((serial_number, "dd.mm.yyyy".to_string()))
     } else {
         Ok((
             serial_number,
