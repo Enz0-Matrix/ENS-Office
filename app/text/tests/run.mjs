@@ -5201,6 +5201,57 @@ await test('лента: контекстные вкладки рисунка, ф
   eq(await act(), 'Главная', 'возврат на «Главная»');
   await p.context().close();
 });
+// Формат фигуры: заливка, прозрачность, контур, тень, свечение, текст; картинка перерисовывается, свойства живут в docx.
+await test('фигура: «Формат фигуры» меняет заливку, контур и эффекты, свойства сохраняются в docx', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.shape'));
+  await p.waitForSelector('.graphics-dialog .gfx-grid button');
+  await p.click('.graphics-dialog .gfx-grid button[title="Овал"]');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  const info = () => p.evaluate(() => { let a = null; window.ens.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') a = { pos, shape: n.attrs.shape, alt: n.attrs.alt, src: n.attrs.src.length, float: n.attrs.float?.mode, w: n.attrs.width, h: n.attrs.height }; }); return a; });
+  const a0 = await info();
+  eq([a0.shape.kind, a0.shape.fill.toLowerCase(), a0.shape.shadow, a0.float], ['ellipse', '#4472c4', false, 'front'], 'при вставке свойства запомнены');
+  // Без выделения фигуры: подсказка.
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForTimeout(150);
+  ok((await p.evaluate(() => document.body.innerText)).includes('Выделите фигуру'), 'без выделения: подсказка');
+  // Выделяем фигуру и открываем окно.
+  await p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, pos))); }, a0.pos);
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForSelector('.graphics-dialog input[aria-label="Тень"]');
+  await p.fill('.graphics-dialog input[aria-label="Заливка"]', '#c00000');
+  await p.fill('.graphics-dialog input[aria-label="Контур"]', '#00aa00');
+  await p.fill('.graphics-dialog input[aria-label="Толщина контура, px"]', '4');
+  await p.fill('.graphics-dialog input[aria-label="Текст фигуры"]', 'Стоп');
+  await p.check('.graphics-dialog input[aria-label="Тень"]');
+  await p.check('.graphics-dialog input[aria-label="Свечение"]');
+  ok(await p.$('.graphics-dialog .gfx-preview svg filter'), 'в предпросмотре есть фильтры тени и свечения');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction((len) => { let s = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.src.length; }); return s !== len; }, a0.src);
+  const a1 = await info();
+  eq([a1.shape.fill.toLowerCase(), a1.shape.line, a1.shape.lineW, a1.shape.shadow, a1.shape.glow, a1.shape.text], ['#c00000', '#00aa00', 4, true, true, 'Стоп'], 'новые свойства');
+  eq([a1.w, a1.h, a1.float], [a0.w, a0.h, 'front'], 'размер и положение сохранились');
+  ok(a1.alt.includes('Стоп'), `подпись обновилась: ${a1.alt}`);
+  // Без заливки и прозрачность.
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForSelector('.graphics-dialog input[aria-label="Без заливки"]');
+  await p.check('.graphics-dialog input[aria-label="Без заливки"]');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let v = false; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') v = n.attrs.shape.noFill; }); return v; });
+  // docx туда и обратно: свойства фигуры возвращаются, в файле расширение с понятным пространством имён.
+  const back = await p.evaluate(() => {
+    const E = window.ens;
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const r = E.importDocx(bytes); let sh = null; r.doc.descendants((n) => { if (n.type.name === 'image') sh = n.attrs.shape; });
+    return { ext: xml.includes('urn:ens-office:text:shape'), sh };
+  });
+  ok(back.ext, 'в docx есть расширение свойств фигуры');
+  eq([back.sh.kind, back.sh.noFill, back.sh.shadow, back.sh.text], ['ellipse', true, true, 'Стоп'], 'после «сохранить, открыть» свойства на месте');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
