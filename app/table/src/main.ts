@@ -38,6 +38,8 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { logoMarkup, showStartupSplash } from '../../shared/src/splash';
+import { tableLogo } from './logo';
 import { OpenCancelled, lastOpenCurve, lastOpenStages, openErrorText, openXlsxLarge } from './open-xlsx';
 import { BIG_BOOK_HINT, BIG_BOOK_NOTE } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
@@ -64,7 +66,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, splash: { logoMarkup, showStartupSplash, tableLogo }, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');
@@ -4454,6 +4456,8 @@ setHiddenThemes(settings.hiddenThemes);
 const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, settings.themeMotionForced);
 setCustomThemes(settings.customThemes);
 setTheme();
+// Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
+void showStartupSplash(tableLogo, { durationMs: 1700 });
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */
 function loadThemeFile(): void {
