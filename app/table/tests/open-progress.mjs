@@ -43,7 +43,7 @@ const poll = setInterval(async () => {
   try {
     const t = await page.evaluate(() => document.querySelector('[role=dialog] [data-f=text]')?.textContent ?? null);
     if (t && seen[seen.length - 1] !== t) seen.push(t);
-    const a = await page.evaluate(() => { const c = document.querySelector('[role=dialog] .ens-open-logo .c'); return c ? getComputedStyle(c).animationName : null; });
+    const a = await page.evaluate(() => { const c = document.querySelector('[role=dialog] .ens-logo .c'); return c ? getComputedStyle(c).animationName : null; });
     if (a) logo.push(a);
     if (a && process.env.ENS_SHOT && shots < 3) await page.screenshot({ path: `${process.env.ENS_SHOT}-${shots++}.png`, clip: { x: 400, y: 200, width: 500, height: 330 } });
   } catch { /* страница занята */ }
@@ -53,7 +53,7 @@ await page.waitForFunction(() => window.__ens.model().getSheetDimension(0)[2] > 
 clearInterval(poll);
 ok(seen.some((t) => /Чтение листа/.test(t)), `окно прогресса было: ${seen.slice(0, 4).join(' → ')}`);
 ok(await page.evaluate(() => !document.querySelector('[role=dialog] [data-f=text]')), 'после открытия окно прогресса закрыто');
-ok(logo.length > 0 && logo.every((a) => a === 'ens-open-cell'), `логотип с анимацией в окне прогресса (кадров проверено: ${logo.length})`);
+ok(logo.length > 0 && logo.every((a) => a === 'ens-t-cell'), `логотип с анимацией в окне прогресса (кадров проверено: ${logo.length})`);
 const cell = await page.evaluate(() => [window.__ens.model().getFormattedCellValue(0, 160000, 2), window.__ens.model().getSheetDimension(0)[2]]);
 ok(cell[1] === 160000 && /^К\d+$/.test(cell[0]), `книга открыта целиком: строк ${cell[1]}, последняя строка «${cell[0]}»`);
 
@@ -73,16 +73,16 @@ ok(alerts.length === 0, `отмена не показывает сообщени
 await page.emulateMedia({ reducedMotion: 'reduce' });
 const still = [];
 const poll2 = setInterval(async () => {
-  try { const a = await page.evaluate(() => { const c = document.querySelector('[role=dialog] .ens-open-logo .c'); return c ? getComputedStyle(c).animationName : null; }); if (a) still.push(a); } catch { /* занята */ }
+  try { const a = await page.evaluate(() => { const c = document.querySelector('[role=dialog] .ens-logo .c'); return c ? getComputedStyle(c).animationName : null; }); if (a) still.push(a); } catch { /* занята */ }
 }, 150);
 await page.setInputFiles('#file-input', { name: 'big3.xlsx', mimeType: 'application/octet-stream', buffer });
-await page.waitForSelector('[role=dialog] .ens-open-logo', { timeout: 20000 });
+await page.waitForSelector('[role=dialog] .ens-logo', { timeout: 20000 });
 await page.waitForTimeout(500);
 await page.click('[role=dialog] [data-f=cancel]', { timeout: 1500 }).catch(() => {}); // файл мог успеть открыться
 await page.waitForFunction(() => !document.querySelector('[role=dialog] [data-f=cancel]'), null, { timeout: 30000 });
 clearInterval(poll2);
 await page.emulateMedia({ reducedMotion: 'no-preference' });
-ok(still.length > 0 && still.every((a) => a === 'ens-open-soft'), `prefers-reduced-motion: ячейки мягко мерцают, рамка не движется (проверено ${still.length}: ${[...new Set(still)].join(', ')})`);
+ok(still.length > 0 && still.every((a) => a === 'ens-t-soft'), `prefers-reduced-motion: ячейки мягко мерцают, рамка не движется (проверено ${still.length}: ${[...new Set(still)].join(', ')})`);
 
 // 4. Понятное сообщение о нехватке памяти.
 const msg = await page.evaluate(async () => {
