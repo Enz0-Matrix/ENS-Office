@@ -66,7 +66,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, splash: { logoMarkup, showStartupSplash, tableLogo }, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, insertShape: (k: number) => insertShape(k), splash: { logoMarkup, showStartupSplash, tableLogo }, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');
@@ -1986,6 +1986,27 @@ grid.onShapeRotate = (index, degrees) => {
   grid.render();
 };
 
+/** Отразить выделенную фигуру или картинку: слева направо (`h`) или сверху вниз (`v`). Диаграммы не отражаются, как в Excel. */
+function flipSelected(axis: 'h' | 'v'): void {
+  const o = grid.objAt(grid.selObj);
+  if (!o) { showToast('Сначала выделите фигуру или картинку: щёлкните по ней.'); return; }
+  try {
+    if (o.kind === 'shape') {
+      const list = model.getShapes(grid.sheet);
+      const sh = list[o.index];
+      // Линия и стрелка: зеркало по любой оси меняет направление диагонали.
+      const next = sh.kind === 3 || sh.kind === 4 ? { ...sh, flip: !sh.flip }
+        : { ...sh, flip_h: axis === 'h' ? !sh.flip_h : !!sh.flip_h, flip_v: axis === 'v' ? !sh.flip_v : !!sh.flip_v };
+      model.setShapes(grid.sheet, list.map((x, k) => (k === o.index ? next : x)));
+    } else if (o.kind === 'image') {
+      const im = model.getImages(grid.sheet)[o.index];
+      model.setImageFlip?.(grid.sheet, o.index, axis === 'h' ? !im.flip_h : !!im.flip_h, axis === 'v' ? !im.flip_v : !!im.flip_v);
+    } else { showToast('Диаграмму отразить нельзя.'); return; }
+  } catch (e) { showToast(String(e)); return; }
+  grid.invalidateLayout();
+  grid.render();
+}
+
 function rotateShape(delta: number): void {
   const i = selectedShape();
   if (i < 0) return;
@@ -2012,7 +2033,8 @@ function shapeDialog(index: number): void {
       <label style="margin-left:14px"><input type="checkbox" data-f="bold"> Жирный</label>
       <label style="margin-left:14px">Выравнивание: <select data-f="align"><option value="0">слева</option><option value="1">по центру</option><option value="2">справа</option></select></label></p>`}
     <p><label>Поворот: <input type="number" data-f="rot" min="0" max="359" style="width:60px">°</label>
-      <button data-act="rot90" title="Повернуть на 90° по часовой стрелке">↻ 90°</button></p>
+      <button data-act="rot90" title="Повернуть на 90° по часовой стрелке">↻ 90°</button>
+      <button data-act="flipH" title="Отразить слева направо">⇆</button> <button data-act="flipV" title="Отразить сверху вниз">⇅</button></p>
     <p>Порядок: <button data-act="front">На передний план</button> <button data-act="forward">Вперёд</button>
       <button data-act="backward">Назад</button> <button data-act="back">На задний план</button></p>
     <div class="rec-actions"><button data-act="delete" class="danger">Удалить</button><button data-act="cancel">Отмена</button><button data-act="ok" class="primary">Применить</button></div></div>`;
@@ -2034,6 +2056,7 @@ function shapeDialog(index: number): void {
   box.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
+    if (act === 'flipH' || act === 'flipV') { close(); grid.selObj = grid.images.length + grid.charts.length + index; flipSelected(act === 'flipH' ? 'h' : 'v'); return; }
     if (act === 'rot90') { f('rot')!.value = String(((Number(f('rot')!.value) || 0) + 90) % 360); return; }
     if (['front', 'forward', 'backward', 'back'].includes(act)) { close(); grid.selObj = grid.images.length + grid.charts.length + index; orderShape(act as ShapeOrder); return; }
     try {
@@ -4014,6 +4037,8 @@ register(
   { id: 'shape.backward', label: 'Фигура: на уровень назад', keywords: ['send backward', 'назад'], run: () => orderShape('backward') },
   { id: 'shape.back', label: 'Фигура: на задний план', keywords: ['send to back', 'вниз', 'под всё'], run: () => orderShape('back') },
   { id: 'shape.rotateRight', label: 'Фигура: повернуть на 90° по часовой', keywords: ['rotate', 'поворот', 'повернуть'], run: () => rotateShape(90) },
+  { id: 'object.flipH', label: 'Отразить слева направо', keywords: ['flip', 'mirror', 'отразить', 'зеркало', 'отражение'], run: () => flipSelected('h') },
+  { id: 'object.flipV', label: 'Отразить сверху вниз', keywords: ['flip vertical', 'mirror', 'отразить', 'зеркало', 'отражение'], run: () => flipSelected('v') },
   { id: 'shape.rotateLeft', label: 'Фигура: повернуть на 90° против часовой', keywords: ['rotate left', 'поворот'], run: () => rotateShape(-90) },
   { id: 'shape.gallery', label: 'Фигуры (последний выбор)', keywords: ['shapes', 'фигуры', 'галерея фигур'], run: () => insertShape(lastShapeKind) },
   { id: 'shape.gallery:menu', label: 'Фигуры: галерея', keywords: ['shapes gallery', 'выбрать фигуру'],

@@ -17,12 +17,13 @@ pub(crate) fn get_drawing_xml(images: &[Image], charts: &[Chart], shapes: &[Shap
     let mut anchors = String::new();
     for (i, img) in images.iter().enumerate() {
         let (cx, cy) = (i64::from(img.width) * EMU_PER_PX, i64::from(img.height) * EMU_PER_PX);
+        let pic_flip = format!("{}{}", if img.flip_h { " flipH=\"1\"" } else { "" }, if img.flip_v { " flipV=\"1\"" } else { "" });
         anchors.push_str(&format!(
             "<xdr:oneCellAnchor><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from>\
 <xdr:ext cx=\"{cx}\" cy=\"{cy}\"/>\
 <xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"{}\" name=\"{}\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>\
 <xdr:blipFill><a:blip r:embed=\"rId{}\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>\
-<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>\
+<xdr:spPr><a:xfrm{pic_flip}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>\
 <xdr:clientData/></xdr:oneCellAnchor>",
             img.column - 1,
             i64::from(img.dx) * EMU_PER_PX,
@@ -239,7 +240,13 @@ fn shape_anchor_xml(sh: &Shape, id: usize) -> String {
         None => "<a:ln><a:noFill/></a:ln>".to_string(),
     };
     let rot = if sh.rotation.rem_euclid(360) != 0 { format!(" rot=\"{}\"", sh.rotation.rem_euclid(360) * 60000) } else { String::new() };
-    let flip = format!("{rot}{}", if sh.flip { " flipV=\"1\"" } else { "" });
+    // A line or an arrow keeps its one diagonal flag; any other shape writes both mirror flags.
+    let is_line = sh.kind == 3 || sh.kind == 4;
+    let flip = if is_line {
+        format!("{rot}{}", if sh.flip { " flipV=\"1\"" } else { "" })
+    } else {
+        format!("{rot}{}{}", if sh.flip_h { " flipH=\"1\"" } else { "" }, if sh.flip_v { " flipV=\"1\"" } else { "" })
+    };
     let raw_name = format!("Фигура {id}");
     let name = escape_xml(&raw_name);
     if is_line {
@@ -272,7 +279,7 @@ fn shape_anchor_xml(sh: &Shape, id: usize) -> String {
     let anchor = if sh.kind == 5 { "t" } else { "ctr" };
     format!(
         "<xdr:oneCellAnchor>{from}<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvSpPr{}/></xdr:nvSpPr>\
-<xdr:spPr><a:xfrm{rot}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"{prst}\"><a:avLst/></a:prstGeom>{fill}{ln}</xdr:spPr>\
+<xdr:spPr><a:xfrm{flip}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"{prst}\"><a:avLst/></a:prstGeom>{fill}{ln}</xdr:spPr>\
 <xdr:txBody><a:bodyPr vertOverflow=\"clip\" wrap=\"square\" rtlCol=\"0\" anchor=\"{anchor}\"/><a:lstStyle/>{paragraphs}</xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>",
         if sh.kind == 5 { " txBox=\"1\"" } else { "" }
     )

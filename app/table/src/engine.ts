@@ -18,7 +18,7 @@ export interface CellBorder { top?: BorderItem; bottom?: BorderItem; left?: Bord
 export interface RichRun { text: string; b?: boolean; i?: boolean; u?: boolean; strike?: boolean; sz?: number | null; color?: string | null; name?: string | null; vert?: number }
 
 /** Рисунок на листе: левый верхний угол — в ячейке (row, column) со сдвигом dx, dy (px). sig меняется вместе с содержимым. */
-export interface ImageInfo { row: number; column: number; dx: number; dy: number; width: number; height: number; ext: string; name: string; sig: number }
+export interface ImageInfo { row: number; column: number; dx: number; dy: number; width: number; height: number; ext: string; name: string; sig: number; flip_h?: boolean; flip_v?: boolean }
 
 /** Диаграмма: kind 0 — столбцы, 1 — линии, 2 — круговая; range — «A1:C5» (первая строка — имена рядов, первый столбец — подписи). */
 export interface Chart { kind: number; title: string; range: string; row: number; column: number; dx: number; dy: number; width: number; height: number; colors: string[]; legend: number; labels: boolean;
@@ -28,7 +28,7 @@ export interface Chart { kind: number; title: string; range: string; row: number
 /** Фигура или надпись: kind 0 — прямоугольник, 1 — скруглённый, 2 — эллипс, 3 — линия, 4 — стрелка, 5 — надпись. Цвета «#RRGGBB», пусто — нет. */
 export interface Shape {
   kind: number; text: string; fill: string; line_color: string; line_width: number; text_color: string; font_size: number;
-  bold: boolean; align: number; flip: boolean; rotation: number; row: number; column: number; dx: number; dy: number; width: number; height: number;
+  bold: boolean; align: number; flip: boolean; flip_h?: boolean; flip_v?: boolean; rotation: number; row: number; column: number; dx: number; dy: number; width: number; height: number;
 }
 
 /** Раскрывающийся список: ячейки (как в xlsx, «B2:B10 D4») и источник (`"Да,Нет"` или диапазон `Лист1!$A$1:$A$5`). */
@@ -163,6 +163,7 @@ export interface Model {
   getImages(sheet: number): ImageInfo[];
   getImageData(sheet: number, index: number): Uint8Array;
   addImage(sheet: number, row: number, column: number, width: number, height: number, ext: string, name: string, data: Uint8Array): number;
+  setImageFlip?(sheet: number, index: number, flipH: boolean, flipV: boolean): void;
   placeImage(sheet: number, index: number, row: number, column: number, dx: number, dy: number, width: number, height: number): void;
   deleteImage(sheet: number, index: number): void;
   getCellLink(sheet: number, row: number, column: number): CellLinkInfo | undefined;
