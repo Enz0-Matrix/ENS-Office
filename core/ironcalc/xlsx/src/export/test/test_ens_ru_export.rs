@@ -308,7 +308,7 @@ fn test_ens_images_export() {
     model.set_user_input(0, 1, 1, "x").unwrap();
     model.set_comment(0, 1, 1, "note", "A").unwrap();
     let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
-    let img = Image { name: "Рис 1".to_string(), row: 3, column: 2, dx: 4, dy: 5, width: 120, height: 80, ext: "png".to_string(), data: png.clone() };
+    let img = Image { name: "Рис 1".to_string(), row: 3, column: 2, dx: 4, dy: 5, width: 120, height: 80, ext: "png".to_string(), data: png.clone(), flip_h: false, flip_v: false };
     assert!(model.add_image(0, Image { ext: "bmp".to_string(), ..img.clone() }).is_err());
     let i = model.add_image(0, img.clone()).unwrap();
     model.place_image(0, i, 5, 4, 0, 0, 200, 100).unwrap();
@@ -430,7 +430,7 @@ fn test_ens_objects_shift_with_rows_and_columns() {
     model.set_user_input(0, 1, 1, "x").unwrap();
     model.set_comment(0, 5, 2, "n", "A").unwrap(); // B5
     model.set_comment(0, 2, 2, "m", "A").unwrap(); // B2
-    model.add_image(0, Image { name: String::new(), row: 4, column: 3, dx: 0, dy: 0, width: 10, height: 10, ext: "png".to_string(), data: vec![1] }).unwrap();
+    model.add_image(0, Image { name: String::new(), row: 4, column: 3, dx: 0, dy: 0, width: 10, height: 10, ext: "png".to_string(), data: vec![1], flip_h: false, flip_v: false }).unwrap();
     model.set_charts(0, vec![Chart { kind: 0, title: String::new(), range: "A1:B3".to_string(), row: 6, column: 5, dx: 0, dy: 0, width: 100, height: 100, colors: vec![], legend: 0, labels: false, x_title: String::new(), y_title: String::new(), y_min: None, y_max: None, no_grid: false, no_markers: false, smooth: false, thick: false }]).unwrap();
     model.set_page_break(0, true, 4, true).unwrap();
     model.insert_rows(0, 3, 2).unwrap();
@@ -493,7 +493,7 @@ fn test_ens_shapes_export() {
     use ironcalc_base::types::Shape;
     let mut model = ironcalc_base::UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
     model.set_user_input(0, 1, 1, "x").unwrap();
-    let base = Shape { kind: 0, text: String::new(), fill: String::new(), line_color: String::new(), line_width: 0, text_color: String::new(), font_size: 0.0, bold: false, align: 0, flip: false, rotation: 0, row: 3, column: 2, dx: 4, dy: 5, width: 120, height: 60 };
+    let base = Shape { kind: 0, text: String::new(), fill: String::new(), line_color: String::new(), line_width: 0, text_color: String::new(), font_size: 0.0, bold: false, align: 0, flip: false, flip_h: false, flip_v: false, rotation: 0, row: 3, column: 2, dx: 4, dy: 5, width: 120, height: 60 };
     let rect = Shape { text: "Итог & проверка\nвторая строка".to_string(), fill: "#FFE699".to_string(), line_color: "#7F6000".to_string(), line_width: 2, text_color: "#C00000".to_string(), font_size: 14.0, bold: true, align: 1, ..base.clone() };
     let round = Shape { kind: 1, fill: "#DDEBF7".to_string(), line_color: "#2F75B5".to_string(), line_width: 1, rotation: 45, ..base.clone() };
     let ellipse = Shape { kind: 2, fill: "#E2EFDA".to_string(), row: 8, ..base.clone() };
@@ -526,6 +526,37 @@ fn test_ens_shapes_export() {
     assert_eq!(back.get_shapes(0).unwrap()[0].row, 5);
     back.undo().unwrap();
     assert_eq!(back.get_shapes(0).unwrap()[0].row, 3);
+}
+
+// ENS-Office: mirrored shapes and pictures (flipH, flipV) round trip, with undo.
+#[test]
+fn test_ens_flip_export() {
+    use ironcalc_base::types::{Image, Shape};
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
+    model.set_user_input(0, 1, 1, "x").unwrap();
+    let base = Shape { kind: 0, text: String::new(), fill: "#DDEBF7".to_string(), line_color: String::new(), line_width: 0, text_color: String::new(), font_size: 0.0, bold: false, align: 0, flip: false, flip_h: false, flip_v: false, rotation: 0, row: 3, column: 2, dx: 0, dy: 0, width: 120, height: 60 };
+    let h = Shape { flip_h: true, kind: 9, ..base.clone() };
+    let v = Shape { flip_v: true, row: 6, ..base.clone() };
+    let both = Shape { flip_h: true, flip_v: true, rotation: 30, row: 9, ..base.clone() };
+    model.set_shapes(0, vec![h.clone(), v.clone(), both.clone()]).unwrap();
+    let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
+    let img = Image { name: "Рис".to_string(), row: 12, column: 2, dx: 0, dy: 0, width: 50, height: 40, ext: "png".to_string(), data: png, flip_h: false, flip_v: false };
+    let i = model.add_image(0, img.clone()).unwrap();
+    model.set_image_flip(0, i, true, false).unwrap();
+    model.undo().unwrap();
+    assert_eq!(model.get_images(0).unwrap(), vec![img.clone()]);
+    model.redo().unwrap();
+    let name = "temp_ens_flip.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(name).unwrap()).unwrap();
+    let mut drawing = String::new();
+    zip.by_name("xl/drawings/drawing1.xml").unwrap().read_to_string(&mut drawing).unwrap();
+    let back = load_from_xlsx(name, "en", "UTC", "en").unwrap();
+    std::fs::remove_file(name).unwrap();
+    assert!(drawing.contains("flipH=\"1\"") && drawing.contains("flipV=\"1\""), "{drawing}");
+    let back = ironcalc_base::UserModel::from_model(back);
+    assert_eq!(back.get_shapes(0).unwrap(), vec![h, v, both]);
+    assert_eq!(back.get_images(0).unwrap(), vec![Image { flip_h: true, ..img }]);
 }
 
 // ENS-Office: drop-down lists (data validation): items, check on input, xlsx round trip, shifting with rows, undo.

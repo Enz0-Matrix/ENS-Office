@@ -1211,6 +1211,15 @@ impl UserModel<'_> {
         })
     }
 
+    /// ENS-Office: mirrors a picture (left to right, top to bottom); an undoable step.
+    pub fn set_image_flip(&mut self, sheet: u32, index: usize, flip_h: bool, flip_v: bool) -> Result<(), String> {
+        self.change_images(sheet, |list| {
+            let img = list.get_mut(index).ok_or("No such picture")?;
+            (img.flip_h, img.flip_v) = (flip_h, flip_v);
+            Ok(())
+        })
+    }
+
     /// ENS-Office: deletes a picture; an undoable step.
     pub fn delete_image(&mut self, sheet: u32, index: usize) -> Result<(), String> {
         self.change_images(sheet, |list| {

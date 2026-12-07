@@ -676,6 +676,8 @@ impl Model {
             ext: String,
             name: String,
             sig: u32,
+            flip_h: bool,
+            flip_v: bool,
         }
         let list: Vec<I> = self
             .model
@@ -685,7 +687,7 @@ impl Model {
             .map(|i| {
                 let step = (i.data.len() / 256).max(1);
                 let sig = i.data.iter().step_by(step).fold(i.data.len() as u32, |h, b| h.wrapping_mul(16_777_619) ^ u32::from(*b));
-                I { row: i.row, column: i.column, dx: i.dx, dy: i.dy, width: i.width, height: i.height, ext: i.ext, name: i.name, sig }
+                I { row: i.row, column: i.column, dx: i.dx, dy: i.dy, width: i.width, height: i.height, ext: i.ext, name: i.name, sig, flip_h: i.flip_h, flip_v: i.flip_v }
             })
             .collect();
         serde_wasm_bindgen::to_value(&list).map_err(JsError::from)
@@ -700,7 +702,7 @@ impl Model {
     #[wasm_bindgen(js_name = "addImage")]
     #[allow(clippy::too_many_arguments)]
     pub fn add_image(&mut self, sheet: u32, row: i32, column: i32, width: i32, height: i32, ext: &str, name: &str, data: Vec<u8>) -> Result<u32, JsError> {
-        let image = ironcalc_base::types::Image { name: name.to_string(), row, column, dx: 0, dy: 0, width, height, ext: ext.to_string(), data };
+        let image = ironcalc_base::types::Image { name: name.to_string(), row, column, dx: 0, dy: 0, width, height, ext: ext.to_string(), data, flip_h: false, flip_v: false };
         self.model.add_image(sheet, image).map(|i| i as u32).map_err(to_js_error)
     }
 
@@ -708,6 +710,12 @@ impl Model {
     #[allow(clippy::too_many_arguments)]
     pub fn place_image(&mut self, sheet: u32, index: u32, row: i32, column: i32, dx: i32, dy: i32, width: i32, height: i32) -> Result<(), JsError> {
         self.model.place_image(sheet, index as usize, row, column, dx, dy, width, height).map_err(to_js_error)
+    }
+
+    /// ENS-Office: отразить картинку (слева направо и сверху вниз), один шаг отмены.
+    #[wasm_bindgen(js_name = "setImageFlip")]
+    pub fn set_image_flip(&mut self, sheet: u32, index: u32, flip_h: bool, flip_v: bool) -> Result<(), JsError> {
+        self.model.set_image_flip(sheet, index as usize, flip_h, flip_v).map_err(to_js_error)
     }
 
     #[wasm_bindgen(js_name = "deleteImage")]

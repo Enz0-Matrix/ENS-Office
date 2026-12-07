@@ -125,7 +125,7 @@ npm run engine
 
 - `Shape::kind`: 0 прямоугольник, 1 скруглённый прямоугольник, 2 эллипс, 3 линия, 4 стрелка, 5 надпись, от 6 до 20 готовые фигуры. Предел задаёт константа `SHAPE_MAX_KIND`. Соответствие вида и `prstGeom` записано в одной таблице `SHAPE_PRST` (`xlsx/src/util.rs`) и используется при чтении и при записи. Вид без записи в таблице читается как прямоугольник.
 - `Chart::kind`: 0 гистограмма, 1 график, 2 круговая, 3 с накоплением, 4 линейчатая, 5 с областями, 6 кольцевая, 7 линейчатая с накоплением. Предел задаёт `CHART_MAX_KIND`. Диаграмма `percentStacked` читается как «с накоплением». Точечные и комбинированные диаграммы не поддерживаются.
-- Круг «сохранить и открыть» проверяют тесты `test_ens_shapes_export`, `test_ens_charts_export`, `test_ens_charts_gallery_kinds` в `xlsx/src/export/test/test_ens_ru_export.rs`.
+- Отражение хранится полями `flip_h` и `flip_v` у фигуры и картинки (`flipH`, `flipV` в файле); у линии и стрелки работает прежний флаг `flip` (диагональ). Круг «сохранить и открыть» проверяют тесты `test_ens_shapes_export`, `test_ens_flip_export`, `test_ens_charts_export`, `test_ens_charts_gallery_kinds` в `xlsx/src/export/test/test_ens_ru_export.rs`.
 
 ## Как добавить функцию листа
 

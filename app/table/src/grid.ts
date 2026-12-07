@@ -2038,7 +2038,12 @@ export class Grid {
         } catch { /* битый рисунок */ }
         el = null;
       }
-      if (el) ctx.drawImage(el, r.x, r.y, r.w, r.h);
+      if (el) {
+        if (im.flip_h || im.flip_v) {
+          ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(im.flip_h ? -1 : 1, im.flip_v ? -1 : 1);
+          ctx.drawImage(el, -r.w / 2, -r.h / 2, r.w, r.h); ctx.restore();
+        } else ctx.drawImage(el, r.x, r.y, r.w, r.h);
+      }
       else { ctx.strokeStyle = '#999'; ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); }
       drawFrame();
     });
