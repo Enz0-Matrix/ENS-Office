@@ -5,7 +5,7 @@
 // LibreOffice и Р7, а в docx нет ничего, кроме обычного рисунка. Данные диаграммы и текст схемы пишутся в
 // замещающий текст рисунка — их видно программам чтения с экрана и в свойствах рисунка в Word.
 
-import { TextSelection } from 'prosemirror-state';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Float } from './floats';
 import { ICON_SET } from './icon-set';
@@ -37,10 +37,10 @@ export function svgToPng(svg: string, w: number, h: number): Promise<string> {
 /** Положение «по умолчанию» для новой фигуры: плавающая, перед текстом, у начала абзаца с курсором (её можно сразу перетащить). */
 const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
 
-async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false): Promise<void> {
+async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false, shape: ShapeSpec | null = null): Promise<void> {
   const src = await svgToPng(svg, w, h);
   const { from, to } = view.state.selection;
-  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
+  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, shape, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
   view.dispatch(view.state.tr.replaceWith(from, to, img).scrollIntoView());
   view.focus();
 }
@@ -70,6 +70,69 @@ export function shapeSvg(kind: string, w: number, h: number, fill: string, line:
 }
 const contrast = (hex: string) => { const n = parseInt(hex.replace('#', ''), 16); const l = ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; return l < 140 ? '#FFFFFF' : '#000000'; };
 
+/** Свойства фигуры: по ним картинка рисуется заново при любой правке (заливка, контур, эффекты, текст). */
+export interface ShapeSpec {
+  kind: string;
+  fill: string;
+  /** Без заливки. */
+  noFill: boolean;
+  /** Прозрачность заливки, 0 (сплошная) .. 90 (почти прозрачная), проценты. */
+  transparency: number;
+  line: string;
+  /** Толщина контура, px; 0 — без контура. */
+  lineW: number;
+  shadow: boolean;
+  glow: boolean;
+  /** Сглаженные края. */
+  soft?: boolean;
+  /** Отражение под фигурой. */
+  reflection?: boolean;
+  text: string;
+}
+
+export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C4', noFill: false, transparency: 0, line: '#2F528F', lineW: 2, shadow: false, glow: false, soft: false, reflection: false, text: '' });
+
+/** Поля вокруг фигуры под тень и свечение, px. */
+const FX_MARGIN = 10;
+
+/** SVG фигуры по её свойствам: тень, свечение, сглаживание краёв, отражение (SVG-фильтры и маска; в PNG попадают так же). */
+export function shapeSvgSpec(spec: ShapeSpec, w: number, h: number): string {
+  const kind = SHAPES[spec.kind] ? spec.kind : 'rect';
+  const fx = spec.shadow || spec.glow || spec.soft;
+  const m = fx ? FX_MARGIN : 0;
+  const fill = kind === 'line' || spec.noFill ? 'none' : spec.fill;
+  const op = kind === 'line' || spec.noFill ? '' : ` fill-opacity="${(1 - Math.min(90, Math.max(0, spec.transparency)) / 100).toFixed(2)}"`;
+  const lw = Math.max(0, Math.min(20, spec.lineW));
+  const a = `fill="${fill}"${op} stroke="${lw ? spec.line : 'none'}" stroke-width="${lw || 0}"`;
+  const iw = w - 2 * m;
+  const total = h - 2 * m;
+  // Отражение занимает нижнюю часть высоты: сама фигура ниже, чем без него.
+  const ih = spec.reflection ? Math.round(total / 1.4) : total;
+  const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
+  const defs: string[] = [];
+  if (spec.soft) defs.push('<filter id="fx-soft" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="3" result="e"/><feGaussianBlur in="e" stdDeviation="3" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>');
+  if (spec.glow) defs.push(`<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${spec.line}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+  if (spec.shadow) defs.push('<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>');
+  // Сама фигура: сначала сглаживание краёв, затем свечение.
+  let core = `<g transform="translate(${m},${m})">${SHAPES[kind].draw(iw, ih, a)}${t}</g>`;
+  if (spec.soft) core = `<g filter="url(#fx-soft)">${core}</g>`;
+  if (spec.glow) core = `<g filter="url(#fx-gl)">${core}</g>`;
+  let body: string;
+  if (spec.reflection) {
+    // Отражение: перевёрнутая копия под фигурой, исчезающая вниз (маска с градиентом).
+    const gap = 3;
+    const axis = m + ih + gap / 2;
+    defs.push(`<g id="shp">${core}</g>`);
+    defs.push(`<linearGradient id="rf-g" gradientUnits="userSpaceOnUse" x1="0" y1="${m + ih}" x2="0" y2="${m + ih * 0.55}"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+    defs.push(`<mask id="rf-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g transform="translate(0,${2 * axis}) scale(1,-1)"><rect x="0" y="0" width="${w}" height="${m + ih}" fill="url(#rf-g)"/></g></mask>`);
+    const main = spec.shadow ? `<g filter="url(#fx-sh)"><use href="#shp"/></g>` : '<use href="#shp"/>';
+    body = `${main}<g mask="url(#rf-m)"><g transform="translate(0,${2 * axis}) scale(1,-1)"><use href="#shp"/></g></g>`;
+  } else {
+    body = spec.shadow ? `<g filter="url(#fx-sh)">${core}</g>` : core;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;
+}
+
 export function shapeDialog(view: EditorView): void {
   dialog((box, close) => {
     box.classList.add('graphics-dialog');
@@ -96,7 +159,8 @@ export function shapeDialog(view: EditorView): void {
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
         const [w, h] = size();
         close();
-        void insertPicture(view, shapeSvg(kind, w, h, fill.value, line.value, text.value), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`, undefined, true);
+        const spec: ShapeSpec = { ...defaultShape(kind), fill: fill.value, line: line.value, text: text.value };
+        void insertPicture(view, shapeSvgSpec(spec, w, h), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`, undefined, true, spec);
       } })));
     draw();
   }, false);
@@ -380,4 +444,68 @@ export function videoDialog(view: EditorView): void {
         void insertPicture(view, videoSvg(t, u), 480, 270, `Видео: ${t} — ${u}`, u);
       } })));
   });
+}
+
+// --- Формат фигуры: заливка, контур, прозрачность, тень, свечение, текст
+
+/** Выделенная фигура со сохранёнными свойствами. */
+function selectedShape(view: EditorView): { pos: number; node: import('prosemirror-model').Node; spec: ShapeSpec } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image) return null;
+  const spec = sel.node.attrs.shape as ShapeSpec | null;
+  return spec && SHAPES[spec.kind] ? { pos: sel.from, node: sel.node, spec } : null;
+}
+
+/** Применить новые свойства: картинка перерисовывается в том же размере, положение и поворот сохраняются. */
+export async function applyShape(view: EditorView, pos: number, spec: ShapeSpec): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const w = Number(node.attrs.width) || 150, h = Number(node.attrs.height) || 95;
+  const src = await svgToPng(shapeSvgSpec(spec, w, h), w, h);
+  const alt = `Фигура: ${SHAPES[spec.kind].label.toLowerCase()}${spec.text.trim() ? ` — ${spec.text.trim()}` : ''}`;
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, alt, shape: spec });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function shapeFormatDialog(view: EditorView): void {
+  const cur = selectedShape(view);
+  if (!cur) { toast('Выделите фигуру, вставленную через «Вставка, Фигура». У обычных рисунков заливки и эффектов нет.'); return; }
+  const { pos, spec: s0 } = cur;
+  dialog((box, close) => {
+    box.classList.add('graphics-dialog');
+    const spec: ShapeSpec = { ...s0 };
+    const fill = el('input', { type: 'color', value: spec.fill, ariaLabel: 'Заливка' });
+    const noFill = el('input', { type: 'checkbox', checked: spec.noFill, ariaLabel: 'Без заливки' });
+    const tr = el('input', { type: 'range', min: '0', max: '90', step: '5', value: String(spec.transparency), ariaLabel: 'Прозрачность заливки, %' });
+    const line = el('input', { type: 'color', value: spec.line, ariaLabel: 'Контур' });
+    const lw = el('input', { type: 'number', min: '0', max: '20', step: '0.5', value: String(spec.lineW), ariaLabel: 'Толщина контура, px' });
+    const shadow = el('input', { type: 'checkbox', checked: spec.shadow, ariaLabel: 'Тень' });
+    const glow = el('input', { type: 'checkbox', checked: spec.glow, ariaLabel: 'Свечение' });
+    const soft = el('input', { type: 'checkbox', checked: !!spec.soft, ariaLabel: 'Сглаживание краёв' });
+    const refl = el('input', { type: 'checkbox', checked: !!spec.reflection, ariaLabel: 'Отражение' });
+    const text = el('input', { type: 'text', value: spec.text, placeholder: 'Текст внутри', ariaLabel: 'Текст фигуры' });
+    const preview = el('div', { class: 'gfx-preview' });
+    const node = view.state.doc.nodeAt(pos)!;
+    const w = Number(node.attrs.width) || 150, h = Number(node.attrs.height) || 95;
+    const read = () => {
+      spec.fill = fill.value; spec.noFill = noFill.checked; spec.transparency = Number(tr.value) || 0;
+      spec.line = line.value; spec.lineW = Math.max(0, Math.min(20, Number(lw.value) || 0));
+      spec.shadow = shadow.checked; spec.glow = glow.checked; spec.soft = soft.checked; spec.reflection = refl.checked; spec.text = text.value;
+    };
+    const draw = () => { read(); preview.innerHTML = shapeSvgSpec(spec, w, h); };
+    for (const c of [fill, noFill, tr, line, lw, shadow, glow, soft, refl, text]) c.addEventListener('input', draw);
+    box.append(el('h2', { textContent: 'Формат фигуры' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Заливка' }), fill, el('label', {}, noFill, ' без заливки')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Прозрачность' }), tr),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контур' }), line, lw, el('span', { textContent: 'px' })),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Текст' }), text), preview,
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Применить', onclick: () => {
+        read();
+        close();
+        void applyShape(view, pos, { ...spec });
+      } })));
+    draw();
+  }, false);
 }

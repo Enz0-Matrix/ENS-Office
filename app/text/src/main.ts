@@ -41,7 +41,7 @@ import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
 import { brokenXrefs, refreshXrefPages, setXrefPages, setXrefWarning, xrefDialog, xrefPlugin } from './xref';
 
-import { chartDialog, iconsDialog, schemeDialog as diagramSchemeDialog, shapeDialog, videoDialog } from './graphics';
+import { chartDialog, iconsDialog, schemeDialog as diagramSchemeDialog, shapeDialog, shapeFormatDialog, videoDialog } from './graphics';
 import { mathDialog, mathPlugin, symbolsDialog } from './symbols-ui';
 import {
   alignCells, applyLook, cellMarginsDialog, currentLook, cycleDirection, DEFAULT_LOOK, pen, penPlugin, repeatHeaderOn, selectPart,
@@ -996,6 +996,7 @@ register(
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
+  { id: 'shape.format', label: 'Формат фигуры (заливка, контур, тень)…', keywords: ['фигура', 'заливка', 'контур', 'тень', 'свечение', 'эффекты', 'прозрачность'], run: () => shapeFormatDialog(view) },
   { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
   { id: 'insert.icon', label: 'Значки…', keywords: ['значок', 'иконка', 'пиктограмма'], run: () => iconsDialog(view) },
   { id: 'insert.chart', label: 'Диаграмма…', keywords: ['диаграмма', 'график', 'гистограмма', 'круговая', 'chart'], run: () => chartDialog(view) },
@@ -1854,7 +1855,8 @@ const TABS: RibbonTab[] = [
   byId('table').context = { color: TABLE_COLOR, when: () => !hfSession && !!tableAt(view.state) };
   byId('picture').context = { color: OBJECT_COLOR, when: () => selectedKind() === 'picture' };
   // «Формат фигуры» с теми же группами, что у рисунка: размер, положение, порядок, поворот.
-  TABS.push({ id: 'shape', label: 'Формат фигуры', groups: byId('picture').groups, context: { color: OBJECT_COLOR, when: () => selectedKind() === 'shape' } });
+  const formatGroup = { name: 'Стили фигур', items: [{ type: 'large' as const, command: 'shape.format', icon: 'shapes', label: 'Формат…' }] };
+  TABS.push({ id: 'shape', label: 'Формат фигуры', groups: [formatGroup, ...byId('picture').groups], context: { color: OBJECT_COLOR, when: () => selectedKind() === 'shape' } });
 }
 
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);

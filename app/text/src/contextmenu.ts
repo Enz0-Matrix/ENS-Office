@@ -88,6 +88,7 @@ function items(kinds: CtxKind[]): Entry[] {
     const frame = (v.state.selection as NodeSelection).node.type === schema.nodes.frame;
     out.push(...clip, '-');
     if (!frame) {
+      if ((v.state.selection as NodeSelection).node.attrs.shape) out.push(cmd('shape.format', 'Формат фигуры…'));
       out.push(cmd('image.format', 'Формат рисунка…'), cmd('image.crop', 'Обрезка'), cmd('image.reset', 'Исходный размер'), '-');
       out.push(cmd('image.wrap', 'В тексте', undefined, 'inline'), cmd('image.wrap', 'За текстом', undefined, 'behind'), cmd('image.wrap', 'Перед текстом', undefined, 'front'), '-');
       out.push(cmd('image.caption', 'Вставить название…'), cmd('image.replace', 'Заменить рисунок…'), cmd('image.saveAs', 'Сохранить как рисунок…'), cmd('image.delete', 'Удалить рисунок'));

@@ -605,7 +605,15 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     crop: crop && crop.some((x) => x > 0) && crop[0] + crop[2] < 1 && crop[1] + crop[3] < 1 ? crop : null,
     float,
     ...xfrmOf(el),
+    shape: shapeOf(el),
   }, null, marks));
+}
+
+/** Свойства фигуры из расширения рисунка (см. shapeExt); без них рисунок обычный. */
+function shapeOf(el: Element): unknown {
+  const e = descendants(el, 'shape').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return null;
+  try { const v = JSON.parse(e.textContent); return v && typeof v === 'object' && typeof v.kind === 'string' ? v : null; } catch { return null; }
 }
 
 /** Поворот и отражения рисунка из pic:spPr/a:xfrm (rot в 60000-х долях градуса). */
@@ -1590,10 +1598,17 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
     `<wp:docPr id="${n}" name="Рисунок ${n}" descr="${esc(node.attrs.alt || '')}"/>` +
     '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
-    `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}">${shapeExt(node)}</pic:cNvPr><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${id}"/>${cropXml(node.attrs.crop as number[] | null)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm${xfrmAttrs(node)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></${fl ? 'wp:anchor' : 'wp:inline'}></w:drawing></w:r>`;
+}
+
+/** Свойства фигуры (заливка, контур, эффекты) в расширении рисунка: Word его пропускает, ENS-Text по нему снова даёт править фигуру. */
+const SHAPE_EXT = 'urn:ens-office:text:shape';
+function shapeExt(node: PMNode): string {
+  const sh = node.attrs.shape;
+  return sh ? `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:shape xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(sh))}</ens:shape></a:ext></a:extLst>` : '';
 }
 
 /** Атрибуты a:xfrm рисунка: поворот (в 60000-х долях градуса) и отражения. */
