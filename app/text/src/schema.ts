@@ -156,7 +156,8 @@ const nodes: Record<string, NodeSpec> = {
     group: 'inline',
     draggable: true,
     /** `crop` — обрезка рисунка, доли от исходного размера: [слева, сверху, справа, снизу] (как a:srcRect в docx). */
-    attrs: { src: {}, alt: { default: '' }, width: { default: null }, height: { default: null }, crop: { default: null }, /** Плавающий рисунок (floats.ts); null — в строке. */ float: { default: null } },
+    attrs: { src: {}, alt: { default: '' }, width: { default: null }, height: { default: null }, crop: { default: null }, /** Плавающий рисунок (floats.ts); null — в строке. */ float: { default: null },
+      /** Поворот по часовой стрелке, градусы (0–359), и отражения (как a:xfrm rot, flipH, flipV в docx). */ rot: { default: 0 }, flipH: { default: false }, flipV: { default: false } },
     parseDOM: [{
       tag: 'img[src]',
       getAttrs: (d) => {
@@ -168,6 +169,7 @@ const nodes: Record<string, NodeSpec> = {
           float,
           src: el.getAttribute('src'), alt: el.getAttribute('alt') ?? '', width: parseFloat(el.getAttribute('width') ?? '') || null, height: parseFloat(el.getAttribute('height') ?? '') || null,
           crop: crop.length === 4 && crop.every((x) => Number.isFinite(x)) ? crop : null,
+          rot: parseFloat(el.getAttribute('data-rot') ?? '') || 0, flipH: el.getAttribute('data-flip-h') === '1', flipV: el.getAttribute('data-flip-v') === '1',
         };
       },
     }],
@@ -184,6 +186,14 @@ const nodes: Record<string, NodeSpec> = {
         const pc = c.map((x) => `${(x * 100).toFixed(3)}%`);
         a['data-crop'] = c.map((x) => x.toFixed(5)).join(',');
         st.push(`object-view-box:inset(${pc[1]} ${pc[2]} ${pc[3]} ${pc[0]})`);
+      }
+      const rot = Number(n.attrs.rot) || 0;
+      if (rot || n.attrs.flipH || n.attrs.flipV) {
+        if (rot) a['data-rot'] = String(rot);
+        if (n.attrs.flipH) a['data-flip-h'] = '1';
+        if (n.attrs.flipV) a['data-flip-v'] = '1';
+        // Отражение, затем поворот вокруг центра; рамка в потоке остаётся прежней.
+        st.push(`transform:rotate(${rot}deg) scale(${n.attrs.flipH ? -1 : 1},${n.attrs.flipV ? -1 : 1})`);
       }
       if (st.length) a.style = st.join(';');
       const fl = n.attrs.float as Float | null;

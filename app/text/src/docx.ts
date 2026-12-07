@@ -604,7 +604,16 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     height: cy ? Math.round(cy / 9525) : null,
     crop: crop && crop.some((x) => x > 0) && crop[0] + crop[2] < 1 && crop[1] + crop[3] < 1 ? crop : null,
     float,
+    ...xfrmOf(el),
   }, null, marks));
+}
+
+/** Поворот и отражения рисунка из pic:spPr/a:xfrm (rot в 60000-х долях градуса). */
+function xfrmOf(el: Element): { rot: number; flipH: boolean; flipV: boolean } {
+  const x = descendants(el, 'xfrm')[0];
+  const rot = ((Math.round((num(dattr(x, 'rot')) ?? 0) / 60000) % 360) + 360) % 360;
+  const on = (n: string) => dattr(x, n) === '1' || dattr(x, n) === 'true';
+  return { rot, flipH: on('flipH'), flipV: on('flipV') };
 }
 
 function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined, charFmt: boolean): void {
@@ -1583,8 +1592,14 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
     `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${id}"/>${cropXml(node.attrs.crop as number[] | null)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `<pic:spPr><a:xfrm${xfrmAttrs(node)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></${fl ? 'wp:anchor' : 'wp:inline'}></w:drawing></w:r>`;
+}
+
+/** Атрибуты a:xfrm рисунка: поворот (в 60000-х долях градуса) и отражения. */
+function xfrmAttrs(node: PMNode): string {
+  const rot = ((Math.round(Number(node.attrs.rot) || 0) % 360) + 360) % 360;
+  return (rot ? ` rot="${rot * 60000}"` : '') + (node.attrs.flipH ? ' flipH="1"' : '') + (node.attrs.flipV ? ' flipV="1"' : '');
 }
 
 function runsXml(ctx: ExportCtx, para: PMNode): string {
