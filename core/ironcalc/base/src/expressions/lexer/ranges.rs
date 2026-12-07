@@ -80,6 +80,7 @@ impl<'a> Lexer<'a> {
             Ok(cell) => {
                 if self.peek_char() == Some(':') {
                     // It's a range
+                    let colon = self.position;
                     self.position += 1;
                     if let Ok(cell2) = self.consume_reference_a1() {
                         Ok(ParsedRange {
@@ -87,7 +88,13 @@ impl<'a> Lexer<'a> {
                             right: Some(cell2),
                         })
                     } else {
-                        Err(self.set_error("Expecting reference in range", self.position))
+                        // ENS-Office: «A1:ИНДЕКС(...)»: after the colon comes no cell but something that gives a reference
+                        // (a function). The cell stays a reference of its own and the colon the range operator.
+                        self.position = colon;
+                        Ok(ParsedRange {
+                            left: cell,
+                            right: None,
+                        })
                     }
                 } else {
                     // just a reference

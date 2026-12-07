@@ -889,6 +889,19 @@ impl Model {
         self.model.set_row_collapsed(sheet, row, collapsed).map_err(to_js_error)
     }
 
+    /// ENS-Office: с какой строки и какого столбца начинается закреплённая область: [строка, столбец].
+    #[wasm_bindgen(js_name = "getFrozenFrom")]
+    pub fn get_frozen_from(&self, sheet: u32) -> Result<Vec<i32>, JsError> {
+        let (row, column) = self.model.get_frozen_from(sheet).map_err(to_js_error)?;
+        Ok(vec![row, column])
+    }
+
+    /// ENS-Office: задать начало закреплённой области (строка и столбец), без шага отмены.
+    #[wasm_bindgen(js_name = "setFrozenFrom")]
+    pub fn set_frozen_from(&mut self, sheet: u32, row: i32, column: i32) -> Result<(), JsError> {
+        self.model.set_frozen_from(sheet, row, column).map_err(to_js_error)
+    }
+
     /// ENS-Office: пакетная метка «свёрнуто» у строк, одна отмена. `flat`: [строка, 0/1, ...].
     #[wasm_bindgen(js_name = "setRowsCollapsedList")]
     pub fn set_rows_collapsed_list(&mut self, sheet: u32, flat: Vec<i32>) -> Result<(), JsError> {

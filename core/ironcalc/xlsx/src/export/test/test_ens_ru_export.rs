@@ -559,6 +559,48 @@ fn test_ens_flip_export() {
     assert_eq!(back.get_images(0).unwrap(), vec![Image { flip_h: true, ..img }]);
 }
 
+// ENS-Office: the built-in format 14 is the short date of the locale: a Russian file shows «07.12.2026», not the American «12-07-26».
+#[test]
+fn test_ens_builtin_date_format_14_follows_locale() {
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "ru", "UTC", "ru").unwrap();
+    model.set_user_input(0, 1, 1, "46363").unwrap();
+    model
+        .update_range_style(&ironcalc_base::expressions::types::Area { sheet: 0, row: 1, column: 1, width: 1, height: 1 }, "num_fmt", "mm-dd-yy")
+        .unwrap();
+    let name = "temp_ens_date14.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    // Русская локаль: id 14 даёт ДД.ММ.ГГГГ.
+    let ru = load_from_xlsx(name, "ru", "UTC", "ru").unwrap();
+    assert_eq!(ru.get_formatted_cell_value(0, 1, 1).unwrap(), "07.12.2026");
+    // Английская локаль: короткая дата США, год из четырёх цифр.
+    let en = load_from_xlsx(name, "en", "UTC", "en").unwrap();
+    assert_eq!(en.get_formatted_cell_value(0, 1, 1).unwrap(), "12/7/2026");
+    std::fs::remove_file(name).unwrap();
+}
+
+// ENS-Office: «:» between the results of INDEX / OFFSET stays a range operator through «save, open».
+#[test]
+fn test_ens_range_operator_formulas_round_trip() {
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "ru", "UTC", "ru").unwrap();
+    for r in 1..=9 {
+        model.set_user_input(0, r, 1, &(r * 10).to_string()).unwrap();
+    }
+    let forms = ["=СУММ(ИНДЕКС(A1:A9;2):ИНДЕКС(A1:A9;4))", "=СУММ(A1:ИНДЕКС(A1:A9;3))", "=СУММ(СМЕЩ(A1;1;0):СМЕЩ(A1;2;0))", "=ОКРУГЛ(СРЗНАЧ(ИНДЕКС(A1:A9;ПОИСКПОЗ(50;A1:A9;0)-2):ИНДЕКС(A1:A9;ПОИСКПОЗ(50;A1:A9;0)))+СРЗНАЧ(ИНДЕКС(A1:A9;1):ИНДЕКС(A1:A9;2));0)"];
+    for (i, f) in forms.iter().enumerate() {
+        model.set_user_input(0, 1 + i as i32, 3, f).unwrap();
+    }
+    let name = "temp_ens_range_op.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    let back = load_from_xlsx(name, "ru", "UTC", "ru").unwrap();
+    std::fs::remove_file(name).unwrap();
+    let expected = ["90", "60", "50", "55"];
+    for (i, want) in expected.iter().enumerate() {
+        assert_eq!(model.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want);
+        assert_eq!(back.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want, "после «сохранить и открыть»: {}", forms[i]);
+        assert_eq!(back.get_localized_cell_content(0, 1 + i as i32, 3).unwrap(), forms[i]);
+    }
+}
+
 // ENS-Office: drop-down lists (data validation): items, check on input, xlsx round trip, shifting with rows, undo.
 #[test]
 fn test_ens_validation_lists() {
