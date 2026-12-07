@@ -38,6 +38,8 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { showStartupSplash } from '../../shared/src/splash';
+import { tableLogo } from './logo';
 import { OpenCancelled, lastOpenCurve, lastOpenStages, openErrorText, openXlsxLarge } from './open-xlsx';
 import { BIG_BOOK_HINT, BIG_BOOK_NOTE } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
@@ -4449,6 +4451,8 @@ setHiddenThemes(settings.hiddenThemes);
 const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, settings.themeMotionForced);
 setCustomThemes(settings.customThemes);
 setTheme();
+// Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
+void showStartupSplash(tableLogo);
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */
 function loadThemeFile(): void {
