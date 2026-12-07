@@ -5157,6 +5157,63 @@ await test('лента: контекстные вкладки показываю
   eq(r.both, ['Файл', 'Главная', 'Вставка', 'Формат фигуры', 'Работа с таблицами'], 'две контекстные вкладки подряд');
   await p.context().close();
 });
+// Курсоры мыши при работе с рисунком (общий набор app/shared/src/cursors.ts): по ручкам, по углу, при переносе, размере и повороте.
+await test('рисунок: курсоры ручек по углу, ручка поворота, курсор на странице во время переноса, размера и поворота', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src: png, width: 200, height: 100, float: { mode: 'front', hRel: 'page', hOff: 300, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Строка '), img, s.text(' текста')])]), E.getMeta(), 'cur');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const box = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); return b; };
+  let b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  const cur = (sel) => p.$eval(sel, (n) => n.style.cursor);
+  eq([await cur('.img-h-n'), await cur('.img-h-ne'), await cur('.img-h-e'), await cur('.img-h-se')], ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'], 'курсоры ручек без поворота');
+  const rc = await cur('.img-rot');
+  ok(rc.includes('url(') && rc.includes('grab'), `ручка поворота: рисунок-курсор с запасным «grab»: ${rc.slice(0, 40)}`);
+  // Перенос: на время переноса курсор «move» на всей странице, потом снимается.
+  const ob = await (await p.$('.img-ov-body')).boundingBox();
+  await p.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(ob.x + ob.width / 2 + 30, ob.y + ob.height / 2 + 10, { steps: 4 });
+  eq(await p.evaluate(() => document.body.style.cursor), 'move', 'во время переноса: move');
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после переноса курсор снят');
+  // Размер: курсор ручки на всей странице, пока тянем.
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
+  const hb = await (await p.$('.img-h-se')).boundingBox();
+  await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(hb.x + hb.width / 2 + 20, hb.y + hb.height / 2 + 12, { steps: 3 });
+  eq(await p.evaluate(() => document.body.style.cursor), 'nwse-resize', 'во время изменения размера: курсор ручки');
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после размера курсор снят');
+  // Поворот: во время вращения курсор поворота на всей странице.
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  const kb = await (await p.$('.img-rot')).boundingBox();
+  await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(kb.x + kb.width / 2 + 60, kb.y + kb.height / 2 + 30, { steps: 4 });
+  const bc = await p.evaluate(() => document.body.style.cursor);
+  ok(bc.includes('url(') && bc.includes('grab'), `во время поворота: курсор поворота: ${bc.slice(0, 30)}`);
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после поворота курсор снят');
+  // Повёрнутый на 90°: «север» смотрит на восток.
+  await p.evaluate(() => { const E = window.ens; let at = null; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = [pos, n]; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(at[0], null, { ...at[1].attrs, rot: 90 })); });
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-h-n');
+  eq([await cur('.img-h-n'), await cur('.img-h-ne')], ['ew-resize', 'nwse-resize'], 'курсоры ручек при повороте 90°');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

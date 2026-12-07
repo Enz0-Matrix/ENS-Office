@@ -7,6 +7,7 @@ import type { EditorView } from 'prosemirror-view';
 import type { PageBox } from './pagination';
 import { PX } from './pagination';
 import type { Float } from './floats';
+import { applyCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
 import { schema } from './schema';
 import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
 import { dialog, el, toast } from './ui';
@@ -28,8 +29,6 @@ export interface ImgHost {
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-/** Угол направления ручки (по часовой от верха), градусы. */
-const HANDLE_ANGLE: Record<string, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 };
 const CM = 96 / 2.54;
 
 let host: ImgHost;
@@ -101,12 +100,9 @@ export function updateOverlay(): void {
     Object.assign(overlay.style, { left: `${(r.left - s.left) / k}px`, top: `${(r.top - s.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px`, transform: '' });
   }
   // Курсор над ручкой: направление изменения размера с учётом поворота.
-  const cursors = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'];
   overlay.querySelectorAll<HTMLElement>('.img-h').forEach((n) => {
     const hd = HANDLES.find((x) => n.classList.contains(`img-h-${x}`));
-    if (!hd) return;
-    const base = HANDLE_ANGLE[hd];
-    n.style.cursor = cursors[(((Math.round((base + rot) / 45) % 8) + 8) % 8) % 4];
+    if (hd) applyCursor(n, resizeCursor(hd, rot));
   });
 }
 
@@ -250,6 +246,7 @@ function startDrag(e: MouseEvent, kind: Drag['kind'], handle?: Handle): void {
   };
   drag.l0 = parseFloat(img.dom.style.left) || 0;
   drag.t0 = parseFloat(img.dom.style.top) || 0;
+  if (kind !== 'move' && handle) setBodyCursor(resizeCursor(handle, Number(img.node.attrs.rot) || 0)); // курсор не меняется, пока мышь вне рамки
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp, { once: true });
   if (kind === 'crop') showGhost(drag, drag.crop, drag.w, drag.h);
@@ -274,6 +271,7 @@ function startRotate(e: MouseEvent): void {
     return Math.round(ev.shiftKey ? Math.round(a / 15) * 15 : a) % 360;
   };
   let cur = Number(node.attrs.rot) || 0;
+  setBodyCursor(rotateCursor());
   const mv = (ev: MouseEvent) => {
     cur = angle(ev);
     dom.style.transform = `rotate(${cur}deg) ${flipCss(node)}`;
@@ -282,6 +280,7 @@ function startRotate(e: MouseEvent): void {
   document.addEventListener('mousemove', mv);
   document.addEventListener('mouseup', () => {
     document.removeEventListener('mousemove', mv);
+    setBodyCursor(null);
     setAttrs(pos, node, { rot: cur });
     host.relayout();
   }, { once: true });
@@ -384,6 +383,7 @@ function onMove(e: MouseEvent): void {
 
 function onUp(): void {
   document.removeEventListener('mousemove', onMove);
+  setBodyCursor(null);
   const d = drag;
   drag = null;
   hideGhost();
@@ -469,6 +469,7 @@ function build(): void {
         left: (r.left - s.left) / k, top: (r.top - s.top) / k, pos: img.pos, node: img.node, dom: img.dom, frame: img.frame,
       };
       drag = d;
+      setBodyCursor(moveCursor); // четыре стрелки, пока объект несут
       const others = neighbours(img.dom);
       const mv = (ev: MouseEvent) => {
         let dx = (ev.clientX - start.x) / k, dy = (ev.clientY - start.y) / k;
@@ -487,6 +488,7 @@ function build(): void {
       };
       const up = (ev: MouseEvent) => {
         document.removeEventListener('mousemove', mv);
+        setBodyCursor(null);
         drag = null;
         clearGuides();
         // Щелчок без сдвига по букве над рисунком «за текстом» ставит курсор в текст, а не держит рисунок.
@@ -508,6 +510,7 @@ function build(): void {
   const knob = document.createElement('div');
   knob.className = 'img-rot';
   knob.title = 'Повернуть (Shift: шаг 15°)';
+  applyCursor(knob, rotateCursor());
   knob.addEventListener('mousedown', startRotate);
   overlay.append(knob);
   for (const h of HANDLES) {
