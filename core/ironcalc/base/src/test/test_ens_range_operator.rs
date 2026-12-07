@@ -1,0 +1,75 @@
+#![allow(clippy::unwrap_used)]
+
+//! ENS-Office: «:» is the range operator between two references, also when the references come out of functions
+//! (`ИНДЕКС(...):ИНДЕКС(...)`, `СМЕЩ(...):СМЕЩ(...)`). A formula of a user (Р7-Офис gave 5392, 5489, 50, 608 for it).
+
+use crate::UserModel;
+
+fn model() -> UserModel<'static> {
+    let mut m = UserModel::new_empty("model", "ru", "UTC", "ru").unwrap();
+    m.new_sheet().unwrap();
+    m.rename_sheet(1, "Расходы, лм3").unwrap();
+    // Ключи в A6:A60, числа в N6:N60 (значение строки = 100 * номер строки) и O6:O60 (= номер строки).
+    for r in 6..=60 {
+        m.set_user_input(1, r, 1, &format!("К{r}")).unwrap();
+        m.set_user_input(1, r, 14, &(100 * r).to_string()).unwrap();
+        m.set_user_input(1, r, 15, &r.to_string()).unwrap();
+    }
+    m.set_user_input(0, 1, 1, "К20").unwrap();
+    m
+}
+
+fn text(m: &UserModel, row: i32, column: i32) -> String {
+    m.get_formatted_cell_value(0, row, column).unwrap()
+}
+
+#[test]
+fn ens_index_colon_index_is_a_range() {
+    let mut m = model();
+    // ПОИСКПОЗ("К20"; A6:A60; 0) = 15: строка 20 листа. ИНДЕКС(N6:N60; 11):ИНДЕКС(N6:N60; 15) = N16:N20: 1600..2000, среднее 1800.
+    m.set_user_input(0, 2, 1, "=СРЗНАЧ(ИНДЕКС('Расходы, лм3'!$N$6:$N$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)-4):ИНДЕКС('Расходы, лм3'!$N$6:$N$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)))").unwrap();
+    assert_eq!(text(&m, 2, 1), "1800");
+    // Правка ячейки внутри диапазона и смена ключа пересчитывают формулу (частичный пересчёт видит, что читал ИНДЕКС:ИНДЕКС).
+    m.set_user_input(1, 18, 14, "0").unwrap();
+    assert_eq!(text(&m, 2, 1), "1440");
+    m.set_user_input(1, 18, 14, "1800").unwrap();
+    m.set_user_input(0, 1, 1, "К30").unwrap();
+    assert_eq!(text(&m, 2, 1), "2800");
+    m.set_user_input(0, 1, 1, "К20").unwrap();
+    // Формула пользователя целиком: сумма двух средних, округление.
+    m.set_user_input(0, 3, 1, "=ОКРУГЛ(СРЗНАЧ(ИНДЕКС('Расходы, лм3'!$N$6:$N$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)-4):ИНДЕКС('Расходы, лм3'!$N$6:$N$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)))+СРЗНАЧ(ИНДЕКС('Расходы, лм3'!$O$6:$O$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)-4):ИНДЕКС('Расходы, лм3'!$O$6:$O$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)));0)").unwrap();
+    assert_eq!(text(&m, 3, 1), "1818");
+}
+
+#[test]
+fn ens_range_operator_with_other_references() {
+    let mut m = model();
+    m.set_user_input(0, 2, 1, "=СУММ(ИНДЕКС('Расходы, лм3'!$O$6:$O$60;1):'Расходы, лм3'!O8)").unwrap(); // 6+7+8
+    m.set_user_input(0, 3, 1, "=СУММ('Расходы, лм3'!O6:ИНДЕКС('Расходы, лм3'!$O$6:$O$60;3))").unwrap(); // 21
+    m.set_user_input(0, 4, 1, "=СУММ(СМЕЩ('Расходы, лм3'!$O$6;0;0):СМЕЩ('Расходы, лм3'!$O$6;2;0))").unwrap(); // 21
+    m.set_user_input(0, 5, 1, "=СУММ(ДВССЫЛ(\"'Расходы, лм3'!O6\"):ДВССЫЛ(\"'Расходы, лм3'!O8\"))").unwrap(); // 21
+    m.set_user_input(0, 6, 1, "=СУММ(ИНДЕКС('Расходы, лм3'!$O$6:$O$60;1):ИНДЕКС('Расходы, лм3'!$O$6:$O$60;3))").unwrap();
+    assert_eq!(text(&m, 2, 1), "21");
+    assert_eq!(text(&m, 3, 1), "21");
+    assert_eq!(text(&m, 4, 1), "21");
+    assert_eq!(text(&m, 5, 1), "21");
+    assert_eq!(text(&m, 6, 1), "21");
+}
+
+#[test]
+fn ens_range_operator_user_formulas_for_other_columns() {
+    // Те же формулы пользователя для других столбцов: считается среднее по диапазону между двумя ИНДЕКС, а не частное.
+    let mut m = model();
+    let f = |col: &str| format!("=ОКРУГЛ(СРЗНАЧ(ИНДЕКС('Расходы, лм3'!${col}$6:${col}$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)-4):ИНДЕКС('Расходы, лм3'!${col}$6:${col}$60;ПОИСКПОЗ($A$1;'Расходы, лм3'!$A$6:$A$60;0)));0)");
+    m.set_user_input(0, 2, 1, &f("N")).unwrap(); // N16:N20: 1600..2000
+    m.set_user_input(0, 3, 1, &f("O")).unwrap(); // O16:O20: 16..20
+    assert_eq!(text(&m, 2, 1), "1800");
+    assert_eq!(text(&m, 3, 1), "18");
+    // Диапазон, где последняя ячейка раньше первой, как в Excel переворачивается: тот же результат.
+    m.set_user_input(0, 4, 1, "=СУММ(ИНДЕКС('Расходы, лм3'!$O$6:$O$60;3):ИНДЕКС('Расходы, лм3'!$O$6:$O$60;1))").unwrap();
+    assert_eq!(text(&m, 4, 1), "21");
+    // Результат ИНДЕКС по-прежнему значение там, где значение нужно.
+    m.set_user_input(0, 5, 1, "=ИНДЕКС('Расходы, лм3'!$O$6:$O$60;2)+1").unwrap();
+    assert_eq!(text(&m, 5, 1), "8");
+}
+

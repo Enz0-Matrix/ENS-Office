@@ -528,6 +528,29 @@ fn test_ens_shapes_export() {
     assert_eq!(back.get_shapes(0).unwrap()[0].row, 3);
 }
 
+// ENS-Office: «:» between the results of INDEX / OFFSET stays a range operator through «save, open».
+#[test]
+fn test_ens_range_operator_formulas_round_trip() {
+    let mut model = ironcalc_base::UserModel::new_empty("Book1", "ru", "UTC", "ru").unwrap();
+    for r in 1..=9 {
+        model.set_user_input(0, r, 1, &(r * 10).to_string()).unwrap();
+    }
+    let forms = ["=СУММ(ИНДЕКС(A1:A9;2):ИНДЕКС(A1:A9;4))", "=СУММ(A1:ИНДЕКС(A1:A9;3))", "=СУММ(СМЕЩ(A1;1;0):СМЕЩ(A1;2;0))"];
+    for (i, f) in forms.iter().enumerate() {
+        model.set_user_input(0, 1 + i as i32, 3, f).unwrap();
+    }
+    let name = "temp_ens_range_op.xlsx";
+    save_to_xlsx(model.get_model(), name).unwrap();
+    let back = load_from_xlsx(name, "ru", "UTC", "ru").unwrap();
+    std::fs::remove_file(name).unwrap();
+    let expected = ["90", "60", "50"];
+    for (i, want) in expected.iter().enumerate() {
+        assert_eq!(model.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want);
+        assert_eq!(back.get_formatted_cell_value(0, 1 + i as i32, 3).unwrap(), *want, "после «сохранить и открыть»: {}", forms[i]);
+        assert_eq!(back.get_cell_content(0, 1 + i as i32, 3).unwrap(), forms[i]);
+    }
+}
+
 // ENS-Office: drop-down lists (data validation): items, check on input, xlsx round trip, shifting with rows, undo.
 #[test]
 fn test_ens_validation_lists() {
