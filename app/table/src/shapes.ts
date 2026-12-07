@@ -55,7 +55,7 @@ export function newShape(kind: number, row: number, column: number): Shape {
   const line = kind === 3 || kind === 4;
   return {
     kind, text: '', fill: kind === 5 || line ? '' : '#DDEBF7', line_color: kind === 5 ? '' : line ? '#000000' : '#2F75B5',
-    line_width: line ? 2 : 1, text_color: '', font_size: 0, bold: false, align: kind === 5 ? 0 : 1, flip: false, rotation: 0,
+    line_width: line ? 2 : 1, text_color: '', font_size: 0, bold: false, align: kind === 5 ? 0 : 1, flip: false, flip_h: false, flip_v: false, rotation: 0,
     row, column, dx: 4, dy: 4, width: line ? 140 : kind === 5 ? 160 : 140, height: line ? 0 : kind === 5 ? 50 : 80,
   };
 }
@@ -91,6 +91,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, r: { x: number; y: numb
     ctx.restore();
     return;
   }
+  // Отражение зеркалит только рисунок фигуры, текст остаётся читаемым (как в Office).
+  const mirrored = !!(s.flip_h || s.flip_v);
+  if (mirrored) { ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(s.flip_h ? -1 : 1, s.flip_v ? -1 : 1); ctx.translate(-(r.x + r.w / 2), -(r.y + r.h / 2)); }
   ctx.beginPath();
   if (s.kind === 2) ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(1, r.w / 2), Math.max(1, r.h / 2), 0, 0, Math.PI * 2);
   else if (s.kind === 1) {
@@ -101,6 +104,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, r: { x: number; y: numb
   else ctx.rect(r.x, r.y, r.w, r.h);
   if (s.fill) { ctx.fillStyle = s.fill; ctx.fill(); }
   if (s.line_color) { ctx.strokeStyle = s.line_color; ctx.lineWidth = lw; ctx.stroke(); }
+  if (mirrored) ctx.restore();
   if (s.text) {
     const px = Math.round((s.font_size || 11) * 1.33);
     ctx.font = `${s.bold ? 'bold ' : ''}${px}px sans-serif`;

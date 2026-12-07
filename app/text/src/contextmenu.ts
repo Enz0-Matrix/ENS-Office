@@ -91,7 +91,7 @@ function items(kinds: CtxKind[]): Entry[] {
       if ((v.state.selection as NodeSelection).node.attrs.shape) out.push(cmd('shape.format', 'Формат фигуры…'));
       out.push(cmd('image.format', 'Формат рисунка…'), cmd('image.crop', 'Обрезка'), cmd('image.reset', 'Исходный размер'), '-');
       out.push(cmd('image.wrap', 'В тексте', undefined, 'inline'), cmd('image.wrap', 'За текстом', undefined, 'behind'), cmd('image.wrap', 'Перед текстом', undefined, 'front'), '-');
-      out.push(cmd('image.caption', 'Вставить название…'), cmd('image.replace', 'Заменить рисунок…'), ...((v.state.selection as NodeSelection).node.attrs.diagram ? [cmd('diagram.edit', 'Изменить диаграмму или схему…')] : []), cmd('image.effects', 'Эффекты рисунка…'), cmd('image.delete', 'Удалить рисунок'));
+      out.push(cmd('image.caption', 'Вставить название…'), cmd('image.replace', 'Заменить рисунок…'), ...((v.state.selection as NodeSelection).node.attrs.diagram ? [cmd('diagram.edit', 'Изменить диаграмму или схему…')] : []), cmd('image.effects', 'Эффекты рисунка…'), cmd('image.saveAs', 'Сохранить как рисунок…'), cmd('image.delete', 'Удалить рисунок'));
     } else {
       out.push(cmd('image.front', 'На передний план'), cmd('image.back', 'На задний план'));
     }

@@ -92,7 +92,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableAt, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -1117,6 +1117,7 @@ register(
   { id: 'image.flipH', label: 'Отразить рисунок слева направо', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('h') },
   { id: 'image.flipV', label: 'Отразить рисунок сверху вниз', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('v') },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
+  { id: 'image.saveAs', label: 'Сохранить как рисунок…', keywords: ['рисунок', 'фигура', 'сохранить', 'файл', 'png', 'jpg', 'экспорт'], run: () => { void saveImageFile(); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
   { id: 'image.delete', label: 'Удалить рисунок', keywords: ['рисунок', 'удалить'], run: () => deleteImage() },
@@ -1814,6 +1815,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
           { type: 'large', command: 'diagram.edit', icon: 'flowchart', label: 'Изменить данные' },
           { type: 'large', command: 'image.effects', icon: 'shapes', label: 'Эффекты' },
+          { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },
         ],

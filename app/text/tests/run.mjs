@@ -5158,6 +5158,111 @@ await test('лента: контекстные вкладки показываю
   eq(r.both, ['Файл', 'Главная', 'Вставка', 'Формат фигуры', 'Работа с таблицами'], 'две контекстные вкладки подряд');
   await p.context().close();
 });
+// Курсоры мыши при работе с рисунком (общий набор app/shared/src/cursors.ts): по ручкам, по углу, при переносе, размере и повороте.
+await test('рисунок: курсоры ручек по углу, ручка поворота, курсор на странице во время переноса, размера и поворота', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src: png, width: 200, height: 100, float: { mode: 'front', hRel: 'page', hOff: 300, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Строка '), img, s.text(' текста')])]), E.getMeta(), 'cur');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const box = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); return b; };
+  let b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  const cur = (sel) => p.$eval(sel, (n) => n.style.cursor);
+  eq([await cur('.img-h-n'), await cur('.img-h-ne'), await cur('.img-h-e'), await cur('.img-h-se')], ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'], 'курсоры ручек без поворота');
+  const rc = await cur('.img-rot');
+  ok(rc.includes('url(') && rc.includes('grab'), `ручка поворота: рисунок-курсор с запасным «grab»: ${rc.slice(0, 40)}`);
+  // Перенос: на время переноса курсор «move» на всей странице, потом снимается.
+  const ob = await (await p.$('.img-ov-body')).boundingBox();
+  await p.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(ob.x + ob.width / 2 + 30, ob.y + ob.height / 2 + 10, { steps: 4 });
+  await p.waitForFunction(() => document.body.style.cursor === 'move', null, { timeout: 3000 }); // во время переноса: move
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после переноса курсор снят');
+  // Размер: курсор ручки на всей странице, пока тянем.
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
+  await p.waitForTimeout(400); // рамка встаёт на место после переноса
+  const hb = await (await p.$('.img-h-se')).boundingBox();
+  await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(hb.x + hb.width / 2 + 20, hb.y + hb.height / 2 + 12, { steps: 3 });
+  await p.waitForFunction(() => document.body.style.cursor === 'nwse-resize', null, { timeout: 3000 }); // во время изменения размера: курсор ручки
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после размера курсор снят');
+  // Поворот: во время вращения курсор поворота на всей странице.
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  await p.waitForTimeout(400);
+  const kb = await (await p.$('.img-rot')).boundingBox();
+  await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(kb.x + kb.width / 2 + 60, kb.y + kb.height / 2 + 30, { steps: 4 });
+  await p.waitForFunction(() => document.body.style.cursor.includes('url('), null, { timeout: 3000 });
+  const bc = await p.evaluate(() => document.body.style.cursor);
+  ok(bc.includes('url(') && bc.includes('grab'), `во время поворота: курсор поворота: ${bc.slice(0, 30)}`);
+  await p.mouse.up();
+  eq(await p.evaluate(() => document.body.style.cursor), '', 'после поворота курсор снят');
+  // Повёрнутый на 90°: «север» смотрит на восток.
+  await p.evaluate(() => { const E = window.ens; let at = null; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = [pos, n]; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(at[0], null, { ...at[1].attrs, rot: 90 })); });
+  b = await box();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-h-n');
+  eq([await cur('.img-h-n'), await cur('.img-h-ne')], ['ew-resize', 'nwse-resize'], 'курсоры ручек при повороте 90°');
+  await p.context().close();
+});
+// «Сохранить как рисунок»: картинка из документа записывается отдельным файлом (в браузере скачивается).
+await test('рисунок: «Сохранить как рисунок» скачивает файл с именем по подписи и нужным расширением', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAKAAoDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDkKKKK8U/TD//Z';
+  const load = (src, alt) => p.evaluate(({ src, alt }) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src, width: 120, height: 80, alt });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), img, s.text(' ещё')])]), E.getMeta(), 'sv');
+  }, { src, alt });
+  const select = async () => {
+    await p.waitForFunction(() => [...document.querySelectorAll('.ProseMirror img')].every((i) => i.complete));
+    await p.waitForTimeout(500);
+    const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox();
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await p.waitForSelector('.img-ov:not([hidden])');
+  };
+  // Имя из атрибута download ссылки: заголовочный браузер без окна отдаёт кириллические имена как «download».
+  const save = async () => {
+    await p.evaluate(() => {
+      window.__dl = null;
+      HTMLAnchorElement.prototype.click = function () { const a = this; fetch(a.href).then((r) => r.arrayBuffer()).then((b) => { window.__dl = { name: a.download, bytes: [...new Uint8Array(b)] }; }); };
+    });
+    await p.evaluate(() => window.ens.run('image.saveAs'));
+    await p.waitForFunction(() => window.__dl, null, { timeout: 5000 });
+    const r = await p.evaluate(() => window.__dl);
+    return { name: r.name, bytes: r.bytes };
+  };
+  await load(PNG, 'Схема: 1/2?');
+  await select();
+  const a = await save();
+  eq(a.name, 'Схема 1 2.png', 'имя по подписи без запрещённых знаков, расширение png');
+  eq([...a.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'файл начинается с подписи PNG');
+  await load(JPG, '');
+  await select();
+  const b = await save();
+  eq(b.name, 'Рисунок.jpg', 'без подписи: «Рисунок», тип по источнику (jpg)');
+  eq([...b.bytes.slice(0, 2)], [0xff, 0xd8], 'файл начинается с подписи JPEG');
+  // Рисунок не из документа (адрес в сети) не сохраняется, а программа говорит об этом.
+  await load('https://example.invalid/a.png', 'Сеть');
+  await p.evaluate(() => window.ens.run('image.saveAs'));
+  await p.waitForTimeout(200);
+  ok((await p.evaluate(() => document.body.innerText)).includes('Сначала выделите рисунок'), 'без выделения: подсказка');
+  await p.context().close();
+});
 // Контекстные вкладки ENS-Text: «Формат рисунка», «Формат фигуры», «Конструктор таблиц» и «Таблица» видны только вместе с объектом.
 await test('лента: контекстные вкладки рисунка, фигуры и таблицы появляются с выделением', async () => {
   const p = await page();
