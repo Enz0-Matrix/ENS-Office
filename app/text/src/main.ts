@@ -14,7 +14,7 @@ import {
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
 import { register, run, handleKey } from '../../shared/src/commands';
 import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, refreshContextTabs, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
-import { showStartupSplash } from '../../shared/src/splash';
+import { showStartupSplash, busyOverlay, type BusyOverlay } from '../../shared/src/splash';
 import { textLogo } from './logo';
 import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
 import { ICONS } from '../../shared/src/icons';
@@ -73,7 +73,7 @@ import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { allCommands, matchScore } from '../../shared/src/commands';
-import { PX, geometry, layout, pageBoxes, pageCount, pagination, replan, stats as pagStats, type PageBox } from './pagination';
+import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
 import { placeFloats, type Float } from './floats';
 import { frameViews } from './frameview';
@@ -2474,7 +2474,39 @@ function hideNotice(): void {
   $('notice').hidden = true;
 }
 
+/** Документ считается большим, если его раскладка на страницы заметно задержит открытие (замеры: 20 000 абзацев ≈ 26 с). */
+const isBigDoc = (doc: PMNode): boolean => doc.childCount > 4000 || doc.content.size > 600_000;
+
+let busy: BusyOverlay | null = null;
+
+/**
+ * Окно «задумчивость» на время раскладки страниц большого документа. Раскладка идёт проходами, между ними окно обновляется;
+ * «Отмена» срабатывает после текущего прохода: документ остаётся открытым без разбивки на страницы, её можно включить кнопкой в плашке.
+ */
+function startBusy(name: string): void {
+  busy?.close();
+  const ov = busyOverlay(textLogo, { title: 'Открываю документ', name, cancelLabel: 'Открыть без страниц' });
+  busy = ov;
+  ov.update('Раскладываю страницы…', null);
+  paginationControl.deferFirst = true;
+  paginationControl.onPass = (n, items, ms) => ov.update(`Раскладываю страницы: проход ${n}, элементов ${items}, ${(ms / 1000).toFixed(1)} с. Отмена сработает после прохода.`, null);
+  const finish = () => { paginationControl.onPass = undefined; paginationControl.onDone = undefined; if (busy === ov) busy = null; ov.close(); };
+  paginationControl.onDone = finish;
+  void ov.cancelled.then(() => {
+    if (busy !== ov) return;
+    disablePagination(view);
+    drawPapers(1, []);
+    finish();
+    showNotice('Документ большой, разбивка на страницы отключена: он открыт одним полотном, чтобы работать без задержек. Номера страниц и разрывы появятся после включения.', [
+      { label: 'Разбить на страницы', run: () => { hideNotice(); paginationControl.off = false; startBusy(docName); replan(view); } },
+      { label: 'Понятно', run: hideNotice },
+    ]);
+  });
+}
+
 function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false, hinfo?: { raw: string; key: string; mtime?: number }): void {
+  paginationControl.off = false;
+  if (isBigDoc(doc)) startBusy(name); else { busy?.close(); busy = null; }
   if (hfSession) { hfSession.close(); hfSession = null; $('sheet').classList.remove('hf-mode'); }
   meta = newMetaValue;
   meta.hf ??= newMeta().hf;

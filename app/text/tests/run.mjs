@@ -5496,6 +5496,32 @@ await test('диаграмма и схема: «Изменить данные» 
   ok(s1.alt.includes('Пять'), `подпись схемы обновилась: ${s1.alt.slice(0, 50)}`);
   await p.context().close();
 });
+// Большой документ: окно «Открываю документ» на время раскладки страниц; «Открыть без страниц» оставляет документ без разбивки, кнопка включает её.
+await test('большой документ: окно раскладки, отмена открывает без страниц, кнопка включает разбивку', async () => {
+  const p = await page();
+  const load = () => p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const paras = [];
+    for (let i = 0; i < 4500; i++) paras.push(s.nodes.paragraph.create(null, s.text(`Абзац ${i}: достаточно длинный текст, чтобы занимать строку и набирать страницы документа.`)));
+    E.loadDoc(s.nodes.doc.create(null, paras), E.getMeta(), 'big');
+  });
+  await load();
+  await p.waitForSelector('.ens-busy .ens-busy-box', { timeout: 5000 });
+  eq(await p.$eval('.ens-busy h2', (h) => h.textContent), 'Открываю документ', 'окно появилось');
+  await p.click('.ens-busy [data-f="cancel"]');
+  await p.waitForFunction(() => !document.querySelector('.ens-busy'), null, { timeout: 60000 });
+  const txt = await p.$eval('#notice, .notice', (n) => n.textContent).catch(() => '');
+  ok(txt.includes('разбивка на страницы отключена'), `плашка об отключении: ${txt}`);
+  const pages = await p.evaluate(() => window.ens.pageCount());
+  ok(pages <= 2, `без разбивки страниц нет: ${pages}`);
+  // Включение разбивки: окно снова появляется и закрывается само, когда расчёт сошёлся.
+  await p.click('text=Разбить на страницы');
+  await p.waitForSelector('.ens-busy', { timeout: 5000 });
+  await p.waitForFunction(() => !document.querySelector('.ens-busy'), null, { timeout: 120000 });
+  const after = await p.evaluate(() => window.ens.pageCount());
+  ok(after > 20, `страницы появились: ${after}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
