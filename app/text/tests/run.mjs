@@ -5234,6 +5234,15 @@ await test('фигура: «Формат фигуры» меняет залив�
   eq([a1.shape.fill.toLowerCase(), a1.shape.line, a1.shape.lineW, a1.shape.shadow, a1.shape.glow, a1.shape.text], ['#c00000', '#00aa00', 4, true, true, 'Стоп'], 'новые свойства');
   eq([a1.w, a1.h, a1.float], [a0.w, a0.h, 'front'], 'размер и положение сохранились');
   ok(a1.alt.includes('Стоп'), `подпись обновилась: ${a1.alt}`);
+  // Отражение и сглаживание краёв: в предпросмотре появляются маска и фильтр.
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForSelector('.graphics-dialog input[aria-label="Отражение"]');
+  await p.check('.graphics-dialog input[aria-label="Отражение"]');
+  await p.check('.graphics-dialog input[aria-label="Сглаживание краёв"]');
+  ok(await p.$('.graphics-dialog .gfx-preview svg mask'), 'в предпросмотре маска отражения');
+  ok(await p.$('.graphics-dialog .gfx-preview svg filter#fx-soft'), 'в предпросмотре фильтр сглаживания краёв');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let v = false; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') v = n.attrs.shape.reflection && n.attrs.shape.soft; }); return v; });
   // Без заливки и прозрачность.
   await p.evaluate(() => window.ens.run('shape.format'));
   await p.waitForSelector('.graphics-dialog input[aria-label="Без заливки"]');
@@ -5249,7 +5258,7 @@ await test('фигура: «Формат фигуры» меняет залив�
     return { ext: xml.includes('urn:ens-office:text:shape'), sh };
   });
   ok(back.ext, 'в docx есть расширение свойств фигуры');
-  eq([back.sh.kind, back.sh.noFill, back.sh.shadow, back.sh.text], ['ellipse', true, true, 'Стоп'], 'после «сохранить, открыть» свойства на месте');
+  eq([back.sh.kind, back.sh.noFill, back.sh.shadow, back.sh.text, back.sh.reflection, back.sh.soft], ['ellipse', true, true, 'Стоп', true, true], 'после «сохранить, открыть» свойства на месте');
   await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:

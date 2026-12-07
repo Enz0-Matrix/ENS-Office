@@ -83,36 +83,54 @@ export interface ShapeSpec {
   lineW: number;
   shadow: boolean;
   glow: boolean;
+  /** Сглаженные края. */
+  soft?: boolean;
+  /** Отражение под фигурой. */
+  reflection?: boolean;
   text: string;
 }
 
-export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C4', noFill: false, transparency: 0, line: '#2F528F', lineW: 2, shadow: false, glow: false, text: '' });
+export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C4', noFill: false, transparency: 0, line: '#2F528F', lineW: 2, shadow: false, glow: false, soft: false, reflection: false, text: '' });
 
 /** Поля вокруг фигуры под тень и свечение, px. */
 const FX_MARGIN = 10;
 
-/** SVG фигуры по её свойствам, с тенью и свечением (SVG-фильтры; в PNG попадают так же). */
+/** SVG фигуры по её свойствам: тень, свечение, сглаживание краёв, отражение (SVG-фильтры и маска; в PNG попадают так же). */
 export function shapeSvgSpec(spec: ShapeSpec, w: number, h: number): string {
   const kind = SHAPES[spec.kind] ? spec.kind : 'rect';
-  const fx = spec.shadow || spec.glow;
+  const fx = spec.shadow || spec.glow || spec.soft;
   const m = fx ? FX_MARGIN : 0;
   const fill = kind === 'line' || spec.noFill ? 'none' : spec.fill;
   const op = kind === 'line' || spec.noFill ? '' : ` fill-opacity="${(1 - Math.min(90, Math.max(0, spec.transparency)) / 100).toFixed(2)}"`;
   const lw = Math.max(0, Math.min(20, spec.lineW));
   const a = `fill="${fill}"${op} stroke="${lw ? spec.line : 'none'}" stroke-width="${lw || 0}"`;
-  const iw = w - 2 * m, ih = h - 2 * m;
+  const iw = w - 2 * m;
+  const total = h - 2 * m;
+  // Отражение занимает нижнюю часть высоты: сама фигура ниже, чем без него.
+  const ih = spec.reflection ? Math.round(total / 1.4) : total;
   const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
-  const defs = fx
-    ? '<defs>'
-      + (spec.shadow ? `<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>` : '')
-      + (spec.glow ? `<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${spec.line}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>` : '')
-      + '</defs>'
-    : '';
-  // Тень и свечение вешаются на разные группы: одно поверх другого, поля вокруг фигуры уже оставлены.
-  const inner = `<g transform="translate(${m},${m})">${SHAPES[kind].draw(iw, ih, a)}${t}</g>`;
-  const withGlow = spec.glow ? `<g filter="url(#fx-gl)">${inner}</g>` : inner;
-  const body = spec.shadow ? `<g filter="url(#fx-sh)">${withGlow}</g>` : withGlow;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs}${body}</svg>`;
+  const defs: string[] = [];
+  if (spec.soft) defs.push('<filter id="fx-soft" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="3" result="e"/><feGaussianBlur in="e" stdDeviation="3" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>');
+  if (spec.glow) defs.push(`<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${spec.line}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+  if (spec.shadow) defs.push('<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>');
+  // Сама фигура: сначала сглаживание краёв, затем свечение.
+  let core = `<g transform="translate(${m},${m})">${SHAPES[kind].draw(iw, ih, a)}${t}</g>`;
+  if (spec.soft) core = `<g filter="url(#fx-soft)">${core}</g>`;
+  if (spec.glow) core = `<g filter="url(#fx-gl)">${core}</g>`;
+  let body: string;
+  if (spec.reflection) {
+    // Отражение: перевёрнутая копия под фигурой, исчезающая вниз (маска с градиентом).
+    const gap = 3;
+    const axis = m + ih + gap / 2;
+    defs.push(`<g id="shp">${core}</g>`);
+    defs.push(`<linearGradient id="rf-g" gradientUnits="userSpaceOnUse" x1="0" y1="${m + ih}" x2="0" y2="${m + ih * 0.55}"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+    defs.push(`<mask id="rf-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g transform="translate(0,${2 * axis}) scale(1,-1)"><rect x="0" y="0" width="${w}" height="${m + ih}" fill="url(#rf-g)"/></g></mask>`);
+    const main = spec.shadow ? `<g filter="url(#fx-sh)"><use href="#shp"/></g>` : '<use href="#shp"/>';
+    body = `${main}<g mask="url(#rf-m)"><g transform="translate(0,${2 * axis}) scale(1,-1)"><use href="#shp"/></g></g>`;
+  } else {
+    body = spec.shadow ? `<g filter="url(#fx-sh)">${core}</g>` : core;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;
 }
 
 export function shapeDialog(view: EditorView): void {
@@ -464,6 +482,8 @@ export function shapeFormatDialog(view: EditorView): void {
     const lw = el('input', { type: 'number', min: '0', max: '20', step: '0.5', value: String(spec.lineW), ariaLabel: 'Толщина контура, px' });
     const shadow = el('input', { type: 'checkbox', checked: spec.shadow, ariaLabel: 'Тень' });
     const glow = el('input', { type: 'checkbox', checked: spec.glow, ariaLabel: 'Свечение' });
+    const soft = el('input', { type: 'checkbox', checked: !!spec.soft, ariaLabel: 'Сглаживание краёв' });
+    const refl = el('input', { type: 'checkbox', checked: !!spec.reflection, ariaLabel: 'Отражение' });
     const text = el('input', { type: 'text', value: spec.text, placeholder: 'Текст внутри', ariaLabel: 'Текст фигуры' });
     const preview = el('div', { class: 'gfx-preview' });
     const node = view.state.doc.nodeAt(pos)!;
@@ -471,15 +491,15 @@ export function shapeFormatDialog(view: EditorView): void {
     const read = () => {
       spec.fill = fill.value; spec.noFill = noFill.checked; spec.transparency = Number(tr.value) || 0;
       spec.line = line.value; spec.lineW = Math.max(0, Math.min(20, Number(lw.value) || 0));
-      spec.shadow = shadow.checked; spec.glow = glow.checked; spec.text = text.value;
+      spec.shadow = shadow.checked; spec.glow = glow.checked; spec.soft = soft.checked; spec.reflection = refl.checked; spec.text = text.value;
     };
     const draw = () => { read(); preview.innerHTML = shapeSvgSpec(spec, w, h); };
-    for (const c of [fill, noFill, tr, line, lw, shadow, glow, text]) c.addEventListener('input', draw);
+    for (const c of [fill, noFill, tr, line, lw, shadow, glow, soft, refl, text]) c.addEventListener('input', draw);
     box.append(el('h2', { textContent: 'Формат фигуры' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Заливка' }), fill, el('label', {}, noFill, ' без заливки')),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Прозрачность' }), tr),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контур' }), line, lw, el('span', { textContent: 'px' })),
-      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Текст' }), text), preview,
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Применить', onclick: () => {
         read();
