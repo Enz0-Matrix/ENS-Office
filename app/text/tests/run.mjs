@@ -3079,7 +3079,8 @@ await test('шаблон «Письмо на бланке»: поля, шапк�
 await test('лента как в Word: одна высота на всех вкладках, крупные значки, списки показывают шрифт после смены вкладки', async () => {
   const p = await page();
   const heights = new Set();
-  const tabs = await p.$$eval('#tabs .tab:not(.file)', (t) => t.map((x) => x.textContent));
+  // Контекстные вкладки (рисунок, фигура, таблица) скрыты, пока нет выделения: здесь проверяются обычные вкладки.
+  const tabs = await p.$$eval('#tabs .tab:not(.file):not([hidden])', (t) => t.map((x) => x.textContent));
   for (const name of tabs) {
     await p.click(`#tabs .tab:text-is("${name}")`);
     const r = await p.evaluate(() => {
