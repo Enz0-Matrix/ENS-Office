@@ -64,7 +64,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');
@@ -2734,9 +2734,14 @@ function freezeMenu(x: number, y: number): void {
     k === 'row' ? (p.a === p.b ? `строку ${p.a}` : `строки ${p.a}–${p.b}`) : (p.a === p.b ? `столбец ${columnName(p.a)}` : `столбцы ${columnName(p.a)}–${columnName(p.b)}`);
   showMenu([
     { label: f.rows || f.columns ? 'Снять закрепление сверху и слева' : `Закрепить области (выше и левее ${columnName(s.column)}${s.row})`,
-      run: () => (f.rows || f.columns ? grid.setFrozen(0, 0) : grid.setFrozen(s.row - 1, s.column - 1)) },
-    { label: 'Закрепить верхнюю строку', run: () => grid.setFrozen(1, 0) },
-    { label: 'Закрепить первый столбец', run: () => grid.setFrozen(0, 1) },
+      run: () => {
+        if (f.rows || f.columns) { grid.setFrozen(0, 0); return; }
+        // Как в Excel: закрепляются строки от первой видимой строки окна до строки перед курсором и столбцы от первого видимого столбца до столбца перед курсором.
+        const r0 = grid.firstVisibleRow(), c0 = grid.firstVisibleColumn();
+        grid.setFrozen(s.row > r0 ? s.row - 1 : 0, s.column > c0 ? s.column - 1 : 0, r0, c0);
+      } },
+    { label: 'Закрепить верхнюю строку', run: () => { const r0 = grid.firstVisibleRow(); grid.setFrozen(r0, 0, r0, 1); } },
+    { label: 'Закрепить первый столбец', run: () => { const c0 = grid.firstVisibleColumn(); grid.setFrozen(0, c0, 1, c0); } },
     { label: `Закрепить снизу: ${span('row', rows)}`, separator: true, run: () => setPins(rows, pins.cols) },
     { label: `Закрепить справа: ${span('column', cols)}`, run: () => setPins(pins.rows, cols) },
     ...(pins.rows ? [{ label: `Снять закрепление снизу (${span('row', pins.rows)})`, run: () => setPins(null, pins.cols) }] : []),

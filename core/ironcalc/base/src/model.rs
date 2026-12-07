@@ -463,9 +463,26 @@ impl<'a> Model<'a> {
                     && left2.row == right2.row
                     && left2.column == right2.column
                 {
+                    // ENS-Office: both ends on one sheet; the range is the rectangle between them, whichever comes first
+                    // (as in Excel `ИНДЕКС(...;3):ИНДЕКС(...;1)` is the same range as `ИНДЕКС(...;1):ИНДЕКС(...;3)`).
+                    if left1.sheet != left2.sheet {
+                        return CalcResult::Error {
+                            error: Error::VALUE,
+                            origin: cell,
+                            message: "Invalid range".to_string(),
+                        };
+                    }
                     return CalcResult::Range {
-                        left: left1,
-                        right: right2,
+                        left: CellReferenceIndex {
+                            sheet: left1.sheet,
+                            row: left1.row.min(left2.row),
+                            column: left1.column.min(left2.column),
+                        },
+                        right: CellReferenceIndex {
+                            sheet: left1.sheet,
+                            row: left1.row.max(left2.row),
+                            column: left1.column.max(left2.column),
+                        },
                     };
                 }
                 CalcResult::Error {

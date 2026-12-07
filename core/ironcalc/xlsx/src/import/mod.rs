@@ -97,6 +97,23 @@ fn reparse_formula_hack(formula: &str, worksheets: &[String]) -> Result<String, 
     Ok(to_english_string(&t, &cell_reference))
 }
 
+/// ENS-Office: built-in format 14 (`numFmtId="14"`) is the short date of the system: Excel and Р7-Офис show it as «07.12.2026» in the
+/// Russian locale. The table of built-ins has the American `mm-dd-yy`, which showed a Russian file's dates as «12-07-26». When the file does
+/// not define id 14 itself, the format of the workbook's locale is used (with a four digit year, as typed dates are shown).
+fn apply_builtin_short_date(styles: &mut ironcalc_base::types::Styles, locale: &str) {
+    if styles.num_fmts.iter().any(|n| n.num_fmt_id == 14) || !styles.cell_xfs.iter().any(|x| x.num_fmt_id == 14) {
+        return;
+    }
+    let Ok(locale) = ironcalc_base::locale::get_locale(locale) else { return };
+    let mut code = locale.dates.date_formats.short.clone();
+    if !code.contains("yyyy") {
+        code = code.replace("yy", "yyyy");
+    }
+    // The locale writes the month as `MM` or `M`; the format codes of the cells use `mm` and `m` for it.
+    let code = code.replace('M', "m");
+    styles.num_fmts.push(ironcalc_base::types::NumFmt { num_fmt_id: 14, format_code: code });
+}
+
 fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     name: String,
     reader: R,
@@ -119,6 +136,7 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     // stored in x14 `extLst` extensions carry inline `<x14:dxf>` formats that we
     // append to `styles.dxfs`, referencing them back by index from the rule.
     let mut styles = load_styles(&mut archive, &theme)?;
+    apply_builtin_short_date(&mut styles, locale);
     // ENS-Office: книги-источники внешних ссылок и их листы (служебные, после настоящих).
     progress::stage("styles-theme");
     let external = external_links::load_external_links(&mut archive, &rels);

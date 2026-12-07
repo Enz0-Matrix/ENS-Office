@@ -131,6 +131,7 @@ mod test_ens_lookup_index;
 mod test_ens_incremental;
 mod test_ens_format_lock;
 mod test_ens_locale_ru;
+mod test_ens_range_operator;
 mod test_ens_language_ru;
 mod test_ens_long_numbers;
 mod test_ens_filter_rows;
