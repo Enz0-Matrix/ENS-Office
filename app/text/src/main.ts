@@ -41,7 +41,7 @@ import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
 import { brokenXrefs, refreshXrefPages, setXrefPages, setXrefWarning, xrefDialog, xrefPlugin } from './xref';
 
-import { chartDialog, iconsDialog, schemeDialog as diagramSchemeDialog, shapeDialog, shapeFormatDialog, videoDialog } from './graphics';
+import { chartDialog, iconsDialog, schemeDialog as diagramSchemeDialog, shapeDialog, shapeFormatDialog, imageFxDialog, videoDialog } from './graphics';
 import { mathDialog, mathPlugin, symbolsDialog } from './symbols-ui';
 import {
   alignCells, applyLook, cellMarginsDialog, currentLook, cycleDirection, DEFAULT_LOOK, pen, penPlugin, repeatHeaderOn, selectPart,
@@ -996,6 +996,7 @@ register(
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
+  { id: 'image.effects', label: 'Эффекты рисунка (яркость, обрезка по фигуре, рамка, тень)…', keywords: ['рисунок', 'эффекты', 'яркость', 'контраст', 'тень', 'отражение', 'свечение', 'рамка', 'обрезка по фигуре', 'сглаживание'], run: () => imageFxDialog(view) },
   { id: 'shape.format', label: 'Формат фигуры (заливка, контур, тень)…', keywords: ['фигура', 'заливка', 'контур', 'тень', 'свечение', 'эффекты', 'прозрачность'], run: () => shapeFormatDialog(view) },
   { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
   { id: 'insert.icon', label: 'Значки…', keywords: ['значок', 'иконка', 'пиктограмма'], run: () => iconsDialog(view) },
@@ -1813,6 +1814,7 @@ const TABS: RibbonTab[] = [
         name: 'Рисунок',
         items: [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
+          { type: 'large', command: 'image.effects', icon: 'shapes', label: 'Эффекты' },
           { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },

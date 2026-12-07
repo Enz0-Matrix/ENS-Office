@@ -699,7 +699,7 @@ export function replaceImage(): void {
     if (!f) return;
     const src = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
     const cur = selectedImage();
-    if (cur) setAttrs(cur.pos, cur.node, { src, crop: null });
+    if (cur) setAttrs(cur.pos, cur.node, { src, crop: null, fx: null, orig: null });
     host.relayout();
   });
   input.click();

@@ -5391,6 +5391,56 @@ await test('фигура: «Формат фигуры» меняет залив�
   eq([back.sh.kind, back.sh.noFill, back.sh.shadow, back.sh.text, back.sh.reflection, back.sh.soft], ['ellipse', true, true, 'Стоп', true, true], 'после «сохранить, открыть» свойства на месте');
   await p.context().close();
 });
+// Эффекты обычного рисунка: яркость, контраст, обрезка по фигуре, рамка, тень, свечение, сглаживание, отражение; исходник хранится.
+await test('рисунок: «Эффекты рисунка» перерисовывают картинку из исходной, сброс возвращает исходную, docx хранит и то и другое', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src: png, width: 160, height: 100, alt: 'Фото' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), img, s.text(' ещё')])]), E.getMeta(), 'fx');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const info = () => p.evaluate(() => { let a = null; window.ens.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') a = { pos, fx: n.attrs.fx, same: n.attrs.src === n.attrs.orig, hasOrig: !!n.attrs.orig, srcLen: n.attrs.src.length, w: n.attrs.width, h: n.attrs.height }; }); return a; });
+  const sel = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.waitForSelector('.img-ov:not([hidden])'); };
+  await p.evaluate(() => window.ens.run('image.effects'));
+  await p.waitForTimeout(150);
+  ok((await p.evaluate(() => document.body.innerText)).includes('Выделите рисунок'), 'без выделения: подсказка');
+  await sel();
+  const a0 = await info();
+  eq(a0.fx, null, 'эффектов нет');
+  await p.evaluate(() => window.ens.run('image.effects'));
+  await p.waitForSelector('.graphics-dialog input[aria-label="Рамка"]');
+  await p.fill('.graphics-dialog input[aria-label="Яркость"]', '30');
+  await p.selectOption('.graphics-dialog select[aria-label="Обрезка по фигуре"]', 'ellipse');
+  await p.check('.graphics-dialog input[aria-label="Рамка"]');
+  await p.check('.graphics-dialog input[aria-label="Тень"]');
+  await p.check('.graphics-dialog input[aria-label="Отражение"]');
+  ok(await p.$('.graphics-dialog .gfx-preview svg clipPath'), 'в предпросмотре есть обрезка по фигуре');
+  ok(await p.$('.graphics-dialog .gfx-preview svg filter#im-bc'), 'в предпросмотре есть фильтр яркости и контраста');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let v = false; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') v = !!n.attrs.fx; }); return v; });
+  const a1 = await info();
+  eq([a1.fx.clip, a1.fx.bright, a1.fx.border, a1.fx.shadow, a1.fx.reflection], ['ellipse', 30, true, true, true], 'эффекты записаны');
+  ok(a1.hasOrig && !a1.same, 'исходная картинка сохранена, в src готовая');
+  eq([a1.w, a1.h], [a0.w, a0.h], 'размер не изменился');
+  // docx туда и обратно: готовый рисунок в файле и исходник с эффектами в расширении.
+  const back = await p.evaluate(() => {
+    const E = window.ens; const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const r = E.importDocx(bytes); let a = null; r.doc.descendants((n) => { if (n.type.name === 'image') a = { fx: n.attrs.fx, hasOrig: !!n.attrs.orig }; });
+    return a;
+  });
+  eq([back.fx?.clip, back.fx?.bright, back.hasOrig], ['ellipse', 30, true], 'после «сохранить, открыть» эффекты и исходник на месте');
+  // Сброс возвращает исходную картинку.
+  await p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, pos))); }, a1.pos);
+  await p.evaluate(() => window.ens.run('image.effects'));
+  await p.waitForSelector('.graphics-dialog input[aria-label="Рамка"]');
+  await p.click('.graphics-dialog button:has-text("Сбросить")');
+  await p.waitForFunction(() => { let v = true; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') v = !!n.attrs.fx; }); return !v; });
+  const a2 = await info();
+  eq([a2.fx, a2.hasOrig], [null, false], 'после сброса эффектов и исходника нет');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
