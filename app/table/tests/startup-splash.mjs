@@ -55,6 +55,24 @@ const soft = await page.evaluate(() => { const s = document.querySelector('.ens-
 ok(soft.motion === 'soft' && soft.cell === 'ens-t-soft' && soft.frame === 'none', `мягко: ячейки ${soft.cell}, рамка ${soft.frame}`);
 await page.context().close();
 
+// 5. Каркас: разметка логотипа (для всех редакторов) и событие конца заставки.
+page = await open(null, false);
+await page.waitForFunction(() => window.__ens?.splash);
+const dom = await page.evaluate(() => {
+  const { logoMarkup } = window.__ens.splash;
+  const spec = { name: 'ENS-Тест', caption: 'Подпись', viewBox: '0 0 64 64', svg: '<circle class="p1" cx="32" cy="32" r="10"/>', durationMs: 1000, css: '.ens-logo[data-phase="start"] .p1{animation:none}' };
+  const host = document.createElement('div');
+  host.innerHTML = logoMarkup(spec, { size: 100, side: 'height', phase: 'start' });
+  const l = host.querySelector('.ens-logo'), plate = host.querySelector('.ens-logo-plate');
+  return { phase: l.dataset.phase, motion: l.dataset.motion, dur: l.style.getPropertyValue('--ens-dur'), iter: l.style.getPropertyValue('--ens-iter'),
+    svg: !!host.querySelector('svg .p1'), caption: host.querySelector('.ens-logo-name')?.textContent, w: plate.style.width, h: plate.style.height };
+});
+ok(dom.phase === 'start' && dom.motion === 'full' && dom.dur === '1000ms' && dom.iter === '1', `логотип: фаза ${dom.phase}, движение ${dom.motion}, --ens-dur ${dom.dur}, --ens-iter ${dom.iter}`);
+ok(dom.svg && dom.caption === 'Подпись' && dom.w === '100px' && dom.h === '100px', `квадратный viewBox: ${dom.w} на ${dom.h}, подпись «${dom.caption}», рисунок на месте`);
+await page.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 6000 });
+ok(true, 'после заставки выставлен __ensSplashDone (событие ens-splash-end)');
+await page.context().close();
+
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();
 console.log(fails ? `Провалено: ${fails}` : 'Все проверки пройдены');
