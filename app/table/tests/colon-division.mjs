@@ -64,6 +64,20 @@ ok(v[0] === '=A1/B1' && v[1] === '2,5', `с параметром: =A1:B1 → ${v
 await typeInto('E8', '=СУММ(A1:B1)'); v = await read(8, 5);
 ok(v[0] === '=СУММ(A1:B1)' && v[1] === '14', `с параметром диапазон в функции цел → ${v}`);
 await page.evaluate(() => localStorage.removeItem('ens-table.colonDividesCells'));
+// 4. Формула из файла («:» между ячейками, у нас диапазон, он разливается вправо) даёт ошибку #ПЕРЕНОС!, если справа занято: при выборе ячейки предлагается заменить «:» на «/».
+await page.evaluate(() => { const m = window.__ens.model(); m.setUserInput(0, 20, 5, 'занято'); m.setUserInput(0, 20, 4, '=A1:B1'); m.evaluate(); window.__ens.grid.invalidateLayout(); });
+const shown = await read(20, 4);
+ok(shown[1].startsWith('#'), `диапазон разлился в занятую ячейку: ${shown[1]}`);
+await page.fill('#name-box', 'D20'); await page.press('#name-box', 'Enter');
+await page.waitForSelector('.formula-fix', { timeout: 3000 });
+const title = await page.textContent('.formula-fix h2');
+ok(/«:» между ячейками/.test(title), `предложение заменить «:»: ${title}`);
+await page.click('.formula-fix [data-act="fix"]'); await page.waitForTimeout(200);
+v = await read(20, 4);
+ok(v[0] === '=A1/B1' && v[1] === '2,5', `после согласия: ${v}`);
+// Диапазон из трёх ячеек (A1:C1) и обычная формула: предложения нет.
+await page.fill('#name-box', 'D22'); await page.press('#name-box', 'Enter'); await page.waitForTimeout(300);
+ok(!(await page.isVisible('.formula-fix')), 'без ошибки предложения нет');
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();
 console.log(fails ? `ПРОВАЛЕНО: ${fails}` : 'Все проверки пройдены');

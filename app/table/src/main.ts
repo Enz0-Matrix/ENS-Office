@@ -13,7 +13,7 @@ import { fontStack, loadFonts } from '../../shared/src/fonts';
 import { initFind, showFind } from './findreplace';
 import { boltApply, setOnBoltLay } from '../../shared/src/bolt';
 import { boltCell, boltSlowOpen } from './bolt-table';
-import { colonDividesCells, fixColonDivision, suggestArgumentFix, type FormulaFix } from './formulafix';
+import { colonDividesCells, fixColonDivision, suggestArgumentFix, suggestColonFix, type FormulaFix } from './formulafix';
 import { configureEggs, ensMessage, isEnsEgg } from '../../shared/src/eggs';
 import { diffBooks, showDiff, showLog, type ChangesHost } from './changelog';
 import { DEFAULT_PRINT, fromSaved, printAreaOf, printSheet, printTitles, renderPreview, toSaved } from './print';
@@ -4551,14 +4551,18 @@ function syncNumberFormat(): void {
 /** Ячейки, по которым предложение исправить формулу уже показывали (по одному разу за сеанс). */
 const fixOffered = new Set<string>();
 /** Ошибки, которые даёт формула с лишней «,» (в файле из Р7 в кэше может стоять #ИМЯ? или #ЗНАЧ!, после пересчёта — #ОШИБКА!). */
-const FIXABLE_ERRORS = ['#ОШИБКА!', '#ERROR!', '#ИМЯ?', '#NAME?', '#ЗНАЧ!', '#VALUE!'];
+const FIXABLE_ERRORS = ['#ОШИБКА!', '#ERROR!', '#ИМЯ?', '#NAME?', '#ЗНАЧ!', '#VALUE!', '#ПЕРЕНОС!', '#SPILL!'];
 
 function askFormulaFix(addr: string, fix: FormulaFix): Promise<boolean> {
   const o = $('recovery');
   o.innerHTML = `<div class="modal small formula-fix">
-    <h2>Формула в ${escapeHtml(addr)}: неверное число аргументов</h2>
+    ${fix.colon
+      ? `<h2>Формула в ${escapeHtml(addr)}: «:» между ячейками</h2>
+    <p>Здесь «:» читается как диапазон ячеек, а в Р7-Офис и в некоторых таблицах это деление.
+       Предлагаю заменить «:» на «/» (деление):</p>`
+      : `<h2>Формула в ${escapeHtml(addr)}: неверное число аргументов</h2>
     <p>В функции «${escapeHtml(fix.fn)}» число <b>${escapeHtml(fix.was)}</b> прочитано как десятичное, поэтому аргументов не хватает.
-       Похоже, вместо «;» набрана «,». Предлагаю заменить на <b>${escapeHtml(fix.now)}</b>:</p>
+       Похоже, вместо «;» набрана «,». Предлагаю заменить на <b>${escapeHtml(fix.now)}</b>:</p>`}
     <p><code>${escapeHtml(fix.fixed)}</code></p>
     <p class="muted">Это можно отменить (Ctrl+Z). Если исправление не поможет, формула останется как была.</p>
     <div class="rec-actions">
@@ -4587,7 +4591,8 @@ function offerFormulaFix(): void {
     if (!FIXABLE_ERRORS.includes(model.getFormattedCellValue(sheet, row, column))) return;
     const key = `${sheet}:${row}:${column}`;
     if (fixOffered.has(key)) return;
-    const fix = suggestArgumentFix(model.getCellContent(sheet, row, column));
+    const content = model.getCellContent(sheet, row, column);
+    const fix = suggestArgumentFix(content) ?? suggestColonFix(content);
     if (!fix) return;
     fixOffered.add(key);
     const addr = `${columnName(column)}${row}`;

@@ -11,6 +11,8 @@ export interface FormulaFix {
   /** Подозрительный литерал («1,255») и его замена («1;255»). */
   was: string;
   now: string;
+  /** Предложение заменить «:» между ячейками на «/» (деление, как в Р7-Офис), а не лишнюю запятую. */
+  colon?: boolean;
 }
 
 /** Куски формулы вне строк в двойных кавычках: [начало, конец). */
@@ -200,6 +202,13 @@ export function fixColonDivision(formula: string, cellsDivide = false): { fixed:
     out += c;
   }
   return { fixed: out, count };
+}
+
+/** Формула с ошибкой, где «:» стоит между ссылками на ячейки: в Р7-Офис это деление, у нас диапазон. Предлагаем «/» (проверка результата на стороне вызывающего). */
+export function suggestColonFix(formula: string): FormulaFix | null {
+  const c = fixColonDivision(formula, true);
+  if (!c.count || c.fixed === formula) return null;
+  return { fixed: c.fixed, fn: '', was: ':', now: '/', colon: true };
 }
 
 const COLON_KEY = 'ens-table.colonDividesCells';
