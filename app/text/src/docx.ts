@@ -607,6 +607,7 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     ...xfrmOf(el),
     shape: shapeOf(el),
     ...fxOf(el),
+    diagram: diagramOf(el),
   }, null, marks));
 }
 
@@ -615,6 +616,13 @@ function shapeOf(el: Element): unknown {
   const e = descendants(el, 'shape').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
   if (!e?.textContent) return null;
   try { const v = JSON.parse(e.textContent); return v && typeof v === 'object' && typeof v.kind === 'string' ? v : null; } catch { return null; }
+}
+
+/** Данные диаграммы или схемы из расширения рисунка (см. shapeExt). */
+function diagramOf(el: Element): unknown {
+  const e = descendants(el, 'diagram').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return null;
+  try { const v = JSON.parse(e.textContent); return v && (v.type === 'chart' || v.type === 'scheme') && typeof v.text === 'string' && typeof v.kind === 'string' ? v : null; } catch { return null; }
 }
 
 /** Эффекты обычного рисунка и его исходная картинка (см. shapeExt). */
@@ -1618,6 +1626,8 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
 /** Свойства фигуры (заливка, контур, эффекты) в расширении рисунка: Word его пропускает, ENS-Text по нему снова даёт править фигуру. */
 const SHAPE_EXT = 'urn:ens-office:text:shape';
 function shapeExt(node: PMNode): string {
+  const dg = node.attrs.diagram;
+  if (dg) return `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:diagram xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(dg))}</ens:diagram></a:ext></a:extLst>`;
   const sh = node.attrs.shape;
   if (sh) return `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:shape xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(sh))}</ens:shape></a:ext></a:extLst>`;
   // Эффекты обычного рисунка: сами эффекты и исходная картинка (в файле лежит уже готовый рисунок, исходник нужен, чтобы править эффекты).
