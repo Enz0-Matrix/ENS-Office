@@ -7,28 +7,42 @@ import { settings } from './settings';
 
 /** Логотип редактора: рисунок и анимация. Подложку, рамку, тень и подпись рисует каркас. */
 export interface LogoSpec {
-  /** Название под логотипом, например «ENS-Table». */
+  /** Название редактора, например «ENS-Table». По нему же называется стиль логотипа; `@keyframes` называйте с префиксом редактора (`ens-logo-text-*`), чтобы редакторы не пересекались. */
   name: string;
-  /** `viewBox` рисунка, например «0 0 64 80». От него зависит соотношение сторон подложки. */
+  /** Подпись под логотипом (по умолчанию `name`). */
+  caption?: string;
+  /** `viewBox` рисунка, любой (например «0 0 64 80» или «0 0 64 64»). От него зависит соотношение сторон подложки. */
   viewBox: string;
+  /** Длительность одного прохода анимации, мс (по умолчанию 1400). Доступна в css как `var(--ens-dur)`; по ней же считается время заставки. */
+  durationMs?: number;
   /** Содержимое SVG внутри `viewBox`: фигуры с классами, без собственной подложки. */
   svg: string;
-  /** Правила и `@keyframes` анимации. Правила пишутся с префиксом `.ens-logo[data-motion="full"]`, тогда анимации нет при `none` и `soft`. */
+  /**
+   * Правила и `@keyframes` анимации, только на классах внутри `.ens-logo`, без `@property`.
+   * Движение пишется с префиксом `.ens-logo[data-motion="full"]`, тогда при `soft` и `none` его нет.
+   * Фаза: `.ens-logo[data-phase="start"]` (заставка при запуске, один проход, после него рисунок остаётся собранным до закрытия:
+   * каркас ставит `animation-fill-mode: both`) и `.ens-logo[data-phase="think"]` (окно «задумчивость», цикл).
+   * Переменные на `.ens-logo`: `--ens-dur` (длительность прохода, например `1400ms`), `--ens-iter` (`1` для start, `infinite` для think);
+   * используйте их так: `animation: ens-logo-x-draw var(--ens-dur) ease-in-out var(--ens-iter)`. Свою лесенку задержек задавайте через `--i` на частях.
+   */
   css: string;
-  /** Мягкий вариант для `prefers-reduced-motion` (мерцание без движения). Без него весь рисунок мягко пульсирует. Префикс `.ens-logo[data-motion="soft"]`. */
+  /** Мягкий вариант для `prefers-reduced-motion` (мерцание без движения), префикс `.ens-logo[data-motion="soft"]`. Без него весь рисунок мягко пульсирует; пустая строка `''` значит «совсем без анимации». */
   softCss?: string;
 }
 
 /** Движение: полное, мягкое (в системе «уменьшить движение») или никакого. */
 export type Motion = 'full' | 'soft' | 'none';
+/** Фаза: заставка при запуске (один проход) или «задумчивость» (цикл). */
+export type Phase = 'start' | 'think';
 
 export const systemReducesMotion = (): boolean => {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 };
 
-/** Какое движение показывать сейчас: система просит уменьшить, значит мягкое. */
-export function currentMotion(): Motion {
-  return systemReducesMotion() ? 'soft' : 'full';
+/** Какое движение показывать сейчас: система просит уменьшить, значит мягкое (`none`, если у логотипа `softCss: ''`). */
+export function currentMotion(spec?: LogoSpec): Motion {
+  if (!systemReducesMotion()) return 'full';
+  return spec?.softCss === '' ? 'none' : 'soft';
 }
 
 const BASE_CSS = `
@@ -44,6 +58,7 @@ const BASE_CSS = `
 .ens-logo-name{display:block;margin-top:10px;font:600 13px/1.2 "Segoe UI",system-ui,sans-serif;letter-spacing:.4px;color:var(--text,#242424)}
 @keyframes ens-logo-soft{0%,100%{opacity:.62}50%{opacity:1}}
 .ens-logo[data-motion="soft"] .ens-logo-art{animation:ens-logo-soft 3.2s ease-in-out infinite}
+.ens-logo[data-phase="start"] *{animation-fill-mode:both!important}
 .ens-splash{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;pointer-events:none;
   background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--bg,#f3f3f3) 96%,transparent),color-mix(in srgb,var(--bg,#f3f3f3) 88%,var(--accent,#2b7a6b)));
   opacity:0;transition:opacity .28s ease}
@@ -74,19 +89,23 @@ const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g,
 
 /**
  * Разметка логотипа: подложка, рисунок редактора и подпись.
- * `size` это ширина подложки в пикселях, высота берётся из `viewBox`.
+ * `size` это ширина подложки в пикселях (при `side: 'height'` высота), вторая сторона берётся из `viewBox`.
  */
-export function logoMarkup(spec: LogoSpec, opts: { size?: number; motion?: Motion; caption?: boolean } = {}): string {
+export function logoMarkup(spec: LogoSpec, opts: { size?: number; side?: 'width' | 'height'; motion?: Motion; phase?: Phase; caption?: boolean } = {}): string {
   injectCss('ens-logo-base', BASE_CSS);
   injectCss(`ens-logo-${slug(spec.name)}`, `${spec.css}\n${spec.softCss ?? ''}`);
   const size = opts.size ?? 96;
   const [, , w, h] = spec.viewBox.split(/\s+/).map(Number);
-  const height = Math.round(size * (h / w));
-  const motion = opts.motion ?? currentMotion();
-  return `<span class="ens-logo" data-motion="${motion}" role="img" aria-label="${spec.name}">`
-    + `<span class="ens-logo-plate" style="width:${size}px;height:${height}px">`
+  const width = opts.side === 'height' ? Math.round(size * (w / h)) : size;
+  const height = opts.side === 'height' ? size : Math.round(size * (h / w));
+  const motion = opts.motion ?? currentMotion(spec);
+  const phase = opts.phase ?? 'think';
+  const iter = phase === 'start' ? '1' : 'infinite';
+  const caption = spec.caption ?? spec.name;
+  return `<span class="ens-logo" data-motion="${motion}" data-phase="${phase}" role="img" aria-label="${caption}" style="--ens-dur:${spec.durationMs ?? 1400}ms;--ens-iter:${iter}">`
+    + `<span class="ens-logo-plate" style="width:${width}px;height:${height}px">`
     + `<svg class="ens-logo-art" viewBox="${spec.viewBox}" aria-hidden="true">${spec.svg}</svg></span>`
-    + (opts.caption === false ? '' : `<span class="ens-logo-name">${spec.name}</span>`)
+    + (opts.caption === false ? '' : `<span class="ens-logo-name">${caption}</span>`)
     + `</span>`;
 }
 
@@ -100,11 +119,11 @@ export const splashEnabled = (): boolean => settings.startupSplash !== false;
  */
 export function showStartupSplash(spec: LogoSpec, opts: { durationMs?: number } = {}): Promise<void> {
   if (!splashEnabled() || !document.body) return Promise.resolve();
-  const motion = currentMotion();
+  const motion = currentMotion(spec);
   const el = document.createElement('div');
   el.className = 'ens-splash';
   el.setAttribute('data-motion', motion);
-  el.innerHTML = logoMarkup(spec, { size: 112, motion });
+  el.innerHTML = logoMarkup(spec, { size: 112, side: 'height', motion, phase: 'start' });
   document.body.append(el);
   return new Promise((resolve) => {
     let done = false;
@@ -114,12 +133,19 @@ export function showStartupSplash(spec: LogoSpec, opts: { durationMs?: number } 
       window.removeEventListener('keydown', finish, true);
       window.removeEventListener('pointerdown', finish, true);
       el.classList.remove('on');
-      window.setTimeout(() => { el.remove(); resolve(); }, 320);
+      window.setTimeout(() => {
+        el.remove();
+        // Для проверок в тестах: событие и признак, что заставка закончилась.
+        (window as unknown as { __ensSplashDone?: boolean }).__ensSplashDone = true;
+        window.dispatchEvent(new CustomEvent('ens-splash-end'));
+        resolve();
+      }, 320);
     };
     window.addEventListener('keydown', finish, true);
     window.addEventListener('pointerdown', finish, true);
     requestAnimationFrame(() => el.classList.add('on'));
-    window.setTimeout(finish, opts.durationMs ?? 1400);
+    // Один проход анимации логотипа и короткая пауза на собранном рисунке.
+    window.setTimeout(finish, opts.durationMs ?? (spec.durationMs ?? 1400) + 300);
   });
 }
 
@@ -136,7 +162,7 @@ export function busyOverlay(spec: LogoSpec, opts: { title: string; name?: string
   const el = document.createElement('div');
   el.className = 'ens-busy';
   el.innerHTML = `<div class="ens-busy-box" role="dialog" aria-live="polite">
-    ${logoMarkup(spec, { size: opts.size ?? 64, caption: false })}
+    ${logoMarkup(spec, { size: opts.size ?? 64, side: 'height', caption: false, phase: 'think' })}
     <h2></h2>
     <div data-f="name" style="opacity:.8;margin-bottom:10px;word-break:break-all"></div>
     <div data-f="text" style="margin-bottom:8px"></div>
