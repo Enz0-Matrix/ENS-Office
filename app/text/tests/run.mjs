@@ -5039,6 +5039,75 @@ await test('специальная вставка: формулы Excel в ст�
   eq(cells, [null, null, 'SUM(A1:B1)', null, null, 'SUM(A2:B2)', 'SUM(A1:A2)', 'SUM(B1:B2)', 'SUM(C1:C2)'].map((x) => x && '=' + x), 'формулы R1C1 переведены в адреса таблицы');
   await p.context().close();
 });
+// Поворот и отражение рисунка и фигуры: команды, ручка поворота, курсоры, docx туда и обратно, размер повёрнутого.
+await test('рисунок: поворот, отражение, ручка поворота, курсоры, изменение размера повёрнутого, docx', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const img = s.nodes.image.create({ src: png, width: 200, height: 100, float: { mode: 'front', hRel: 'page', hOff: 300, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Строка '), img, s.text(' текста')])]), E.getMeta(), 'img');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const attrs = () => p.evaluate(() => { let a = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') a = { rot: n.attrs.rot, fh: n.attrs.flipH, fv: n.attrs.flipV, w: n.attrs.width, h: n.attrs.height }; }); return a; });
+  const rect = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); return { l: b.x, r: b.x + b.width, t: b.y, b: b.y + b.height, cx: b.x + b.width / 2, cy: b.y + b.height / 2, w: b.width, h: b.height }; };
+  const r0 = await rect();
+  await p.mouse.click(r0.cx, r0.cy);
+  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
+  // Команда: на 90° по часовой, рамка меняет ориентацию, центр на месте.
+  await p.evaluate(() => window.ens.run('image.rotateRight'));
+  await p.waitForTimeout(300);
+  eq((await attrs()).rot, 90, 'угол 90°');
+  const r1 = await rect();
+  ok(Math.abs(r1.w - r0.h) < 2 && Math.abs(r1.h - r0.w) < 2, `ширина и высота поменялись местами: ${JSON.stringify([r0.w, r0.h, r1.w, r1.h])}`);
+  ok(Math.abs(r1.cx - r0.cx) < 2 && Math.abs(r1.cy - r0.cy) < 2, 'центр на месте');
+  // Курсор: «север» повёрнутого рисунка смотрит на восток.
+  eq(await p.$eval('.img-h-n', (n) => n.style.cursor), 'ew-resize', 'курсор ручки «n» при повороте 90°');
+  eq(await p.$eval('.img-h-ne', (n) => n.style.cursor), 'nwse-resize', 'курсор ручки «ne» при повороте 90°');
+  // Отражение.
+  await p.evaluate(() => window.ens.run('image.flipH'));
+  await p.evaluate(() => window.ens.run('image.flipV'));
+  await p.waitForTimeout(200);
+  const a1 = await attrs();
+  eq([a1.fh, a1.fv], [true, true], 'отражения включены');
+  await p.evaluate(() => window.ens.run('image.flipV'));
+  // Ручка поворота: потянуть вправо от центра = 90°, с Shift шаг 15°.
+  await p.evaluate(() => window.ens.run('image.rotateLeft'));
+  await p.waitForTimeout(200);
+  eq((await attrs()).rot, 0, 'после поворота влево снова 0°');
+  const kb = await (await p.$('.img-rot')).boundingBox();
+  const c = await rect();
+  await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+  await p.mouse.down();
+  await p.keyboard.down('Shift');
+  await p.mouse.move(c.cx + 120, c.cy - 40, { steps: 6 });
+  await p.keyboard.up('Shift');
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const rr = (await attrs()).rot;
+  ok(rr % 15 === 0 && rr > 40 && rr < 90, `ручка поворота с Shift: ${rr}°`);
+  // Размер повёрнутого: ручка «e» при повороте 90° смотрит вниз; тянем вниз, верхний край стоит на месте.
+  await p.evaluate(() => { const E = window.ens; let at = null; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = [pos, n]; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(at[0], null, { ...at[1].attrs, rot: 90, flipH: false, flipV: false })); });
+  await p.waitForTimeout(300);
+  { const q = await rect(); await p.mouse.click(q.cx, q.cy); }
+  await p.waitForSelector('.img-ov:not([hidden]) .img-h-e');
+  const before = await rect();
+  const he = await (await p.$('.img-h-e')).boundingBox();
+  await p.mouse.move(he.x + he.width / 2, he.y + he.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(he.x + he.width / 2, he.y + he.height / 2 + 40, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const after = await rect();
+  const a2 = await attrs();
+  ok(a2.w > 230, `ширина выросла: ${a2.w}`);
+  ok(Math.abs(after.t - before.t) < 3, `верхний край повёрнутого рисунка на месте: ${before.t} и ${after.t}`);
+  ok(Math.abs(after.b - (before.b + 40)) < 4, `нижний край ушёл на 40: ${before.b} и ${after.b}`);
+  // docx туда и обратно.
+  const back = await p.evaluate(() => { const E = window.ens; const b = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'x')); let a = null; b.doc.descendants((n) => { if (n.type.name === 'image') a = { rot: n.attrs.rot, fh: n.attrs.flipH, fv: n.attrs.flipV }; }); return a; });
+  eq(back.rot, 90, 'угол в docx сохранился');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
