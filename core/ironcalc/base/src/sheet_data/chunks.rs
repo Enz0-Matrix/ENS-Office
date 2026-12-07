@@ -219,7 +219,7 @@ impl SheetData {
                 let last = Row::offset(*row_first_column, values, last_column)?;
                 values.get(first..=last)
             }
-            Row::Cells(_) => None,
+            _ => None,
         }
     }
 

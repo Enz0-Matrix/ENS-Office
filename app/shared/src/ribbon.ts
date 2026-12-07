@@ -30,11 +30,26 @@ export interface RibbonGroup {
   items: RibbonItem[];
 }
 
+/**
+ * Контекстная вкладка (как «Формат фигуры» в Office): видна, только пока выполняется `when()`, и стоит правее обычных.
+ * color: цвет полоски над названием, любое значение CSS (лучше токен темы, например `var(--accent)`).
+ */
+export interface RibbonContext {
+  color: string;
+  when: () => boolean;
+}
+
 export interface RibbonTab {
   id: string;
   label: string;
   groups: RibbonGroup[];
+  /** Есть поле: вкладка контекстная (ADR-024). Группы и команды обычные, поиск команд (Alt+Q) работает без изменений. */
+  context?: RibbonContext;
 }
+
+/** Обновить показ контекстных вкладок после смены выделения; activate: id вкладки, которую сразу открыть (если видна). */
+let contextSync: ((activate?: string) => void) | null = null;
+export function refreshContextTabs(activate?: string): void { contextSync?.(activate); }
 
 export const NUMBER_FORMATS = [
   { value: 'general', label: 'Общий' },
@@ -376,19 +391,45 @@ export const TABS: RibbonTab[] = [
 /** tabs — свои вкладки (ENS-Text); по умолчанию вкладки ENS-Table. */
 export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: () => void, tabs: RibbonTab[] = TABS): () => void {
   let active = 'home';
+  /** Последняя обычная вкладка: к ней возвращаемся, когда контекстная пропала. */
+  let lastNormal = tabs.find((t) => !t.context)?.id ?? 'home';
   const file = document.createElement('button');
   file.className = 'tab file';
   file.textContent = 'Файл';
   file.addEventListener('click', onFile);
   tabsEl.append(file);
   const tabButtons = new Map<string, HTMLButtonElement>();
-  for (const tab of tabs) {
+  // Контекстные вкладки стоят правее обычных, в каком бы порядке их ни описали.
+  for (const tab of [...tabs.filter((t) => !t.context), ...tabs.filter((t) => t.context)]) {
     const b = document.createElement('button');
     b.className = 'tab';
     b.textContent = tab.label;
-    b.addEventListener('click', () => { active = tab.id; draw(); });
+    if (tab.context) {
+      b.classList.add('ctx');
+      b.style.setProperty('--ctx-color', tab.context.color);
+      b.setAttribute('aria-label', `${tab.label} (контекстная вкладка)`);
+      b.hidden = true;
+    }
+    b.addEventListener('click', () => { active = tab.id; if (!tab.context) lastNormal = tab.id; draw(); });
     tabsEl.append(b);
     tabButtons.set(tab.id, b);
+  }
+
+  /** Показать или скрыть контекстные вкладки; если активная пропала, вернуть последнюю обычную. */
+  function syncContext(activate?: string): void {
+    let changed = false;
+    for (const tab of tabs) {
+      if (!tab.context) continue;
+      const b = tabButtons.get(tab.id)!;
+      let on = false;
+      try { on = tab.context.when(); } catch { on = false; }
+      if (b.hidden === on) b.hidden = !on;
+    }
+    const cur = tabs.find((t) => t.id === active);
+    if (cur?.context && tabButtons.get(cur.id)!.hidden) { active = lastNormal; changed = true; }
+    const want = activate ? tabs.find((t) => t.id === activate && t.context && !tabButtons.get(t.id)!.hidden) : undefined;
+    if (want && active !== want.id) { active = want.id; changed = true; }
+    if (changed) draw();
   }
 
   const toggles: { el: HTMLElement; id: string }[] = [];
@@ -532,9 +573,12 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   }
 
   function refresh(): void {
+    syncContext();
     for (const t of toggles) t.el.classList.toggle('on', !!command(t.id)?.checked?.());
   }
 
+  contextSync = syncContext;
   draw();
+  syncContext();
   return refresh;
 }

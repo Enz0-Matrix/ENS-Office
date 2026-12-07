@@ -25,6 +25,70 @@ pub(super) enum Row {
         /// numbers for it.
         other_styles: Box<[(u32, i32)]>,
     },
+    /// Cells that are empty (with a style), numbers, text or booleans, sorted by column, 16 bytes each instead
+    /// of 56. A sheet exported from another program is mostly such cells.
+    Packed(Vec<Packed>),
+}
+
+/// An empty, number, text or boolean cell in 16 bytes (see [`Row::Packed`]).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Packed {
+    /// The number's bits, the shared string index, the boolean, or 0.
+    payload: u64,
+    column: i32,
+    /// The style shifted left by 2, and the kind in the two low bits.
+    style_kind: u32,
+}
+
+const KIND_EMPTY: u32 = 0;
+const KIND_NUMBER: u32 = 1;
+const KIND_TEXT: u32 = 2;
+const KIND_BOOL: u32 = 3;
+/// Styles that fit beside the kind.
+const MAX_PACKED_STYLE: i32 = (1 << 29) - 1;
+
+impl Packed {
+    /// The cell in 16 bytes, if it is one of those kinds and its style fits.
+    #[inline]
+    fn of(column: i32, cell: &Cell) -> Option<Packed> {
+        let (payload, s, kind) = match cell {
+            Cell::EmptyCell { s } => (0, *s, KIND_EMPTY),
+            Cell::NumberCell { v, s } => (v.to_bits(), *s, KIND_NUMBER),
+            Cell::SharedString { si, s } => (*si as u32 as u64, *s, KIND_TEXT),
+            Cell::BooleanCell { v, s } => (*v as u64, *s, KIND_BOOL),
+            _ => return None,
+        };
+        if !(0..=MAX_PACKED_STYLE).contains(&s) {
+            return None;
+        }
+        Some(Packed { payload, column, style_kind: ((s as u32) << 2) | kind })
+    }
+
+    #[inline]
+    fn cell(&self) -> Cell {
+        let s = (self.style_kind >> 2) as i32;
+        match self.style_kind & 3 {
+            KIND_EMPTY => Cell::EmptyCell { s },
+            KIND_NUMBER => Cell::NumberCell { v: f64::from_bits(self.payload), s },
+            KIND_TEXT => Cell::SharedString { si: self.payload as u32 as i32, s },
+            _ => Cell::BooleanCell { v: self.payload != 0, s },
+        }
+    }
+}
+
+/// Where the column is among the packed cells, or where it would go.
+#[inline]
+fn packed_position(cells: &[Packed], column: i32) -> Result<usize, usize> {
+    if cells.len() <= LINEAR_SEARCH_LIMIT {
+        for (index, c) in cells.iter().enumerate() {
+            if c.column >= column {
+                return if c.column == column { Ok(index) } else { Err(index) };
+            }
+        }
+        Err(cells.len())
+    } else {
+        cells.binary_search_by_key(&column, |c| c.column)
+    }
 }
 
 /// The style of the number at `offset` in a row of numbers.
@@ -63,6 +127,7 @@ fn position(cells: &[(i32, Cell)], column: i32) -> Result<usize, usize> {
 /// The cells of a row from some column on, in ascending order of column.
 pub(super) enum RowIter<'a> {
     Cells(std::slice::Iter<'a, (i32, Cell)>),
+    Packed(std::slice::Iter<'a, Packed>),
     Numbers {
         /// The column of the next value, and where it is in the row.
         column: i32,
@@ -83,6 +148,7 @@ impl<'a> Iterator for RowIter<'a> {
             RowIter::Cells(cells) => cells
                 .next()
                 .map(|(column, cell)| (*column, Cow::Borrowed(cell))),
+            RowIter::Packed(cells) => cells.next().map(|c| (c.column, Cow::Owned(c.cell()))),
             RowIter::Numbers {
                 column,
                 offset,
@@ -111,9 +177,29 @@ impl Row {
     /// The row for these cells, which are sorted by column with no column
     /// given twice: the numbers alone if that is all there is to them.
     pub(super) fn from_cells(cells: Vec<(i32, Cell)>) -> Row {
+        match Row::numbers_of(&cells) {
+            Some(row) => row,
+            None => Row::packed_or_cells(cells),
+        }
+    }
+
+    /// The cells in 16 bytes each if they are all of the kinds that fit, else as they are.
+    fn packed_or_cells(cells: Vec<(i32, Cell)>) -> Row {
+        let mut packed = Vec::with_capacity(cells.len());
+        for (column, cell) in &cells {
+            match Packed::of(*column, cell) {
+                Some(p) => packed.push(p),
+                None => return Row::Cells(cells),
+            }
+        }
+        Row::Packed(packed)
+    }
+
+    /// The row of numbers for these cells, if that is all there is to them.
+    fn numbers_of(cells: &[(i32, Cell)]) -> Option<Row> {
         let first_column = match cells.first() {
             Some((column, Cell::NumberCell { .. })) => *column,
-            _ => return Row::Cells(cells),
+            _ => return None,
         };
         // The style most of them have, if most of them have one: the one
         // left standing when each is set against one that differs.
@@ -131,7 +217,7 @@ impl Row {
                     }
                     lead += if *s == style { 1 } else { -1 };
                 }
-                _ => return Row::Cells(cells),
+                _ => return None,
             }
         }
         let other_styles = cells
@@ -142,12 +228,12 @@ impl Row {
                 _ => None,
             })
             .collect();
-        Row::Numbers {
+        Some(Row::Numbers {
             first_column,
             style,
             values,
             other_styles,
-        }
+        })
     }
 
     /// The cells of the row with their column, each one made if need be.
@@ -160,13 +246,13 @@ impl Row {
     /// The cells of the row, to be changed: a row of numbers becomes a row of
     /// cells first.
     fn cells_mut(&mut self) -> &mut Vec<(i32, Cell)> {
-        if let Row::Numbers { .. } = self {
+        if !matches!(self, Row::Cells(_)) {
             *self = Row::Cells(self.to_cells());
         }
         match self {
             Row::Cells(cells) => cells,
             // It has just been made into cells
-            Row::Numbers { .. } => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
@@ -184,6 +270,7 @@ impl Row {
     pub(super) fn column_span(&self) -> Option<(i32, i32)> {
         match self {
             Row::Cells(cells) => Some((cells.first()?.0, cells.last()?.0)),
+            Row::Packed(cells) => Some((cells.first()?.column, cells.last()?.column)),
             Row::Numbers { first_column, values, .. } => {
                 if values.is_empty() { None } else { Some((*first_column, *first_column + values.len() as i32 - 1)) }
             }
@@ -193,6 +280,7 @@ impl Row {
     pub(super) fn is_empty(&self) -> bool {
         match self {
             Row::Cells(cells) => cells.is_empty(),
+            Row::Packed(cells) => cells.is_empty(),
             Row::Numbers { values, .. } => values.is_empty(),
         }
     }
@@ -214,6 +302,10 @@ impl Row {
             Row::Cells(cells) => {
                 let index = position(cells, column).ok()?;
                 Some(Cow::Borrowed(&cells[index].1))
+            }
+            Row::Packed(cells) => {
+                let index = packed_position(cells, column).ok()?;
+                Some(Cow::Owned(cells[index].cell()))
             }
             Row::Numbers {
                 first_column,
@@ -241,6 +333,10 @@ impl Row {
             Row::Cells(cells) => {
                 let (Ok(start) | Err(start)) = position(cells, first_column);
                 RowIter::Cells(cells[start..].iter())
+            }
+            Row::Packed(cells) => {
+                let (Ok(start) | Err(start)) = packed_position(cells, first_column);
+                RowIter::Packed(cells[start..].iter())
             }
             Row::Numbers {
                 first_column: row_first_column,
@@ -288,6 +384,17 @@ impl Row {
                     }
                 }
             }
+            Row::Packed(cells) => {
+                if let Some(p) = Packed::of(column, &cell) {
+                    return match packed_position(cells, column) {
+                        Ok(index) => Some(std::mem::replace(&mut cells[index], p).cell()),
+                        Err(index) => {
+                            cells.insert(index, p);
+                            None
+                        }
+                    };
+                }
+            }
             Row::Cells(cells) => {
                 if let (true, Cell::NumberCell { v, s }) = (cells.is_empty(), &cell) {
                     *self = Row::Numbers {
@@ -330,6 +437,10 @@ impl Row {
                 let v = values.pop()?;
                 return Some(Cell::NumberCell { v, s: *style });
             }
+        }
+        if let Row::Packed(cells) = self {
+            let index = packed_position(cells, column).ok()?;
+            return Some(cells.remove(index).cell());
         }
         let cells = self.cells_mut();
         let index = position(cells, column).ok()?;

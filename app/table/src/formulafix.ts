@@ -71,7 +71,8 @@ const REF_FUNCTIONS = new Set([
   'ПРОСМОТР', 'LOOKUP', 'ПРОСМОТРX', 'XLOOKUP', 'ПЕРЕКЛЮЧ', 'SWITCH', 'ЕСЛИМН', 'IFS', 'LET',
 ]);
 
-type Operand = 'none' | 'ref' | 'int' | 'value';
+/** Что стоит у «:»: ссылка на ячейку, функция, дающая ссылку (ИНДЕКС, СМЕЩ), целое число, число с дробью или процент, прочее (текст, действие, функция со значением). */
+type Operand = 'none' | 'ref' | 'fnref' | 'int' | 'num' | 'other';
 
 const isIdent = (c: string | undefined) => !!c && /[A-Za-zА-Яа-яЁё0-9_.$!']/.test(c);
 
@@ -96,7 +97,8 @@ function parenPairs(f: string): { open: Map<number, number>; close: Map<number, 
 function groupOperand(inner: string): Operand {
   const t = inner.trim();
   if (!t) return 'ref';
-  if (/^[+-]?\d+([.,]\d+)?%?$/.test(t) || t.startsWith('"')) return 'value';
+  if (/^[+-]?\d+([.,]\d+)?%?$/.test(t)) return 'num';
+  if (t.startsWith('"')) return 'other';
   let inStr = false, depth = 0;
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
@@ -104,7 +106,7 @@ function groupOperand(inner: string): Operand {
     if (inStr) continue;
     if (c === '(' || c === '[') depth++;
     else if (c === ')' || c === ']') depth--;
-    else if (depth === 0 && '+-*/^&<>='.includes(c)) return 'value';
+    else if (depth === 0 && '+-*/^&<>='.includes(c)) return 'other';
   }
   return 'ref';
 }
@@ -113,7 +115,7 @@ function functionName(f: string, openParen: number): string {
   return /([A-Za-zА-Яа-яЁё_.][A-Za-zА-Яа-яЁё0-9_.]*)$/.exec(f.slice(0, openParen))?.[1] ?? '';
 }
 
-function fnOperand(name: string): Operand { return REF_FUNCTIONS.has(name.toUpperCase()) ? 'ref' : 'value'; }
+function fnOperand(name: string): Operand { return REF_FUNCTIONS.has(name.toUpperCase()) ? 'fnref' : 'other'; }
 
 function leftOperand(f: string, colon: number, pairs: ReturnType<typeof parenPairs>): Operand {
   let j = colon - 1;
@@ -126,14 +128,15 @@ function leftOperand(f: string, colon: number, pairs: ReturnType<typeof parenPai
     const name = functionName(f, o);
     return name ? fnOperand(name) : groupOperand(f.slice(o + 1, j));
   }
-  if (c === '"' || c === '%') return 'value';
+  if (c === '%') return 'num';
+  if (c === '"') return 'other';
   if (c === ']') return 'ref';
   if (/[0-9]/.test(c) || ((c === ',' || c === '.') && /[0-9]/.test(f[j - 1] ?? ''))) {
     let k = j;
     while (k >= 0 && /[0-9.,]/.test(f[k])) k--;
     if (isIdent(f[k]) && !/[0-9.,]/.test(f[k])) return 'ref'; // A1, $A$1, Лист1!B2, Таблица2
     const run = f.slice(k + 1, j + 1);
-    return /^\d+$/.test(run) ? 'int' : 'value';
+    return /^\d+$/.test(run) ? 'int' : 'num';
   }
   return isIdent(c) ? 'ref' : 'none';
 }
@@ -147,15 +150,15 @@ function rightOperand(f: string, colon: number, pairs: ReturnType<typeof parenPa
     const cl = pairs.close.get(j);
     return cl === undefined ? 'none' : groupOperand(f.slice(j + 1, cl));
   }
-  if (c === '"') return 'value';
+  if (c === '"') return 'other';
   if (c === '[') return 'ref';
-  if ((c === '-' || c === '+') && /[0-9.,]/.test(f[j + 1] ?? '')) return 'value';
+  if ((c === '-' || c === '+') && /[0-9.,]/.test(f[j + 1] ?? '')) return 'num';
   if (/[0-9]/.test(c) || ((c === ',' || c === '.') && /[0-9]/.test(f[j + 1] ?? ''))) {
     let k = j;
     while (k < f.length && /[0-9.,]/.test(f[k])) k++;
     if (isIdent(f[k]) && f[k] !== '.' && f[k] !== ',') return 'ref'; // 1С, 2Лист — не число
-    if (f[k] === '%') return 'value';
-    return /^\d+$/.test(f.slice(j, k)) ? 'int' : 'value';
+    if (f[k] === '%') return 'num';
+    return /^\d+$/.test(f.slice(j, k)) ? 'int' : 'num';
   }
   if (isIdent(c) || c === '_') {
     let k = j;
@@ -168,10 +171,10 @@ function rightOperand(f: string, colon: number, pairs: ReturnType<typeof parenPa
 }
 
 /**
- * «:» вне диапазона → «/». Правила: если с одной стороны число с дробью, процент, текст, скобки с действием или функция,
- * не возвращающая ссылку, — деление; два целых числа («10:2») — деление, кроме аргумента функции (там это строки: СУММ(2:10));
- * целое число и ссылка («A1:2») — деление; две ссылки («A1:B1») — диапазон, а при `cellsDivide` вне функций — деление.
- * Диапазоны внутри функций (СУММ(A1:C3)) и строки в кавычках не затрагиваются.
+ * «:» между числами → «/». Делением «:» считается только между числами: «10:2» (два целых, кроме аргумента функции: там это строки, СУММ(2:10)),
+ * «1,5:2», «50%:2». Между ссылками, результатами функций (ИНДЕКС(...):ИНДЕКС(...), СМЕЩ(...):СМЕЩ(...)), скобками и текстом «:» это оператор
+ * диапазона, как в Excel, и такие формулы не меняются (в 1.6.4 замена шла и там: ошибка, она ломала формулы с ИНДЕКС:ИНДЕКС). Две обычные ссылки
+ * («A1:B1») вне функции превращаются в деление только по параметру `cellsDivide` («Файл, Параметры»), по умолчанию выключенному.
  */
 export function fixColonDivision(formula: string, cellsDivide = false): { fixed: string; count: number } {
   if (!formula.startsWith('=') || !formula.includes(':')) return { fixed: formula, count: 0 };
@@ -190,10 +193,11 @@ export function fixColonDivision(formula: string, cellsDivide = false): { fixed:
       const l = leftOperand(formula, i, pairs), r = rightOperand(formula, i, pairs);
       let divide = false;
       if (l !== 'none' && r !== 'none') {
-        if (l === 'value' || r === 'value') divide = true;
-        else if (l === 'int' && r === 'int') divide = !inFn;
-        else if (l === 'int' || r === 'int') divide = true;
-        else divide = cellsDivide && !inFn;
+        // «:» это оператор диапазона, когда рядом ссылка или функция, дающая ссылку (ИНДЕКС(...):ИНДЕКС(...)): такие формулы не трогаем.
+        // Делением «:» считается только между числами (10:2, 1,5:2, 50%:2); параметр «между ячейками» добавляет пару обычных ссылок.
+        const number = (o: Operand) => o === 'int' || o === 'num';
+        if (number(l) && number(r)) divide = l === 'int' && r === 'int' ? !inFn : true;
+        else if (l === 'ref' && r === 'ref') divide = cellsDivide && !inFn;
       }
       if (divide) { out += '/'; count++; continue; }
     }

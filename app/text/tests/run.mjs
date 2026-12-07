@@ -5039,6 +5039,55 @@ await test('специальная вставка: формулы Excel в ст�
   eq(cells, [null, null, 'SUM(A1:B1)', null, null, 'SUM(A2:B2)', 'SUM(A1:A2)', 'SUM(B1:B2)', 'SUM(C1:C2)'].map((x) => x && '=' + x), 'формулы R1C1 переведены в адреса таблицы');
   await p.context().close();
 });
+// Контекстные вкладки ленты (общий код, ADR-024): видны по условию, правее обычных, возврат на прежнюю вкладку.
+await test('лента: контекстные вкладки показываются по условию и возвращают прежнюю вкладку', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const { renderRibbon, refreshContextTabs } = window.ens.ribbonApi;
+    const tabsEl = document.createElement('div'), bodyEl = document.createElement('div');
+    document.body.append(tabsEl, bodyEl);
+    const flag = { shape: false, table: false };
+    const g = (name) => [{ name, items: [] }];
+    const tabs = [
+      { id: 'home', label: 'Главная', groups: g('Один') },
+      { id: 'fmt', label: 'Формат фигуры', groups: g('Фигура'), context: { color: 'rgb(200, 0, 0)', when: () => flag.shape } },
+      { id: 'ins', label: 'Вставка', groups: g('Два') },
+      { id: 'tbl', label: 'Работа с таблицами', groups: g('Таблица'), context: { color: 'rgb(0, 120, 0)', when: () => flag.table } },
+    ];
+    renderRibbon(tabsEl, bodyEl, () => {}, tabs);
+    const names = () => [...tabsEl.querySelectorAll('.tab:not([hidden])')].map((b) => b.textContent);
+    const act = () => tabsEl.querySelector('.tab.active')?.textContent;
+    const out = { start: names() };
+    flag.shape = true; refreshContextTabs();
+    out.shown = names();
+    out.stillHome = act();
+    out.color = getComputedStyle(tabsEl.querySelector('.tab.ctx:not([hidden])')).getPropertyValue('--ctx-color').trim();
+    out.aria = tabsEl.querySelector('.tab.ctx:not([hidden])').getAttribute('aria-label');
+    // Открыть вкладку сразу и перейти на «Вставка», затем контекст пропал: возврат на «Вставка».
+    refreshContextTabs('fmt');
+    out.activeCtx = act();
+    out.body = bodyEl.querySelector('.group-name')?.textContent;
+    flag.shape = false; refreshContextTabs();
+    out.back = act();
+    out.hiddenAgain = names();
+    // Две вкладки сразу.
+    flag.shape = true; flag.table = true; refreshContextTabs();
+    out.both = names();
+    tabsEl.remove(); bodyEl.remove();
+    return out;
+  });
+  eq(r.start, ['Файл', 'Главная', 'Вставка'], 'без выделения контекстных вкладок нет');
+  eq(r.shown, ['Файл', 'Главная', 'Вставка', 'Формат фигуры'], 'контекстная вкладка появилась правее обычных');
+  eq(r.stillHome, 'Главная', 'активная вкладка не переключается сама');
+  ok(r.color.includes('200'), `цвет полоски: ${r.color}`);
+  eq(r.aria, 'Формат фигуры (контекстная вкладка)', 'подпись для чтения с экрана');
+  eq(r.activeCtx, 'Формат фигуры', 'activate открывает вкладку');
+  eq(r.body, 'Фигура', 'показаны группы контекстной вкладки');
+  eq(r.back, 'Главная', 'после исчезновения контекста возврат на прежнюю вкладку');
+  eq(r.hiddenAgain, ['Файл', 'Главная', 'Вставка'], 'контекстная вкладка скрыта');
+  eq(r.both, ['Файл', 'Главная', 'Вставка', 'Формат фигуры', 'Работа с таблицами'], 'две контекстные вкладки подряд');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
