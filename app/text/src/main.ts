@@ -90,9 +90,9 @@ import { changeCase, type CaseMode } from './textcase';
 import { popMenu } from './popmenu';
 import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
-import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableDialog as tablePropsDialog } from './tables-ui';
+import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableAt, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -649,10 +649,12 @@ function syncImageTab(): void {
   const on = !!imgSelected() && !hfSession;
   if (on === imageTabOn) return;
   imageTabOn = on;
+  // Вкладка «Формат рисунка» (или «Формат фигуры») открывается сама, если была открыта «Главная»; когда объект отпущен,
+  // лента возвращается на прежнюю вкладку сама (ADR-024).
   const active = document.querySelector('#tabs .tab.active')?.textContent;
-  const click = (name: string) => document.querySelectorAll<HTMLButtonElement>('#tabs .tab').forEach((t) => { if (t.textContent === name) t.click(); });
-  if (on && active === 'Главная') click('Рисунок');
-  else if (!on && active === 'Рисунок') click('Главная');
+  const o = imgSelected();
+  const id = o && (o.frame || String(o.node.attrs.alt ?? '').startsWith('Фигура')) ? 'shape' : 'picture';
+  refreshContextTabs(on && active === 'Главная' ? id : undefined);
 }
 
 // Пока нажат Ctrl, ссылки в тексте показывают «руку»: видно, что Ctrl+щелчок откроет ссылку (как в Word).
@@ -1112,6 +1114,7 @@ register(
   { id: 'image.flipH', label: 'Отразить рисунок слева направо', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('h') },
   { id: 'image.flipV', label: 'Отразить рисунок сверху вниз', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('v') },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
+  { id: 'image.saveAs', label: 'Сохранить как рисунок…', keywords: ['рисунок', 'фигура', 'сохранить', 'файл', 'png', 'jpg', 'экспорт'], run: () => { void saveImageFile(); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
   { id: 'image.delete', label: 'Удалить рисунок', keywords: ['рисунок', 'удалить'], run: () => deleteImage() },
@@ -1754,7 +1757,7 @@ const TABS: RibbonTab[] = [
     ],
   },
   {
-    id: 'picture', label: 'Рисунок',
+    id: 'picture', label: 'Формат рисунка',
     groups: [
       {
         name: 'Выбор',
@@ -1807,6 +1810,7 @@ const TABS: RibbonTab[] = [
         name: 'Рисунок',
         items: [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
+          { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },
         ],
@@ -1832,6 +1836,24 @@ const TABS: RibbonTab[] = [
     ],
   },
 ];
+
+// Контекстные вкладки (ADR-024): появляются вместе с выделенным объектом, как в Word.
+{
+  const byId = (id: string) => TABS.find((t) => t.id === id)!;
+  const TABLE_COLOR = '#1e6b3f', OBJECT_COLOR = '#a5470d';
+  /** Выделен рисунок или фигура (рисунок с подписью «Фигура…»); надпись (рамка) считается фигурой. */
+  const selectedKind = (): 'picture' | 'shape' | null => {
+    if (hfSession) return null;
+    const o = imgSelected();
+    if (!o) return null;
+    return o.frame || String(o.node.attrs.alt ?? '').startsWith('Фигура') ? 'shape' : 'picture';
+  };
+  byId('tableDesign').context = { color: TABLE_COLOR, when: () => !hfSession && !!tableAt(view.state) };
+  byId('table').context = { color: TABLE_COLOR, when: () => !hfSession && !!tableAt(view.state) };
+  byId('picture').context = { color: OBJECT_COLOR, when: () => selectedKind() === 'picture' };
+  // «Формат фигуры» с теми же группами, что у рисунка: размер, положение, порядок, поворот.
+  TABS.push({ id: 'shape', label: 'Формат фигуры', groups: byId('picture').groups, context: { color: OBJECT_COLOR, when: () => selectedKind() === 'shape' } });
+}
 
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);
 
