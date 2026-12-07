@@ -299,6 +299,18 @@ await test('печать и PDF: каждый слайд — своя стран
   ok((await p.evaluate(() => document.getElementById('print-page').textContent)).includes('1280px 720px'), 'страница 1280×720');
 });
 
+await test('заставка: логотип собирается из 7 частей и уходит сама; в автотестах без ?splash её нет', async () => {
+  const p = await page();
+  eq(await p.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'без ?splash заставки нет');
+  const q = await browser.contexts()[0].newPage();
+  q.on('pageerror', (e) => errors.push(e.message));
+  await q.goto(`http://localhost:${PORT}/?splash=1`);
+  await q.waitForSelector('.ens-splash .ens-logo[data-phase="start"]');
+  eq(await q.evaluate(() => document.querySelectorAll('.ens-splash .ens-logo .p').length), 7, 'частей логотипа');
+  await q.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 6000 });
+  eq(await q.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'заставка закрылась');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
