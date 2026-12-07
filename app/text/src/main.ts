@@ -14,6 +14,8 @@ import {
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
 import { register, run, handleKey } from '../../shared/src/commands';
 import { FONT_SIZES, FONTS, lastColor, onRibbonDrawn, refreshContextTabs, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { showStartupSplash } from '../../shared/src/splash';
+import { textLogo } from './logo';
 import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
 import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
@@ -2844,3 +2846,6 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
     view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
+
+// Заставка при запуске (общий каркас app/shared/src/splash.ts, логотип ENS-Text: перо пишет «Е»). В автоматических проверках её нет, там её включает ?splash=1.
+if (!(navigator.webdriver && !location.search.includes('splash=1'))) void showStartupSplash(textLogo);
