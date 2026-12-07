@@ -5,7 +5,7 @@
 // LibreOffice и Р7, а в docx нет ничего, кроме обычного рисунка. Данные диаграммы и текст схемы пишутся в
 // замещающий текст рисунка — их видно программам чтения с экрана и в свойствах рисунка в Word.
 
-import { TextSelection } from 'prosemirror-state';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Float } from './floats';
 import { ICON_SET } from './icon-set';
@@ -34,13 +34,24 @@ export function svgToPng(svg: string, w: number, h: number): Promise<string> {
 }
 
 /** Вставить готовую картинку у курсора; href — ссылка на рисунке (видео). */
+/** Исходные данные диаграммы или схемы: по ним рисунок перерисовывается при правке («Изменить диаграмму»). */
+export interface DiagramSpec {
+  type: 'chart' | 'scheme';
+  /** Диаграмма: bar, line, pie; схема: process, hierarchy, list. */
+  kind: string;
+  /** Название диаграммы (у схемы пусто). */
+  title: string;
+  /** Данные текстом: у диаграммы таблица с «;» (первая строка названия рядов), у схемы пункты с отступами. */
+  text: string;
+}
+
 /** Положение «по умолчанию» для новой фигуры: плавающая, перед текстом, у начала абзаца с курсором (её можно сразу перетащить). */
 const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
 
-async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false): Promise<void> {
+async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false, shape: ShapeSpec | null = null, diagram: DiagramSpec | null = null): Promise<void> {
   const src = await svgToPng(svg, w, h);
   const { from, to } = view.state.selection;
-  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
+  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, shape, diagram, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
   view.dispatch(view.state.tr.replaceWith(from, to, img).scrollIntoView());
   view.focus();
 }
@@ -70,6 +81,82 @@ export function shapeSvg(kind: string, w: number, h: number, fill: string, line:
 }
 const contrast = (hex: string) => { const n = parseInt(hex.replace('#', ''), 16); const l = ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; return l < 140 ? '#FFFFFF' : '#000000'; };
 
+/** Свойства фигуры: по ним картинка рисуется заново при любой правке (заливка, контур, эффекты, текст). */
+export interface ShapeSpec {
+  kind: string;
+  fill: string;
+  /** Без заливки. */
+  noFill: boolean;
+  /** Прозрачность заливки, 0 (сплошная) .. 90 (почти прозрачная), проценты. */
+  transparency: number;
+  line: string;
+  /** Толщина контура, px; 0 — без контура. */
+  lineW: number;
+  shadow: boolean;
+  glow: boolean;
+  /** Сглаженные края. */
+  soft?: boolean;
+  /** Отражение под фигурой. */
+  reflection?: boolean;
+  text: string;
+}
+
+export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C4', noFill: false, transparency: 0, line: '#2F528F', lineW: 2, shadow: false, glow: false, soft: false, reflection: false, text: '' });
+
+/** Поля вокруг фигуры под тень и свечение, px. */
+const FX_MARGIN = 10;
+
+/** Общие эффекты вокруг содержимого (фигуры или картинки): тень, свечение, сглаживание краёв, отражение. */
+export interface FxFlags { shadow: boolean; glow: boolean; soft?: boolean; reflection?: boolean }
+
+/**
+ * Собрать SVG размера w на h: содержимое `core(iw, ih)` (рисуется в своей системе координат 0..iw, 0..ih) с эффектами.
+ * Поля вокруг оставляются под тень и свечение, нижняя часть высоты уходит под отражение. glowColor: цвет свечения.
+ */
+export function fxSvg(core: (iw: number, ih: number) => string, fx: FxFlags, w: number, h: number, glowColor: string): string {
+  const any = fx.shadow || fx.glow || fx.soft;
+  const m = any ? FX_MARGIN : 0;
+  const iw = w - 2 * m;
+  const total = h - 2 * m;
+  // Отражение занимает нижнюю часть высоты: само содержимое ниже, чем без него.
+  const ih = fx.reflection ? Math.round(total / 1.4) : total;
+  const defs: string[] = [];
+  if (fx.soft) defs.push('<filter id="fx-soft" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="3" result="e"/><feGaussianBlur in="e" stdDeviation="3" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>');
+  if (fx.glow) defs.push(`<filter id="fx-gl" x="-30%" y="-30%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feFlood flood-color="${glowColor}" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+  if (fx.shadow) defs.push('<filter id="fx-sh" x="-25%" y="-25%" width="160%" height="160%"><feDropShadow dx="3" dy="3" stdDeviation="2.6" flood-color="#000000" flood-opacity=".38"/></filter>');
+  // Само содержимое: сначала сглаживание краёв, затем свечение.
+  let body0 = `<g transform="translate(${m},${m})">${core(iw, ih)}</g>`;
+  if (fx.soft) body0 = `<g filter="url(#fx-soft)">${body0}</g>`;
+  if (fx.glow) body0 = `<g filter="url(#fx-gl)">${body0}</g>`;
+  let body: string;
+  if (fx.reflection) {
+    // Отражение: перевёрнутая копия под содержимым, исчезающая вниз (маска с градиентом).
+    const gap = 3;
+    const axis = m + ih + gap / 2;
+    defs.push(`<g id="shp">${body0}</g>`);
+    defs.push(`<linearGradient id="rf-g" gradientUnits="userSpaceOnUse" x1="0" y1="${m + ih}" x2="0" y2="${m + ih * 0.55}"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+    defs.push(`<mask id="rf-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g transform="translate(0,${2 * axis}) scale(1,-1)"><rect x="0" y="0" width="${w}" height="${m + ih}" fill="url(#rf-g)"/></g></mask>`);
+    const main = fx.shadow ? '<g filter="url(#fx-sh)"><use href="#shp"/></g>' : '<use href="#shp"/>';
+    body = `${main}<g mask="url(#rf-m)"><g transform="translate(0,${2 * axis}) scale(1,-1)"><use href="#shp"/></g></g>`;
+  } else {
+    body = fx.shadow ? `<g filter="url(#fx-sh)">${body0}</g>` : body0;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;
+}
+
+/** SVG фигуры по её свойствам: заливка, контур, текст и общие эффекты (`fxSvg`). */
+export function shapeSvgSpec(spec: ShapeSpec, w: number, h: number): string {
+  const kind = SHAPES[spec.kind] ? spec.kind : 'rect';
+  const fill = kind === 'line' || spec.noFill ? 'none' : spec.fill;
+  const op = kind === 'line' || spec.noFill ? '' : ` fill-opacity="${(1 - Math.min(90, Math.max(0, spec.transparency)) / 100).toFixed(2)}"`;
+  const lw = Math.max(0, Math.min(20, spec.lineW));
+  const a = `fill="${fill}"${op} stroke="${lw ? spec.line : 'none'}" stroke-width="${lw || 0}"`;
+  return fxSvg((iw, ih) => {
+    const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
+    return SHAPES[kind].draw(iw, ih, a) + t;
+  }, spec, w, h, spec.line);
+}
+
 export function shapeDialog(view: EditorView): void {
   dialog((box, close) => {
     box.classList.add('graphics-dialog');
@@ -96,7 +183,8 @@ export function shapeDialog(view: EditorView): void {
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
         const [w, h] = size();
         close();
-        void insertPicture(view, shapeSvg(kind, w, h, fill.value, line.value, text.value), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`, undefined, true);
+        const spec: ShapeSpec = { ...defaultShape(kind), fill: fill.value, line: line.value, text: text.value };
+        void insertPicture(view, shapeSvgSpec(spec, w, h), w, h, `Фигура: ${SHAPES[kind].label.toLowerCase()}${text.value.trim() ? ` — ${text.value.trim()}` : ''}`, undefined, true, spec);
       } })));
     draw();
   }, false);
@@ -216,13 +304,44 @@ export const chartAlt = (kind: string, title: string, d: ChartData) =>
   `Диаграмма (${{ bar: 'гистограмма', line: 'график', pie: 'круговая' }[kind]})${title ? `: ${title}` : ''}. ` +
   `${['', ...d.series.map((s) => s.name)].join('; ')}\n` + d.labels.map((l, i) => [l, ...d.series.map((s) => String(s.values[i]))].join('; ')).join('\n');
 
-export function chartDialog(view: EditorView): void {
-  const fromTable = chartDataFromTable(view);
+/** Данные диаграммы текстом (как в окне): первая строка названия рядов, дальше подпись и значения. */
+export function chartToText(d: ChartData): string {
+  return [['', ...d.series.map((s) => s.name)].join('; '), ...d.labels.map((l, i) => [l, ...d.series.map((s) => String(s.values[i]))].join('; '))].join('\n');
+}
+
+/** Выделенная диаграмма или схема с сохранёнными данными. */
+function selectedDiagram(view: EditorView): { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image) return null;
+  const spec = sel.node.attrs.diagram as DiagramSpec | null;
+  return spec ? { pos: sel.from, node: sel.node, spec } : null;
+}
+
+/** «Изменить диаграмму» / «Изменить схему»: открывает окно вставки с данными выделенного рисунка; «Применить» заменяет рисунок. */
+export function editDiagram(view: EditorView): void {
+  const cur = selectedDiagram(view);
+  if (!cur) { toast('Выделите диаграмму или схему, вставленную через «Вставка». У старых и обычных рисунков данных нет, их можно только заменить.'); return; }
+  if (cur.spec.type === 'chart') chartDialog(view, cur); else schemeDialog(view, cur);
+}
+
+/** Заменить картинку диаграммы или схемы на новую, сохранив положение, обтекание и поворот. */
+async function replaceDiagram(view: EditorView, pos: number, svg: string, w: number, h: number, alt: string, spec: DiagramSpec): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const src = await svgToPng(svg, w, h);
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, alt, width: Math.round(w), height: Math.round(h), diagram: spec, crop: null, fx: null, orig: null });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function chartDialog(view: EditorView, edit?: { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec }): void {
+  const fromTable = edit ? null : chartDataFromTable(view);
   dialog((box, close) => {
     box.classList.add('graphics-dialog');
-    const kind = el('select', { ariaLabel: 'Вид диаграммы' }, new Option('Гистограмма', 'bar'), new Option('График', 'line'), new Option('Круговая', 'pie'));
-    const title = el('input', { type: 'text', placeholder: 'Название диаграммы', ariaLabel: 'Название диаграммы' });
-    const data = el('textarea', { rows: 6, ariaLabel: 'Данные', value: fromTable ? '' : 'Квартал; План; Факт\nI; 100; 92\nII; 120; 131\nIII; 110; 105\nIV; 140; 150' });
+    const kind = el('select', { ariaLabel: 'Вид диаграммы' }, new Option('Гистограмма', 'bar'), new Option('График', 'line'), new Option('Круговая', 'pie')) as HTMLSelectElement;
+    const title = el('input', { type: 'text', placeholder: 'Название диаграммы', ariaLabel: 'Название диаграммы', value: edit?.spec.title ?? '' });
+    const data = el('textarea', { rows: 6, ariaLabel: 'Данные', value: edit ? edit.spec.text : fromTable ? '' : 'Квартал; План; Факт\nI; 100; 92\nII; 120; 131\nIII; 110; 105\nIV; 140; 150' });
+    if (edit) kind.value = edit.spec.kind;
     const source = el('p', { class: 'hint' });
     const preview = el('div', { class: 'gfx-preview chart' });
     const current = (): ChartData | null => (data.value.trim() ? chartDataFromText(data.value) : fromTable);
@@ -232,20 +351,27 @@ export function chartDialog(view: EditorView): void {
       preview.innerHTML = d ? chartSvg(kind.value as 'bar', d, title.value) : '<p class="hint">Нет чисел для диаграммы.</p>';
     };
     for (const c of [kind, title, data]) { c.addEventListener('input', draw); c.addEventListener('change', draw); }
-    box.append(el('h2', { textContent: 'Диаграмма' }),
+    box.append(el('h2', { textContent: edit ? 'Изменить диаграмму' : 'Диаграмма' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Название' }), title), source, data, preview,
-      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const d = current();
         if (!d) { toast('Нет чисел для диаграммы.'); return; }
         close();
+        const spec: DiagramSpec = { type: 'chart', kind: kind.value, title: title.value.trim(), text: chartToText(d) };
+        if (edit) {
+          // Размер прежний (его могли изменить мышью): диаграмма перерисовывается под него.
+          const W = Number(edit.node.attrs.width) || 520, H = Number(edit.node.attrs.height) || 300;
+          void replaceDiagram(view, edit.pos, chartSvg(kind.value as 'bar', d, title.value, W, H), W, H, chartAlt(kind.value, title.value.trim(), d), spec);
+          return;
+        }
         // Из таблицы — диаграмма встаёт сразу под таблицей.
         const t = !data.value.trim() ? tableAt(view.state) : null;
         if (t) {
           const tr = view.state.tr.insert(t.pos + t.node.nodeSize, schema.nodes.paragraph.create({ align: 'center' }));
           view.dispatch(tr.setSelection(TextSelection.create(tr.doc, t.pos + t.node.nodeSize + 1)));
         }
-        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d));
+        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d), undefined, false, null, spec);
       } })));
     draw();
   }, false);
@@ -323,11 +449,12 @@ export function schemeSvg(kind: 'process' | 'hierarchy' | 'list', items: Item[])
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`, w, h };
 }
 
-export function schemeDialog(view: EditorView): void {
+export function schemeDialog(view: EditorView, edit?: { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec }): void {
   dialog((box2, close) => {
     box2.classList.add('graphics-dialog');
     const kind = el('select', { ariaLabel: 'Вид схемы' }, new Option('Процесс (шаги слева направо)', 'process'), new Option('Иерархия (оргструктура)', 'hierarchy'), new Option('Список блоков', 'list'));
-    const text = el('textarea', { rows: 7, ariaLabel: 'Пункты схемы', value: 'Заявка\nПроверка\nСогласование\nИсполнение' });
+    const text = el('textarea', { rows: 7, ariaLabel: 'Пункты схемы', value: edit ? edit.spec.text : 'Заявка\nПроверка\nСогласование\nИсполнение' });
+    if (edit) kind.value = edit.spec.kind;
     const preview = el('div', { class: 'gfx-preview' });
     const draw = () => { const items = parseOutline(text.value); preview.innerHTML = items.length ? schemeSvg(kind.value as 'process', items).svg : ''; };
     kind.addEventListener('change', () => {
@@ -335,17 +462,21 @@ export function schemeDialog(view: EditorView): void {
       draw();
     });
     text.addEventListener('input', draw);
-    box2.append(el('h2', { textContent: 'Схема' }),
+    box2.append(el('h2', { textContent: edit ? 'Изменить схему' : 'Схема' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
       el('p', { class: 'hint', textContent: 'Каждый пункт — с новой строки; подчинённые пункты — с отступом в два пробела.' }), text, preview,
-      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const items = parseOutline(text.value);
         if (!items.length) return;
+        const spec: DiagramSpec = { type: 'scheme', kind: kind.value, title: '', text: text.value };
         const r = schemeSvg(kind.value as 'process', items);
         // Шире полосы набора — уменьшаем пропорционально (около 17 см).
         const k = Math.min(1, 640 / r.w);
         close();
-        void insertPicture(view, r.svg.replace(`width="${r.w}" height="${r.h}"`, `width="${r.w * k}" height="${r.h * k}"`), r.w * k, r.h * k, `Схема (${kind.selectedOptions[0].text.split(' (')[0].toLowerCase()}): ${text.value.trim().replace(/\n\s*/g, '; ')}`);
+        const svg2 = r.svg.replace(`width="${r.w}" height="${r.h}"`, `width="${r.w * k}" height="${r.h * k}"`);
+        const alt = `Схема (${kind.selectedOptions[0].text.split(' (')[0].toLowerCase()}): ${text.value.trim().replace(/\n\s*/g, '; ')}`;
+        if (edit) { void replaceDiagram(view, edit.pos, svg2, r.w * k, r.h * k, alt, spec); return; }
+        void insertPicture(view, svg2, r.w * k, r.h * k, alt, undefined, false, null, spec);
       } })));
     draw();
   }, false);
@@ -380,4 +511,170 @@ export function videoDialog(view: EditorView): void {
         void insertPicture(view, videoSvg(t, u), 480, 270, `Видео: ${t} — ${u}`, u);
       } })));
   });
+}
+
+// --- Формат фигуры: заливка, контур, прозрачность, тень, свечение, текст
+
+/** Выделенная фигура со сохранёнными свойствами. */
+function selectedShape(view: EditorView): { pos: number; node: import('prosemirror-model').Node; spec: ShapeSpec } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image) return null;
+  const spec = sel.node.attrs.shape as ShapeSpec | null;
+  return spec && SHAPES[spec.kind] ? { pos: sel.from, node: sel.node, spec } : null;
+}
+
+/** Применить новые свойства: картинка перерисовывается в том же размере, положение и поворот сохраняются. */
+export async function applyShape(view: EditorView, pos: number, spec: ShapeSpec): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const w = Number(node.attrs.width) || 150, h = Number(node.attrs.height) || 95;
+  const src = await svgToPng(shapeSvgSpec(spec, w, h), w, h);
+  const alt = `Фигура: ${SHAPES[spec.kind].label.toLowerCase()}${spec.text.trim() ? ` — ${spec.text.trim()}` : ''}`;
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, alt, shape: spec });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function shapeFormatDialog(view: EditorView): void {
+  const cur = selectedShape(view);
+  if (!cur) { toast('Выделите фигуру, вставленную через «Вставка, Фигура». У обычных рисунков заливки и эффектов нет.'); return; }
+  const { pos, spec: s0 } = cur;
+  dialog((box, close) => {
+    box.classList.add('graphics-dialog');
+    const spec: ShapeSpec = { ...s0 };
+    const fill = el('input', { type: 'color', value: spec.fill, ariaLabel: 'Заливка' });
+    const noFill = el('input', { type: 'checkbox', checked: spec.noFill, ariaLabel: 'Без заливки' });
+    const tr = el('input', { type: 'range', min: '0', max: '90', step: '5', value: String(spec.transparency), ariaLabel: 'Прозрачность заливки, %' });
+    const line = el('input', { type: 'color', value: spec.line, ariaLabel: 'Контур' });
+    const lw = el('input', { type: 'number', min: '0', max: '20', step: '0.5', value: String(spec.lineW), ariaLabel: 'Толщина контура, px' });
+    const shadow = el('input', { type: 'checkbox', checked: spec.shadow, ariaLabel: 'Тень' });
+    const glow = el('input', { type: 'checkbox', checked: spec.glow, ariaLabel: 'Свечение' });
+    const soft = el('input', { type: 'checkbox', checked: !!spec.soft, ariaLabel: 'Сглаживание краёв' });
+    const refl = el('input', { type: 'checkbox', checked: !!spec.reflection, ariaLabel: 'Отражение' });
+    const text = el('input', { type: 'text', value: spec.text, placeholder: 'Текст внутри', ariaLabel: 'Текст фигуры' });
+    const preview = el('div', { class: 'gfx-preview' });
+    const node = view.state.doc.nodeAt(pos)!;
+    const w = Number(node.attrs.width) || 150, h = Number(node.attrs.height) || 95;
+    const read = () => {
+      spec.fill = fill.value; spec.noFill = noFill.checked; spec.transparency = Number(tr.value) || 0;
+      spec.line = line.value; spec.lineW = Math.max(0, Math.min(20, Number(lw.value) || 0));
+      spec.shadow = shadow.checked; spec.glow = glow.checked; spec.soft = soft.checked; spec.reflection = refl.checked; spec.text = text.value;
+    };
+    const draw = () => { read(); preview.innerHTML = shapeSvgSpec(spec, w, h); };
+    for (const c of [fill, noFill, tr, line, lw, shadow, glow, soft, refl, text]) c.addEventListener('input', draw);
+    box.append(el('h2', { textContent: 'Формат фигуры' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Заливка' }), fill, el('label', {}, noFill, ' без заливки')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Прозрачность' }), tr),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контур' }), line, lw, el('span', { textContent: 'px' })),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Текст' }), text), preview,
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Применить', onclick: () => {
+        read();
+        close();
+        void applyShape(view, pos, { ...spec });
+      } })));
+    draw();
+  }, false);
+}
+
+// --- Эффекты обычного рисунка: яркость, контраст, обрезка по фигуре, рамка, тень, свечение, сглаживание краёв, отражение
+
+export interface ImageFx extends FxFlags {
+  /** Вид фигуры, по которой обрезан рисунок (ключ SHAPES), пусто — без обрезки. */
+  clip: string;
+  /** Яркость и контраст, -60..60. */
+  bright: number;
+  contrast: number;
+  border: boolean;
+  borderColor: string;
+  borderW: number;
+}
+
+export const defaultImageFx = (): ImageFx => ({ clip: '', bright: 0, contrast: 0, border: false, borderColor: '#2F528F', borderW: 2, shadow: false, glow: false, soft: false, reflection: false });
+
+/** Есть ли у рисунка хоть один включённый эффект. */
+export const hasImageFx = (fx: ImageFx): boolean => !!(fx.clip || fx.bright || fx.contrast || fx.border || fx.shadow || fx.glow || fx.soft || fx.reflection);
+
+/** SVG рисунка с эффектами: исходная картинка `orig` (адрес data:) внутри `fxSvg`. */
+export function pictureSvgFx(orig: string, fx: ImageFx, w: number, h: number): string {
+  const clip = fx.clip && SHAPES[fx.clip] && fx.clip !== 'line' ? fx.clip : '';
+  const bw = Math.max(0.5, Math.min(20, fx.borderW));
+  return fxSvg((iw, ih) => {
+    const slope = 1 + Math.max(-60, Math.min(60, fx.contrast)) / 100;
+    const icpt = 0.5 * (1 - slope) + Math.max(-60, Math.min(60, fx.bright)) / 200;
+    const f = fx.bright || fx.contrast
+      ? `<filter id="im-bc" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="${slope}" intercept="${icpt}"/><feFuncG type="linear" slope="${slope}" intercept="${icpt}"/><feFuncB type="linear" slope="${slope}" intercept="${icpt}"/></feComponentTransfer></filter>`
+      : '';
+    const cp = clip ? `<clipPath id="im-cp">${SHAPES[clip].draw(iw, ih, 'fill="#000" stroke="none"')}</clipPath>` : '';
+    const img = `<image href="${orig}" xlink:href="${orig}" x="0" y="0" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid meet"${f ? ' filter="url(#im-bc)"' : ''}/>`;
+    const body = clip ? `<g clip-path="url(#im-cp)">${img}</g>` : img;
+    const border = fx.border
+      ? (clip ? SHAPES[clip].draw(iw, ih, `fill="none" stroke="${fx.borderColor}" stroke-width="${bw}"`) : `<rect x="${bw / 2}" y="${bw / 2}" width="${iw - bw}" height="${ih - bw}" fill="none" stroke="${fx.borderColor}" stroke-width="${bw}"/>`)
+      : '';
+    return `${f || cp ? `<defs>${f}${cp}</defs>` : ''}${body}${border}`;
+  }, fx, w, h, fx.borderColor);
+}
+
+/** Выделенный обычный рисунок (не фигура и не надпись) в документе. */
+function selectedPlainImage(view: EditorView): { pos: number; node: import('prosemirror-model').Node } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image || sel.node.attrs.shape) return null;
+  return { pos: sel.from, node: sel.node };
+}
+
+/** Применить эффекты: картинка перерисовывается из исходной в прежнем размере; пустой набор эффектов возвращает исходную. */
+export async function applyImageFx(view: EditorView, pos: number, fx: ImageFx): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const orig = (node.attrs.orig as string | null) ?? (node.attrs.src as string);
+  const w = Number(node.attrs.width) || 200, h = Number(node.attrs.height) || 150;
+  const on = hasImageFx(fx);
+  const src = on ? await svgToPng(pictureSvgFx(orig, fx, w, h), w, h) : orig;
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, orig: on ? orig : null, fx: on ? fx : null });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function imageFxDialog(view: EditorView): void {
+  const cur = selectedPlainImage(view);
+  if (!cur) { toast('Выделите рисунок (щёлкните по нему). У фигур свои свойства: «Формат фигуры».'); return; }
+  const { pos, node } = cur;
+  dialog((box, close) => {
+    box.classList.add('graphics-dialog');
+    const fx: ImageFx = { ...defaultImageFx(), ...(node.attrs.fx as Partial<ImageFx> | null) };
+    const orig = (node.attrs.orig as string | null) ?? (node.attrs.src as string);
+    const clip = el('select', { ariaLabel: 'Обрезка по фигуре' }) as HTMLSelectElement;
+    clip.add(new Option('без обрезки', ''));
+    for (const [k, v] of Object.entries(SHAPES)) if (k !== 'line') clip.add(new Option(v.label, k));
+    clip.value = fx.clip;
+    const range = (label: string, v: number) => el('input', { type: 'range', min: '-60', max: '60', step: '5', value: String(v), ariaLabel: label });
+    const bright = range('Яркость', fx.bright), contrast = range('Контраст', fx.contrast);
+    const border = el('input', { type: 'checkbox', checked: fx.border, ariaLabel: 'Рамка' });
+    const bc = el('input', { type: 'color', value: fx.borderColor, ariaLabel: 'Цвет рамки' });
+    const bwI = el('input', { type: 'number', min: '0.5', max: '20', step: '0.5', value: String(fx.borderW), ariaLabel: 'Толщина рамки, px' });
+    const flag = (label: string, on: boolean) => el('input', { type: 'checkbox', checked: on, ariaLabel: label });
+    const shadow = flag('Тень', fx.shadow), glow = flag('Свечение', fx.glow), soft = flag('Сглаживание краёв', !!fx.soft), refl = flag('Отражение', !!fx.reflection);
+    const preview = el('div', { class: 'gfx-preview' });
+    const W = Number(node.attrs.width) || 200, H = Number(node.attrs.height) || 150;
+    const k = Math.min(1, 260 / W);
+    const read = () => {
+      fx.clip = clip.value; fx.bright = Number(bright.value) || 0; fx.contrast = Number(contrast.value) || 0;
+      fx.border = border.checked; fx.borderColor = bc.value; fx.borderW = Math.max(0.5, Math.min(20, Number(bwI.value) || 2));
+      fx.shadow = shadow.checked; fx.glow = glow.checked; fx.soft = soft.checked; fx.reflection = refl.checked;
+    };
+    const draw = () => { read(); preview.innerHTML = pictureSvgFx(orig, fx, Math.round(W * k), Math.round(H * k)); };
+    for (const c of [clip, bright, contrast, border, bc, bwI, shadow, glow, soft, refl]) c.addEventListener('input', draw);
+    box.append(el('h2', { textContent: 'Эффекты рисунка' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Яркость' }), bright),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контраст' }), contrast),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Обрезка по фигуре' }), clip),
+      el('div', { class: 'dlg-row' }, el('label', {}, border, ' рамка'), bc, bwI, el('span', { textContent: 'px' })),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
+      preview,
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: close }),
+        el('button', { textContent: 'Сбросить', onclick: () => { close(); void applyImageFx(view, pos, defaultImageFx()); } }),
+        el('button', { class: 'primary', textContent: 'Применить', onclick: () => { read(); close(); void applyImageFx(view, pos, { ...fx }); } })));
+    draw();
+  }, false);
 }

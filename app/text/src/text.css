@@ -309,6 +309,11 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .img-ov.abs .img-ov-body { pointer-events: auto; cursor: move; }
 .img-h { position: absolute; width: 9px; height: 9px; background: #fff; border: 1px solid var(--accent, #2b579a); box-sizing: border-box; pointer-events: auto; }
 .img-ov.crop .img-h { background: #222; border-color: #fff; }
+/* Ручка поворота над верхним краем: кружок на «ножке». */
+.img-rot { position: absolute; left: 50%; top: -28px; width: 11px; height: 11px; margin-left: -6px; border-radius: 50%; background: #fff; border: 1px solid var(--accent, #2b579a); box-sizing: border-box; cursor: grab; pointer-events: auto; }
+.img-rot::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 16px; margin-left: -0.5px; background: var(--accent, #2b579a); }
+.img-rot:active { cursor: grabbing; }
+.img-ov.crop .img-rot { display: none; }
 .img-h-nw { left: -5px; top: -5px; cursor: nwse-resize; } .img-h-ne { right: -5px; top: -5px; cursor: nesw-resize; }
 .img-h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; } .img-h-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
 .img-h-n { left: 50%; top: -5px; margin-left: -4px; cursor: ns-resize; } .img-h-s { left: 50%; bottom: -5px; margin-left: -4px; cursor: ns-resize; }

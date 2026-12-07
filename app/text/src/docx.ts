@@ -604,7 +604,43 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     height: cy ? Math.round(cy / 9525) : null,
     crop: crop && crop.some((x) => x > 0) && crop[0] + crop[2] < 1 && crop[1] + crop[3] < 1 ? crop : null,
     float,
+    ...xfrmOf(el),
+    shape: shapeOf(el),
+    ...fxOf(el),
+    diagram: diagramOf(el),
   }, null, marks));
+}
+
+/** Свойства фигуры из расширения рисунка (см. shapeExt); без них рисунок обычный. */
+function shapeOf(el: Element): unknown {
+  const e = descendants(el, 'shape').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return null;
+  try { const v = JSON.parse(e.textContent); return v && typeof v === 'object' && typeof v.kind === 'string' ? v : null; } catch { return null; }
+}
+
+/** Данные диаграммы или схемы из расширения рисунка (см. shapeExt). */
+function diagramOf(el: Element): unknown {
+  const e = descendants(el, 'diagram').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return null;
+  try { const v = JSON.parse(e.textContent); return v && (v.type === 'chart' || v.type === 'scheme') && typeof v.text === 'string' && typeof v.kind === 'string' ? v : null; } catch { return null; }
+}
+
+/** Эффекты обычного рисунка и его исходная картинка (см. shapeExt). */
+function fxOf(el: Element): { fx?: unknown; orig?: string } {
+  const e = descendants(el, 'fx').find((x) => x.namespaceURI === 'urn:ens-office:text:shape');
+  if (!e?.textContent) return {};
+  try {
+    const v = JSON.parse(e.textContent);
+    return v && typeof v.orig === 'string' && v.orig.startsWith('data:image/') && v.fx && typeof v.fx === 'object' ? { fx: v.fx, orig: v.orig } : {};
+  } catch { return {}; }
+}
+
+/** Поворот и отражения рисунка из pic:spPr/a:xfrm (rot в 60000-х долях градуса). */
+function xfrmOf(el: Element): { rot: number; flipH: boolean; flipV: boolean } {
+  const x = descendants(el, 'xfrm')[0];
+  const rot = ((Math.round((num(dattr(x, 'rot')) ?? 0) / 60000) % 360) + 360) % 360;
+  const on = (n: string) => dattr(x, n) === '1' || dattr(x, n) === 'true';
+  return { rot, flipH: on('flipH'), flipV: on('flipV') };
 }
 
 function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined, charFmt: boolean): void {
@@ -1581,10 +1617,28 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
     `<wp:docPr id="${n}" name="Рисунок ${n}" descr="${esc(node.attrs.alt || '')}"/>` +
     '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
-    `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}">${shapeExt(node)}</pic:cNvPr><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${id}"/>${cropXml(node.attrs.crop as number[] | null)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `<pic:spPr><a:xfrm${xfrmAttrs(node)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></${fl ? 'wp:anchor' : 'wp:inline'}></w:drawing></w:r>`;
+}
+
+/** Свойства фигуры (заливка, контур, эффекты) в расширении рисунка: Word его пропускает, ENS-Text по нему снова даёт править фигуру. */
+const SHAPE_EXT = 'urn:ens-office:text:shape';
+function shapeExt(node: PMNode): string {
+  const dg = node.attrs.diagram;
+  if (dg) return `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:diagram xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(dg))}</ens:diagram></a:ext></a:extLst>`;
+  const sh = node.attrs.shape;
+  if (sh) return `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:shape xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify(sh))}</ens:shape></a:ext></a:extLst>`;
+  // Эффекты обычного рисунка: сами эффекты и исходная картинка (в файле лежит уже готовый рисунок, исходник нужен, чтобы править эффекты).
+  const fx = node.attrs.fx;
+  return fx && node.attrs.orig ? `<a:extLst><a:ext uri="${SHAPE_EXT}"><ens:fx xmlns:ens="${SHAPE_EXT}">${esc(JSON.stringify({ fx, orig: node.attrs.orig }))}</ens:fx></a:ext></a:extLst>` : '';
+}
+
+/** Атрибуты a:xfrm рисунка: поворот (в 60000-х долях градуса) и отражения. */
+function xfrmAttrs(node: PMNode): string {
+  const rot = ((Math.round(Number(node.attrs.rot) || 0) % 360) + 360) % 360;
+  return (rot ? ` rot="${rot * 60000}"` : '') + (node.attrs.flipH ? ' flipH="1"' : '') + (node.attrs.flipV ? ' flipV="1"' : '');
 }
 
 function runsXml(ctx: ExportCtx, para: PMNode): string {

@@ -98,6 +98,7 @@ pub(crate) fn load_images<R: Read + std::io::Seek>(
             if !matches!(archive.by_name(&media_path).map(|mut f| f.read_to_end(&mut data)), Ok(Ok(_))) {
                 continue;
             }
+            let pic_xfrm = pic.descendants().find(|n| n.has_tag_name("xfrm"));
             let from = anchor.children().find(|n| n.has_tag_name("from"));
             let ext_node = anchor
                 .children()
@@ -118,6 +119,8 @@ pub(crate) fn load_images<R: Read + std::io::Seek>(
                 height,
                 ext: ext.to_string(),
                 data,
+                flip_h: pic_xfrm.is_some_and(|x| x.attribute("flipH").is_some_and(|v| v == "1" || v == "true")),
+                flip_v: pic_xfrm.is_some_and(|x| x.attribute("flipV").is_some_and(|v| v == "1" || v == "true")),
             });
         }
     }
@@ -361,7 +364,10 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
         font_size,
         bold,
         align,
-        flip: flag("flipV") != flag("flipH"),
+        flip: is_line && flag("flipV") != flag("flipH"),
+        // A line keeps only its diagonal flag (`flip`); the mirror flags are for the other shapes.
+        flip_h: !is_line && flag("flipH"),
+        flip_v: !is_line && flag("flipV"),
         rotation: xfrm.and_then(|x| x.attribute("rot")).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / 60000).rem_euclid(360) as i32),
         row: number(from, "row") as i32 + 1,
         column: number(from, "col") as i32 + 1,
