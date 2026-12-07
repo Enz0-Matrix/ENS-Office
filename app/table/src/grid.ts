@@ -209,6 +209,10 @@ export class Grid {
   /** Закреплённые строки и столбцы (из книги). */
   private fr = 0;
   private fc = 0;
+  /** С какой строки и какого столбца начинается закреплённая область (1, пока не закрепляли после прокрутки). Строки выше и столбцы левее скрыты, пока закреплено. */
+  private fr0 = 1;
+  private fc0 = 1;
+  private rowOrigin = 0;
   private resizing: { kind: 'column' | 'row'; index: number; start: number; startSize: number; size: number } | null = null;
 
   readonly scroller: HTMLDivElement;
@@ -464,6 +468,10 @@ export class Grid {
 
   /** Левая граница столбца в пикселях листа (без заголовка строк). */
   private x(column: number): number {
+    return this.xRaw(column) - (this.fc > 0 && this.fc0 > 1 ? this.xRaw(this.fc0) : 0);
+  }
+
+  private xRaw(column: number): number {
     while (this.colX.length <= column) {
       const c = this.colX.length;
       this.colX.push(this.colX[c - 1] + this.columnWidth(c));
@@ -498,6 +506,7 @@ export class Grid {
     this.customAcc = [0];
     for (const [, h] of pairs) this.customAcc.push(this.customAcc[this.customAcc.length - 1] + h - ROW_H);
     this.layoutLoaded = true;
+    this.rowOrigin = this.fr > 0 && this.fr0 > 1 ? (this.fr0 - 1) * ROW_H + this.customAcc[this.customBefore(this.fr0)] : 0;
   }
 
   /** Сколько нестандартных строк выше строки row. */
@@ -518,7 +527,7 @@ export class Grid {
 
   /** Верхняя граница строки в пикселях листа (без заголовка столбцов). */
   private y(row: number): number {
-    let v = (row - 1) * ROW_H + this.customAcc[this.customBefore(row)];
+    let v = (row - 1) * ROW_H + this.customAcc[this.customBefore(row)] - this.rowOrigin;
     const z = this.resizing;
     if (z?.kind === 'row' && z.index < row) v += z.size - this.baseHeight(z.index);
     return v;
@@ -596,11 +605,27 @@ export class Grid {
   }
 
   private readFrozen(): void {
+    const before = `${this.fr}:${this.fr0}:${this.fc}:${this.fc0}`;
     try {
       this.fr = this.model().getFrozenRowsCount(this.sheet);
       this.fc = this.model().getFrozenColumnsCount(this.sheet);
     } catch {
       this.fr = this.fc = 0;
+    }
+    this.fr0 = this.fc0 = 1;
+    if (this.fr > 0 || this.fc > 0) {
+      try {
+        const from = this.model().getFrozenFrom?.(this.sheet);
+        if (from) {
+          if (this.fr > 0) this.fr0 = Math.min(Math.max(1, from[0]), this.fr);
+          if (this.fc > 0) this.fc0 = Math.min(Math.max(1, from[1]), this.fc);
+        }
+      } catch { /* старый движок */ }
+    }
+    if (before !== `${this.fr}:${this.fr0}:${this.fc}:${this.fc0}`) {
+      // Начало закреплённой области сдвигает отсчёт высот и ширин.
+      this.layoutLoaded = false;
+      this.colX = [0];
     }
   }
 
@@ -697,9 +722,11 @@ export class Grid {
   }
 
   /** Закрепить области: строки выше и столбцы левее ячейки (0 — снять). */
-  setFrozen(rows: number, columns: number): void {
+  setFrozen(rows: number, columns: number, fromRow = 1, fromColumn = 1): void {
     this.model().setFrozenRowsCount(this.sheet, rows);
     this.model().setFrozenColumnsCount(this.sheet, columns);
+    // Закрепили после прокрутки: верх и левый край закреплённой части там, где окно, а не в строке 1 и столбце A.
+    try { this.model().setFrozenFrom?.(this.sheet, rows > 0 ? fromRow : 1, columns > 0 ? fromColumn : 1); } catch { /* старый движок */ }
     this.scroller.scrollTop = 0;
     this.scroller.scrollLeft = 0;
     this.invalidateLayout();
@@ -710,6 +737,20 @@ export class Grid {
     return { rows: this.fr, columns: this.fc };
   }
 
+  /** Первая видимая строка окна (скрытые не считаются): от неё закрепляют верхнюю строку и области, как в Excel. */
+  firstVisibleRow(): number {
+    let r = this.fr === 0 ? this.rowAt(this.sTop) : this.firstRow;
+    while (r < LAST_ROW && this.height(r) === 0) r++;
+    return r;
+  }
+
+  /** Первый видимый столбец окна (скрытые не считаются). */
+  firstVisibleColumn(): number {
+    let c = this.fc === 0 ? this.columnAt(this.sLeft) : Math.max(this.fc0, this.columnAt(this.sLeft + this.frozenW));
+    while (c < LAST_COLUMN && this.width(c) === 0) c++;
+    return c;
+  }
+
   // --- Выделение и навигация ---
 
   /** Подвижный угол выделения (активная ячейка — неподвижный якорь). */
@@ -717,8 +758,9 @@ export class Grid {
 
   select(row: number, column: number, extend = false): void {
     if (!extend && !this.ctrlPick) this.extraRanges = [];
-    row = Math.min(LAST_ROW, Math.max(1, row));
-    column = Math.min(LAST_COLUMN, Math.max(1, column));
+    // Строки выше и столбцы левее закреплённой области не видны и недоступны, пока закреплено.
+    row = Math.min(LAST_ROW, Math.max(this.fr > 0 ? this.fr0 : 1, row));
+    column = Math.min(LAST_COLUMN, Math.max(this.fc > 0 ? this.fc0 : 1, column));
     const s = this.sel;
     this.corner = { row, column };
     if (extend) {

@@ -50,13 +50,15 @@ export interface Settings {
   helper: boolean;
   /** У. Болт лёг — лист защищён (без пароля), встал — защита снята. По умолчанию выключено. */
   helperLock: boolean;
+  /** Короткая заставка с логотипом при запуске (splash.ts). */
+  startupSplash: boolean;
   /** Пасхалка с конфетти уже показана. */
   bigBookCelebrated: boolean;
 }
 
 const KEY = 'ens-table.settings';
 const defaults: Settings = {
-  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperLock: false, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
+  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperLock: false, startupSplash: true, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
 };
 
 export const settings: Settings = (() => {
