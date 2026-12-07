@@ -254,6 +254,8 @@ export interface Model {
   getFrozenColumnsCount(sheet: number): number;
   setFrozenRowsCount(sheet: number, count: number): void;
   setFrozenColumnsCount(sheet: number, count: number): void;
+  getFrozenFrom?(sheet: number): ArrayLike<number>;
+  setFrozenFrom?(sheet: number, row: number, column: number): void;
   setColumnsWidth(sheet: number, columnStart: number, columnEnd: number, width: number): void;
   setRowsHeight(sheet: number, rowStart: number, rowEnd: number, height: number): void;
   insertRows(sheet: number, row: number, count: number): void;

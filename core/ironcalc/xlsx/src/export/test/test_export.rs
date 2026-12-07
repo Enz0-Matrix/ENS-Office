@@ -128,6 +128,31 @@ fn frozen_rows_and_columns() {
 }
 
 #[test]
+fn ens_frozen_part_starts_below_the_first_row() {
+    // ENS-Office: «Закрепить области» после прокрутки: закреплены строки 10..14 и столбцы C..D, строки 1..9 и столбцы A..B выше и левее окна.
+    let mut model = new_empty_model();
+    model.set_frozen_rows(0, 14).unwrap();
+    model.set_frozen_columns(0, 4).unwrap();
+    model.workbook.worksheet_mut(0).unwrap().views.get_mut(&0).unwrap().top_row = 10;
+    model.workbook.worksheet_mut(0).unwrap().views.get_mut(&0).unwrap().left_column = 3;
+    model.evaluate();
+    let temp_file_name = "temp_file_test_frozen_from.xlsx";
+    save_to_xlsx(&model, temp_file_name).unwrap();
+    // Как пишет Excel: число закреплённых строк и столбцов, начало в sheetView/topLeftCell.
+    let mut zip = zip::ZipArchive::new(fs::File::open(temp_file_name).unwrap()).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut xml).unwrap();
+    assert!(xml.contains("topLeftCell=\"C10\""), "{xml}");
+    assert!(xml.contains("xSplit=\"2\"") && xml.contains("ySplit=\"5\""), "{xml}");
+    let back = load_from_xlsx(temp_file_name, "en", "UTC", "en").unwrap();
+    assert_eq!(back.get_frozen_rows_count(0).unwrap(), 14);
+    assert_eq!(back.get_frozen_columns_count(0).unwrap(), 4);
+    let view = &back.workbook.worksheet(0).unwrap().views[&0];
+    assert_eq!((view.top_row, view.left_column), (10, 3));
+    fs::remove_file(temp_file_name).unwrap();
+}
+
+#[test]
 fn test_formulas() {
     let mut model = new_empty_model();
     model.set_user_input(0, 1, 1, "5.5".to_string()).unwrap();

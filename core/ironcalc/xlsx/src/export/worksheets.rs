@@ -816,18 +816,31 @@ pub(crate) fn get_worksheet_xml(
         "".to_string()
     };
 
-    let frozen_rows = worksheet.frozen_rows;
-    let frozen_columns = worksheet.frozen_columns;
+    // ENS-Office: the frozen part may start below row 1 / right of column A (frozen after scrolling); the view keeps where.
+    let (from_row, from_column) = match worksheet.views.get(&0) {
+        Some(view) => (view.top_row.max(1), view.left_column.max(1)),
+        None => (1, 1),
+    };
+    let from_row = if worksheet.frozen_rows > 0 && from_row <= worksheet.frozen_rows { from_row } else { 1 };
+    let from_column = if worksheet.frozen_columns > 0 && from_column <= worksheet.frozen_columns { from_column } else { 1 };
+    // The number of rows and columns in the frozen part, as Excel counts them.
+    let frozen_rows = if worksheet.frozen_rows > 0 { worksheet.frozen_rows - from_row + 1 } else { 0 };
+    let frozen_columns = if worksheet.frozen_columns > 0 { worksheet.frozen_columns - from_column + 1 } else { 0 };
+    let view_top_left = if from_row > 1 || from_column > 1 {
+        format!(" topLeftCell=\"{}{}\"", number_to_column(from_column).unwrap_or("A".to_string()), from_row)
+    } else {
+        String::new()
+    };
 
     let pane = if frozen_rows > 0 && frozen_columns > 0 {
         // There are both frozen rows and columns. There are four panes.
         // The first column is the first column after the last frozen column.
-        let first_column = number_to_column(frozen_columns + 1).unwrap_or("A".to_string());
+        let first_column = number_to_column(worksheet.frozen_columns + 1).unwrap_or("A".to_string());
         // This is the top left cell of the bottom right pane.
-        let top_left_cell = format!("{}{}", first_column, frozen_rows + 1);
+        let top_left_cell = format!("{}{}", first_column, worksheet.frozen_rows + 1);
         // The meaning of the next two is irrelevant for IronCalc.
         let top_right_active_cell = format!("{first_column}1");
-        let bottom_left_active_cell = format!("A{}", frozen_rows + 1);
+        let bottom_left_active_cell = format!("A{}", worksheet.frozen_rows + 1);
         // The bottom right active cell is the "true" selected cell and it does not need to reside on this pane.
         format!(
             "<pane xSplit=\"{frozen_columns}\" ySplit=\"{frozen_rows}\" topLeftCell=\"{top_left_cell}\" activePane=\"bottomRight\" state=\"frozen\"/>\
@@ -837,7 +850,7 @@ pub(crate) fn get_worksheet_xml(
         )
     } else if frozen_rows > 0 {
         // Only frozen rows
-        let top_left_cell = format!("A{}", frozen_rows + 1);
+        let top_left_cell = format!("A{}", worksheet.frozen_rows + 1);
         format!(
             "<pane ySplit=\"{frozen_rows}\" topLeftCell=\"{top_left_cell}\" activePane=\"bottomLeft\" state=\"frozen\"/>\
             <selection pane=\"bottomLeft\" activeCell=\"{active_cell}\" sqref=\"{sqref}\"/>",
@@ -845,7 +858,7 @@ pub(crate) fn get_worksheet_xml(
     } else if frozen_columns > 0 {
         let top_left_cell = format!(
             "{}1",
-            number_to_column(frozen_columns + 1).unwrap_or("A".to_string())
+            number_to_column(worksheet.frozen_columns + 1).unwrap_or("A".to_string())
         );
         format!(
             "<pane xSplit=\"{frozen_columns}\" topLeftCell=\"{top_left_cell}\" activePane=\"topRight\" state=\"frozen\"/>\
@@ -965,7 +978,7 @@ pub(crate) fn get_worksheet_xml(
   {sheet_pr}\
   <dimension ref=\"{dimension}\"/>\
   <sheetViews>\
-    <sheetView workbookViewId=\"0\"{show_grid_lines}{tab_selected}>\
+    <sheetView workbookViewId=\"0\"{show_grid_lines}{tab_selected}{view_top_left}>\
         {pane}\
     </sheetView>\
   </sheetViews>\

@@ -230,6 +230,28 @@ impl UserModel<'_> {
         Ok(())
     }
 
+    /// ENS-Office: the first row and column of the frozen part of a sheet (1, 1 unless the sheet was scrolled
+    /// before the panes were frozen). Only meaningful for the rows when rows are frozen, for the columns when
+    /// columns are.
+    pub fn get_frozen_from(&self, sheet: u32) -> Result<(i32, i32), String> {
+        let ws = self.model.workbook.worksheet(sheet)?;
+        Ok(ws.views.get(&0).map_or((1, 1), |v| (v.top_row.max(1), v.left_column.max(1))))
+    }
+
+    /// ENS-Office: sets where the frozen part of a sheet starts (not an undo step: undoing the freezing itself
+    /// brings back the old count, and the start only matters while something is frozen).
+    pub fn set_frozen_from(&mut self, sheet: u32, row: i32, column: i32) -> Result<(), String> {
+        if !(1..=crate::constants::LAST_ROW).contains(&row) || !(1..=crate::constants::LAST_COLUMN).contains(&column) {
+            return Err(format!("Invalid start of the frozen part: {row}, {column}"));
+        }
+        let ws = self.model.workbook.worksheet_mut(sheet)?;
+        if let Some(view) = ws.views.get_mut(&0) {
+            view.top_row = row;
+            view.left_column = column;
+        }
+        Ok(())
+    }
+
     /// ENS-Office: marks many rows as collapsed or not in ONE undo step
     /// (`items`: row, collapsed). Rows already in the requested state are skipped.
     pub fn set_rows_collapsed_list(&mut self, sheet: u32, items: &[(i32, bool)]) -> Result<(), String> {
