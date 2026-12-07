@@ -5311,6 +5311,61 @@ await test('рисунок: «Эффекты рисунка» перерисов
   eq([a2.fx, a2.hasOrig], [null, false], 'после сброса эффектов и исходника нет');
   await p.context().close();
 });
+// Правка диаграммы и схемы после вставки: данные хранятся в рисунке, окно открывается с ними, рисунок перерисовывается.
+await test('диаграмма и схема: «Изменить данные» открывает окно с исходными данными и перерисовывает рисунок, данные живут в docx', async () => {
+  const p = await page();
+  const info = () => p.evaluate(() => { let a = null; window.ens.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') a = { pos, d: n.attrs.diagram, alt: n.attrs.alt, src: n.attrs.src.length, w: n.attrs.width, h: n.attrs.height, mode: n.attrs.float?.mode ?? null }; }); return a; });
+  const selectIt = (pos) => p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, pos))); }, pos);
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.chart'));
+  await p.waitForSelector('.graphics-dialog textarea[aria-label="Данные"]');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  const a0 = await info();
+  eq([a0.d.type, a0.d.kind], ['chart', 'bar'], 'данные диаграммы запомнены при вставке');
+  ok(a0.d.text.includes('План') && a0.d.text.includes('131'), `в данных есть значения: ${a0.d.text.slice(0, 40)}`);
+  // Без выделения: подсказка.
+  await p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1))); }, a0.pos);
+  await p.evaluate(() => window.ens.run('diagram.edit'));
+  await p.waitForTimeout(150);
+  ok((await p.evaluate(() => document.body.innerText)).includes('Выделите диаграмму или схему'), 'без выделения: подсказка');
+  // Правка: окно открывается с данными, меняем вид, название и число.
+  await selectIt(a0.pos);
+  await p.evaluate(() => window.ens.run('diagram.edit'));
+  await p.waitForSelector('.graphics-dialog textarea[aria-label="Данные"]');
+  eq(await p.$eval('.graphics-dialog textarea[aria-label="Данные"]', (t) => t.value.includes('131')), true, 'окно открыто с исходными данными');
+  eq(await p.$eval('.graphics-dialog h2', (h) => h.textContent), 'Изменить диаграмму', 'заголовок окна правки');
+  await p.selectOption('.graphics-dialog select[aria-label="Вид диаграммы"]', 'line');
+  await p.fill('.graphics-dialog input[aria-label="Название диаграммы"]', 'Новый заголовок');
+  await p.fill('.graphics-dialog textarea[aria-label="Данные"]', 'Квартал; План\nI; 10\nII; 20\nIII; 30');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction((len) => { let s = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.src.length; }); return s !== len; }, a0.src);
+  const a1 = await info();
+  eq([a1.d.kind, a1.d.title], ['line', 'Новый заголовок'], 'новые вид и название');
+  ok(a1.alt.includes('Новый заголовок') && a1.alt.includes('30'), `подпись обновилась: ${a1.alt.slice(0, 60)}`);
+  eq([a1.pos, a1.w, a1.h], [a0.pos, a0.w, a0.h], 'место и размер сохранились');
+  // docx туда и обратно.
+  const back = await p.evaluate(() => { const E = window.ens; const r = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'x')); let d = null; r.doc.descendants((n) => { if (n.type.name === 'image') d = n.attrs.diagram; }); return d; });
+  eq([back?.type, back?.kind, back?.title], ['chart', 'line', 'Новый заголовок'], 'данные диаграммы после «сохранить, открыть»');
+  // Схема.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create()]), E.getMeta(), 'sc'); });
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.scheme'));
+  await p.waitForSelector('.graphics-dialog textarea[aria-label="Пункты схемы"]');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  const s0 = await info();
+  eq([s0.d.type, s0.d.kind], ['scheme', 'process'], 'данные схемы запомнены');
+  await selectIt(s0.pos);
+  await p.evaluate(() => window.ens.run('diagram.edit'));
+  await p.waitForSelector('.graphics-dialog textarea[aria-label="Пункты схемы"]');
+  await p.fill('.graphics-dialog textarea[aria-label="Пункты схемы"]', 'Один\nДва\nТри\nЧетыре\nПять');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let v = ''; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') v = n.attrs.diagram.text; }); return v.includes('Пять'); });
+  const s1 = await info();
+  ok(s1.alt.includes('Пять'), `подпись схемы обновилась: ${s1.alt.slice(0, 50)}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

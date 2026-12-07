@@ -34,13 +34,24 @@ export function svgToPng(svg: string, w: number, h: number): Promise<string> {
 }
 
 /** Вставить готовую картинку у курсора; href — ссылка на рисунке (видео). */
+/** Исходные данные диаграммы или схемы: по ним рисунок перерисовывается при правке («Изменить диаграмму»). */
+export interface DiagramSpec {
+  type: 'chart' | 'scheme';
+  /** Диаграмма: bar, line, pie; схема: process, hierarchy, list. */
+  kind: string;
+  /** Название диаграммы (у схемы пусто). */
+  title: string;
+  /** Данные текстом: у диаграммы таблица с «;» (первая строка названия рядов), у схемы пункты с отступами. */
+  text: string;
+}
+
 /** Положение «по умолчанию» для новой фигуры: плавающая, перед текстом, у начала абзаца с курсором (её можно сразу перетащить). */
 const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
 
-async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false, shape: ShapeSpec | null = null): Promise<void> {
+async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false, shape: ShapeSpec | null = null, diagram: DiagramSpec | null = null): Promise<void> {
   const src = await svgToPng(svg, w, h);
   const { from, to } = view.state.selection;
-  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, shape, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
+  const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, shape, diagram, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
   view.dispatch(view.state.tr.replaceWith(from, to, img).scrollIntoView());
   view.focus();
 }
@@ -293,13 +304,44 @@ export const chartAlt = (kind: string, title: string, d: ChartData) =>
   `Диаграмма (${{ bar: 'гистограмма', line: 'график', pie: 'круговая' }[kind]})${title ? `: ${title}` : ''}. ` +
   `${['', ...d.series.map((s) => s.name)].join('; ')}\n` + d.labels.map((l, i) => [l, ...d.series.map((s) => String(s.values[i]))].join('; ')).join('\n');
 
-export function chartDialog(view: EditorView): void {
-  const fromTable = chartDataFromTable(view);
+/** Данные диаграммы текстом (как в окне): первая строка названия рядов, дальше подпись и значения. */
+export function chartToText(d: ChartData): string {
+  return [['', ...d.series.map((s) => s.name)].join('; '), ...d.labels.map((l, i) => [l, ...d.series.map((s) => String(s.values[i]))].join('; '))].join('\n');
+}
+
+/** Выделенная диаграмма или схема с сохранёнными данными. */
+function selectedDiagram(view: EditorView): { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec } | null {
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type !== schema.nodes.image) return null;
+  const spec = sel.node.attrs.diagram as DiagramSpec | null;
+  return spec ? { pos: sel.from, node: sel.node, spec } : null;
+}
+
+/** «Изменить диаграмму» / «Изменить схему»: открывает окно вставки с данными выделенного рисунка; «Применить» заменяет рисунок. */
+export function editDiagram(view: EditorView): void {
+  const cur = selectedDiagram(view);
+  if (!cur) { toast('Выделите диаграмму или схему, вставленную через «Вставка». У старых и обычных рисунков данных нет, их можно только заменить.'); return; }
+  if (cur.spec.type === 'chart') chartDialog(view, cur); else schemeDialog(view, cur);
+}
+
+/** Заменить картинку диаграммы или схемы на новую, сохранив положение, обтекание и поворот. */
+async function replaceDiagram(view: EditorView, pos: number, svg: string, w: number, h: number, alt: string, spec: DiagramSpec): Promise<void> {
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type !== schema.nodes.image) return;
+  const src = await svgToPng(svg, w, h);
+  const tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src, alt, width: Math.round(w), height: Math.round(h), diagram: spec, crop: null, fx: null, orig: null });
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+  view.focus();
+}
+
+export function chartDialog(view: EditorView, edit?: { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec }): void {
+  const fromTable = edit ? null : chartDataFromTable(view);
   dialog((box, close) => {
     box.classList.add('graphics-dialog');
-    const kind = el('select', { ariaLabel: 'Вид диаграммы' }, new Option('Гистограмма', 'bar'), new Option('График', 'line'), new Option('Круговая', 'pie'));
-    const title = el('input', { type: 'text', placeholder: 'Название диаграммы', ariaLabel: 'Название диаграммы' });
-    const data = el('textarea', { rows: 6, ariaLabel: 'Данные', value: fromTable ? '' : 'Квартал; План; Факт\nI; 100; 92\nII; 120; 131\nIII; 110; 105\nIV; 140; 150' });
+    const kind = el('select', { ariaLabel: 'Вид диаграммы' }, new Option('Гистограмма', 'bar'), new Option('График', 'line'), new Option('Круговая', 'pie')) as HTMLSelectElement;
+    const title = el('input', { type: 'text', placeholder: 'Название диаграммы', ariaLabel: 'Название диаграммы', value: edit?.spec.title ?? '' });
+    const data = el('textarea', { rows: 6, ariaLabel: 'Данные', value: edit ? edit.spec.text : fromTable ? '' : 'Квартал; План; Факт\nI; 100; 92\nII; 120; 131\nIII; 110; 105\nIV; 140; 150' });
+    if (edit) kind.value = edit.spec.kind;
     const source = el('p', { class: 'hint' });
     const preview = el('div', { class: 'gfx-preview chart' });
     const current = (): ChartData | null => (data.value.trim() ? chartDataFromText(data.value) : fromTable);
@@ -309,20 +351,27 @@ export function chartDialog(view: EditorView): void {
       preview.innerHTML = d ? chartSvg(kind.value as 'bar', d, title.value) : '<p class="hint">Нет чисел для диаграммы.</p>';
     };
     for (const c of [kind, title, data]) { c.addEventListener('input', draw); c.addEventListener('change', draw); }
-    box.append(el('h2', { textContent: 'Диаграмма' }),
+    box.append(el('h2', { textContent: edit ? 'Изменить диаграмму' : 'Диаграмма' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Название' }), title), source, data, preview,
-      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const d = current();
         if (!d) { toast('Нет чисел для диаграммы.'); return; }
         close();
+        const spec: DiagramSpec = { type: 'chart', kind: kind.value, title: title.value.trim(), text: chartToText(d) };
+        if (edit) {
+          // Размер прежний (его могли изменить мышью): диаграмма перерисовывается под него.
+          const W = Number(edit.node.attrs.width) || 520, H = Number(edit.node.attrs.height) || 300;
+          void replaceDiagram(view, edit.pos, chartSvg(kind.value as 'bar', d, title.value, W, H), W, H, chartAlt(kind.value, title.value.trim(), d), spec);
+          return;
+        }
         // Из таблицы — диаграмма встаёт сразу под таблицей.
         const t = !data.value.trim() ? tableAt(view.state) : null;
         if (t) {
           const tr = view.state.tr.insert(t.pos + t.node.nodeSize, schema.nodes.paragraph.create({ align: 'center' }));
           view.dispatch(tr.setSelection(TextSelection.create(tr.doc, t.pos + t.node.nodeSize + 1)));
         }
-        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d));
+        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d), undefined, false, null, spec);
       } })));
     draw();
   }, false);
@@ -400,11 +449,12 @@ export function schemeSvg(kind: 'process' | 'hierarchy' | 'list', items: Item[])
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`, w, h };
 }
 
-export function schemeDialog(view: EditorView): void {
+export function schemeDialog(view: EditorView, edit?: { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec }): void {
   dialog((box2, close) => {
     box2.classList.add('graphics-dialog');
     const kind = el('select', { ariaLabel: 'Вид схемы' }, new Option('Процесс (шаги слева направо)', 'process'), new Option('Иерархия (оргструктура)', 'hierarchy'), new Option('Список блоков', 'list'));
-    const text = el('textarea', { rows: 7, ariaLabel: 'Пункты схемы', value: 'Заявка\nПроверка\nСогласование\nИсполнение' });
+    const text = el('textarea', { rows: 7, ariaLabel: 'Пункты схемы', value: edit ? edit.spec.text : 'Заявка\nПроверка\nСогласование\nИсполнение' });
+    if (edit) kind.value = edit.spec.kind;
     const preview = el('div', { class: 'gfx-preview' });
     const draw = () => { const items = parseOutline(text.value); preview.innerHTML = items.length ? schemeSvg(kind.value as 'process', items).svg : ''; };
     kind.addEventListener('change', () => {
@@ -412,17 +462,21 @@ export function schemeDialog(view: EditorView): void {
       draw();
     });
     text.addEventListener('input', draw);
-    box2.append(el('h2', { textContent: 'Схема' }),
+    box2.append(el('h2', { textContent: edit ? 'Изменить схему' : 'Схема' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
       el('p', { class: 'hint', textContent: 'Каждый пункт — с новой строки; подчинённые пункты — с отступом в два пробела.' }), text, preview,
-      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Вставить', onclick: () => {
+      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const items = parseOutline(text.value);
         if (!items.length) return;
+        const spec: DiagramSpec = { type: 'scheme', kind: kind.value, title: '', text: text.value };
         const r = schemeSvg(kind.value as 'process', items);
         // Шире полосы набора — уменьшаем пропорционально (около 17 см).
         const k = Math.min(1, 640 / r.w);
         close();
-        void insertPicture(view, r.svg.replace(`width="${r.w}" height="${r.h}"`, `width="${r.w * k}" height="${r.h * k}"`), r.w * k, r.h * k, `Схема (${kind.selectedOptions[0].text.split(' (')[0].toLowerCase()}): ${text.value.trim().replace(/\n\s*/g, '; ')}`);
+        const svg2 = r.svg.replace(`width="${r.w}" height="${r.h}"`, `width="${r.w * k}" height="${r.h * k}"`);
+        const alt = `Схема (${kind.selectedOptions[0].text.split(' (')[0].toLowerCase()}): ${text.value.trim().replace(/\n\s*/g, '; ')}`;
+        if (edit) { void replaceDiagram(view, edit.pos, svg2, r.w * k, r.h * k, alt, spec); return; }
+        void insertPicture(view, svg2, r.w * k, r.h * k, alt, undefined, false, null, spec);
       } })));
     draw();
   }, false);
