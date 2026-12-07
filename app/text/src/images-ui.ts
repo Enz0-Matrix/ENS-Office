@@ -8,6 +8,7 @@ import type { PageBox } from './pagination';
 import { PX } from './pagination';
 import type { Float } from './floats';
 import { applyCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
+import { saveImageAs } from '../../shared/src/save-image';
 import { schema } from './schema';
 import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
 import { dialog, el, toast } from './ui';
@@ -893,4 +894,13 @@ export function insertTextBox(): void {
   v.focus();
   host.relayout();
   toast('Надпись вставлена. Esc или «Выделить надпись» — чтобы тянуть и менять размер.');
+}
+
+/** «Сохранить как рисунок»: выделенная картинка записывается отдельным файлом (общий код app/shared). */
+export async function saveImageFile(): Promise<void> {
+  const img = selectedImage();
+  if (!img || img.frame) { toast('Сначала выделите рисунок или фигуру (щёлкните по ним).'); return; }
+  const res = await saveImageAs(String(img.node.attrs.src ?? ''), { alt: String(img.node.attrs.alt ?? '') });
+  if (res === 'unsupported') toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.');
+  else if (res === 'saved') toast('Рисунок сохранён отдельным файлом.');
 }
