@@ -1124,9 +1124,45 @@ mod tests {
         // пустая ячейка с границей
         assert!(m.get_style_for_cell(0, 2, 4).unwrap().border.bottom.is_some());
         let ws = m.workbook.worksheet(0).unwrap();
-        assert_eq!((ws.frozen_columns, ws.frozen_rows), (1, 2));
         let c = ws.comments.iter().find(|c| c.cell_ref == "C2").expect("примечание");
         assert_eq!(c.text, "Это примечание");
         assert_eq!(c.author_name, "Автор");
+    }
+
+    fn rec(id: u16, data: &[u8]) -> Vec<u8> {
+        let mut v = id.to_le_bytes().to_vec();
+        v.extend((data.len() as u16).to_le_bytes());
+        v.extend(data);
+        v
+    }
+
+    #[test]
+    fn freeze_panes_from_window2_and_pane() {
+        // LibreOffice не записывает закрепление в .xls из фикстур, поэтому поток собран вручную
+        let mut wb = rec(0x0809, &[0; 16]);
+        wb.extend(rec(0x0041, &[1, 0, 2, 0, 2, 0, 1, 0, 0, 0]));
+        wb.extend(rec(0x023E, &[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        wb.extend(rec(0x000A, &[]));
+        let mut m = Model::new_empty("t", "en", "UTC", "en").unwrap();
+        let base = m.get_style_for_cell(0, 1, 1).unwrap();
+        let table = XfTable::default();
+        let mut cache = HashMap::new();
+        let mut losses = Vec::new();
+        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &mut losses)
+            .map_err(|_| ())
+            .unwrap();
+        let ws = m.workbook.worksheet(0).unwrap();
+        assert_eq!((ws.frozen_columns, ws.frozen_rows), (1, 2));
+        // без признака закрепления PANE (разделитель окна) не замораживает
+        let mut wb2 = rec(0x0809, &[0; 16]);
+        wb2.extend(rec(0x0041, &[1, 0, 2, 0, 2, 0, 1, 0, 0, 0]));
+        wb2.extend(rec(0x023E, &[0; 18]));
+        wb2.extend(rec(0x000A, &[]));
+        let mut m2 = Model::new_empty("t", "en", "UTC", "en").unwrap();
+        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &mut losses)
+            .map_err(|_| ())
+            .unwrap();
+        let ws2 = m2.workbook.worksheet(0).unwrap();
+        assert_eq!((ws2.frozen_columns, ws2.frozen_rows), (0, 0));
     }
 }
