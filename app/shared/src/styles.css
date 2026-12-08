@@ -489,6 +489,34 @@ footer { display: flex; flex-direction: column; }
 .bolt-pupil { animation: bolt-look 9s ease-in-out infinite; }
 @keyframes bolt-look { 0%, 70%, 100% { transform: translate(0, 0); } 78%, 90% { transform: translate(-3px, 0); } }
 @media (prefers-reduced-motion: reduce) { .bolt-pupil { animation: none; } .bolt-body { transition: none; } }
+/* Персонажи-помощники (helpers.ts): уши, хвост, моргание, лучики, язык; без движения при «уменьшить движение». */
+.helper-ear-l { transform-origin: 30px 36px; animation: helper-ear 7s ease-in-out infinite; }
+.helper-ear-r { transform-origin: 50px 36px; animation: helper-ear 7s ease-in-out -2s infinite reverse; }
+@keyframes helper-ear { 0%, 85%, 100% { transform: rotate(0); } 90% { transform: rotate(-6deg); } 95% { transform: rotate(3deg); } }
+.helper-tail { transform-origin: 56px 98px; animation: helper-wag 3.6s ease-in-out infinite; }
+@keyframes helper-wag { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(5deg); } }
+.helper-blink { transform-origin: 40px 40px; animation: helper-blink 6s ease-in-out infinite; }
+@keyframes helper-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.2); } }
+.helper-rays { transform-origin: 40px 50px; animation: helper-spin 24s linear infinite; }
+@keyframes helper-spin { to { transform: rotate(360deg); } }
+.helper-tongue { transform-origin: 48px 70px; animation: helper-tongue 4s ease-in-out infinite; }
+@keyframes helper-tongue { 0%, 70%, 100% { transform: scaleY(1); } 78%, 90% { transform: scaleY(1.25); } }
+@media (prefers-reduced-motion: reduce) { .helper-ear-l, .helper-ear-r, .helper-tail, .helper-blink, .helper-rays, .helper-tongue { animation: none; } }
+
+/* Персонажи-помощники (helpers.ts): уши, хвост, моргание, лучики, язык; без движения при «уменьшить движение». */
+.helper-ear-l { transform-origin: 30px 36px; animation: helper-ear 7s ease-in-out infinite; }
+.helper-ear-r { transform-origin: 50px 36px; animation: helper-ear 7s ease-in-out -2s infinite reverse; }
+@keyframes helper-ear { 0%, 85%, 100% { transform: rotate(0); } 90% { transform: rotate(-6deg); } 95% { transform: rotate(3deg); } }
+.helper-tail { transform-origin: 56px 98px; animation: helper-wag 3.6s ease-in-out infinite; }
+@keyframes helper-wag { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(5deg); } }
+.helper-blink { transform-origin: 40px 40px; animation: helper-blink 6s ease-in-out infinite; }
+@keyframes helper-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.2); } }
+.helper-rays { transform-origin: 40px 50px; animation: helper-spin 24s linear infinite; }
+@keyframes helper-spin { to { transform: rotate(360deg); } }
+.helper-tongue { transform-origin: 48px 70px; animation: helper-tongue 4s ease-in-out infinite; }
+@keyframes helper-tongue { 0%, 70%, 100% { transform: scaleY(1); } 78%, 90% { transform: scaleY(1.25); } }
+@media (prefers-reduced-motion: reduce) { .helper-ear-l, .helper-ear-r, .helper-tail, .helper-blink, .helper-rays, .helper-tongue { animation: none; } }
+
 
 .credits { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: rgba(0,0,0,.45); }
 .credits-box { background: var(--panel, #fff); color: var(--text, #222); border-radius: 12px; padding: 24px 32px; text-align: center; max-width: 440px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
