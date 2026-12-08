@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Простой текст, Markdown и HTML (ADR-035): кодировка по содержимому, разбор в модель документа.
+// Простой текст, Markdown и HTML (ADR-036): кодировка по содержимому, разбор в модель документа.
 
 import { DOMParser as PMDOMParser, type Node as PMNode } from 'prosemirror-model';
 import { schema } from '../schema';
