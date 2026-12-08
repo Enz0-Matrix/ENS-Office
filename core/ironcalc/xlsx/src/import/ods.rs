@@ -14,11 +14,12 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
 use ironcalc_base::expressions::types::Area;
-use ironcalc_base::types::SheetState;
+use ironcalc_base::types::{Comment, SheetState, Style};
 use ironcalc_base::Model;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::XmlVersion;
 
+use super::ods_style::{attr, Styles};
 use crate::import::other_formats::{
     excel_date_format, iso_duration, iso_to_serial, openformula_to_excel,
 };
@@ -63,33 +64,6 @@ fn read_part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec
     Some(v)
 }
 
-/// `2.258cm`, `0.5in`, `12pt`, `3mm` → пиксели (96 dpi).
-fn length_to_px(s: &str) -> Option<f64> {
-    let s = s.trim();
-    let split = s
-        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-        .unwrap_or(s.len());
-    let n: f64 = s[..split].parse().ok()?;
-    let px = match &s[split..] {
-        "cm" => n * 96.0 / 2.54,
-        "mm" => n * 96.0 / 25.4,
-        "in" => n * 96.0,
-        "pt" => n * 96.0 / 72.0,
-        "pc" => n * 16.0,
-        "px" | "" => n,
-        _ => return None,
-    };
-    Some(px)
-}
-
-#[derive(Default, Clone)]
-struct StyleInfo {
-    column_width: Option<f64>,
-    row_height: Option<f64>,
-    optimal_row_height: bool,
-    sheet_hidden: bool,
-}
-
 enum Val {
     Number(f64),
     Text(String),
@@ -117,30 +91,21 @@ struct PendingCell {
     formula: Option<String>,
     covered: bool,
     paragraphs: Vec<String>,
+    style: Option<String>,
+    comment: Option<(String, String)>,
 }
 
 struct RowState {
     repeat: i32,
     hidden: bool,
     height: Option<f64>,
-    cells: Vec<(i32, Val)>,
+    cells: Vec<(i32, Option<Val>, Option<String>)>,
+    comments: Vec<(i32, String, String)>,
     merges: Vec<(i32, i32, i32)>,
 }
 
 fn qname(e: &BytesStart) -> String {
     e.name().as_ref().to_string()
-}
-
-fn attr(e: &BytesStart, name: &str) -> Option<String> {
-    for a in e.attributes().flatten() {
-        if a.key.as_ref() == name {
-            return a
-                .normalized_value(XmlVersion::Implicit1_0)
-                .ok()
-                .map(|v| v.into_owned());
-        }
-    }
-    None
 }
 
 fn attr_int(e: &BytesStart, name: &str, default: i32) -> i32 {
@@ -152,8 +117,12 @@ fn attr_int(e: &BytesStart, name: &str, default: i32) -> i32 {
 
 struct Parser<'a> {
     m: Model<'a>,
-    styles: HashMap<String, StyleInfo>,
-    cur_style: Option<String>,
+    styles: Styles,
+    base_style: Style,
+    style_cache: HashMap<String, Option<Style>>,
+    col_defaults: Vec<(i32, i32, String)>,
+    annot: Option<(Vec<String>, String)>,
+    creator: Option<String>,
     sheet_names: Vec<String>,
     sheet: Option<u32>,
     next_row: i32,
@@ -165,8 +134,6 @@ struct Parser<'a> {
     /// собирается абзац (`text:p`)
     para: Option<String>,
     losses: Vec<String>,
-    date_cells: Vec<(u32, i32, i32, &'static str)>,
-    duration_cells: Vec<(u32, i32, i32)>,
     merges: Vec<(u32, i32, i32, i32, i32)>,
     hidden_sheets: Vec<u32>,
     skipped_cells: usize,
@@ -195,7 +162,8 @@ impl Parser<'_> {
         self.sheet = Some(idx);
         self.next_row = 1;
         self.next_col = 1;
-        if let Some(s) = attr(e, "table:style-name").and_then(|n| self.styles.get(&n)) {
+        self.col_defaults.clear();
+        if let Some(s) = attr(e, "table:style-name").and_then(|n| self.styles.styles.get(&n)) {
             if s.sheet_hidden {
                 self.hidden_sheets.push(idx);
             }
@@ -206,11 +174,15 @@ impl Parser<'_> {
     fn start_column(&mut self, e: &BytesStart) {
         let rep = attr_int(e, "table:number-columns-repeated", 1);
         let width = attr(e, "table:style-name")
-            .and_then(|n| self.styles.get(&n).and_then(|s| s.column_width));
+            .and_then(|n| self.styles.styles.get(&n).and_then(|s| s.column_width));
         let hidden = matches!(
             attr(e, "table:visibility").as_deref(),
             Some("collapse") | Some("filter")
         );
+        if let Some(n) = attr(e, "table:default-cell-style-name") {
+            let end = self.next_col.saturating_add(rep) - 1;
+            self.col_defaults.push((self.next_col, end, n));
+        }
         let (Some(sheet), true) = (self.sheet, self.next_col <= MAX_COLUMNS) else {
             self.next_col = self.next_col.saturating_add(rep);
             return;
@@ -230,7 +202,7 @@ impl Parser<'_> {
     }
 
     fn start_row(&mut self, e: &BytesStart) {
-        let style = attr(e, "table:style-name").and_then(|n| self.styles.get(&n).cloned());
+        let style = attr(e, "table:style-name").and_then(|n| self.styles.styles.get(&n).cloned());
         let height = style.as_ref().and_then(|s| {
             if s.optimal_row_height {
                 None
@@ -246,6 +218,7 @@ impl Parser<'_> {
             ),
             height,
             cells: Vec::new(),
+            comments: Vec::new(),
             merges: Vec::new(),
         });
         self.next_col = 1;
@@ -270,6 +243,7 @@ impl Parser<'_> {
         } else {
             row.repeat
         };
+        let mut skipped_style = false;
         for (k, r) in (first..=last).enumerate() {
             if styled && (k as i32) < n_styled {
                 if let Some(h) = row.height {
@@ -279,8 +253,27 @@ impl Parser<'_> {
                     let _ = self.m.set_row_hidden(sheet, r, true);
                 }
             }
-            for (c, v) in &row.cells {
-                self.put(sheet, r, *c, v);
+            let skip_empty = row.repeat > 1000;
+            for (c, v, st) in &row.cells {
+                if v.is_none() && skip_empty {
+                    skipped_style = true;
+                    continue;
+                }
+                self.put(sheet, r, *c, v.as_ref(), st.as_deref());
+            }
+        }
+        if skipped_style {
+            self.lose("оформление пустых ячеек в длинных диапазонах строк");
+        }
+        for (c, text, author) in &row.comments {
+            let col_name = ironcalc_base::expressions::utils::number_to_column(*c);
+            if let (Some(col_name), Ok(ws)) = (col_name, self.m.workbook.worksheet_mut(sheet)) {
+                ws.comments.push(Comment {
+                    text: text.clone(),
+                    author_name: author.clone(),
+                    author_id: None,
+                    cell_ref: format!("{col_name}{first}"),
+                });
             }
         }
         for &(c, w, h) in &row.merges {
@@ -288,36 +281,59 @@ impl Parser<'_> {
         }
     }
 
-    fn put(&mut self, sheet: u32, row: i32, col: i32, v: &Val) {
-        let res = match v {
-            Val::Number(n) => self.m.update_cell_with_number(sheet, row, col, *n),
-            Val::Text(s) => self.m.update_cell_with_text(sheet, row, col, s),
-            Val::Bool(b) => self.m.update_cell_with_bool(sheet, row, col, *b),
-            Val::Date(n, fmt) => {
-                self.date_cells.push((sheet, row, col, fmt));
-                self.m.update_cell_with_number(sheet, row, col, *n)
+    /// Стиль ячейки по имени (кэш); `None` — отличий от умолчания нет.
+    fn style_of(&mut self, name: &str) -> Option<Style> {
+        if let Some(s) = self.style_cache.get(name) {
+            return s.clone();
+        }
+        let s = self.styles.cell_style(name, &self.base_style);
+        self.style_cache.insert(name.to_string(), s.clone());
+        s
+    }
+
+    fn put(&mut self, sheet: u32, row: i32, col: i32, v: Option<&Val>, style: Option<&str>) {
+        let mut style_val = style.and_then(|n| self.style_of(n));
+        let has_format = style_val
+            .as_ref()
+            .is_some_and(|s| s.num_fmt != self.base_style.num_fmt);
+        if let Some(v) = v {
+            let fallback = match v {
+                Val::Date(_, fmt) => Some(*fmt),
+                Val::Duration(_) => Some("[h]:mm:ss"),
+                _ => None,
+            };
+            if let (Some(fmt), false) = (fallback, has_format) {
+                let mut st = style_val.take().unwrap_or_else(|| self.base_style.clone());
+                st.num_fmt = fmt.to_string();
+                style_val = Some(st);
             }
-            Val::Duration(n) => {
-                self.duration_cells.push((sheet, row, col));
-                self.m.update_cell_with_number(sheet, row, col, *n)
-            }
-            Val::Formula(f) => {
-                let text = format!("={f}");
-                match self.m.set_user_input(sheet, row, col, text.clone()) {
-                    Ok(()) => Ok(()),
-                    // формула, которую не удалось разобрать, остаётся текстом, а не пропадает
-                    Err(_) => {
-                        self.lose("формулы, которые не удалось перевести (остались текстом)");
-                        self.m.update_cell_with_text(sheet, row, col, &text)
+            let res = match v {
+                Val::Number(n) | Val::Date(n, _) | Val::Duration(n) => {
+                    self.m.update_cell_with_number(sheet, row, col, *n)
+                }
+                Val::Text(s) => self.m.update_cell_with_text(sheet, row, col, s),
+                Val::Bool(b) => self.m.update_cell_with_bool(sheet, row, col, *b),
+                Val::Formula(f) => {
+                    let text = format!("={f}");
+                    match self.m.set_user_input(sheet, row, col, text.clone()) {
+                        Ok(()) => Ok(()),
+                        // формула, которую не удалось разобрать, остаётся текстом, а не пропадает
+                        Err(_) => {
+                            self.lose("формулы, которые не удалось перевести (остались текстом)");
+                            self.m.update_cell_with_text(sheet, row, col, &text)
+                        }
                     }
                 }
-            }
-            Val::Unparsed(t) => {
-                self.lose("формулы в нестандартной записи (остались текстом)");
-                self.m.update_cell_with_text(sheet, row, col, t)
-            }
-        };
-        let _ = res;
+                Val::Unparsed(t) => {
+                    self.lose("формулы в нестандартной записи (остались текстом)");
+                    self.m.update_cell_with_text(sheet, row, col, t)
+                }
+            };
+            let _ = res;
+        }
+        if let Some(st) = style_val {
+            let _ = self.m.set_cell_style(sheet, row, col, &st);
+        }
     }
 
     fn start_cell(&mut self, e: &BytesStart, covered: bool) {
@@ -334,6 +350,8 @@ impl Parser<'_> {
             formula: attr(e, "table:formula"),
             covered,
             paragraphs: Vec::new(),
+            style: attr(e, "table:style-name"),
+            comment: None,
         });
     }
 
@@ -341,8 +359,7 @@ impl Parser<'_> {
         let Some(c) = self.cell.take() else { return };
         let col = self.next_col;
         self.next_col = self.next_col.saturating_add(c.col_repeat);
-        let Some(row) = self.row.as_mut() else { return };
-        if c.covered {
+        if c.covered || self.row.is_none() {
             return;
         }
         let text = c.paragraphs.join("\n");
@@ -382,25 +399,52 @@ impl Parser<'_> {
             Some(f) if !f.trim().is_empty() => Some(Val::Unparsed(f.to_string())),
             _ => value,
         };
-        let Some(value) = value else {
-            // пустая ячейка; объединение без значения всё равно запоминаем
+        let has_content = value.is_some() || c.comment.is_some();
+        if let Some(row) = self.row.as_mut() {
             if c.col_span > 1 || c.row_span > 1 {
                 row.merges.push((col, c.col_span, c.row_span));
             }
-            return;
-        };
-        let end = col.saturating_add(c.col_repeat) - 1;
+        }
         if col > MAX_COLUMNS {
-            self.skipped_cells += 1;
+            if has_content {
+                self.skipped_cells += 1;
+            }
             return;
         }
-        let row = self.row.as_mut().expect("строка открыта");
+        let end = col.saturating_add(c.col_repeat) - 1;
         for cc in col..=end.min(MAX_COLUMNS) {
-            row.cells.push((cc, clone_val(&value)));
+            // свой стиль ячейки, иначе стиль столбца по умолчанию
+            let name = c.style.clone().or_else(|| self.col_default(cc));
+            let styled = name
+                .as_deref()
+                .is_some_and(|n| self.style_of(n).is_some());
+            // пустая ячейка с оформлением (заливка, границы) тоже переносится, кроме «хвостов» на всю строку
+            if !has_content && !(styled && c.col_repeat <= 256) {
+                if styled {
+                    self.lose("оформление пустых ячеек в длинных диапазонах столбцов");
+                }
+                continue;
+            }
+            if let Some(row) = self.row.as_mut() {
+                row.cells.push((
+                    cc,
+                    value.as_ref().map(clone_val),
+                    if styled { name } else { None },
+                ));
+            }
         }
-        if c.col_span > 1 || c.row_span > 1 {
-            row.merges.push((col, c.col_span, c.row_span));
+        if let Some((t, a)) = c.comment {
+            if let Some(row) = self.row.as_mut() {
+                row.comments.push((col, t, a));
+            }
         }
+    }
+
+    fn col_default(&self, col: i32) -> Option<String> {
+        self.col_defaults
+            .iter()
+            .find(|(a, b, _)| (*a..=*b).contains(&col))
+            .map(|(_, _, n)| n.clone())
     }
 }
 
@@ -432,10 +476,20 @@ pub(crate) fn load<'a>(
     let content = read_part(&mut zip, "content.xml")
         .ok_or_else(|| OdsError::Other("нет content.xml".into()))?;
     let m = Model::new_empty(name, "en", tz, "en").map_err(OdsError::Other)?;
+    let base_style = m.get_style_for_cell(0, 1, 1).map_err(OdsError::Other)?;
+    let mut styles = Styles::default();
+    if let Some(x) = read_part(&mut zip, "styles.xml") {
+        styles.scan(&x);
+    }
+    styles.scan(&content);
     let mut p = Parser {
         m,
-        styles: HashMap::new(),
-        cur_style: None,
+        styles,
+        base_style,
+        style_cache: HashMap::new(),
+        col_defaults: Vec::new(),
+        annot: None,
+        creator: None,
         sheet_names: Vec::new(),
         sheet: None,
         next_row: 1,
@@ -445,11 +499,8 @@ pub(crate) fn load<'a>(
         ignore: 0,
         para: None,
         losses: vec![
-            "оформление ячеек (шрифты, цвета, границы, форматы чисел, кроме дат)".to_string(),
-            "закрепление областей".to_string(),
+            "оформление, не вошедшее в перенос: поворот текста, отступы, диагональные границы, оформление пустых столбцов и строк за пределами данных".to_string(),
         ],
-        date_cells: Vec::new(),
-        duration_cells: Vec::new(),
         merges: Vec::new(),
         hidden_sheets: Vec::new(),
         skipped_cells: 0,
@@ -470,42 +521,6 @@ pub(crate) fn load<'a>(
                     }
                 } else {
                     match q.as_str() {
-                        "style:style" => {
-                            if let Some(n) = attr(e, "style:name") {
-                                p.styles.entry(n.clone()).or_default();
-                                if !is_empty {
-                                    p.cur_style = Some(n);
-                                }
-                            }
-                        }
-                        "style:table-column-properties" => {
-                            if let Some(s) = p.cur_style.clone() {
-                                let w =
-                                    attr(e, "style:column-width").and_then(|v| length_to_px(&v));
-                                p.styles.entry(s).or_default().column_width = w;
-                            }
-                        }
-                        "style:table-row-properties" => {
-                            if let Some(s) = p.cur_style.clone() {
-                                let h = attr(e, "style:row-height")
-                                    .and_then(|v| length_to_px(&v))
-                                    .or_else(|| {
-                                        attr(e, "style:min-row-height")
-                                            .and_then(|v| length_to_px(&v))
-                                    });
-                                let opt = attr(e, "style:use-optimal-row-height").as_deref()
-                                    == Some("true");
-                                let st = p.styles.entry(s).or_default();
-                                st.row_height = h;
-                                st.optimal_row_height = opt;
-                            }
-                        }
-                        "style:table-properties" => {
-                            if let Some(s) = p.cur_style.clone() {
-                                p.styles.entry(s).or_default().sheet_hidden =
-                                    attr(e, "table:display").as_deref() == Some("false");
-                            }
-                        }
                         "table:table" => p.start_table(e)?,
                         "table:table-column" => p.start_column(e),
                         "table:table-row" => {
@@ -548,9 +563,18 @@ pub(crate) fn load<'a>(
                             }
                         }
                         "office:annotation" => {
-                            p.lose("примечания");
-                            if !is_empty {
-                                p.ignore = 1;
+                            if p.cell.is_some() && !is_empty {
+                                p.annot = Some((Vec::new(), String::new()));
+                            }
+                        }
+                        "dc:creator" => {
+                            if p.annot.is_some() && !is_empty {
+                                p.creator = Some(String::new());
+                            }
+                        }
+                        "text:span" => {
+                            if p.para.is_some() && p.annot.is_none() && attr(e, "text:style-name").is_some() {
+                                p.lose("форматирование части текста внутри ячейки (цвет, жирный и т.п. у отдельных слов)");
                             }
                         }
                         "draw:frame" | "draw:custom-shape" | "draw:g" | "draw:line"
@@ -579,15 +603,31 @@ pub(crate) fn load<'a>(
                     p.ignore -= 1;
                 } else {
                     match q.as_str() {
-                        "style:style" => p.cur_style = None,
                         "table:table" => {
                             p.sheet = None;
                         }
                         "table:table-row" => p.end_row(),
                         "table:table-cell" | "table:covered-table-cell" => p.end_cell(),
                         "text:p" | "text:h" => {
-                            if let (Some(t), Some(c)) = (p.para.take(), p.cell.as_mut()) {
-                                c.paragraphs.push(t);
+                            if let Some(t) = p.para.take() {
+                                if let Some(a) = p.annot.as_mut() {
+                                    a.0.push(t);
+                                } else if let Some(c) = p.cell.as_mut() {
+                                    c.paragraphs.push(t);
+                                }
+                            }
+                        }
+                        "dc:creator" => {
+                            if let (Some(t), Some(a)) = (p.creator.take(), p.annot.as_mut()) {
+                                a.1 = t;
+                            }
+                        }
+                        "office:annotation" => {
+                            if let (Some((paras, author)), Some(c)) = (p.annot.take(), p.cell.as_mut()) {
+                                let text = paras.join("\n");
+                                if !text.is_empty() {
+                                    c.comment = Some((text, author));
+                                }
                             }
                         }
                         _ => {}
@@ -595,6 +635,9 @@ pub(crate) fn load<'a>(
                 }
             }
             Event::Text(t) => {
+                if let Some(s) = p.creator.as_mut() {
+                    s.push_str(&t.xml_content(XmlVersion::Implicit1_0));
+                }
                 if p.ignore == 0 {
                     if let Some(s) = p.para.as_mut() {
                         s.push_str(&t.xml_content(XmlVersion::Implicit1_0));
@@ -643,19 +686,6 @@ pub(crate) fn load<'a>(
             p.lose("объединённые ячейки, которые не удалось перенести");
         }
     }
-    // форматы дат и времени
-    let dates = std::mem::take(&mut p.date_cells);
-    let durations = std::mem::take(&mut p.duration_cells);
-    for (sheet, row, col, fmt) in dates.into_iter().chain(
-        durations
-            .into_iter()
-            .map(|(s, r, c)| (s, r, c, "[h]:mm:ss")),
-    ) {
-        if let Ok(mut style) = p.m.get_style_for_cell(sheet, row, col) {
-            style.num_fmt = fmt.to_string();
-            let _ = p.m.set_cell_style(sheet, row, col, &style);
-        }
-    }
     // скрытые листы (первый видимый остаётся всегда)
     let hidden = std::mem::take(&mut p.hidden_sheets);
     if hidden.len() < p.sheet_names.len() {
@@ -663,8 +693,81 @@ pub(crate) fn load<'a>(
             let _ = p.m.set_sheet_state(s, SheetState::Hidden);
         }
     }
+    if p.styles.conditional_formats {
+        p.lose("условные форматы чисел (по знаку или значению): берётся основная часть");
+    }
+    if let Some(x) = read_part(&mut zip, "settings.xml") {
+        for (sheet_name, cols, rows) in frozen_panes(&x) {
+            if let Some(i) = p.sheet_names.iter().position(|n| *n == sheet_name) {
+                let _ = p.m.set_frozen_rows(i as u32, rows);
+                let _ = p.m.set_frozen_columns(i as u32, cols);
+            }
+        }
+    }
     if p.skipped_cells > 0 {
         p.lose("данные за пределами листа (больше 16 384 столбцов или 1 048 576 строк)");
     }
     Ok((p.m.workbook, p.losses))
+}
+
+/// Закрепление областей из `settings.xml`: (имя листа, столбцы, строки).
+fn frozen_panes(xml: &[u8]) -> Vec<(String, i32, i32)> {
+    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    let mut in_tables = false;
+    let mut entry: Option<(String, HashMap<String, String>)> = None;
+    let mut item: Option<(String, String)> = None;
+    while let Ok(ev) = reader.read_event_into(&mut buf) {
+        match &ev {
+            Event::Eof => break,
+            Event::Start(e) => match e.name().as_ref() {
+                "config:config-item-map-named" => {
+                    in_tables = attr(e, "config:name").as_deref() == Some("Tables");
+                }
+                "config:config-item-map-entry" if in_tables => {
+                    entry = Some((attr(e, "config:name").unwrap_or_default(), HashMap::new()));
+                }
+                "config:config-item" if entry.is_some() => {
+                    item = Some((attr(e, "config:name").unwrap_or_default(), String::new()));
+                }
+                _ => {}
+            },
+            Event::Text(t) => {
+                if let Some((_, v)) = item.as_mut() {
+                    v.push_str(&t.xml_content(XmlVersion::Implicit1_0));
+                }
+            }
+            Event::End(e) => match e.name().as_ref() {
+                "config:config-item" => {
+                    if let (Some((k, v)), Some((_, m))) = (item.take(), entry.as_mut()) {
+                        m.insert(k, v);
+                    }
+                }
+                "config:config-item-map-entry" => {
+                    if let Some((name, m)) = entry.take() {
+                        let num = |k: &str| m.get(k).and_then(|v| v.trim().parse::<i32>().ok());
+                        let cols = if num("HorizontalSplitMode") == Some(2) {
+                            num("HorizontalSplitPosition").unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        let rows = if num("VerticalSplitMode") == Some(2) {
+                            num("VerticalSplitPosition").unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        if cols > 0 || rows > 0 {
+                            out.push((name, cols, rows));
+                        }
+                    }
+                }
+                "config:config-item-map-named" => in_tables = false,
+                _ => {}
+            },
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
 }
