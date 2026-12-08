@@ -76,6 +76,7 @@ import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
 import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
+import './export/odt';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -2934,7 +2935,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 
