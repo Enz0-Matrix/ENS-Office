@@ -5174,6 +5174,8 @@ await test('заставка: логотип ENS-Text с пером, закры�
   // Закрывается сама, не мешает работе (клики проходят сквозь неё).
   await p.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 8000 });
   eq(await p.$('.ens-splash'), null, 'после заставки её нет');
+  const doneAt = await p.evaluate(() => performance.now());
+  ok(doneAt >= 2800, `заставка длится не меньше трёх секунд от начала загрузки: ${Math.round(doneAt)} мс`);
   // Параметр «Показывать заставку при запуске» выключает её.
   await p.evaluate(() => window.ens.run('file.menu'));
   await p.click('.text-backstage [data-go="options"]');
@@ -5531,6 +5533,12 @@ await test('большой документ: окно раскладки, отм
   const after = await p.evaluate(() => window.ens.pageCount());
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
+});
+// Заставка видна ещё до загрузки скриптов: она лежит прямо в index.html.
+await test('заставка: рисуется из index.html до загрузки скриптов', async () => {
+  const html = await (await fetch(`http://localhost:${PORT}/`)).text();
+  ok(html.includes('id="ens-early"'), 'в index.html есть ранняя заставка');
+  ok(html.indexOf('id="ens-early"') < html.indexOf('src="/src/main'), 'заставка стоит раньше скриптов');
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
