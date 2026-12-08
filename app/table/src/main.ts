@@ -22,7 +22,8 @@ import { askExpand, columnTitle, customSort, type SortRequest } from './sortdial
 import { conditionalMenu, editRule, initConditional, manageRules, rectRef } from './cfdialog';
 import { changeDecimals, formatCellsDialog, toggleGrouping } from './numfmt';
 import { startSeasonAuto, seasonManualPick, setSeasonAuto, seasonThemeFor, seasonCheck, SEASON_HINT } from '../../shared/src/themes-season';
-import { THEMES, isBuiltinTheme, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
+import { showThemeHelp } from '../../shared/src/themes-help';
+import { migrateRemovedTheme, THEMES, isBuiltinTheme, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
 import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
@@ -4481,8 +4482,10 @@ onRibbonDrawn(() => { syncBordersButton(); attachFontPicker({ sample: 'R Ф 5', 
 setHiddenThemes(settings.hiddenThemes);
 const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, settings.themeMotionForced);
 setCustomThemes(settings.customThemes);
+const themeMigrated = migrateRemovedTheme();
 setTheme();
 startSeasonAuto(setTheme);
+if (themeMigrated) setTimeout(() => showToast(themeMigrated), 1500);
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
 void showStartupSplash(tableLogo);
 
@@ -4523,6 +4526,7 @@ function themeMenu(): void {
     { label: 'Менять тему автоматически по сезону', separator: true, checked: settings.seasonAuto, run: () => { setSeasonAuto(!settings.seasonAuto, setTheme); showToast(settings.seasonAuto ? `Тема будет меняться по сезону. ${SEASON_HINT}` : 'Автосмена темы по сезону выключена.'); } },
     ...(themeHasOptions() ? [{ label: 'Настройки темы…', run: () => openThemeSettings(allThemes().find((t) => t.id === settings.theme)?.name ?? '') }] : []),
     { label: 'Загрузить тему из файла…', separator: !themeHasOptions(), run: loadThemeFile },
+    { label: 'Где взять темы…', run: () => showThemeHelp(loadThemeFile, showToast) },
     {
       label: 'Сохранить образец темы (в буфер обмена)',
       run: () => {

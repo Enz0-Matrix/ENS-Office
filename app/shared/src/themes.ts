@@ -5,6 +5,7 @@
 import { CLASSIC_GRID, type GridTheme } from './gridtheme';
 import { applyThemeExtras, parseExtras, type ThemeExtras } from './themes-extras';
 import { SEASON_JSON } from './themes-seasons-data';
+import { saveSettings, settings } from './settings';
 export { themeHasOptions, openThemeSettings } from './themes-extras';
 
 export interface Theme {
@@ -19,65 +20,6 @@ export interface Theme {
 
 export const THEMES: Theme[] = [
   { id: 'classic', name: 'Классическая', note: 'нефритовая, спокойная', grid: {} },
-  {
-    id: 'wasteland',
-    name: 'Пустошь',
-    note: 'постапокалипсис: ржавчина, пыль, старая бумага',
-    grid: {
-      // Лист — пожелтевшая бумага из бункера, заголовки — потёртый металл.
-      sheetBg: '#f2e8cf',
-      gridLine: '#dccfa9',
-      headerBg: '#34302a',
-      headerLine: '#4d4637',
-      headerText: '#c9b98f',
-      cornerBg: '#24211c',
-      cornerLine: '#4d4637',
-      headerActiveFill: '#6b3a17',
-      headerActiveText: '#ffcf70',
-      activeBorder: '#c2571a',
-      activeBorderInactive: '#9a6a48',
-      selectionFill: 'rgba(194,87,26,0.16)',
-    },
-  },
-  {
-    id: 'neon',
-    name: 'Диско',
-    note: 'ночной клуб: розовый и голубой неон, переливы',
-    grid: {
-      // Лист светлый (чтобы читался чёрный текст из файлов), чуть сиреневый.
-      sheetBg: '#fbf7ff',
-      gridLine: '#eadcff',
-      headerBg: '#1a1033',
-      headerLine: '#3a2466',
-      headerText: '#c9a8ff',
-      cornerBg: '#120a26',
-      cornerLine: '#3a2466',
-      headerActiveFill: '#ff2bd6',
-      headerActiveText: '#ffffff',
-      activeBorder: '#ff2bd6',
-      activeBorderInactive: '#b07ad6',
-      selectionFill: 'rgba(0,240,255,0.16)',
-    },
-  },
-  {
-    id: 'matrix',
-    name: 'Матрица',
-    note: 'зелёный код на чёрном, цифровой дождь',
-    grid: {
-      sheetBg: '#f2fff4',
-      gridLine: '#cdeed6',
-      headerBg: '#000000',
-      headerLine: '#0b3d17',
-      headerText: '#00c03a',
-      cornerBg: '#000000',
-      cornerLine: '#0b3d17',
-      headerActiveFill: '#003b12',
-      headerActiveText: '#7dff9b',
-      activeBorder: '#00b336',
-      activeBorderInactive: '#5f9f6f',
-      selectionFill: 'rgba(0,200,60,0.14)',
-    },
-  },
   {
     id: 'clinic', name: 'Медицина', note: 'мятный и небесный, крестики и пластыри', tone: 'light',
     grid: {
@@ -108,14 +50,6 @@ export const THEMES: Theme[] = [
       sheetBg: '#ffffff', gridLine: '#f6e3ee', headerBg: '#fff0f7', headerLine: '#f3d6e6', headerText: '#8a6f9e',
       cornerBg: '#ffe3f0', cornerLine: '#f3d6e6', headerActiveFill: '#ffd36e', headerActiveText: '#6b4a00',
       activeBorder: '#ff7aa8', activeBorderInactive: '#f7b7d2', selectionFill: 'rgba(143,211,255,0.20)',
-    },
-  },
-  {
-    id: 'cosmos', name: 'Космос', note: 'звёзды, туманность, корабли-репликанты, планета с кольцом', tone: 'dark',
-    grid: {
-      sheetBg: '#f4f6ff', gridLine: '#dde3fa', headerBg: '#0e1530', headerLine: '#27336b', headerText: '#9fb0f0',
-      cornerBg: '#070b1a', cornerLine: '#27336b', headerActiveFill: '#ffb347', headerActiveText: '#0b1030',
-      activeBorder: '#5b7cff', activeBorderInactive: '#8da0e6', selectionFill: 'rgba(126,231,255,0.16)',
     },
   },
   {
@@ -277,7 +211,21 @@ export function themeTemplate(id: string): string {
  * открывается классической, а не ломает запуск. (Переименованные темы сохраняют прежний номер: «neon» → «Диско»,
  * «clinic» → «Медицина», «bubbles» → «Детская», старые настройки продолжают работать.)
  */
-export const REMOVED_THEME_IDS = ['shell', 'armor'];
+export const REMOVED_THEME_IDS = ['shell', 'armor', 'wasteland', 'neon', 'matrix', 'cosmos'];
+/** Названия вынесенных из программы тем (для сообщения при сбросе на классическую). */
+const REMOVED_THEME_NAMES: Record<string, string> = { shell: 'Панцири', armor: 'Броня', wasteland: 'Пустошь', neon: 'Диско', matrix: 'Матрица', cosmos: 'Космос' };
+
+/**
+ * Миграция настроек при обновлении (8.12.2026): у кого выбрана тема, ставшая отдельным файлом, и файл не загружен, включается
+ * классическая, остальные настройки не трогаются. Вернёт текст сообщения (показать один раз) или null. Загруженный ранее файл остаётся.
+ */
+export function migrateRemovedTheme(): string | null {
+  const id = settings.theme;
+  if (!REMOVED_THEME_IDS.includes(id) || allThemes().some((t) => t.id === id)) return null;
+  settings.theme = 'classic';
+  saveSettings();
+  return `Тема «${REMOVED_THEME_NAMES[id] ?? id}» теперь отдельный файл, скачайте со страницы выпуска (Вид, Тема, «Где взять темы…»).`;
+}
 
 export function themeById(id: string): Theme {
   return allThemes().find((t) => t.id === id) ?? THEMES[0];
@@ -298,48 +246,6 @@ export function applyTheme(id: string, grid: { theme: GridTheme; render: () => v
   grid.theme = { ...CLASSIC_GRID, ...t.grid };
   grid.render();
   const moving = motion && (forced || !systemReducesMotion());
-  digitalRain(t.id === 'matrix' && moving);
   injectFileThemes();
   applyThemeExtras(t.id, (custom.find((c) => c.id === t.id) ?? fileThemes.find((c) => c.id === t.id))?.extras, moving);
-}
-
-// --- «Матрица»: цифровой дождь в заголовке окна (лёгкий: ~15 кадров в секунду) ---
-
-let rain: { canvas: HTMLCanvasElement; timer: number } | null = null;
-
-function digitalRain(on: boolean): void {
-  if (!on) {
-    if (rain) { clearInterval(rain.timer); rain.canvas.remove(); rain = null; }
-    return;
-  }
-  if (rain) return;
-  const bar = document.querySelector<HTMLElement>('.titlebar');
-  if (!bar) return;
-  const canvas = document.createElement('canvas');
-  canvas.className = 'matrix-rain';
-  canvas.setAttribute('aria-hidden', 'true');
-  bar.prepend(canvas);
-  const ctx = canvas.getContext('2d')!;
-  const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789ЕНС=+-*';
-  const step = 10;
-  let drops: number[] = [];
-  const resize = () => {
-    canvas.width = bar.clientWidth;
-    canvas.height = bar.clientHeight;
-    drops = Array.from({ length: Math.ceil(canvas.width / step) }, () => Math.random() * -20);
-  };
-  resize();
-  const timer = window.setInterval(() => {
-    if (canvas.width !== bar.clientWidth) resize();
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.font = `${step}px monospace`;
-    drops.forEach((y, i) => {
-      const ch = glyphs[(Math.random() * glyphs.length) | 0];
-      ctx.fillStyle = Math.random() < 0.06 ? '#d8ffe0' : '#00e04a';
-      ctx.fillText(ch, i * step, y * step);
-      drops[i] = y * step > canvas.height && Math.random() > 0.9 ? 0 : y + 1;
-    });
-  }, 66);
-  rain = { canvas, timer };
 }

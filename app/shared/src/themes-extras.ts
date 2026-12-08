@@ -57,7 +57,21 @@ export interface ThemeTicker {
   text: string;
 }
 
+/** Готовый эффект, который исполняет программа (данные, не код): сейчас только «цифровой дождь» в заголовке окна. */
+export interface ThemeEffect {
+  id: string;
+  kind: 'digital-rain';
+  /** Символы дождя. */
+  glyphs: string;
+  /** Размер ячейки, px. */
+  step: number;
+  /** Обычный и яркий цвет символов. */
+  color: string;
+  glow: string;
+}
+
 export interface ThemeExtras {
+  effects?: ThemeEffect[];
   options?: ThemeOption[];
   particles?: ThemeParticles[];
   decor?: ThemeDecor[];
@@ -129,6 +143,13 @@ export function parseExtras(j: Record<string, unknown>): ThemeExtras | undefined
     return ID.test(id) && /^\d\d-\d\d$/.test(date) ? [{ id, option: t.option ? str(t.option, 40) : undefined, date, text: str(t.text, 80) || '{n}' }] : [];
   });
   if (ticker.length) out.ticker = ticker;
+  const css = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : d);
+  const effects = arr(j.effects).flatMap((e): ThemeEffect[] => {
+    const id = str(e.id, 40);
+    return ID.test(id) && e.kind === 'digital-rain'
+      ? [{ id, kind: 'digital-rain', glyphs: str(e.glyphs, 200) || '01', step: num(e.step, 10, 6, 24), color: css(e.color, '#00e04a'), glow: css(e.glow, '#d8ffe0') }] : [];
+  });
+  if (effects.length) out.effects = effects;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -170,6 +191,7 @@ export function applyThemeExtras(themeId: string, extras: ThemeExtras | undefine
   renderDecor();
   renderTickers();
   restartParticles();
+  runEffects();
 }
 
 /** У текущей темы есть параметры (нужна кнопка «Настройки темы»). */
@@ -412,3 +434,41 @@ export function openThemeSettings(themeName: string, done?: () => void): void {
   document.body.append(back);
 }
 void onChange;
+
+// --- Эффекты: «цифровой дождь» в заголовке окна (лёгкий: ~15 кадров в секунду; только при включённой анимации темы) ---
+let rain: { canvas: HTMLCanvasElement; timer: number } | null = null;
+
+function runEffects(): void {
+  if (rain) { clearInterval(rain.timer); rain.canvas.remove(); rain = null; }
+  const eff = active?.motion ? active.extras.effects?.find((e) => e.kind === 'digital-rain') : undefined;
+  if (!eff) return;
+  const bar = document.querySelector<HTMLElement>('.titlebar');
+  if (!bar) return;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'matrix-rain';
+  canvas.setAttribute('aria-hidden', 'true');
+  bar.prepend(canvas);
+  const ctx = canvas.getContext('2d')!;
+  const glyphs = [...eff.glyphs];
+  const step = eff.step;
+  let drops: number[] = [];
+  const resize = () => {
+    canvas.width = bar.clientWidth;
+    canvas.height = bar.clientHeight;
+    drops = Array.from({ length: Math.ceil(canvas.width / step) }, () => Math.random() * -20);
+  };
+  resize();
+  const timer = window.setInterval(() => {
+    if (canvas.width !== bar.clientWidth) resize();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `${step}px monospace`;
+    drops.forEach((y, i) => {
+      const ch = glyphs[(Math.random() * glyphs.length) | 0];
+      ctx.fillStyle = Math.random() < 0.06 ? eff.glow : eff.color;
+      ctx.fillText(ch, i * step, y * step);
+      drops[i] = y * step > canvas.height && Math.random() > 0.9 ? 0 : y + 1;
+    });
+  }, 66);
+  rain = { canvas, timer };
+}
