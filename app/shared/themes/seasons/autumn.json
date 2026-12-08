@@ -1,0 +1,132 @@
+{
+ "name": "Осенняя",
+ "note": "листопад, дождик, тёплые коричневые и рыжие тона",
+ "tone": "light",
+ "vars": {
+  "--accent": "#d9731f",
+  "--accent-dark": "#a8470f",
+  "--accent2": "#f2b35a",
+  "--bg": "#fbf1e4",
+  "--panel": "#fffaf2",
+  "--hover": "#f6e1c4",
+  "--panel-alt": "#fcf1df",
+  "--border": "#e6cfb4",
+  "--text": "#4a2e16",
+  "--muted": "#8a6a4a",
+  "--on-bg": "#f4d9b4",
+  "--sheet": "#ffffff",
+  "--scroll": "#d99a5a",
+  "--brand-bg": "radial-gradient(7px 5px at 30px 14px,rgba(255,205,112,.9) 0 70%,transparent),radial-gradient(6px 4px at 100px 28px,rgba(214,90,40,.85) 0 70%,transparent),radial-gradient(7px 5px at 170px 12px,rgba(255,170,60,.9) 0 70%,transparent),linear-gradient(180deg,#e08a3a,#9c4310)"
+ },
+ "grid": {
+  "sheetBg": "#ffffff",
+  "gridLine": "#f2e6d4",
+  "headerBg": "#f8e9d2",
+  "headerLine": "#e6cfb4",
+  "headerText": "#9a6a3a",
+  "cornerBg": "#f2d9b4",
+  "cornerLine": "#e6cfb4",
+  "headerActiveFill": "#d9731f",
+  "headerActiveText": "#ffffff",
+  "activeBorder": "#d9731f",
+  "activeBorderInactive": "#e6b88a",
+  "selectionFill": "rgba(217,115,31,0.14)"
+ },
+ "css": "\n[data-theme=\"{id}\"] .app-mark { color: #fff; text-shadow: 0 1px 0 #7a3510, 0 0 8px #ffcf70; letter-spacing: 2px; }\n[data-theme=\"{id}\"] .tab.active { color: #a8470f; border-bottom-color: #d9731f; }\n[data-theme=\"{id}\"] .group-name { color: #a06a3a; }\n[data-theme=\"{id}\"] .ribbon { border-color: #e6cfb4; background: linear-gradient(180deg, #fffaf2, #fbeedc); }\n[data-theme=\"{id}\"] .statusbar::before { content: \"\\1F342\"; }\n[data-theme=\"{id}\"][data-opt-pile=\"off\"] .ens-theme-decor[data-decor=\"pile\"] { display: none; }\n",
+ "options": [
+  {
+   "id": "leaves",
+   "label": "Листопад",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "rain",
+   "label": "Дождик",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "id": "pile",
+   "label": "Куча листьев внизу справа",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "density",
+   "label": "Густота листопада",
+   "type": "choice",
+   "default": "mid",
+   "choices": [
+    {
+     "value": "low",
+     "label": "Мало"
+    },
+    {
+     "value": "mid",
+     "label": "Средне"
+    },
+    {
+     "value": "high",
+     "label": "Много"
+    }
+   ]
+  }
+ ],
+ "particles": [
+  {
+   "id": "leaves",
+   "option": "leaves",
+   "densityOption": "density",
+   "count": {
+    "low": 10,
+    "mid": 26,
+    "high": 55
+   },
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M12 2 Q20 6 21 13 Q17 12 17 16 Q21 17 21 20 Q15 20 12 22 Q9 20 3 20 Q3 17 7 16 Q7 12 3 13 Q4 6 12 2Z\" fill=\"#f2a33a\" stroke=\"#b5651a\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M12 5 V22\" stroke=\"#b5651a\" stroke-width=\"1.1\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M12 2 Q20 6 21 13 Q17 12 17 16 Q21 17 21 20 Q15 20 12 22 Q9 20 3 20 Q3 17 7 16 Q7 12 3 13 Q4 6 12 2Z\" fill=\"#d9482b\" stroke=\"#8f2a14\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M12 5 V22\" stroke=\"#8f2a14\" stroke-width=\"1.1\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M12 2 Q20 6 21 13 Q17 12 17 16 Q21 17 21 20 Q15 20 12 22 Q9 20 3 20 Q3 17 7 16 Q7 12 3 13 Q4 6 12 2Z\" fill=\"#e8c547\" stroke=\"#a88a1a\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M12 5 V22\" stroke=\"#a88a1a\" stroke-width=\"1.1\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M12 2 Q20 6 21 13 Q17 12 17 16 Q21 17 21 20 Q15 20 12 22 Q9 20 3 20 Q3 17 7 16 Q7 12 3 13 Q4 6 12 2Z\" fill=\"#b5651a\" stroke=\"#6e3a0c\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M12 5 V22\" stroke=\"#6e3a0c\" stroke-width=\"1.1\"/></svg>"
+   ],
+   "size": [
+    12,
+    22
+   ],
+   "speed": [
+    22,
+    52
+   ],
+   "sway": 34,
+   "spin": true,
+   "opacity": 0.95
+  },
+  {
+   "id": "rain",
+   "option": "rain",
+   "count": 70,
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M13 1 L11 23\" stroke=\"#7fa6cc\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg>"
+   ],
+   "size": [
+    10,
+    18
+   ],
+   "speed": [
+    380,
+    520
+   ],
+   "opacity": 0.55
+  }
+ ],
+ "decor": [
+  {
+   "id": "pile",
+   "option": "pile",
+   "where": "bottom-right",
+   "width": 230,
+   "height": 58,
+   "svg": "<svg viewBox=\"0 0 220 56\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 56 Q40 14 90 30 Q130 8 170 28 Q200 22 220 56Z\" fill=\"#c9742b\"/><ellipse cx=\"30\" cy=\"44\" rx=\"9\" ry=\"5\" fill=\"#e0a02a\" transform=\"rotate(-20 30 44)\"/><ellipse cx=\"60\" cy=\"34\" rx=\"9\" ry=\"5\" fill=\"#c0392b\" transform=\"rotate(15 60 34)\"/><ellipse cx=\"92\" cy=\"38\" rx=\"9\" ry=\"5\" fill=\"#e08a1e\" transform=\"rotate(-8 92 38)\"/><ellipse cx=\"124\" cy=\"26\" rx=\"9\" ry=\"5\" fill=\"#d4a017\" transform=\"rotate(22 124 26)\"/><ellipse cx=\"156\" cy=\"36\" rx=\"9\" ry=\"5\" fill=\"#b5441f\" transform=\"rotate(-14 156 36)\"/><ellipse cx=\"186\" cy=\"42\" rx=\"9\" ry=\"5\" fill=\"#e0a02a\" transform=\"rotate(10 186 42)\"/><ellipse cx=\"76\" cy=\"48\" rx=\"9\" ry=\"5\" fill=\"#8c4a1a\" transform=\"rotate(0 76 48)\"/><ellipse cx=\"140\" cy=\"46\" rx=\"9\" ry=\"5\" fill=\"#c0392b\" transform=\"rotate(-6 140 46)\"/><ellipse cx=\"48\" cy=\"50\" rx=\"9\" ry=\"5\" fill=\"#d4701f\" transform=\"rotate(12 48 50)\"/></svg>"
+  }
+ ]
+}
