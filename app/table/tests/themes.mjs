@@ -51,12 +51,16 @@ await page.context().close();
 // «Космос» применяется, движение выключается в «уменьшить движение».
 page = await open({ theme: 'cosmos' });
 const cos = await page.evaluate(() => ({ t: document.documentElement.dataset.theme, anim: getComputedStyle(document.querySelector('.titlebar')).animationName, bg: getComputedStyle(document.body).backgroundColor }));
+const imgs = await page.evaluate(() => ['.titlebar::before', '.titlebar::after', '.tabs::after'].map((q) => { const [sel, ps] = q.split('::'); return getComputedStyle(document.querySelector(sel), '::' + ps).backgroundImage; }));
+ok(imgs.every((i) => i.includes('data:image/svg')) && imgs.every((i) => decodeURIComponent(i).includes('animate')), 'зонд, станция-пончик и куб нарисованы, анимация внутри SVG');
 ok(cos.t === 'cosmos' && cos.anim === 'ens-stars', `«Космос» включён, заголовок анимирован (${cos.anim})`);
 await page.context().close();
 const rm = await (await browser.newContext({ viewport: { width: 1300, height: 800 }, reducedMotion: 'reduce' })).newPage();
 await rm.addInitScript(() => localStorage.setItem('ens-table.settings', JSON.stringify({ startupSplash: false, theme: 'cosmos' })));
 await rm.goto(URL); await rm.waitForFunction(() => window.__ens?.run);
 ok(await rm.evaluate(() => getComputedStyle(document.querySelector('.titlebar')).animationName === 'none'), '«уменьшить движение»: «Космос» без анимации');
+const still = await rm.evaluate(() => ['.titlebar::before', '.titlebar::after', '.tabs::after'].map((q) => { const [sel, ps] = q.split('::'); return decodeURIComponent(getComputedStyle(document.querySelector(sel), '::' + ps).backgroundImage); }));
+ok(still.every((i) => i.includes('data:image/svg') && !i.includes('<animate')), '«уменьшить движение»: зонд, станция и куб неподвижные');
 
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();
