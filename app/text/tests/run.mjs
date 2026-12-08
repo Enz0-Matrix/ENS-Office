@@ -5522,6 +5522,32 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Повёрнутый плавающий рисунок после перетаскивания остаётся там, где его отпустили (смещение считается по рамке, а не по описанному прямоугольнику).
+await test('рисунок: повёрнутый объект не съезжает при перетаскивании', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const float = { mode: 'front', hRel: 'page', hOff: 200, hAlign: null, vRel: 'page', vOff: 200, vAlign: null, dist: [0, 0, 8, 8] };
+    const pic = s.nodes.image.create({ src: png, width: 200, height: 60, alt: 'Фото', float, rot: 45 });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'rot');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('.img-ov:not([hidden]) .img-ov-body');
+  const centre = () => p.$eval('.ProseMirror img', (i) => { const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const c0 = await centre();
+  const b = await p.$eval('.img-ov-body', (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await p.mouse.move(b.x, b.y);
+  await p.mouse.down();
+  await p.mouse.move(b.x + 20, b.y + 15, { steps: 4 });
+  await p.mouse.move(b.x + 40, b.y + 30, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const c1 = await centre();
+  ok(Math.abs(c1.x - c0.x - 40) <= 2 && Math.abs(c1.y - c0.y - 30) <= 2, `центр сместился на (${c1.x - c0.x}, ${c1.y - c0.y}), ждали (40, 30)`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
