@@ -30,7 +30,8 @@ export interface ThemeParticles {
   speed: [number, number];
   sway?: number;
   spin?: boolean;
-  kind?: 'fall' | 'rise';
+  /** `fall` вниз (снег, дождь, листья), `rise` вверх (пузырьки), `right` и `left` горизонтально (птицы, облака, бабочки; рисунок смотрит вправо). */
+  kind?: 'fall' | 'rise' | 'right' | 'left';
   opacity?: number;
 }
 
@@ -105,7 +106,7 @@ export function parseExtras(j: Record<string, unknown>): ThemeExtras | undefined
       ? Object.fromEntries(Object.entries(p.count as object).slice(0, 10).map(([k, v]) => [k, num(v, 0, 0, MAX_PARTICLES)]))
       : num(p.count, 40, 0, MAX_PARTICLES);
     return [{ id, option: p.option ? str(p.option, 40) : undefined, densityOption: p.densityOption ? str(p.densityOption, 40) : undefined, count, svg,
-      size: pair(p.size, [8, 16]), speed: pair(p.speed, [20, 50]), sway: num(p.sway, 0, 0, 80), spin: p.spin === true, kind: p.kind === 'rise' ? 'rise' : 'fall', opacity: num(p.opacity, 0.9, 0.1, 1) }];
+      size: pair(p.size, [8, 16]), speed: pair(p.speed, [20, 50]), sway: num(p.sway, 0, 0, 80), spin: p.spin === true, kind: p.kind === 'rise' ? 'rise' : p.kind === 'right' ? 'right' : p.kind === 'left' ? 'left' : 'fall', opacity: num(p.opacity, 0.9, 0.1, 1) }];
   });
   if (particles.length) out.particles = particles;
   const decor = arr(j.decor).flatMap((d): ThemeDecor[] => {
@@ -174,11 +175,11 @@ export function applyThemeExtras(themeId: string, extras: ThemeExtras | undefine
 /** У текущей темы есть параметры (нужна кнопка «Настройки темы»). */
 export const themeHasOptions = (): boolean => !!active?.extras.options?.length;
 
-// Частицы: один canvas на всё окно.
+// Частицы: один canvas на всё окно, несколько слоёв (например, лепестки и птицы) делят его и общий предел числа частиц.
 let canvas: HTMLCanvasElement | null = null;
-let parts: { x: number; y: number; s: number; v: number; ph: number; sw: number; rot: number; spin: number; img: number }[] = [];
-let sprites: HTMLImageElement[] = [];
-let spriteSpec: ThemeParticles | null = null;
+interface Part { x: number; y: number; s: number; v: number; ph: number; sw: number; rot: number; spin: number; img: number; layer: number }
+let parts: Part[] = [];
+let layers: { spec: ThemeParticles; sprites: HTMLImageElement[] }[] = [];
 let raf = 0;
 let lastT = 0;
 let hidden = false;
@@ -192,54 +193,74 @@ const svgImage = (svg: string): HTMLImageElement => {
 
 function stopParticles(): void {
   cancelAnimationFrame(raf); raf = 0;
-  canvas?.remove(); canvas = null; parts = []; sprites = []; spriteSpec = null;
+  canvas?.remove(); canvas = null; parts = []; layers = [];
 }
 
 function restartParticles(): void {
   stopParticles();
   const a = active;
-  const spec = a?.extras.particles?.find((p) => optOn(a, p.option));
-  if (!a || !spec) return;
-  const dens = spec.densityOption ? optStr(a, spec.densityOption) : '';
-  const total = Math.min(MAX_PARTICLES, typeof spec.count === 'number' ? spec.count : (spec.count[dens] ?? Object.values(spec.count)[0] ?? 0));
-  if (!total) return;
-  spriteSpec = spec;
-  sprites = spec.svg.map(svgImage);
+  const specs = (a?.extras.particles ?? []).filter((p) => optOn(a!, p.option));
+  if (!a || !specs.length) return;
+  let left = MAX_PARTICLES;
+  const counts = specs.map((spec) => {
+    const dens = spec.densityOption ? optStr(a, spec.densityOption) : '';
+    const n = Math.min(left, typeof spec.count === 'number' ? spec.count : (spec.count[dens] ?? Object.values(spec.count)[0] ?? 0));
+    left -= n;
+    return n;
+  });
+  if (!counts.some((n) => n > 0)) return;
+  layers = specs.map((spec) => ({ spec, sprites: spec.svg.map(svgImage) }));
   canvas = document.createElement('canvas');
   canvas.className = 'ens-theme-particles';
   canvas.setAttribute('aria-hidden', 'true');
   Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '60' });
   document.body.append(canvas);
-  const fit = () => { if (canvas) { canvas.width = innerWidth; canvas.height = innerHeight; } };
-  fit();
-  parts = Array.from({ length: total }, (_, i) => ({
-    x: Math.random() * innerWidth, y: Math.random() * innerHeight, s: spec.size[0] + Math.random() * (spec.size[1] - spec.size[0]),
-    v: spec.speed[0] + Math.random() * (spec.speed[1] - spec.speed[0]), ph: Math.random() * 6.28, sw: (spec.sway ?? 0) * (0.5 + Math.random()),
-    rot: Math.random() * 6.28, spin: spec.spin ? (Math.random() - 0.5) * 2 : 0, img: i % sprites.length,
-  }));
+  canvas.width = innerWidth; canvas.height = innerHeight;
+  specs.forEach((spec, li) => {
+    for (let i = 0; i < counts[li]; i++) {
+      parts.push({
+        x: Math.random() * innerWidth, y: Math.random() * innerHeight, s: spec.size[0] + Math.random() * (spec.size[1] - spec.size[0]),
+        v: spec.speed[0] + Math.random() * (spec.speed[1] - spec.speed[0]), ph: Math.random() * 6.28, sw: (spec.sway ?? 0) * (0.5 + Math.random()),
+        rot: spec.spin ? Math.random() * 6.28 : 0, spin: spec.spin ? (Math.random() - 0.5) * 2 : 0, img: i % layers[li].sprites.length, layer: li,
+      });
+    }
+  });
   lastT = 0;
   if (a.motion) raf = requestAnimationFrame(tick); else paint(0);
 }
 
 function paint(dt: number): void {
-  const c = canvas, spec = spriteSpec;
-  if (!c || !spec) return;
+  const c = canvas;
+  if (!c || !layers.length) return;
   if (c.width !== innerWidth || c.height !== innerHeight) { c.width = innerWidth; c.height = innerHeight; }
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, c.width, c.height);
-  ctx.globalAlpha = spec.opacity ?? 0.9;
-  const dir = spec.kind === 'rise' ? -1 : 1;
   for (const p of parts) {
+    const { spec, sprites } = layers[p.layer];
+    const kind = spec.kind ?? 'fall';
     if (dt) {
-      p.y += dir * p.v * dt; p.ph += dt; p.rot += p.spin * dt;
-      p.x += Math.sin(p.ph) * p.sw * dt;
-      if (dir > 0 && p.y - p.s > c.height) { p.y = -p.s; p.x = Math.random() * c.width; }
-      if (dir < 0 && p.y + p.s < 0) { p.y = c.height + p.s; p.x = Math.random() * c.width; }
+      p.ph += dt; p.rot += p.spin * dt;
+      if (kind === 'fall' || kind === 'rise') {
+        const dir = kind === 'rise' ? -1 : 1;
+        p.y += dir * p.v * dt;
+        p.x += Math.sin(p.ph) * p.sw * dt;
+        if (dir > 0 && p.y - p.s > c.height) { p.y = -p.s; p.x = Math.random() * c.width; }
+        if (dir < 0 && p.y + p.s < 0) { p.y = c.height + p.s; p.x = Math.random() * c.width; }
+      } else {
+        const dir = kind === 'right' ? 1 : -1;
+        p.x += dir * p.v * dt;
+        p.y += Math.cos(p.ph) * p.sw * dt;
+        if (dir > 0 && p.x - p.s > c.width) { p.x = -p.s * 2; p.y = Math.random() * c.height; }
+        if (dir < 0 && p.x + p.s < 0) { p.x = c.width + p.s * 2; p.y = Math.random() * c.height; }
+      }
     }
     const img = sprites[p.img];
     if (!img.complete || !img.naturalWidth) continue;
-    if (p.rot) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.drawImage(img, -p.s / 2, -p.s / 2, p.s, p.s); ctx.restore(); }
-    else ctx.drawImage(img, p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+    ctx.globalAlpha = spec.opacity ?? 0.9;
+    if (p.rot || kind === 'left') {
+      ctx.save(); ctx.translate(p.x, p.y); if (kind === 'left') ctx.scale(-1, 1); if (p.rot) ctx.rotate(p.rot);
+      ctx.drawImage(img, -p.s / 2, -p.s / 2, p.s, p.s); ctx.restore();
+    } else ctx.drawImage(img, p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
   }
 }
 
