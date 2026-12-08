@@ -23,9 +23,7 @@ export type RibbonItem =
   /** Ползунок «Правила отмены»: что отменяют кнопки отмены и повтора (вся книга, один лист, остальные листы). */
   | { type: 'undoScope' }
   | { type: 'select'; command: string; options: { value: string; label: string }[]; width?: number }
-  | { type: 'separator' }
-  /** Пустое место в сетке группы (держит остальные кнопки на своих клетках). */
-  | { type: 'spacer' };
+  | { type: 'separator' };
 
 export interface RibbonGroup {
   name: string;
@@ -146,8 +144,6 @@ function openPalette(anchor: HTMLElement, kind: 'fill' | 'font', pick: (color: s
   palette.hidden = false;
 }
 
-const ALIGN_WIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('align') === 'wide';
-
 export const TABS: RibbonTab[] = [
   {
     id: 'home',
@@ -184,16 +180,15 @@ export const TABS: RibbonTab[] = [
           { type: 'small', command: 'format.subscript', icon: 'text_sub' },
           { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' },
           { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' },
-          ...(ALIGN_WIDE ? [{ type: 'split', command: 'format.borders', icon: 'border_all' } as const] : []),
+          { type: 'split', command: 'format.borders', icon: 'border_all' },
         ],
       },
       {
         name: 'Выравнивание',
-        // Сетка 3 ряда на 4 столбца: слева вертикальное выравнивание; справа ряд 1: влево, по центру, вправо;
-        // ряд 2: по ширине, объединить, перенос текста; ряд 3: направление текста, пусто, границы. Кнопки идут по столбцам.
-        // Временно: `?align=wide` показывает вариант в 2 ряда с границами в группе «Шрифт» (на выбор пользователя; проигравший вариант убрать).
-        ...(ALIGN_WIDE ? { rows: 2 as const } : {}),
-        items: ALIGN_WIDE ? [
+        // Два ряда кнопок, группа шире (как у Р7). Ряд 1: вертикальное выравнивание, перенос текста, объединить;
+        // ряд 2: горизонтальное выравнивание и направление текста. Границы живут в группе «Шрифт».
+        rows: 2,
+        items: [
           { type: 'medium', command: 'align.top', icon: 'align_top' },
           { type: 'medium', command: 'align.left', icon: 'text_align_left' },
           { type: 'medium', command: 'align.middle', icon: 'align_middle' },
@@ -204,19 +199,6 @@ export const TABS: RibbonTab[] = [
           { type: 'medium', command: 'align.justify', icon: 'text_align_justify' },
           { type: 'medium', command: 'format.merge', icon: 'merge' },
           { type: 'medium', command: 'format.rotate', icon: 'text_direction_rotate_90_left' },
-        ] : [
-          { type: 'medium', command: 'align.top', icon: 'align_top' },
-          { type: 'medium', command: 'align.middle', icon: 'align_middle' },
-          { type: 'medium', command: 'align.bottom', icon: 'align_bottom' },
-          { type: 'medium', command: 'align.left', icon: 'text_align_left' },
-          { type: 'medium', command: 'align.justify', icon: 'text_align_justify' },
-          { type: 'medium', command: 'format.rotate', icon: 'text_direction_rotate_90_left' },
-          { type: 'medium', command: 'align.center', icon: 'text_align_center' },
-          { type: 'medium', command: 'format.merge', icon: 'merge' },
-          { type: 'spacer' },
-          { type: 'medium', command: 'align.right', icon: 'text_align_right' },
-          { type: 'medium', command: 'format.wrap', icon: 'text_wrap' },
-          { type: 'split', command: 'format.borders', icon: 'border_all' },
         ],
       },
       {
@@ -521,11 +503,6 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     if (item.type === 'separator') {
       const s = document.createElement('div');
       s.className = 'sep';
-      return s;
-    }
-    if (item.type === 'spacer') {
-      const s = document.createElement('div');
-      s.className = 'ribbon-spacer';
       return s;
     }
     if (item.type === 'undoScope') return renderUndoScope();
