@@ -5522,6 +5522,54 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Галерея стилей: образцы, применение, свой стиль из выделенного, правка и сброс встроенного.
+await test('стили: галерея с образцами, применение, свой стиль, правка и сброс', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Первый абзац')), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'st');
+    localStorage.removeItem('ens-text.styles');
+  });
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 3))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.waitForSelector('.styles-gallery .style-card');
+  const labels = await p.$$eval('.styles-gallery .style-card', (c) => c.map((x) => x.title));
+  for (const need of ['Обычный', 'Заголовок 1', 'Название', 'Подзаголовок', 'Цитата', 'Без интервала']) ok(labels.includes(need), `в галерее есть «${need}»: ${labels}`);
+  const sz = await p.$eval('.style-card[data-style="title"] div', (d) => getComputedStyle(d).fontSize);
+  ok(parseFloat(sz) > 18, `образец «Название» крупный: ${sz}`);
+  // Применяем «Название».
+  await p.click('.style-card[data-style="title"]');
+  const info = () => p.evaluate(() => { const E = window.ens; const n = E.view.state.doc.child(0); const m = n.firstChild.marks.map((x) => x.type.name + (x.attrs.size ? ':' + x.attrs.size : '') + (x.attrs.color ? ':' + x.attrs.color : '')); return { type: n.type.name, align: n.attrs.align, after: n.attrs.after, marks: m, second: E.view.state.doc.child(1).type.name }; });
+  let a = await info();
+  eq([a.type, a.align, a.after, a.second], ['paragraph', 'center', 12, 'paragraph'], 'Название: по центру, интервал после 12, второй абзац не тронут');
+  ok(a.marks.some((m) => m.startsWith('textStyle:26')) && a.marks.includes('strong'), `размер 26 и жирный: ${a.marks}`);
+  // Заголовок 1 снимает оформление «Названия».
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('.style-card[data-style="h1"]');
+  a = await info();
+  eq([a.type, a.align, a.marks], ['heading', null, []], 'Заголовок 1: заголовок без прежнего оформления');
+  // Свой стиль из выделенного: оформляем второй абзац и создаём стиль.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, E.view.state.doc.child(0).nodeSize + 2))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('.style-card[data-style="quote"]');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('button:has-text("Создать стиль из выделенного")');
+  await p.fill('input[aria-label="Название стиля"]', 'Моя цитата');
+  await p.click('button.primary:has-text("Создать")');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  ok((await p.$$eval('.styles-gallery .style-card', (c) => c.map((x) => x.title))).includes('Моя цитата'), 'свой стиль появился в галерее');
+  // Правка встроенного: «Цитата» без курсива.
+  await p.click('.style-card[data-style="quote"] button:has-text("Изменить")');
+  await p.waitForSelector('input[aria-label="Курсив"]');
+  await p.uncheck('input[aria-label="Курсив"]');
+  await p.click('button.primary:has-text("Сохранить")');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  ok(await p.$('.style-card[data-style="quote"] button:has-text("Сбросить")'), 'у изменённого стиля есть «Сбросить»');
+  await p.click('.style-card[data-style="quote"] button:has-text("Сбросить")');
+  ok(!(await p.$('.style-card[data-style="quote"] button:has-text("Сбросить")')), 'после сброса кнопки нет');
+  await p.evaluate(() => localStorage.removeItem('ens-text.styles'));
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
