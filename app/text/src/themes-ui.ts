@@ -4,7 +4,7 @@
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import {
-  THEMES, allThemes, applyTheme, parseThemeFile, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
+  THEMES, allThemes, applyTheme, readThemeFiles, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
 } from '../../shared/src/themes';
 import { copyText } from '../../shared/src/platform';
 import { saveSettings, settings } from '../../shared/src/settings';
@@ -28,18 +28,19 @@ export function initThemes(): void {
 function loadThemeFile(done: () => void): void {
   const input = document.createElement('input');
   input.type = 'file';
+  input.multiple = true; // можно выбрать сразу несколько файлов (например, все темы из каталога)
   input.accept = '.json,.enstheme,application/json';
   input.addEventListener('change', async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const t = parseThemeFile(await file.text());
-    if (typeof t === 'string') { toast(t); return; }
-    settings.customThemes = [...settings.customThemes.filter((x) => x.id !== t.id), t];
-    settings.theme = t.id;
+    if (!input.files?.length) return;
+    const { themes, errors } = await readThemeFiles([...input.files]);
+    if (errors.length) toast(errors.join(' '));
+    if (!themes.length) return;
+    settings.customThemes = [...settings.customThemes.filter((x) => !themes.some((t) => t.id === x.id)), ...themes];
+    settings.theme = themes[themes.length - 1].id;
     saveSettings();
     setCustomThemes(settings.customThemes);
     setTheme();
-    toast(`Тема «${t.name}» добавлена и включена.`);
+    toast(themes.length === 1 ? `Тема «${themes[0].name}» добавлена и включена.` : `Добавлено тем: ${themes.length}, включена «${themes[themes.length - 1].name}».`);
     done();
   });
   input.click();
