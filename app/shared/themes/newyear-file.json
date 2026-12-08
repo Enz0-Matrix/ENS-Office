@@ -1,0 +1,227 @@
+{
+ "name": "Новогодняя (из файла)",
+ "note": "ночь, гирлянда, снег, ёлка с игрушками",
+ "tone": "dark",
+ "vars": {
+  "--accent": "#c62d36",
+  "--accent-dark": "#8f1d26",
+  "--accent2": "#ffd36e",
+  "--bg": "#0b1736",
+  "--panel": "#101f47",
+  "--hover": "#1d3269",
+  "--panel-alt": "#15275a",
+  "--border": "#2c4488",
+  "--text": "#f2f5ff",
+  "--muted": "#a9b8e8",
+  "--hi": "#ffd36e",
+  "--on-bg": "#4a1d2c",
+  "--input-bg": "#08102a",
+  "--sheet": "#f6f8ff",
+  "--scroll": "#c62d36",
+  "--brand-bg": "radial-gradient(1.2px 1.2px at 24px 12px,#fff 0 90%,transparent),radial-gradient(1px 1px at 80px 26px,#dbe6ff 0 90%,transparent),radial-gradient(1.4px 1.4px at 150px 10px,#fff 0 90%,transparent),linear-gradient(180deg,#14275e,#0b1736)"
+ },
+ "grid": {
+  "sheetBg": "#f6f8ff",
+  "gridLine": "#dfe5fa",
+  "headerBg": "#101f47",
+  "headerLine": "#2c4488",
+  "headerText": "#b8c6f2",
+  "cornerBg": "#0b1736",
+  "cornerLine": "#2c4488",
+  "headerActiveFill": "#c62d36",
+  "headerActiveText": "#ffffff",
+  "activeBorder": "#c62d36",
+  "activeBorderInactive": "#d99aa0",
+  "selectionFill": "rgba(198,45,54,0.14)"
+ },
+ "css": "\n:root[data-theme=\"{id}\"] .tabs { position: relative; }\n/* Гирлянда: две полосы лампочек (фазы A и B) вдоль верха окна под заголовком; режимы: ровный свет, мерцание, бегущие огни. */\n[data-theme=\"{id}\"][data-opt-garland=\"on\"] body::before, [data-theme=\"{id}\"][data-opt-garland=\"on\"] body::after {\n  content: \"\"; position: fixed; left: 0; right: 0; top: 21px; height: 28px; z-index: 57; pointer-events: none;\n  background-repeat: repeat-x; background-size: 120px 28px;\n}\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-colors=\"warm\"] body::before { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2228%22 viewBox=%220 0 120 28%22%3E%3Cpath d=%22M0 3 Q15 17 30 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M30 3 Q45 17 60 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M60 3 Q75 17 90 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M90 3 Q105 17 120 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cg%3E%3Crect x=%2213%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2215%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ffd36e%22/%3E%3Cellipse cx=%2215%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ffd36e%22 opacity=%22.22%22/%3E%3Cellipse cx=%2213.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg%3E%3Crect x=%2273%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2275%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ffd36e%22/%3E%3Cellipse cx=%2275%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ffd36e%22 opacity=%22.22%22/%3E%3Cellipse cx=%2273.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E\"); }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-colors=\"warm\"] body::after { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2228%22 viewBox=%220 0 120 28%22%3E%3Cpath d=%22M0 3 Q15 17 30 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M30 3 Q45 17 60 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M60 3 Q75 17 90 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M90 3 Q105 17 120 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cg%3E%3Crect x=%2243%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2245%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ffb347%22/%3E%3Cellipse cx=%2245%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ffb347%22 opacity=%22.22%22/%3E%3Cellipse cx=%2243.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg%3E%3Crect x=%22103%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%22105%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ffb347%22/%3E%3Cellipse cx=%22105%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ffb347%22 opacity=%22.22%22/%3E%3Cellipse cx=%22103.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E\"); }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-colors=\"multi\"] body::before { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2228%22 viewBox=%220 0 120 28%22%3E%3Cpath d=%22M0 3 Q15 17 30 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M30 3 Q45 17 60 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M60 3 Q75 17 90 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M90 3 Q105 17 120 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cg%3E%3Crect x=%2213%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2215%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ff4d4d%22/%3E%3Cellipse cx=%2215%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ff4d4d%22 opacity=%22.22%22/%3E%3Cellipse cx=%2213.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg%3E%3Crect x=%2273%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2275%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%234da3ff%22/%3E%3Cellipse cx=%2275%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%234da3ff%22 opacity=%22.22%22/%3E%3Cellipse cx=%2273.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E\"); }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-colors=\"multi\"] body::after { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2228%22 viewBox=%220 0 120 28%22%3E%3Cpath d=%22M0 3 Q15 17 30 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M30 3 Q45 17 60 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M60 3 Q75 17 90 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cpath d=%22M90 3 Q105 17 120 3%22 fill=%22none%22 stroke=%22%235f7a63%22 stroke-width=%221.4%22/%3E%3Cg%3E%3Crect x=%2243%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%2245%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%234dd26a%22/%3E%3Cellipse cx=%2245%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%234dd26a%22 opacity=%22.22%22/%3E%3Cellipse cx=%2243.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg%3E%3Crect x=%22103%22 y=%229.6%22 width=%224%22 height=%223.4%22 rx=%221%22 fill=%22%232a2a2a%22/%3E%3Cellipse cx=%22105%22 cy=%2217%22 rx=%223.6%22 ry=%225%22 fill=%22%23ffd24d%22/%3E%3Cellipse cx=%22105%22 cy=%2217%22 rx=%227.5%22 ry=%228.5%22 fill=%22%23ffd24d%22 opacity=%22.22%22/%3E%3Cellipse cx=%22103.8%22 cy=%2215%22 rx=%221%22 ry=%221.7%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E\"); }\n@keyframes ens-ny-a { 0%, 45% { opacity: 1; } 55%, 95% { opacity: .25; } 100% { opacity: 1; } }\n@keyframes ens-ny-b { 0%, 45% { opacity: .25; } 55%, 95% { opacity: 1; } 100% { opacity: .25; } }\n@keyframes ens-ny-chase { 0% { background-position: 0 0; } 100% { background-position: 120px 0; } }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-mode=\"blink\"]:not([data-theme-still]) body::before { animation: ens-ny-a 2.4s ease-in-out infinite; }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-mode=\"blink\"]:not([data-theme-still]) body::after { animation: ens-ny-b 2.4s ease-in-out infinite; }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-mode=\"chase\"]:not([data-theme-still]) body::before { animation: ens-ny-a 1.2s steps(2, jump-none) infinite, ens-ny-chase 30s linear infinite; }\n[data-theme=\"{id}\"][data-opt-garland=\"on\"][data-opt-mode=\"chase\"]:not([data-theme-still]) body::after { animation: ens-ny-b 1.2s steps(2, jump-none) infinite, ens-ny-chase 30s linear infinite; }\n@media (prefers-reduced-motion: reduce) {\n  :root:not([data-theme-forced])[data-theme=\"{id}\"] body::before, :root:not([data-theme-forced])[data-theme=\"{id}\"] body::after { animation: none; opacity: 1; }\n}\n/* Заголовок: ночное небо с мягким свечением, название красным шрифтом с золотой кромкой. */\n[data-theme=\"{id}\"] .app-mark { color: #fff; text-shadow: 0 0 6px #ffd36e, 0 0 12px #e53935; letter-spacing: 2px; }\n[data-theme=\"{id}\"] .tab.active { color: #fff; border-bottom-color: #ffd36e; text-shadow: 0 0 8px rgba(255,211,110,.7); }\n[data-theme=\"{id}\"] .tab.file { color: #ff8a80; }\n[data-theme=\"{id}\"] .group-name { color: #ffd36e; text-transform: uppercase; letter-spacing: .1em; font-size: 10px; }\n[data-theme=\"{id}\"] .ribbon { border-color: #6b2230; box-shadow: inset 0 0 22px rgba(229,57,53,.10); }\n[data-theme=\"{id}\"] .ens-theme-ticker { margin-right: 14px; color: #ffd36e; font-weight: 600; }\n\n/* Звезда показывается только вместе с ёлкой. */\n[data-theme=\"{id}\"][data-opt-tree=\"off\"] .ens-theme-decor[data-decor=\"tree-star\"] { display: none; }\n",
+ "options": [
+  {
+   "id": "garland",
+   "label": "Гирлянда",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "mode",
+   "label": "Огни гирлянды",
+   "type": "choice",
+   "default": "blink",
+   "choices": [
+    {
+     "value": "steady",
+     "label": "Ровный свет"
+    },
+    {
+     "value": "blink",
+     "label": "Мерцание"
+    },
+    {
+     "value": "chase",
+     "label": "Бегущие огни"
+    }
+   ]
+  },
+  {
+   "id": "colors",
+   "label": "Цвет огней",
+   "type": "choice",
+   "default": "multi",
+   "choices": [
+    {
+     "value": "warm",
+     "label": "Тёплые"
+    },
+    {
+     "value": "multi",
+     "label": "Разноцветные"
+    }
+   ]
+  },
+  {
+   "id": "snow",
+   "label": "Снег",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "density",
+   "label": "Густота снега",
+   "type": "choice",
+   "default": "low",
+   "choices": [
+    {
+     "value": "low",
+     "label": "Мало"
+    },
+    {
+     "value": "mid",
+     "label": "Средне"
+    },
+    {
+     "value": "high",
+     "label": "Много"
+    }
+   ]
+  },
+  {
+   "id": "tree",
+   "label": "Ёлка в углу",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "id": "star",
+   "label": "Звезда на макушке",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "place",
+   "label": "Вешать игрушки щелчком по ёлке (щелчок по игрушке снимает)",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "id": "toy",
+   "label": "Игрушка",
+   "type": "choice",
+   "default": "ball-red",
+   "choices": [
+    {
+     "value": "ball-red",
+     "label": "Красный шар"
+    },
+    {
+     "value": "ball-blue",
+     "label": "Синий шар"
+    },
+    {
+     "value": "ball-gold",
+     "label": "Золотой шар"
+    },
+    {
+     "value": "candy",
+     "label": "Леденец"
+    },
+    {
+     "value": "star",
+     "label": "Звёздочка"
+    }
+   ]
+  },
+  {
+   "id": "count",
+   "label": "Часы «До Нового года» в строке состояния",
+   "type": "bool",
+   "default": false
+  }
+ ],
+ "particles": [
+  {
+   "id": "snow",
+   "option": "snow",
+   "densityOption": "density",
+   "count": {
+    "low": 24,
+    "mid": 70,
+    "high": 140
+   },
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"6.5\" fill=\"#fff\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\"><g stroke=\"#fff\" stroke-width=\"1.8\" stroke-linecap=\"round\"><path d=\"M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10\"/></g><circle cx=\"12\" cy=\"12\" r=\"2.2\" fill=\"#fff\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4.2\" fill=\"#e8f0ff\"/></svg>"
+   ],
+   "size": [
+    6,
+    14
+   ],
+   "speed": [
+    22,
+    60
+   ],
+   "sway": 22,
+   "spin": true,
+   "opacity": 0.9
+  }
+ ],
+ "decor": [
+  {
+   "id": "tree",
+   "option": "tree",
+   "where": "bottom-right",
+   "width": 120,
+   "height": 170,
+   "svg": "<svg viewBox=\"0 0 100 140\" xmlns=\"http://www.w3.org/2000/svg\"><defs>\n<linearGradient id=\"nyg1\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#2f9a52\"/><stop offset=\"1\" stop-color=\"#16642f\"/></linearGradient>\n<linearGradient id=\"nyg2\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#37ac5c\"/><stop offset=\"1\" stop-color=\"#1b7138\"/></linearGradient>\n<linearGradient id=\"nyg3\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#3fb865\"/><stop offset=\"1\" stop-color=\"#1f7c3e\"/></linearGradient></defs>\n<rect x=\"43\" y=\"116\" width=\"14\" height=\"20\" rx=\"2\" fill=\"#6b4423\" stroke=\"#47290f\" stroke-width=\"1.2\"/>\n<path d=\"M50 40 L82 84 Q50 92 18 84 Z\" fill=\"url(#nyg1)\" stroke=\"#0f4a22\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/>\n<path d=\"M50 18 L74 56 Q50 62 26 56 Z\" fill=\"url(#nyg3)\" stroke=\"#0f4a22\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/>\n<path d=\"M50 56 L92 118 Q50 128 8 118 Z\" fill=\"url(#nyg2)\" stroke=\"#0f4a22\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/>\n<path d=\"M22 84 Q36 90 50 86 Q64 90 78 84 M14 116 Q32 124 50 119 Q68 124 86 116 M34 56 Q50 61 66 56\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.4\" stroke-linecap=\"round\" opacity=\".85\"/></svg>",
+   "placeable": {
+    "modeOption": "place",
+    "itemOption": "toy",
+    "size": 13,
+    "max": 30,
+    "items": {
+     "ball-red": "<circle cx=\"12\" cy=\"13\" r=\"8\" fill=\"#e53935\" stroke=\"#9b1c1a\" stroke-width=\"1\"/><rect x=\"10\" y=\"3\" width=\"4\" height=\"3\" fill=\"#ffd54f\"/><ellipse cx=\"9\" cy=\"10\" rx=\"2\" ry=\"3\" fill=\"#fff\" opacity=\".6\"/>",
+     "ball-blue": "<circle cx=\"12\" cy=\"13\" r=\"8\" fill=\"#3b82f6\" stroke=\"#1d4ba8\" stroke-width=\"1\"/><rect x=\"10\" y=\"3\" width=\"4\" height=\"3\" fill=\"#ffd54f\"/><ellipse cx=\"9\" cy=\"10\" rx=\"2\" ry=\"3\" fill=\"#fff\" opacity=\".6\"/>",
+     "ball-gold": "<circle cx=\"12\" cy=\"13\" r=\"8\" fill=\"#ffc107\" stroke=\"#b07f00\" stroke-width=\"1\"/><rect x=\"10\" y=\"3\" width=\"4\" height=\"3\" fill=\"#bbb\"/><ellipse cx=\"9\" cy=\"10\" rx=\"2\" ry=\"3\" fill=\"#fff\" opacity=\".7\"/>",
+     "candy": "<path d=\"M14 4 Q6 2 6 10 L6 21\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M14 4 Q6 2 6 10 L6 21\" fill=\"none\" stroke=\"#e53935\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-dasharray=\"3 3\"/>",
+     "star": "<polygon points=\"12,2 14.8,9 22,9.2 16.4,13.8 18.4,21 12,17 5.6,21 7.6,13.8 2,9.2 9.2,9\" fill=\"#fff59d\" stroke=\"#f9a825\" stroke-width=\"1\" stroke-linejoin=\"round\"/>"
+    }
+   }
+  },
+  {
+   "id": "tree-star",
+   "option": "star",
+   "where": "bottom-right",
+   "width": 120,
+   "height": 170,
+   "svg": "<svg viewBox=\"0 0 100 140\" xmlns=\"http://www.w3.org/2000/svg\"><g class=\"ny-star\"><polygon points=\"50,0 54.6,10.6 66,11.6 57.4,19.4 60,30.6 50,24.6 40,30.6 42.6,19.4 34,11.6 45.4,10.6\" fill=\"#ffd54f\" stroke=\"#e0a100\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/></g></svg>"
+  }
+ ],
+ "ticker": [
+  {
+   "id": "ny",
+   "option": "count",
+   "date": "01-01",
+   "text": "До Нового года: {n} дн."
+  }
+ ]
+}
