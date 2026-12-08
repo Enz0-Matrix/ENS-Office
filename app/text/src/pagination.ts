@@ -655,6 +655,13 @@ function columnDecos(doc: PMNode, base: PageSetup): Decoration[] {
  * Вызывает onPages при смене числа или размеров страниц.
  * getBase — параметры первого раздела; eff — они же с учётом высоты колонтитулов.
  */
+/**
+ * Управление расчётом страниц из интерфейса (окно «Открываю документ» в больших файлах).
+ * off: разбивка на страницы выключена, расчёт не идёт; deferFirst: первый проход откладывается,
+ * чтобы окно успело нарисоваться; onPass(номер, элементов, мс): конец каждого прохода; onDone: расчёт сошёлся или упёрся в предел.
+ */
+export const paginationControl: { off: boolean; deferFirst: boolean; onPass?: (pass: number, items: number, ms: number) => void; onDone?: () => void } = { off: false, deferFirst: false };
+
 export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => PageSetup, onPages: (pages: number, boxes: PageBox[]) => void): Plugin<PagState> {
   let marginCache: { doc: PMNode; base: string; list: Decoration[] | null } | null = null;
   return new Plugin<PagState>({
@@ -698,10 +705,11 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
       let lastSig = '';
       let alive = true;
       /** В больших документах расчёт откладывается: ввод не ждёт измерения всех абзацев. */
-      let big = false;
+      let big = paginationControl.deferFirst;
       const run = () => {
         scheduled = false;
         if (!alive) return;
+        if (paginationControl.off) { paginationControl.onDone?.(); return; }
         const st = pagKey.getState(view.state);
         if (!st) return;
         const secs: SecGeo[] = sectionsOf(view.state.doc, getBase()).map((x) => { const e = eff(x.page); return { g: geometry(e), page: x.page, eff: e, cols: columnsOf(x.page) }; });
@@ -710,6 +718,7 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
         big = items > 600;
         stats.ms = performance.now() - t0;
         stats.items = items;
+        paginationControl.onPass?.(passes + 1, items, stats.ms);
         const old = st.deco.find().map((d) => ({ from: d.from, to: d.to, spec: d.spec as Spec }));
         // DecorationSet.create портит переданный массив: набор строим один раз.
         const set = DecorationSet.create(view.state.doc, toDecos(out));
@@ -722,9 +731,9 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
         // субпиксельное округление вёрстки иначе качало бы расчёт.
         const same = passes >= 3 ? close(old.sort(order), fresh.sort(order)) : sig(old.sort(order)) === sig(fresh.sort(order));
         stats.stuck = false;
-        if (same && boxSig === stateSig) { passes = 0; return; }
+        if (same && boxSig === stateSig) { passes = 0; paginationControl.deferFirst = false; paginationControl.onDone?.(); return; }
         // Защита от зацикливания. Неравным колонкам нужно больше проходов: ширина блока зависит от его колонки.
-        if (++passes > 16) { stats.stuck = true; return; }
+        if (++passes > 16) { stats.stuck = true; paginationControl.deferFirst = false; paginationControl.onDone?.(); return; }
         view.dispatch(view.state.tr.setMeta(pagKey, { deco: same ? st.deco : set, pages, boxes }).setMeta('addToHistory', false));
       };
       const schedule = () => {
@@ -754,6 +763,12 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
       };
     },
   });
+}
+
+/** Выключить разбивку на страницы: расчёт прекращается, уже поставленные разрывы и распорки снимаются. */
+export function disablePagination(view: EditorView): void {
+  paginationControl.off = true;
+  view.dispatch(view.state.tr.setMeta(pagKey, { deco: DecorationSet.empty, pages: 1, boxes: [] }).setMeta('addToHistory', false));
 }
 
 /** Пересчитать вёрстку (изменились поля, шрифты, картинки). */
