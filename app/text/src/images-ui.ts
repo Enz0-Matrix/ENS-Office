@@ -419,7 +419,11 @@ function finishMove(d: Drag): void {
   if (!box) { host.relayout(); return; }
   const side = (box.left ?? 0) + (sheetW - box.W) / 2;
   const f = floatOf(d.node)!;
-  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(m.left - side), hAlign: null, vRel: 'page', vOff: Math.round(m.top - box.top), vAlign: null };
+  // Поворот: m и d.w/d.h описывают описанный прямоугольник повёрнутого объекта, а смещение хранится для неповёрнутой рамки
+  // с тем же центром. Переходим от описанного прямоугольника к рамке, иначе после отпускания объект съезжает.
+  const un = unrotatedSize(d.dom!, { width: d.w * k, height: d.h * k } as DOMRect, k, d.node, d.frame);
+  const frameLeft = m.left + (d.w - un.w) / 2, frameTop = m.top + (d.h - un.h) / 2;
+  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(frameLeft - side), hAlign: null, vRel: 'page', vOff: Math.round(frameTop - box.top), vAlign: null };
   const v = host.view();
   // Если рисунок перенесли на другую страницу, он «привязывается» к абзацу рядом с новым местом.
   const cur = (() => {
