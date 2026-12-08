@@ -598,13 +598,42 @@ setBiblioResize(() => replan(view));
 // Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
+let pendingCaretScroll = false;
+let docDirty = false;
+/** «Несколько страниц»: показать курсор, прокрутив окно минимально (поле 48 px). */
+function revealCaret(): void {
+  if (!pendingCaretScroll) return;
+  pendingCaretScroll = false;
+  const desk = $('desk');
+  const r = desk.getBoundingClientRect();
+  const c = view.coordsAtPos(view.state.selection.head);
+  const margin = 48;
+  if (c.top < r.top + margin) desk.scrollTop += c.top - (r.top + margin);
+  else if (c.bottom > r.bottom - margin) desk.scrollTop += c.bottom - (r.bottom - margin);
+  if (c.left < r.left + margin) desk.scrollLeft += c.left - (r.left + margin);
+  else if (c.left > r.right - margin) desk.scrollLeft += c.left - (r.right - margin);
+}
+paginationControl.onSettled = revealCaret;
+
 const view = new EditorView($('sheet'), {
   state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
+  // «Несколько страниц»: сразу после правки (Enter) вёрстка рядов ещё не пересчитана, и курсор стоит в «сыром» месте на тысячи
+  // пикселей ниже; стандартная прокрутка ProseMirror уносила туда окно (страницы прыгали). Откладываем прокрутку до конца
+  // пересчёта страниц и двигаем окно минимально, только если курсор вышел из поля зрения.
+  handleScrollToSelection() {
+    if (viewMode !== 'multi') return false;
+    pendingCaretScroll = true;
+    // Без правки текста вёрстка актуальна: прокручиваем сразу. После правки ждём конец пересчёта (запасной срок 600 мс).
+    if (!docDirty) revealCaret();
+    else window.setTimeout(revealCaret, 600);
+    return true;
+  },
   dispatchTransaction(tr) {
     const before = view.state;
+    docDirty = tr.docChanged;
     view.updateState(before.apply(tr));
     afterChange(tr.docChanged);
   },
