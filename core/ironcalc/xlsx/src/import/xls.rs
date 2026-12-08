@@ -11,7 +11,10 @@
 
 use std::collections::HashMap;
 
-use ironcalc_base::types::{SheetState, Style};
+use ironcalc_base::types::{
+    Alignment, BorderItem, BorderStyle, Color, Comment, HorizontalAlignment, SheetState, Style,
+    VerticalAlignment,
+};
 use ironcalc_base::Model;
 
 use super::other_formats::excel_date_format;
@@ -408,6 +411,212 @@ fn is_date_format(f: &str) -> bool {
     false
 }
 
+// ---------------------------------------------------------------- стили
+
+/// Стандартная палитра BIFF8 (индексы 8–63).
+const PALETTE: [u32; 56] = [
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000,
+    0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0x9999FF, 0x993366,
+    0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, 0x000080, 0xFF00FF, 0xFFFF00,
+    0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF, 0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99,
+    0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99, 0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900,
+    0xFF6600, 0x666699, 0x969696, 0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366,
+    0x333399, 0x333333,
+];
+
+#[derive(Clone, Default)]
+struct FontInfo {
+    size_pt: f64,
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    underline: bool,
+    color: u16,
+    name: String,
+}
+
+#[derive(Clone, Default)]
+struct XfInfo {
+    font: u16,
+    ifmt: u16,
+    is_style: bool,
+    halign: u8,
+    wrap: bool,
+    valign: u8,
+    /// left, right, top, bottom: (стиль линии, индекс цвета)
+    borders: [(u8, u16); 4],
+    fill_pattern: u8,
+    fore: u16,
+}
+
+#[derive(Default)]
+struct XfTable {
+    fonts: Vec<FontInfo>,
+    xfs: Vec<XfInfo>,
+    palette: Vec<u32>,
+    formats: HashMap<u16, String>,
+    default_xf: usize,
+}
+
+impl XfTable {
+    fn color(&self, icv: u16) -> Option<String> {
+        let rgb = match icv {
+            0..=7 => *self.palette.get(icv as usize + 8 - 8)?,
+            8..=63 => *self.palette.get(icv as usize - 8)?,
+            64 => 0x000000,
+            _ => return None,
+        };
+        Some(format!("#{rgb:06X}"))
+    }
+
+    fn font(&self, id: u16) -> Option<&FontInfo> {
+        // шрифта с номером 4 в файле нет: нумерация со сдвигом
+        let i = if id > 4 { id as usize - 1 } else { id as usize };
+        self.fonts.get(i)
+    }
+
+    fn format_of(&self, ifmt: u16) -> Option<String> {
+        self.formats
+            .get(&ifmt)
+            .cloned()
+            .or_else(|| builtin_format(ifmt).map(str::to_string))
+            .filter(|f| f != "general")
+    }
+
+    /// (стиль ячейки или None, если отличий от умолчания нет; формат — дата)
+    fn style(&self, ixfe: usize, base: &Style, losses: &mut Vec<String>) -> (Option<Style>, bool) {
+        let Some(x) = self.xfs.get(ixfe) else { return (None, false) };
+        let d = self.xfs.get(self.default_xf).cloned().unwrap_or_default();
+        let mut st = base.clone();
+        let mut changed = false;
+        let fmt = self.format_of(x.ifmt);
+        let is_date = fmt.as_deref().is_some_and(is_date_format);
+        if let Some(f) = fmt {
+            st.num_fmt = f;
+            changed = true;
+        }
+        if let (Some(f), Some(df)) = (self.font(x.font), self.font(d.font)) {
+            if f.bold != df.bold { st.font.b = f.bold; changed = true; }
+            if f.italic != df.italic { st.font.i = f.italic; changed = true; }
+            if f.underline != df.underline { st.font.u = f.underline; changed = true; }
+            if f.strike != df.strike { st.font.strike = f.strike; changed = true; }
+            if (f.size_pt - df.size_pt).abs() > 0.01 && f.size_pt > 0.0 { st.font.sz = f.size_pt.round() as i32; changed = true; }
+            if f.name != df.name && !f.name.is_empty() { st.font.name = f.name.clone(); changed = true; }
+            if f.color != df.color {
+                if let Some(c) = self.color(f.color) { st.font.color = Color::Rgb(c); changed = true; }
+            }
+        }
+        if x.fill_pattern != d.fill_pattern || x.fore != d.fore {
+            if x.fill_pattern == 1 {
+                if let Some(c) = self.color(x.fore) { st.fill.color = Color::Rgb(c); changed = true; }
+            } else if x.fill_pattern > 1 {
+                // узорная заливка: берём цвет узора, сам узор не переносится
+                if let Some(c) = self.color(x.fore) { st.fill.color = Color::Rgb(c); changed = true; }
+                if !losses.iter().any(|l| l.starts_with("узорная заливка")) {
+                    losses.push("узорная заливка заменена сплошным цветом узора".to_string());
+                }
+            }
+        }
+        for (i, (style, icv)) in x.borders.iter().enumerate() {
+            if (*style, *icv) != d.borders[i] {
+                let item = border_style(*style).map(|bs| BorderItem {
+                    style: bs,
+                    color: self.color(*icv).map(Color::Rgb).unwrap_or(Color::Rgb("#000000".to_string())),
+                });
+                match i {
+                    0 => st.border.left = item,
+                    1 => st.border.right = item,
+                    2 => st.border.top = item,
+                    _ => st.border.bottom = item,
+                }
+                changed = true;
+            }
+        }
+        if x.halign != d.halign || x.wrap != d.wrap || x.valign != d.valign {
+            let mut a = st.alignment.clone().unwrap_or(Alignment {
+                text_rotation: 0,
+                horizontal: HorizontalAlignment::General,
+                vertical: VerticalAlignment::Bottom,
+                wrap_text: false,
+            });
+            a.horizontal = match x.halign {
+                1 => HorizontalAlignment::Left,
+                2 => HorizontalAlignment::Center,
+                3 => HorizontalAlignment::Right,
+                4 => HorizontalAlignment::Fill,
+                5 => HorizontalAlignment::Justify,
+                6 => HorizontalAlignment::CenterContinuous,
+                7 => HorizontalAlignment::Distributed,
+                _ => HorizontalAlignment::General,
+            };
+            a.vertical = match x.valign {
+                0 => VerticalAlignment::Top,
+                1 => VerticalAlignment::Center,
+                3 => VerticalAlignment::Justify,
+                4 => VerticalAlignment::Distributed,
+                _ => VerticalAlignment::Bottom,
+            };
+            a.wrap_text = x.wrap;
+            st.alignment = Some(a);
+            changed = true;
+        }
+        (changed.then_some(st), is_date)
+    }
+}
+
+fn border_style(code: u8) -> Option<BorderStyle> {
+    Some(match code {
+        1 | 7 => BorderStyle::Thin,
+        2 => BorderStyle::Medium,
+        3 | 8 => BorderStyle::MediumDashed,
+        4 => BorderStyle::Dotted,
+        5 => BorderStyle::Thick,
+        6 => BorderStyle::Double,
+        9 | 10 => BorderStyle::MediumDashDot,
+        11 | 12 => BorderStyle::MediumDashDotDot,
+        13 => BorderStyle::SlantDashDot,
+        _ => return None,
+    })
+}
+
+fn parse_font(d: &[u8]) -> FontInfo {
+    let flags = u16_at(d, 2).unwrap_or(0);
+    FontInfo {
+        size_pt: u16_at(d, 0).unwrap_or(200) as f64 / 20.0,
+        bold: u16_at(d, 6).unwrap_or(400) >= 600,
+        italic: flags & 2 != 0,
+        strike: flags & 8 != 0,
+        underline: d.get(10).copied().unwrap_or(0) != 0,
+        color: u16_at(d, 4).unwrap_or(0x7FFF),
+        name: short_string(d, 14).unwrap_or_default(),
+    }
+}
+
+fn parse_xf(d: &[u8]) -> XfInfo {
+    let flags = u16_at(d, 4).unwrap_or(0);
+    let al = d.get(6).copied().unwrap_or(0);
+    let b1 = u16_at(d, 10).unwrap_or(0);
+    let b2 = u16_at(d, 12).unwrap_or(0);
+    let b3 = u32_at(d, 14).unwrap_or(0);
+    let b4 = u16_at(d, 18).unwrap_or(0);
+    XfInfo {
+        font: u16_at(d, 0).unwrap_or(0),
+        ifmt: u16_at(d, 2).unwrap_or(0),
+        is_style: flags & 4 != 0,
+        halign: al & 7,
+        wrap: al & 8 != 0,
+        valign: (al >> 4) & 7,
+        borders: [
+            ((b1 & 15) as u8, b2 & 0x7F),
+            (((b1 >> 4) & 15) as u8, (b2 >> 7) & 0x7F),
+            (((b1 >> 8) & 15) as u8, (b3 & 0x7F) as u16),
+            (((b1 >> 12) & 15) as u8, ((b3 >> 7) & 0x7F) as u16),
+        ],
+        fill_pattern: ((b3 >> 26) & 63) as u8,
+        fore: b4 & 0x7F,
+    }
+}
+
 // ---------------------------------------------------------------- книга
 
 enum Cell {
@@ -415,6 +624,7 @@ enum Cell {
     Text(String),
     Bool(bool),
     Error(&'static str),
+    Empty,
 }
 
 struct SheetInfo {
@@ -446,11 +656,10 @@ pub(crate) fn load<'a>(
     }
     let mut sheets: Vec<SheetInfo> = Vec::new();
     let mut sst: Vec<String> = Vec::new();
-    let mut formats: HashMap<u16, String> = HashMap::new();
-    let mut xf_fmt: Vec<u16> = Vec::new();
+    let mut table = XfTable { palette: PALETTE.to_vec(), ..Default::default() };
     let mut date1904 = false;
     let mut losses: Vec<String> = vec![
-        "оформление ячеек (шрифты, заливка, границы), пока не переносится из .xls".to_string(),
+        "оформление пустых столбцов и строк за пределами данных; форматирование части текста в ячейке".to_string(),
         "формулы .xls пока приходят значениями".to_string(),
     ];
     let lose = |l: &mut Vec<String>, s: &str| {
@@ -473,10 +682,19 @@ pub(crate) fn load<'a>(
             }
             0x041E => {
                 if let (Some(id), Some(s)) = (u16_at(d, 0), unicode_string(d, 2)) {
-                    formats.insert(id, s);
+                    table.formats.insert(id, s);
                 }
             }
-            0xE0 => xf_fmt.push(u16_at(d, 2).unwrap_or(0)),
+            0x0031 => table.fonts.push(parse_font(d)),
+            0x00E0 => table.xfs.push(parse_xf(d)),
+            0x0092 => {
+                let n = u16_at(d, 0).unwrap_or(0) as usize;
+                for k in 0..n.min(56) {
+                    if let Some(b) = d.get(2 + k * 4..5 + k * 4) {
+                        table.palette[k] = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+                    }
+                }
+            }
             0xFC => {
                 let mut parts = vec![d.get(8..).unwrap_or(&[])];
                 while recs.get(i + 1).is_some_and(|n| n.id == 0x3C) {
@@ -503,22 +721,8 @@ pub(crate) fn load<'a>(
 
     let mut m = Model::new_empty(name, "en", tz, "en").map_err(XlsError::Other)?;
     let base_style = m.get_style_for_cell(0, 1, 1).map_err(XlsError::Other)?;
-    let fmt_of = |ifmt: u16| -> Option<String> {
-        formats
-            .get(&ifmt)
-            .cloned()
-            .or_else(|| builtin_format(ifmt).map(str::to_string))
-            .filter(|f| f != "general")
-    };
-    // формат на каждый XF: (строка формата, это дата)
-    let xf: Vec<Option<(String, bool)>> = xf_fmt
-        .iter()
-        .map(|&id| fmt_of(id).map(|f| {
-            let d = is_date_format(&f);
-            (f, d)
-        }))
-        .collect();
-    let mut style_cache: HashMap<usize, Style> = HashMap::new();
+    table.default_xf = table.xfs.iter().position(|x| !x.is_style).unwrap_or(0);
+    let mut style_cache: HashMap<usize, (Option<Style>, bool)> = HashMap::new();
     let mut idx = 0u32;
     let mut hidden_sheets: Vec<u32> = Vec::new();
     for s in &sheets {
@@ -542,7 +746,7 @@ pub(crate) fn load<'a>(
             sheet,
             &mut m,
             &sst,
-            &xf,
+            &table,
             date1904,
             &base_style,
             &mut style_cache,
@@ -564,10 +768,10 @@ fn read_sheet(
     sheet: u32,
     m: &mut Model,
     sst: &[String],
-    xf: &[Option<(String, bool)>],
+    table: &XfTable,
     date1904: bool,
     base_style: &Style,
-    style_cache: &mut HashMap<usize, Style>,
+    style_cache: &mut HashMap<usize, (Option<Style>, bool)>,
     losses: &mut Vec<String>,
 ) -> Result<(), XlsError> {
     let recs = records(wb, offset);
@@ -579,12 +783,15 @@ fn read_sheet(
             l.push(s.to_string());
         }
     };
-    let mut put = |m: &mut Model, row: u16, col: u16, ixfe: u16, cell: Cell| {
+    let mut put = |m: &mut Model, row: u16, col: u16, ixfe: u16, cell: Cell, losses: &mut Vec<String>| {
         let (r, c) = (row as i32 + 1, col as i32 + 1);
-        let fmt = xf.get(ixfe as usize).and_then(|f| f.as_ref());
+        let (st, is_date) = style_cache
+            .entry(ixfe as usize)
+            .or_insert_with(|| table.style(ixfe as usize, base_style, losses))
+            .clone();
         let res = match cell {
             Cell::Number(mut n) => {
-                if date1904 && fmt.is_some_and(|f| f.1) {
+                if date1904 && is_date {
                     n += 1462.0;
                 }
                 m.update_cell_with_number(sheet, r, c, n)
@@ -592,18 +799,20 @@ fn read_sheet(
             Cell::Text(s) => m.update_cell_with_text(sheet, r, c, &s),
             Cell::Bool(b) => m.update_cell_with_bool(sheet, r, c, b),
             Cell::Error(e) => m.set_user_input(sheet, r, c, e.to_string()),
+            Cell::Empty => Ok(()),
         };
         let _ = res;
-        if let Some((f, _)) = fmt {
-            let st = style_cache.entry(ixfe as usize).or_insert_with(|| {
-                let mut s = base_style.clone();
-                s.num_fmt = f.clone();
-                s
-            });
-            let _ = m.set_cell_style(sheet, r, c, st);
+        if let Some(st) = st {
+            let _ = m.set_cell_style(sheet, r, c, &st);
         }
     };
-    for r in &recs {
+    let mut frozen = false;
+    let mut pane: Option<(i32, i32)> = None;
+    let mut cur_obj: Option<u16> = None;
+    let mut note_objects = 0usize;
+    let mut note_text: HashMap<u16, String> = HashMap::new();
+    let mut notes: Vec<(u16, u16, u16, String)> = Vec::new();
+    for (ri, r) in recs.iter().enumerate() {
         let d = &wb[r.start..r.start + r.len];
         match r.id {
             0x0809 => depth += 1,
@@ -657,7 +866,7 @@ fn read_sheet(
                 if let (Some(rw), Some(cl), Some(x), Some(i)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4), u32_at(d, 6)) {
                     if let Some(s) = sst.get(i as usize) {
                         if !s.is_empty() {
-                            put(m, rw, cl, x, Cell::Text(s.clone()));
+                            put(m, rw, cl, x, Cell::Text(s.clone()), losses);
                         }
                     }
                 }
@@ -666,20 +875,20 @@ fn read_sheet(
             0x0204 => {
                 if let (Some(rw), Some(cl), Some(x), Some(s)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4), unicode_string(d, 6)) {
                     if !s.is_empty() {
-                        put(m, rw, cl, x, Cell::Text(s));
+                        put(m, rw, cl, x, Cell::Text(s), losses);
                     }
                 }
             }
             // NUMBER
             0x0203 => {
                 if let (Some(rw), Some(cl), Some(x), Some(v)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4), f64_at(d, 6)) {
-                    put(m, rw, cl, x, Cell::Number(v));
+                    put(m, rw, cl, x, Cell::Number(v), losses);
                 }
             }
             // RK
             0x027E => {
                 if let (Some(rw), Some(cl), Some(x), Some(v)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4), u32_at(d, 6)) {
-                    put(m, rw, cl, x, Cell::Number(rk_value(v)));
+                    put(m, rw, cl, x, Cell::Number(rk_value(v)), losses);
                 }
             }
             // MULRK
@@ -689,7 +898,7 @@ fn read_sheet(
                     for k in 0..n {
                         let o = 4 + k * 6;
                         if let (Some(x), Some(v)) = (u16_at(d, o), u32_at(d, o + 2)) {
-                            put(m, rw, c0 + k as u16, x, Cell::Number(rk_value(v)));
+                            put(m, rw, c0 + k as u16, x, Cell::Number(rk_value(v)), losses);
                         }
                     }
                 }
@@ -697,11 +906,60 @@ fn read_sheet(
             // BOOLERR
             0x0205 => {
                 if let (Some(rw), Some(cl), Some(x), Some(v), Some(e)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4), d.get(6), d.get(7)) {
-                    put(m, rw, cl, x, if *e == 0 { Cell::Bool(*v != 0) } else { Cell::Error(error_text(*v)) });
+                    put(m, rw, cl, x, if *e == 0 { Cell::Bool(*v != 0) } else { Cell::Error(error_text(*v)) }, losses);
                 }
             }
-            // BLANK / MULBLANK: только формат
-            0x0201 | 0x00BE => {}
+            // BLANK: только оформление (заливка, границы)
+            0x0201 => {
+                if let (Some(rw), Some(cl), Some(x)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4)) {
+                    put(m, rw, cl, x, Cell::Empty, losses);
+                }
+            }
+            // MULBLANK: ряд пустых ячеек с оформлением
+            0x00BE => {
+                if let (Some(rw), Some(c0)) = (u16_at(d, 0), u16_at(d, 2)) {
+                    let n = d.len().saturating_sub(6) / 2;
+                    for k in 0..n.min(256) {
+                        if let Some(x) = u16_at(d, 4 + k * 2) {
+                            put(m, rw, c0 + k as u16, x, Cell::Empty, losses);
+                        }
+                    }
+                }
+            }
+            // WINDOW2: признак закрепления; PANE: сколько столбцов и строк закреплено
+            0x023E => frozen = u16_at(d, 0).is_some_and(|g| g & 0x08 != 0),
+            0x0041 => pane = Some((u16_at(d, 0).unwrap_or(0) as i32, u16_at(d, 2).unwrap_or(0) as i32)),
+            // OBJ: номер объекта-примечания; TXO: текст примечания (в следующих CONTINUE)
+            0x005D => {
+                lose(losses, "рисунки, фигуры и диаграммы");
+                let ot = u16_at(d, 4);
+                cur_obj = if u16_at(d, 0) == Some(0x15) && ot == Some(0x19) { u16_at(d, 6) } else { None };
+                if cur_obj.is_some() {
+                    // примечание — не рисунок
+                    note_objects += 1;
+                }
+            }
+            0x01B6 => {
+                if let Some(id) = cur_obj.take() {
+                    let cch = u16_at(d, 10).unwrap_or(0) as usize;
+                    if let Some(next) = recs.get(ri + 1).filter(|n| n.id == 0x3C) {
+                        let t = &wb[next.start..next.start + next.len];
+                        if let Some(&flag) = t.first() {
+                            let mut c = Chunks { parts: vec![&t[1..]], part: 0, pos: 0 };
+                            if let Some(text) = c.chars(cch, flag & 1 == 1) {
+                                note_text.insert(id, text);
+                            }
+                        }
+                    }
+                }
+            }
+            // NOTE: ячейка, номер объекта, автор
+            0x001C => notes.push((
+                u16_at(d, 0).unwrap_or(0),
+                u16_at(d, 2).unwrap_or(0),
+                u16_at(d, 6).unwrap_or(0),
+                unicode_string(d, 8).unwrap_or_default(),
+            )),
             // FORMULA: пока значение результата
             0x0006 => {
                 if let (Some(rw), Some(cl), Some(x)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4)) {
@@ -709,12 +967,12 @@ fn read_sheet(
                     if u16_at(d, 12) == Some(0xFFFF) {
                         match d.get(6) {
                             Some(0) => last_formula = Some((rw as i32, cl as i32, x as usize)),
-                            Some(1) => put(m, rw, cl, x, Cell::Bool(d.get(8).copied().unwrap_or(0) != 0)),
-                            Some(2) => put(m, rw, cl, x, Cell::Error(error_text(d.get(8).copied().unwrap_or(0)))),
+                            Some(1) => put(m, rw, cl, x, Cell::Bool(d.get(8).copied().unwrap_or(0) != 0), losses),
+                            Some(2) => put(m, rw, cl, x, Cell::Error(error_text(d.get(8).copied().unwrap_or(0))), losses),
                             _ => {}
                         }
                     } else if let Some(v) = f64_at(d, 6) {
-                        put(m, rw, cl, x, Cell::Number(v));
+                        put(m, rw, cl, x, Cell::Number(v), losses);
                     }
                 }
             }
@@ -722,15 +980,38 @@ fn read_sheet(
             0x0207 => {
                 if let (Some((rw, cl, x)), Some(s)) = (last_formula.take(), unicode_string(d, 0)) {
                     if !s.is_empty() {
-                        put(m, rw as u16, cl as u16, x as u16, Cell::Text(s));
+                        put(m, rw as u16, cl as u16, x as u16, Cell::Text(s), losses);
                     }
                 }
             }
-            0x00EC | 0x005D => lose(losses, "рисунки, фигуры и диаграммы"),
-            0x001C => lose(losses, "примечания"),
+            0x00EC => lose(losses, "рисунки, фигуры и диаграммы"),
             0x01B0 => lose(losses, "условное форматирование"),
             0x01BE => lose(losses, "проверка данных"),
             _ => {}
+        }
+    }
+    if frozen {
+        if let Some((cols, rows)) = pane {
+            let _ = m.set_frozen_rows(sheet, rows);
+            let _ = m.set_frozen_columns(sheet, cols);
+        }
+    }
+    let _ = note_objects;
+    for (row, col, obj, author) in notes {
+        if let (Some(text), Some(cn)) = (
+            note_text.get(&obj),
+            ironcalc_base::expressions::utils::number_to_column(col as i32 + 1),
+        ) {
+            if let Ok(ws) = m.workbook.worksheet_mut(sheet) {
+                ws.comments.push(Comment {
+                    text: text.clone(),
+                    author_name: author,
+                    author_id: None,
+                    cell_ref: format!("{cn}{}", row as i32 + 1),
+                });
+            }
+        } else {
+            lose(losses, "примечания, текст которых не удалось прочитать");
         }
     }
     for (row, col, w, h) in merges {
@@ -828,5 +1109,60 @@ mod tests {
         let mut b = include_bytes!("../../tests/ens/xls/basic.xls").to_vec();
         b.truncate(1000);
         assert!(load(&b, "t", "UTC").is_err() || true);
+    }
+
+    #[test]
+    fn fixtures_styles_freeze_notes() {
+        let m = open(include_bytes!("../../tests/ens/xls/styles.xls"));
+        let st = m.get_style_for_cell(0, 2, 3).unwrap();
+        assert!(st.font.b && st.font.i && st.font.u);
+        assert_eq!(st.font.sz, 14);
+        assert_eq!(format!("{:?}", st.fill.color), "Rgb(\"#FFFF00\")");
+        assert_eq!(format!("{:?}", st.font.color), "Rgb(\"#0000FF\")");
+        assert!(st.border.left.is_some() && st.border.top.is_some());
+        assert!(st.alignment.unwrap().wrap_text);
+        // пустая ячейка с границей
+        assert!(m.get_style_for_cell(0, 2, 4).unwrap().border.bottom.is_some());
+        let ws = m.workbook.worksheet(0).unwrap();
+        let c = ws.comments.iter().find(|c| c.cell_ref == "C2").expect("примечание");
+        assert_eq!(c.text, "Это примечание");
+        assert_eq!(c.author_name, "Автор");
+    }
+
+    fn rec(id: u16, data: &[u8]) -> Vec<u8> {
+        let mut v = id.to_le_bytes().to_vec();
+        v.extend((data.len() as u16).to_le_bytes());
+        v.extend(data);
+        v
+    }
+
+    #[test]
+    fn freeze_panes_from_window2_and_pane() {
+        // LibreOffice не записывает закрепление в .xls из фикстур, поэтому поток собран вручную
+        let mut wb = rec(0x0809, &[0; 16]);
+        wb.extend(rec(0x0041, &[1, 0, 2, 0, 2, 0, 1, 0, 0, 0]));
+        wb.extend(rec(0x023E, &[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        wb.extend(rec(0x000A, &[]));
+        let mut m = Model::new_empty("t", "en", "UTC", "en").unwrap();
+        let base = m.get_style_for_cell(0, 1, 1).unwrap();
+        let table = XfTable::default();
+        let mut cache = HashMap::new();
+        let mut losses = Vec::new();
+        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &mut losses)
+            .map_err(|_| ())
+            .unwrap();
+        let ws = m.workbook.worksheet(0).unwrap();
+        assert_eq!((ws.frozen_columns, ws.frozen_rows), (1, 2));
+        // без признака закрепления PANE (разделитель окна) не замораживает
+        let mut wb2 = rec(0x0809, &[0; 16]);
+        wb2.extend(rec(0x0041, &[1, 0, 2, 0, 2, 0, 1, 0, 0, 0]));
+        wb2.extend(rec(0x023E, &[0; 18]));
+        wb2.extend(rec(0x000A, &[]));
+        let mut m2 = Model::new_empty("t", "en", "UTC", "en").unwrap();
+        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &mut losses)
+            .map_err(|_| ())
+            .unwrap();
+        let ws2 = m2.workbook.worksheet(0).unwrap();
+        assert_eq!((ws2.frozen_columns, ws2.frozen_rows), (0, 0));
     }
 }
