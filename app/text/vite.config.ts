@@ -1,11 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { sharedDeps } from '../shared/vite-shared';
+import { earlySplash, sharedDeps } from '../shared/vite-shared';
+import { textLogo } from './src/logo';
 
 // Общий код интерфейса (лента, команды, шрифты, темы) лежит в ../shared/src (ADR-016).
 export default defineConfig({
   base: '/',
-  plugins: [sharedDeps(fileURLToPath(new URL('.', import.meta.url)))],
+  // Заставка рисуется из index.html до загрузки скриптов (earlySplash), в автотестах её нет (кроме ?splash=1).
+  plugins: [sharedDeps(fileURLToPath(new URL('.', import.meta.url))), earlySplash({ spec: textLogo, settingsKey: 'ens-table.settings', skipWebdriver: true })],
   build: { target: 'es2022' },
   server: { fs: { allow: ['..'] } },
   clearScreen: false,
