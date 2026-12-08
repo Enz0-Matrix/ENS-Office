@@ -174,8 +174,12 @@ impl Parser<'_> {
 
     fn start_column(&mut self, e: &BytesStart) {
         let rep = attr_int(e, "table:number-columns-repeated", 1);
+        // ширина в «знаках» Excel (7 пикселей на знак и 5 запаса) и в единицах движка (9 на знак), как у xlsx;
+        // стандартная ширина Excel (64 пикселя) остаётся шириной по умолчанию
         let width = attr(e, "table:style-name")
-            .and_then(|n| self.styles.styles.get(&n).and_then(|s| s.column_width));
+            .and_then(|n| self.styles.styles.get(&n).and_then(|s| s.column_width))
+            .filter(|px| (px - 64.0).abs() > 1.0)
+            .map(|px| ((px - 5.0) / 7.0).max(0.0) * 9.0);
         let hidden = matches!(
             attr(e, "table:visibility").as_deref(),
             Some("collapse") | Some("filter")
@@ -208,7 +212,8 @@ impl Parser<'_> {
             if s.optimal_row_height {
                 None
             } else {
-                s.row_height
+                // пиксели → пункты → единицы движка (как для xlsx: пункты × 1,5625)
+                s.row_height.map(|px| px * 0.75 * 1.5625)
             }
         });
         self.row = Some(RowState {
@@ -239,12 +244,14 @@ impl Parser<'_> {
         let last = (first.saturating_add(row.repeat) - 1).min(MAX_ROWS);
         // «хвост» из пустых строк с оформлением не размножаем
         let styled = row.hidden || row.height.is_some();
-        let n_styled = if row.repeat > MAX_STYLE_REPEAT && row.cells.is_empty() {
+        let has_values = row.cells.iter().any(|c| c.1.is_some());
+        let n_styled = if row.repeat > MAX_STYLE_REPEAT && !has_values {
             0
         } else {
             row.repeat
         };
         let mut skipped_style = false;
+        let last = if row.repeat > 1000 && !has_values && n_styled == 0 { first } else { last };
         for (k, r) in (first..=last).enumerate() {
             if styled && (k as i32) < n_styled {
                 if let Some(h) = row.height {
@@ -316,7 +323,7 @@ impl Parser<'_> {
                 Val::Bool(b) => self.m.update_cell_with_bool(sheet, row, col, *b),
                 Val::Formula(f) => {
                     let text = format!("={f}");
-                    match self.m.set_user_input(sheet, row, col, text.clone()) {
+                    match self.m.update_cell_with_formula(sheet, row, col, text.clone()) {
                         Ok(()) => Ok(()),
                         // формула, которую не удалось разобрать, остаётся текстом, а не пропадает
                         Err(_) => {
@@ -338,22 +345,50 @@ impl Parser<'_> {
     }
 
     fn start_cell(&mut self, e: &BytesStart, covered: bool) {
-        self.cell = Some(PendingCell {
-            col_repeat: attr_int(e, "table:number-columns-repeated", 1),
-            col_span: attr_int(e, "table:number-columns-spanned", 1),
-            row_span: attr_int(e, "table:number-rows-spanned", 1),
-            vtype: attr(e, "office:value-type").unwrap_or_default(),
-            value: attr(e, "office:value"),
-            date_value: attr(e, "office:date-value"),
-            time_value: attr(e, "office:time-value"),
-            bool_value: attr(e, "office:boolean-value"),
-            string_value: attr(e, "office:string-value"),
-            formula: attr(e, "table:formula"),
+        // один проход по атрибутам (ячеек сотни тысяч)
+        let mut c = PendingCell {
+            col_repeat: 1,
+            col_span: 1,
+            row_span: 1,
             covered,
-            paragraphs: Vec::new(),
-            style: attr(e, "table:style-name"),
-            comment: None,
-        });
+            ..Default::default()
+        };
+        let int = |v: String| v.parse::<i64>().map_or(1, |n| n.clamp(1, i32::MAX as i64) as i32);
+        for a in e.attributes().flatten() {
+            let key = a.key.as_ref();
+            if !matches!(
+                key,
+                "table:number-columns-repeated"
+                    | "table:number-columns-spanned"
+                    | "table:number-rows-spanned"
+                    | "office:value-type"
+                    | "office:value"
+                    | "office:date-value"
+                    | "office:time-value"
+                    | "office:boolean-value"
+                    | "office:string-value"
+                    | "table:formula"
+                    | "table:style-name"
+            ) {
+                continue;
+            }
+            let Ok(v) = a.normalized_value(XmlVersion::Implicit1_0) else { continue };
+            let v = v.into_owned();
+            match key {
+                "table:number-columns-repeated" => c.col_repeat = int(v),
+                "table:number-columns-spanned" => c.col_span = int(v),
+                "table:number-rows-spanned" => c.row_span = int(v),
+                "office:value-type" => c.vtype = v,
+                "office:value" => c.value = Some(v),
+                "office:date-value" => c.date_value = Some(v),
+                "office:time-value" => c.time_value = Some(v),
+                "office:boolean-value" => c.bool_value = Some(v),
+                "office:string-value" => c.string_value = Some(v),
+                "table:formula" => c.formula = Some(v),
+                _ => c.style = Some(v),
+            }
+        }
+        self.cell = Some(c);
     }
 
     fn end_cell(&mut self) {
@@ -409,6 +444,13 @@ impl Parser<'_> {
         if col > MAX_COLUMNS {
             if has_content {
                 self.skipped_cells += 1;
+            }
+            return;
+        }
+        // пустые ячейки на всю строку (оформление «хвоста») не разворачиваем
+        if !has_content && c.col_repeat > 256 {
+            if c.style.as_deref().is_some_and(|n| self.style_of(n).is_some()) {
+                self.lose("оформление пустых ячеек в длинных диапазонах столбцов");
             }
             return;
         }
@@ -477,12 +519,23 @@ pub(crate) fn load<'a>(
     let content = read_part(&mut zip, "content.xml")
         .ok_or_else(|| OdsError::Other("нет content.xml".into()))?;
     let m = Model::new_empty(name, "en", tz, "en").map_err(OdsError::Other)?;
-    let base_style = m.get_style_for_cell(0, 1, 1).map_err(OdsError::Other)?;
+    let mut m = m;
     let mut styles = Styles::default();
     if let Some(x) = read_part(&mut zip, "styles.xml") {
         styles.scan(&x);
     }
     styles.scan(&content);
+    // шрифт по умолчанию книги — шрифт стиля ячеек по умолчанию файла (как у xlsx)
+    let (dname, dsize) = styles.default_font();
+    if let Some(def) = m.workbook.styles.fonts.first_mut() {
+        if let Some(n) = dname {
+            def.name = n;
+        }
+        if let Some(sz) = dsize {
+            def.sz = sz.round() as i32;
+        }
+    }
+    let base_style = m.get_style_for_cell(0, 1, 1).map_err(OdsError::Other)?;
     let mut p = Parser {
         m,
         styles,

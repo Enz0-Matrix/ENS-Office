@@ -4,13 +4,14 @@
 // Запуск: в app/table — npm run engine, npx vite --port 5173; затем node tests/ods-open.mjs
 // (нужен playwright; ENS_CHROMIUM=путь — другой Chromium, например 128).
 import { chromium } from 'playwright';
-import { copyFileSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
 const root = fileURLToPath(new globalThis.URL('../../../core/ironcalc/xlsx/tests/ens/', import.meta.url));
+const fixtures = fileURLToPath(new globalThis.URL('./fixtures/', import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), 'ens-'));
 const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
 const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
@@ -23,10 +24,10 @@ const ok = (cond, what) => { console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); i
 
 async function open(name) {
   const f = join(tmp, name);
-  copyFileSync(join(root, name.endsWith('.xls') ? 'xls' : 'ods', name), f);
+  copyFileSync(name.startsWith('demo-heavy') ? join(fixtures, name) : join(root, name.endsWith('.xls') ? 'xls' : 'ods', name), f);
   await page.setInputFiles('#file-input', f);
-  await page.waitForFunction((n) => window.__ens.model().getWorksheetsProperties().length > 0 && document.title.includes(n), name.replace(/\.(ods|xls)$/, ''), { timeout: 60000 }).catch(() => {});
-  await page.waitForTimeout(800);
+  await page.waitForFunction((n) => window.__ens.model().getWorksheetsProperties().length > 0 && document.title.includes(n), name.replace(/\.(ods|xls|xlsx)$/, ''), { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(name.startsWith('demo-heavy') ? 2500 : 800);
 }
 const snapshot = () => page.evaluate(() => {
   const m = window.__ens.model();
@@ -71,6 +72,51 @@ for (const name of ['basic.ods', 'styles.ods', 'orders.ods', 'formulas.ods', 'ba
     return out;
   });
   ok(same.length === 0, `${name}: открыть → сохранить как xlsx → открыть: значения, объединения, закрепление те же ${same.slice(0, 5).join(' | ')}`);
+}
+
+// реальные файлы: demo-heavy.xlsx (исходник) и сохранённые из него .xls и .ods (не из LibreOffice)
+const book = (dims) => page.evaluate((dims) => {
+  const m = window.__ens.model();
+  return m.getWorksheetsProperties().map((p, s) => {
+    const d = dims ? dims[s] : m.getSheetDimension(s);
+    const v = [], f = [];
+    for (let r = 1; r <= d[2]; r++) for (let c = 1; c <= d[3]; c++) { v.push(m.getFormattedCellValue(s, r, c)); f.push(m.getCellContent?.(s, r, c) ?? ''); }
+    return { name: p.name, dim: Array.from(d), values: v.join('\u0001'), formulas: f.join('\u0001'), merged: JSON.stringify(m.getMergedCells(s)) };
+  });
+}, dims);
+await open('demo-heavy.xlsx');
+await page.evaluate(() => window.__ens.model().evaluate());
+const ref = await book();
+for (const nm of ['demo-heavy.xls', 'demo-heavy.ods']) {
+  const t0 = Date.now();
+  await open(nm);
+  const ms = Date.now() - t0;
+  await page.evaluate(() => window.__ens.model().evaluate());
+  const got = await book(ref.map((x) => x.dim)); // та же область, что у исходного (у .ods «использованная область» шире за счёт оформленных пустых ячеек)
+  const bad = got.map((s, i) => (s.name !== ref[i]?.name ? `${s.name}: имя` : s.values !== ref[i].values ? `${s.name}: значения` : s.formulas !== ref[i].formulas ? `${s.name}: формулы` : s.merged !== ref[i].merged ? `${s.name}: объединения` : null)).filter(Boolean);
+  if (bad.length) {
+    const i = got.findIndex((x, k) => x.values !== ref[k].values);
+    const a = got[i].values.split('\u0001'), b = ref[i].values.split('\u0001');
+    const j = a.findIndex((x, k) => x !== b[k]);
+    console.log(`  первое отличие «${got[i].name}», ячейка №${j}: ${JSON.stringify(a[j])} / исходный ${JSON.stringify(b[j])}; ячеек ${a.length}/${b.length}`);
+  }
+  ok(got.length === ref.length && bad.length === 0, `${nm}: значения, формулы, объединения как в исходном xlsx (${ms} мс с ожиданием) ${bad.join('; ')}`);
+}
+
+// время открытия в браузере (WebAssembly) и память страницы
+for (const nm of ['demo-heavy.xls', 'demo-heavy.ods']) {
+  const b64 = readFileSync(join(fixtures, nm)).toString('base64');
+  const r = await page.evaluate(async ([b64, nm]) => {
+    const mod = await import('/src/engine.ts');
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const t = performance.now();
+    const m = mod.openOtherFormat(bytes, nm, 'ru');
+    const ms = Math.round(performance.now() - t);
+    const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1;
+    m.free();
+    return { ms, mem };
+  }, [b64, nm]);
+  ok(r.ms < 20000, `${nm}: открытие в браузере ${r.ms} мс (предел 20000)`);
 }
 
 // конкретные значения (.ods и .xls одинаково)
