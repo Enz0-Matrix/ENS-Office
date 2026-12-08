@@ -72,6 +72,7 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
+import { openStylesGallery } from './styles-gallery';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -94,7 +95,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableAt, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, radiusDialog, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -597,13 +598,42 @@ setBiblioResize(() => replan(view));
 // Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
+let pendingCaretScroll = false;
+let docDirty = false;
+/** «Несколько страниц»: показать курсор, прокрутив окно минимально (поле 48 px). */
+function revealCaret(): void {
+  if (!pendingCaretScroll) return;
+  pendingCaretScroll = false;
+  const desk = $('desk');
+  const r = desk.getBoundingClientRect();
+  const c = view.coordsAtPos(view.state.selection.head);
+  const margin = 48;
+  if (c.top < r.top + margin) desk.scrollTop += c.top - (r.top + margin);
+  else if (c.bottom > r.bottom - margin) desk.scrollTop += c.bottom - (r.bottom - margin);
+  if (c.left < r.left + margin) desk.scrollLeft += c.left - (r.left + margin);
+  else if (c.left > r.right - margin) desk.scrollLeft += c.left - (r.right - margin);
+}
+paginationControl.onSettled = revealCaret;
+
 const view = new EditorView($('sheet'), {
   state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
+  // «Несколько страниц»: сразу после правки (Enter) вёрстка рядов ещё не пересчитана, и курсор стоит в «сыром» месте на тысячи
+  // пикселей ниже; стандартная прокрутка ProseMirror уносила туда окно (страницы прыгали). Откладываем прокрутку до конца
+  // пересчёта страниц и двигаем окно минимально, только если курсор вышел из поля зрения.
+  handleScrollToSelection() {
+    if (viewMode !== 'multi') return false;
+    pendingCaretScroll = true;
+    // Без правки текста вёрстка актуальна: прокручиваем сразу. После правки ждём конец пересчёта (запасной срок 600 мс).
+    if (!docDirty) revealCaret();
+    else window.setTimeout(revealCaret, 600);
+    return true;
+  },
   dispatchTransaction(tr) {
     const before = view.state;
+    docDirty = tr.docChanged;
     view.updateState(before.apply(tr));
     afterChange(tr.docChanged);
   },
@@ -991,12 +1021,14 @@ register(
   { id: 'format.caseTitle', label: 'Регистр: Начинать С Прописных', run: () => applyCase('title') },
   { id: 'format.caseToggle', label: 'Регистр: иЗМЕНИТЬ рЕГИСТР (после Caps Lock)', keywords: ['caps lock', 'инверсия'], run: () => applyCase('toggle') },
   { id: 'para.after', label: 'Интервал после абзаца', run: (v) => dispatchCmd(setParaAttrs({ after: v === '' || v === undefined ? null : parseFloat(v) })) },
+  { id: 'styles.gallery', label: 'Галерея стилей', keywords: ['стили', 'стиль', 'заголовок', 'название', 'цитата', 'оформление', 'создать стиль'], run: () => openStylesGallery(active(), document.querySelector<HTMLElement>('#ribbon [data-command="styles.gallery"]')) },
   { id: 'para.style', label: 'Стиль абзаца', run: (v) => dispatchCmd(setStyle(+(v ?? 0))) },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], run: () => openFind(false) },
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'diagram.edit', label: 'Изменить диаграмму или схему…', keywords: ['диаграмма', 'схема', 'изменить', 'данные', 'правка', 'график', 'гистограмма'], run: () => editDiagram(view) },
+  { id: 'image.radius', label: 'Скругление углов рисунка…', keywords: ['рисунок', 'скругление', 'углы', 'радиус', 'скруглить'], run: () => radiusDialog() },
   { id: 'image.effects', label: 'Эффекты рисунка (яркость, обрезка по фигуре, рамка, тень)…', keywords: ['рисунок', 'эффекты', 'яркость', 'контраст', 'тень', 'отражение', 'свечение', 'рамка', 'обрезка по фигуре', 'сглаживание'], run: () => imageFxDialog(view) },
   { id: 'shape.format', label: 'Формат фигуры (заливка, контур, тень)…', keywords: ['фигура', 'заливка', 'контур', 'тень', 'свечение', 'эффекты', 'прозрачность'], run: () => shapeFormatDialog(view) },
   { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
@@ -1119,6 +1151,13 @@ register(
   { id: 'image.flipH', label: 'Отразить рисунок слева направо', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('h') },
   { id: 'image.flipV', label: 'Отразить рисунок сверху вниз', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('v') },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
+  { id: 'image.alignLeft', label: 'Рисунок: по левому краю страницы', keywords: ['рисунок', 'выровнять', 'слева'], run: () => alignImage('left') },
+  { id: 'image.alignCenter', label: 'Рисунок: по центру страницы', keywords: ['рисунок', 'выровнять', 'центр'], run: () => alignImage('center') },
+  { id: 'image.alignRight', label: 'Рисунок: по правому краю страницы', keywords: ['рисунок', 'выровнять', 'справа'], run: () => alignImage('right') },
+  { id: 'image.alignWidth', label: 'Рисунок: по ширине текста', keywords: ['рисунок', 'выровнять', 'по ширине', 'растянуть'], run: () => fitImageWidth() },
+  { id: 'image.alignTop', label: 'Рисунок: вверху страницы', keywords: ['рисунок', 'выровнять', 'вверху'], run: () => alignImage('top') },
+  { id: 'image.alignMiddle', label: 'Рисунок: посередине страницы по высоте', keywords: ['рисунок', 'выровнять', 'посередине'], run: () => alignImage('middle') },
+  { id: 'image.alignBottom', label: 'Рисунок: внизу страницы', keywords: ['рисунок', 'выровнять', 'внизу'], run: () => alignImage('bottom') },
   { id: 'image.saveAs', label: 'Сохранить как рисунок…', keywords: ['рисунок', 'фигура', 'сохранить', 'файл', 'png', 'jpg', 'экспорт'], run: () => { void saveImageFile(); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
@@ -1452,7 +1491,7 @@ const TABS: RibbonTab[] = [
           { type: 'small', command: 'para.lineMenu', icon: 'line_spacing' },
         ],
       },
-      { name: 'Стили', items: [{ type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
+      { name: 'Стили', items: [{ type: 'large', command: 'styles.gallery', icon: 'text_font', label: 'Стили' }, { type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
       {
         name: 'Нумерация',
         items: [
@@ -1792,7 +1831,13 @@ const TABS: RibbonTab[] = [
         name: 'Положение',
         items: [
           { type: 'select', command: 'image.wrap', width: 170, options: [{ value: '', label: 'Обтекание: выделите рисунок' }, { value: 'inline', label: 'В тексте' }, { value: 'left', label: 'Слева, текст справа' }, { value: 'right', label: 'Справа, текст слева' }, { value: 'behind', label: 'За текстом' }, { value: 'front', label: 'Перед текстом' }] },
-          { type: 'select', command: 'image.align', width: 170, options: [{ value: '', label: 'Выровнять на странице…' }, { value: 'left', label: 'По левому краю' }, { value: 'center', label: 'По центру' }, { value: 'right', label: 'По правому краю' }, { value: 'top', label: 'Вверху' }, { value: 'middle', label: 'Посередине по высоте' }, { value: 'bottom', label: 'Внизу' }] },
+          { type: 'small', command: 'image.alignLeft', icon: 'text_align_left' },
+          { type: 'small', command: 'image.alignCenter', icon: 'text_align_center' },
+          { type: 'small', command: 'image.alignRight', icon: 'text_align_right' },
+          { type: 'small', command: 'image.alignWidth', icon: 'text_align_justify' },
+          { type: 'small', command: 'image.alignTop', icon: 'align_top' },
+          { type: 'small', command: 'image.alignMiddle', icon: 'align_middle' },
+          { type: 'small', command: 'image.alignBottom', icon: 'align_bottom' },
         ],
       },
       {
@@ -1817,6 +1862,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
           { type: 'large', command: 'diagram.edit', icon: 'flowchart', label: 'Изменить данные' },
           { type: 'large', command: 'image.effects', icon: 'shapes', label: 'Эффекты' },
+          { type: 'large', command: 'image.radius', icon: 'round_square', label: 'Скругление' },
           { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },

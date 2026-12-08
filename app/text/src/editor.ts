@@ -1,5 +1,6 @@
 // Ядро редактирования: состояние ProseMirror, плагины и команды форматирования.
 
+import { FLOAT_FRONT } from './floats';
 import { biblioPlugin } from './biblio';
 import { footnotesPlugin } from './footnotes';
 import { captionsPlugin } from './captions';
@@ -391,9 +392,10 @@ export function insertTable(rows: number, cols: number, borders = true): Command
   };
 }
 
-export function insertImage(src: string, width: number, height: number, alt = ''): Command {
+/** Новый рисунок вставляется плавающим «перед текстом» (его сразу можно перетащить); `inline: true` — в строку текста. */
+export function insertImage(src: string, width: number, height: number, alt = '', inline = false): Command {
   return (state, dispatch) => {
-    if (dispatch) dispatch(state.tr.replaceSelectionWith(image.create({ src, width, height, alt })).scrollIntoView());
+    if (dispatch) dispatch(state.tr.replaceSelectionWith(image.create({ src, width, height, alt, ...(inline ? {} : { float: FLOAT_FRONT }) })).scrollIntoView());
     return true;
   };
 }
