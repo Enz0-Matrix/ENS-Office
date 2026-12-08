@@ -186,7 +186,7 @@ export interface AnonResult {
  * `selected` — ключи (`AnonFinding.key`) отмеченных находок; остальные остаются как есть. Псевдонимы (`alias`) — окончательные:
  * вызывающий сначала занёс их в таблицу соответствия (`Anonymizer.commit`). Файл соответствия пишет движок (`toEnsmap`).
  */
-export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFinding[], selected: Set<string>): AnonResult {
+export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFinding[], selected: Set<string>, opts: { keepMeta?: boolean } = {}): AnonResult {
   const copy = fromBytes(src.toBytes());
   try {
     const byId = new Map<string, AnonFinding[]>();
@@ -268,14 +268,20 @@ export function buildAnonymized(src: Model, items: AnonItem[], findings: AnonFin
     }
     // Свойства файла и журнал изменений (в нём имена пользователей): автор не остаётся, даже если движок ничего не нашёл.
     const meta = (id: string, fallback: string) => newText(id) ?? fallback;
-    const creator = meta('m:creator', 'Автор');
-    copy.setCreator(creator);
-    copy.setLastModifiedBy(meta('m:modifiedBy', creator));
-    copy.setChangeLog('[]');
+    if (opts.keepMeta) {
+      // «Вернуть исходные данные»: свойства файла остаются как в открытом документе, кроме найденных псевдонимов; журнал не трогаем.
+      copy.setCreator(meta('m:creator', copy.getCreator()));
+      copy.setLastModifiedBy(meta('m:modifiedBy', copy.getLastModifiedBy()));
+    } else {
+      const creator = meta('m:creator', 'Автор');
+      copy.setCreator(creator);
+      copy.setLastModifiedBy(meta('m:modifiedBy', creator));
+      copy.setChangeLog('[]');
+    }
     copy.resumeEvaluation();
     copy.evaluate();
 
-    warnings.push('Автопоиск не гарантирует полноты: проверьте файл глазами, прежде чем отдавать его. Результат не назван «безопасным для публикации».');
+    if (!opts.keepMeta) warnings.push('Автопоиск не гарантирует полноты: проверьте файл глазами, прежде чем отдавать его. Результат не назван «безопасным для публикации».');
     if (copy.getDefinedNameList().length) warnings.push('Имена диапазонов не изменялись.');
     for (const sh of realSheets(copy)) {
       try { if ((copy.getImages?.(sh.index) ?? []).length) { warnings.push('Рисунки не обрабатывались (метаданные EXIF и текст на картинках остаются).'); break; } } catch { /* нет метода */ }
@@ -291,3 +297,6 @@ export const anonymizedFileName = (name: string): string => `${name.replace(/\.[
 
 /** Имя файла соответствия: «Отчёт.xlsx» → «Отчёт (обезличено).ensmap.xlsx». */
 export const mapFileName = (name: string): string => anonymizedFileName(name).replace(/\.xlsx$/i, '.ensmap.xlsx');
+
+/** Имя файла после «Вернуть исходные данные»: «Отчёт (обезличено).xlsx» → «Отчёт (восстановлено).xlsx». */
+export const restoredFileName = (name: string): string => `${name.replace(/\.[^.\\/]+$/, '').replace(/ \(обезличено\)$/i, '')} (восстановлено).xlsx`;

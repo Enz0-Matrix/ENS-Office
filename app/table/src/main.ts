@@ -4,6 +4,7 @@ import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
+import { openRestore } from './anonymize-restore-ui';
 import { Anonymizer } from './anonymize-engine';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
@@ -4180,6 +4181,8 @@ register(
       engine: async () => new Anonymizer() as unknown as AnonEngineFull,
       save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid,
     }) },
+  { id: 'review.anonymizeRestore', label: 'Вернуть исходные данные…', keywords: ['restore', 'вернуть исходные данные', 'обратное обезличивание', 'деанонимизация', 'ensmap', 'файл соответствия', 'псевдонимы назад'],
+    run: () => openRestore({ model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''), save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid }) },
   { id: 'view.ribbonCompact', label: 'Компактная лента (2 ряда)', keywords: ['ribbon', 'лента', 'компактная', 'высота ленты', 'два ряда'],
     checked: () => ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'пустошь', 'постапокалипсис', 'дизайн'],
@@ -4463,7 +4466,7 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const tableTabs = TABS.map((t) => t.id === 'review' ? {
   ...t,
-  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }] }],
+  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
 } : t.id !== 'insert' ? t : {
   ...t,
   groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
