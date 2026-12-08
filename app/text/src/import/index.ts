@@ -8,6 +8,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { crudeDoc, crudeRtf, parasToDoc, salvageDocx, salvageOdt, type Para } from './crude';
 import { FORMAT_NAMES, sniff, type Format } from './sniff';
 import { importOdt } from './odt';
+import { importRtf } from './rtf';
 import { decodeText, htmlToDoc, mdToHtml, txtToDoc } from './text';
 
 export { sniff, FORMAT_NAMES, type Format };
@@ -68,8 +69,12 @@ export function openAny(bytes: Uint8Array, fileName = ''): Opened {
     }
   }
   if (format === 'rtf') {
+    try {
+      const r = importRtf(bytes);
+      if (r.doc.textContent.trim() || r.doc.childCount > 1) return { doc: r.doc, meta: r.meta, format, converted: true, notes: [`Документ RTF преобразован в документ ENS-Text; исходный файл не изменён, сохранить можно как .docx.${r.lossy.length ? ` Не перенесено: ${r.lossy.join('; ')}.` : ''}`] };
+    } catch { /* запасной путь ниже */ }
     const paras = crudeRtf(bytes);
-    if (paras.some((p) => p.text.trim())) return withParas(paras, format, ['Документ RTF открыт упрощённо: только текст; оформление, списки, таблицы и картинки не перенесены (собственный разбор RTF ещё в разработке). Исходный файл не изменён.']);
+    if (paras.some((p) => p.text.trim())) return withParas(paras, format, ['Файл RTF повреждён или нестандартный: открыт только текст, без оформления, таблиц и картинок. Исходный файл не изменён.']);
     return fallbackText(bytes, format, 'В RTF не найден текст');
   }
   if (format === 'doc') {
