@@ -660,7 +660,7 @@ function columnDecos(doc: PMNode, base: PageSetup): Decoration[] {
  * off: разбивка на страницы выключена, расчёт не идёт; deferFirst: первый проход откладывается,
  * чтобы окно успело нарисоваться; onPass(номер, элементов, мс): конец каждого прохода; onDone: расчёт сошёлся или упёрся в предел.
  */
-export const paginationControl: { off: boolean; deferFirst: boolean; onPass?: (pass: number, items: number, ms: number) => void; onDone?: () => void } = { off: false, deferFirst: false };
+export const paginationControl: { off: boolean; deferFirst: boolean; onPass?: (pass: number, items: number, ms: number) => void; onDone?: () => void; /** Расчёт страниц сошёлся (после правки): можно прокручивать к курсору. */ onSettled?: () => void } = { off: false, deferFirst: false };
 
 export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => PageSetup, onPages: (pages: number, boxes: PageBox[]) => void): Plugin<PagState> {
   let marginCache: { doc: PMNode; base: string; list: Decoration[] | null } | null = null;
@@ -731,9 +731,9 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
         // субпиксельное округление вёрстки иначе качало бы расчёт.
         const same = passes >= 3 ? close(old.sort(order), fresh.sort(order)) : sig(old.sort(order)) === sig(fresh.sort(order));
         stats.stuck = false;
-        if (same && boxSig === stateSig) { passes = 0; paginationControl.deferFirst = false; paginationControl.onDone?.(); return; }
+        if (same && boxSig === stateSig) { passes = 0; paginationControl.deferFirst = false; paginationControl.onDone?.(); paginationControl.onSettled?.(); return; }
         // Защита от зацикливания. Неравным колонкам нужно больше проходов: ширина блока зависит от его колонки.
-        if (++passes > 16) { stats.stuck = true; paginationControl.deferFirst = false; paginationControl.onDone?.(); return; }
+        if (++passes > 16) { stats.stuck = true; paginationControl.deferFirst = false; paginationControl.onDone?.(); paginationControl.onSettled?.(); return; }
         view.dispatch(view.state.tr.setMeta(pagKey, { deco: same ? st.deco : set, pages, boxes }).setMeta('addToHistory', false));
       };
       const schedule = () => {
