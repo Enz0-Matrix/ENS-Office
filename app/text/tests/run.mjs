@@ -5522,6 +5522,35 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Нажатие на другой плавающий рисунок при выделенном первом: выделяется и двигается именно он, копий не появляется.
+await test('рисунок: перетаскивание второго плавающего рисунка при выделенном первом двигает именно второй', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const fl = (h) => ({ mode: 'front', hRel: 'page', hOff: h, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] });
+    const a = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: fl(100) });
+    const b = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'B', float: fl(300) });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), a, b]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'two');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image' && at < 0) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  const rects = () => p.$$eval('.ProseMirror img[alt="A"], .ProseMirror img[alt="B"]', (l) => l.map((i) => { const r = i.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }));
+  const r0 = await rects();
+  eq(r0.length, 2, 'два рисунка');
+  const bx = r0[1].x + r0[1].w / 2, by = r0[1].y + r0[1].h / 2;
+  await p.mouse.move(bx, by);
+  await p.mouse.down();
+  await p.mouse.move(bx + 25, by + 20, { steps: 4 });
+  await p.mouse.move(bx + 50, by + 40, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const r1 = await rects();
+  eq(r1.length, 2, 'копий не появилось');
+  ok(Math.abs(r1[1].x - r0[1].x - 50) <= 2 && Math.abs(r1[1].y - r0[1].y - 40) <= 2, `второй сдвинулся на (${r1[1].x - r0[1].x}, ${r1[1].y - r0[1].y})`);
+  ok(Math.abs(r1[0].x - r0[0].x) <= 1 && Math.abs(r1[0].y - r0[0].y) <= 1, 'первый остался на месте');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

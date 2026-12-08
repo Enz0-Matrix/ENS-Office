@@ -449,15 +449,10 @@ function finishMove(d: Drag): void {
 
 // ---------------------------------------------------------------- события
 
-function build(): void {
-  overlay = document.createElement('div');
-  overlay.className = 'img-ov';
-  overlay.hidden = true;
-  const body = document.createElement('div');
-  body.className = 'img-ov-body';
-  body.addEventListener('mousedown', (e) => {
-    const img = selectedImage();
-    if (img && isAbs(floatOf(img.node)) && img.dom) {
+/** Начать перетаскивание выделенного плавающего рисунка или надписи (рамка и сам объект двигаются «живьём»). */
+function beginMove(e: MouseEvent): void {
+  const img = selectedImage();
+  if (img && isAbs(floatOf(img.node)) && img.dom) {
       // Плавающий рисунок: перетаскиваем «живьём» — сдвигаем рисунок и рамку.
       e.preventDefault();
       e.stopPropagation();
@@ -505,8 +500,16 @@ function build(): void {
       };
       document.addEventListener('mousemove', mv);
       document.addEventListener('mouseup', up, { once: true });
-    }
-  });
+  }
+}
+
+function build(): void {
+  overlay = document.createElement('div');
+  overlay.className = 'img-ov';
+  overlay.hidden = true;
+  const body = document.createElement('div');
+  body.className = 'img-ov-body';
+  body.addEventListener('mousedown', beginMove);
   overlay.append(body);
   const knob = document.createElement('div');
   knob.className = 'img-rot';
@@ -536,6 +539,23 @@ export function initImageTools(h: ImgHost): void {
       const r = i.getBoundingClientRect();
       return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     };
+    // Нажатие на плавающий рисунок или фигуру (не под текстом): выделяем его и сразу несём, а не запускаем «родное» перетаскивание
+    // картинки браузером (оно вставляло копию «в исходном размере» и тянуло выделенное).
+    const tgt = (e.target as HTMLElement | null)?.closest<HTMLElement>('img');
+    if (tgt && !e.altKey && v.dom.contains(tgt) && !tgt.closest('.frame-box, .img-ov')) {
+      let p0 = -1;
+      try { p0 = v.posAtDOM(tgt, 0); } catch { p0 = -1; }
+      const n0 = p0 >= 0 ? v.state.doc.nodeAt(p0) : null;
+      if (n0 && n0.type === schema.nodes.image && isAbs(floatOf(n0))) {
+        e.preventDefault();
+        e.stopPropagation();
+        v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p0)));
+        v.focus();
+        updateOverlay();
+        beginMove(e);
+        return;
+      }
+    }
     const imgs = e.altKey
       ? [...v.dom.querySelectorAll<HTMLElement>('img[src], .frame-box')].filter(hit)
       : (e.target as HTMLElement | null)?.closest('.img-ov, img, .frame-box') || overText(e.clientX, e.clientY)
