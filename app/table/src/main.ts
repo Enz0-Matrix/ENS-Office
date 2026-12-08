@@ -21,7 +21,7 @@ import { exampleFor, type FunctionExample } from './examples';
 import { askExpand, columnTitle, customSort, type SortRequest } from './sortdialog';
 import { conditionalMenu, editRule, initConditional, manageRules, rectRef } from './cfdialog';
 import { changeDecimals, formatCellsDialog, toggleGrouping } from './numfmt';
-import { THEMES, allThemes, applyTheme, setHiddenThemes, parseThemeFile, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
+import { THEMES, allThemes, applyTheme, setHiddenThemes, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
 import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
@@ -4482,24 +4482,25 @@ const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, se
 setCustomThemes(settings.customThemes);
 setTheme();
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
-void showStartupSplash(tableLogo, { durationMs: 1700 });
+void showStartupSplash(tableLogo);
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */
 function loadThemeFile(): void {
   const input = document.createElement('input');
   input.type = 'file';
+  input.multiple = true; // можно выбрать сразу несколько файлов (например, все темы из каталога)
   input.accept = '.json,.enstheme,application/json';
   input.addEventListener('change', async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const t = parseThemeFile(await file.text());
-    if (typeof t === 'string') { showToast(t); return; }
-    settings.customThemes = [...settings.customThemes.filter((x) => x.id !== t.id), t];
-    settings.theme = t.id;
+    if (!input.files?.length) return;
+    const { themes, errors } = await readThemeFiles([...input.files]);
+    if (errors.length) showToast(errors.join(' '));
+    if (!themes.length) return;
+    settings.customThemes = [...settings.customThemes.filter((x) => !themes.some((t) => t.id === x.id)), ...themes];
+    settings.theme = themes[themes.length - 1].id;
     saveSettings();
     setCustomThemes(settings.customThemes);
     setTheme();
-    showToast(`Тема «${t.name}» добавлена и включена.`);
+    showToast(themes.length === 1 ? `Тема «${themes[0].name}» добавлена и включена.` : `Добавлено тем: ${themes.length}, включена «${themes[themes.length - 1].name}».`);
   });
   input.click();
 }

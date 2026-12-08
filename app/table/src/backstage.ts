@@ -287,7 +287,7 @@ function render(section: Section): void {
       <label class="bs-row">Что отменяют кнопки «Отменить» и «Повторить»
         <select data-set="undoScope"><option value="book">вся книга</option><option value="sheet">только действия на этом листе</option><option value="others">все листы, кроме этого</option></select></label>
       <p class="bs-muted">Быстро переключить можно и стрелкой ▾ рядом с кнопками отмены вверху окна.</p>
-      <label class="bs-row"><input type="checkbox" data-set="startupSplash"> Показывать заставку с логотипом при запуске</label>
+      <label class="bs-row"><input type="checkbox" data-set="startupSplash"> Показывать заставку с логотипом при запуске, секунд: <input type="number" min="1" max="10" step="0.5" data-set="startupSplashSeconds" style="width:4em"></label>
       <label class="bs-row"><input type="checkbox" data-set="helper"> Помощник «У. Болт»: подсказывает по ошибкам в формулах (скептик, но добрый)</label>
       <label class="bs-row"><input type="checkbox" data-set="helperLock"> Уложенный «У. Болт» (двойной щелчок) защищает текущий лист от правок, поднятый — снимает защиту</label>
       <label class="bs-row"><input type="checkbox" data-set="recognizeDates"> Распознавать даты при вводе в ячейки «Общий»</label>
@@ -335,6 +335,9 @@ function render(section: Section): void {
     const splash = body.querySelector<HTMLInputElement>('[data-set="startupSplash"]')!;
     splash.checked = settings.startupSplash !== false;
     splash.addEventListener('change', () => { settings.startupSplash = splash.checked; saveSettings(); });
+    const splashSec = body.querySelector<HTMLInputElement>('[data-set="startupSplashSeconds"]')!;
+    splashSec.value = String(settings.startupSplashSeconds ?? 3);
+    splashSec.addEventListener('change', () => { settings.startupSplashSeconds = Math.min(10, Math.max(1, Number(splashSec.value) || 3)); saveSettings(); });
     const helper = body.querySelector<HTMLInputElement>('[data-set="helper"]')!;
     helper.checked = settings.helper;
     helper.addEventListener('change', () => { settings.helper = helper.checked; saveSettings(); host.applySettings(); });

@@ -11,6 +11,8 @@
 #ribbon .group { height: calc(100% - 8px); box-sizing: border-box; flex: none; }
 #ribbon .group .items, #ribbon .group .items.row { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 28px);
   align-content: start; justify-content: start; align-items: center; height: 88px; max-width: none; gap: 2px 3px; }
+/* Широкая группа в 2 ряда (по центру высоты): «Выравнивание». */
+#ribbon .group .items.rows-2 { grid-template-rows: repeat(2, 28px); align-content: center; }
 #ribbon .group .items > .btn.large { grid-row: 1 / -1; align-self: stretch; height: auto; }
 /* «Правила отмены» — столбик справа от кнопок «Отменить» и «Вернуть». */
 #ribbon .group .items > .undo-scope { grid-row: 1 / -1; align-self: start; }
