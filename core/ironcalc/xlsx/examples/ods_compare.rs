@@ -38,7 +38,8 @@ fn main() {
         load_from_other_bytes(&ods, "a", "en", "UTC", "en").expect("разбор ods")
     };
     let wb = load_from_xlsx_bytes(&xlsx, "b", "en", "UTC").expect("разбор xlsx LibreOffice");
-    let lo = Model::from_workbook(wb, "en").expect("модель");
+    let mut lo = Model::from_workbook(wb, "en").expect("модель");
+    lo.evaluate();
     let mut diffs = Vec::new();
     let names = |m: &Model| m.workbook.worksheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
     if names(&ours) != names(&lo) {

@@ -441,6 +441,9 @@ struct XfInfo {
     font: u16,
     ifmt: u16,
     is_style: bool,
+    /// родительский стиль и признаки «эта группа задана в самой ячейке» (байт 9 записи XF)
+    parent: u16,
+    atr: u8,
     halign: u8,
     wrap: bool,
     valign: u8,
@@ -470,6 +473,36 @@ impl XfTable {
         Some(format!("#{rgb:06X}"))
     }
 
+    /// XF с учётом наследования: группа, не заданная в самой ячейке (нет признака в байте 9),
+    /// берётся от родительского стиля.
+    fn resolved(&self, ix: usize, depth: u8) -> Option<XfInfo> {
+        let x = self.xfs.get(ix)?.clone();
+        if x.is_style || depth > 8 || x.parent as usize == ix {
+            return Some(x);
+        }
+        let Some(p) = self.resolved(x.parent as usize, depth + 1) else { return Some(x) };
+        let mut r = x.clone();
+        if x.atr & 0x04 == 0 {
+            r.ifmt = p.ifmt;
+        }
+        if x.atr & 0x08 == 0 {
+            r.font = p.font;
+        }
+        if x.atr & 0x10 == 0 {
+            r.halign = p.halign;
+            r.wrap = p.wrap;
+            r.valign = p.valign;
+        }
+        if x.atr & 0x20 == 0 {
+            r.borders = p.borders;
+        }
+        if x.atr & 0x40 == 0 {
+            r.fill_pattern = p.fill_pattern;
+            r.fore = p.fore;
+        }
+        Some(r)
+    }
+
     fn font(&self, id: u16) -> Option<&FontInfo> {
         // шрифта с номером 4 в файле нет: нумерация со сдвигом
         let i = if id > 4 { id as usize - 1 } else { id as usize };
@@ -486,8 +519,9 @@ impl XfTable {
 
     /// (стиль ячейки или None, если отличий от умолчания нет; формат — дата)
     fn style(&self, ixfe: usize, base: &Style, losses: &mut Vec<String>) -> (Option<Style>, bool) {
-        let Some(x) = self.xfs.get(ixfe) else { return (None, false) };
-        let d = self.xfs.get(self.default_xf).cloned().unwrap_or_default();
+        let Some(x) = self.resolved(ixfe, 0) else { return (None, false) };
+        let x = &x;
+        let d = self.resolved(self.default_xf, 0).unwrap_or_default();
         let mut st = base.clone();
         let mut changed = false;
         let fmt = self.format_of(x.ifmt);
@@ -604,6 +638,8 @@ fn parse_xf(d: &[u8]) -> XfInfo {
         font: u16_at(d, 0).unwrap_or(0),
         ifmt: u16_at(d, 2).unwrap_or(0),
         is_style: flags & 4 != 0,
+        parent: flags >> 4,
+        atr: d.get(9).copied().unwrap_or(0xFC),
         halign: al & 7,
         wrap: al & 8 != 0,
         valign: (al >> 4) & 7,
@@ -774,6 +810,18 @@ pub(crate) fn load<'a>(
     }
 
     let mut m = Model::new_empty(name, "en", tz, "en").map_err(XlsError::Other)?;
+    // шрифт по умолчанию книги — шрифт № 0 файла (как у xlsx), иначе все ячейки без своего оформления
+    // выглядели бы другим шрифтом, чем оформленные
+    if let Some(f) = table.font(0) {
+        if let Some(def) = m.workbook.styles.fonts.first_mut() {
+            if !f.name.is_empty() {
+                def.name = f.name.clone();
+            }
+            if f.size_pt > 0.0 {
+                def.sz = f.size_pt.round() as i32;
+            }
+        }
+    }
     let base_style = m.get_style_for_cell(0, 1, 1).map_err(XlsError::Other)?;
     table.default_xf = table.xfs.iter().position(|x| !x.is_style).unwrap_or(0);
     let mut style_cache: HashMap<usize, (Option<Style>, bool)> = HashMap::new();
@@ -924,8 +972,8 @@ fn read_sheet(
                     let _ = m.set_row_hidden(sheet, row, true);
                 }
                 if flags & 0x40 != 0 && h & 0x8000 == 0 && h > 0 {
-                    // twips → пиксели (1 twip = 1/20 pt, 96 dpi)
-                    let _ = m.set_row_height(sheet, row, (h & 0x7FFF) as f64 / 15.0);
+                    // twips → пункты → единицы движка (как для xlsx: пункты × 1,5625)
+                    let _ = m.set_row_height(sheet, row, (h & 0x7FFF) as f64 / 20.0 * 1.5625);
                 }
             }
             // COLINFO: ширина (1/256 знака), скрытие
@@ -1117,7 +1165,7 @@ fn read_sheet(
             (rgce.as_slice(), extra.as_slice())
         };
         let ok = convert(tokens, tail, ctx, (*row as i32, *col as i32))
-            .is_some_and(|f| m.set_user_input(sheet, *row as i32 + 1, *col as i32 + 1, format!("={f}")).is_ok());
+            .is_some_and(|f| m.update_cell_with_formula(sheet, *row as i32 + 1, *col as i32 + 1, format!("={f}")).is_ok());
         if !ok {
             failed += 1;
         } else if let Some((Some(st), _)) = style_cache.get(&(*ixfe as usize)) {

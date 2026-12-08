@@ -195,7 +195,9 @@ impl Styles {
                         }
                         match q.as_str() {
                             "number:number" => {
-                                let places: usize = attr(e, "number:decimal-places")
+                                let places_attr = attr(e, "number:decimal-places");
+                                let places: usize = places_attr
+                                    .as_deref()
                                     .and_then(|v| v.parse().ok())
                                     .unwrap_or(0)
                                     .min(30);
@@ -205,7 +207,10 @@ impl Styles {
                                     .clamp(1, 30);
                                 let grouping =
                                     attr(e, "number:grouping").as_deref() == Some("true");
-                                if grouping {
+                                if places_attr.is_none() && !grouping && min_int == 1 {
+                                    // число десятичных знаков не задано: как «Общий» (так пишет LibreOffice для общего формата)
+                                    d.out.push_str("General");
+                                } else if grouping {
                                     d.out.push_str(&if min_int <= 3 {
                                         "#,##0".to_string()
                                     } else {
@@ -214,7 +219,7 @@ impl Styles {
                                 } else {
                                     d.out.push_str(&"0".repeat(min_int));
                                 }
-                                if places > 0 {
+                                if places > 0 && !(places_attr.is_none()) {
                                     d.out.push('.');
                                     d.out.push_str(&"0".repeat(places));
                                 }
@@ -587,6 +592,14 @@ impl Styles {
             }
         }
         (props, data)
+    }
+
+    /// Шрифт ячейки по умолчанию файла: (имя, кегль в пунктах).
+    pub(super) fn default_font(&self) -> (Option<String>, Option<f64>) {
+        match self.default_cell.as_ref().and_then(|n| self.styles.get(n)) {
+            Some(s) => (s.props.font.clone(), s.props.size),
+            None => (None, None),
+        }
     }
 
     /// Стиль ячейки в нашем виде или `None`, если он ничем не отличается от умолчания.

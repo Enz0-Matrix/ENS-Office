@@ -38,8 +38,10 @@ fn ods_values_and_formulas() {
 #[test]
 fn ods_layout() {
     let m = open();
-    assert!((m.get_column_width(0, 1).unwrap() - 4.0 / 2.54 * 96.0).abs() < 0.5);
-    assert!((m.get_row_height(0, 1).unwrap() - 1.2 / 2.54 * 96.0).abs() < 0.5);
+    // 4 см = 151,2 пикселя = 20,9 знака Excel (7 пикселей на знак и 5 запаса) = 188 единиц движка (9 на знак), как у xlsx
+    assert!((m.get_column_width(0, 1).unwrap() - ((4.0 / 2.54 * 96.0 - 5.0) / 7.0) * 9.0).abs() < 0.5);
+    // 1,2 см = 34 пункта, ×1,5625 = 53 единицы движка (как для xlsx)
+    assert!((m.get_row_height(0, 1).unwrap() - 1.2 / 2.54 * 72.0 * 1.5625).abs() < 0.5);
     assert!(m.is_row_hidden(0, 5).unwrap());
     assert!(!m.is_row_hidden(0, 6).unwrap());
     // объединение A7:B8, а «после» в C8 (покрытые ячейки учтены)
