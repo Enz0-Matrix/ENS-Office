@@ -5193,11 +5193,29 @@ await test('рисунок: курсоры ручек по углу, ручка 
     E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Строка '), img, s.text(' текста')])]), E.getMeta(), 'cur');
   }, PNG);
   await p.waitForTimeout(300);
-  const box = async () => { const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); return b; };
-  let b = await box();
-  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
-  const cur = (sel) => p.$eval(sel, (n) => n.style.cursor);
+  // Без таймеров: ждём, пока рамка рисунка перестанет двигаться (вёрстка плавающих рисунков идёт асинхронно), и кликаем,
+  // повторяя щелчок, пока рамка выделения не появится.
+  const rectOf = (sel) => p.evaluate((q) => { const n = document.querySelector(q); if (!n) return null; const r = n.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; }, sel);
+  const still = async (sel) => {
+    let prev = null, same = 0;
+    for (let i = 0; i < 100 && same < 3; i++) {
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const cur = await rectOf(sel);
+      same = cur && cur === prev ? same + 1 : 0;
+      prev = cur;
+    }
+  };
+  const box = async () => { await still('.ProseMirror img[src^="data:"]'); return (await p.$('.ProseMirror img[src^="data:"]')).boundingBox(); };
+  const pick = async (ready) => {
+    for (let t = 0; t < 5; t++) {
+      const b = await box();
+      await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      try { await p.waitForSelector(`.img-ov:not([hidden]) ${ready}`, { timeout: 1500 }); await still('.img-ov:not([hidden]) .img-ov-body'); return b; } catch { /* повторим щелчок */ }
+    }
+    throw new Error(`рамка выделения не появилась: ${ready}`);
+  };
+  const cur = (sel) => p.waitForFunction(([q]) => !!document.querySelector(q)?.style.cursor, [sel], { timeout: 3000 }).then(() => p.$eval(sel, (n) => n.style.cursor));
+  await pick('.img-rot');
   eq([await cur('.img-h-n'), await cur('.img-h-ne'), await cur('.img-h-e'), await cur('.img-h-se')], ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'], 'курсоры ручек без поворота');
   const rc = await cur('.img-rot');
   ok(rc.includes('url(') && rc.includes('grab'), `ручка поворота: рисунок-курсор с запасным «grab»: ${rc.slice(0, 40)}`);
@@ -5210,10 +5228,7 @@ await test('рисунок: курсоры ручек по углу, ручка 
   await p.mouse.up();
   eq(await p.evaluate(() => document.body.style.cursor), '', 'после переноса курсор снят');
   // Размер: курсор ручки на всей странице, пока тянем.
-  b = await box();
-  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-  await p.waitForSelector('.img-ov:not([hidden]) .img-h-se');
-  await p.waitForTimeout(400); // рамка встаёт на место после переноса
+  await pick('.img-h-se');
   const hb = await (await p.$('.img-h-se')).boundingBox();
   await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
   await p.mouse.down();
@@ -5222,10 +5237,7 @@ await test('рисунок: курсоры ручек по углу, ручка 
   await p.mouse.up();
   eq(await p.evaluate(() => document.body.style.cursor), '', 'после размера курсор снят');
   // Поворот: во время вращения курсор поворота на всей странице.
-  b = await box();
-  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-  await p.waitForSelector('.img-ov:not([hidden]) .img-rot');
-  await p.waitForTimeout(400);
+  await pick('.img-rot');
   const kb = await (await p.$('.img-rot')).boundingBox();
   await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
   await p.mouse.down();
@@ -5237,9 +5249,7 @@ await test('рисунок: курсоры ручек по углу, ручка 
   eq(await p.evaluate(() => document.body.style.cursor), '', 'после поворота курсор снят');
   // Повёрнутый на 90°: «север» смотрит на восток.
   await p.evaluate(() => { const E = window.ens; let at = null; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = [pos, n]; }); E.view.dispatch(E.view.state.tr.setNodeMarkup(at[0], null, { ...at[1].attrs, rot: 90 })); });
-  b = await box();
-  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-  await p.waitForSelector('.img-ov:not([hidden]) .img-h-n');
+  await pick('.img-h-n');
   eq([await cur('.img-h-n'), await cur('.img-h-ne')], ['ew-resize', 'nwse-resize'], 'курсоры ручек при повороте 90°');
   await p.context().close();
 });
