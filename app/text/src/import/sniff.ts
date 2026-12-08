@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Определение формата по содержимому, а не по расширению (ADR-035).
+// Определение формата по содержимому, а не по расширению (ADR-036).
 
 import { findPart, scanZip } from './zipscan';
 
