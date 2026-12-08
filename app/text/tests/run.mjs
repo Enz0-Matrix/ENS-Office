@@ -5590,6 +5590,34 @@ await test('рисунок: «Сохранить как рисунок» — в�
   ok(c[0] > 240 && c[1] > 240 && c[2] > 240, `угол JPEG белый: ${c}`);
   const orig = await grab('orig', 'auto');
   eq([...orig.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'исходный вид: файл без поворота');
+});
+// «Несколько страниц»: Enter посреди документа не уносит строку ввода к краю экрана, страницы не прыгают.
+await test('несколько страниц: Enter в середине документа держит курсор на месте экрана', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const paras = [];
+    for (let i = 0; i < 400; i++) paras.push(s.nodes.paragraph.create(null, s.text(`Абзац ${i}: ` + 'текст '.repeat(25))));
+    E.loadDoc(s.nodes.doc.create(null, paras), E.getMeta(), 'multi');
+    E.run('view.multiPage');
+  });
+  // Ждём, пока число страниц перестанет меняться.
+  let last = -1, same = 0;
+  for (let i = 0; i < 80 && same < 4; i++) { await p.waitForTimeout(500); const n = await p.evaluate(() => window.ens.pageCount()); same = n === last ? same + 1 : 0; last = n; }
+  ok(last > 10, `страниц в документе: ${last}`);
+  const caret = () => p.evaluate(() => { const E = window.ens; const c = E.view.coordsAtPos(E.view.state.selection.from); const d = document.getElementById('desk'); const r = d.getBoundingClientRect(); return { y: Math.round(c.top - r.top), top: Math.round(d.scrollTop), h: Math.round(r.height) }; });
+  await p.evaluate(() => { const E = window.ens; let at = 0; E.view.state.doc.forEach((n, off, i) => { if (i === 200) at = off + 40; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, at)).scrollIntoView()); E.view.focus(); });
+  await p.waitForTimeout(600);
+  const a = await caret();
+  ok(a.y >= 0 && a.y <= a.h, `курсор виден после перехода: ${a.y} из ${a.h}`);
+  for (let k = 0; k < 3; k++) {
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(800);
+  }
+  const b = await caret();
+  ok(Math.abs(b.top - a.top) < 300, `окно не прыгнуло: прокрутка ${a.top} → ${b.top}`);
+  ok(b.y >= 0 && b.y <= b.h, `курсор остался на экране: ${b.y} из ${b.h}`);
+  ok(Math.abs(b.y - a.y) < 150, `курсор почти на месте экрана: ${a.y} → ${b.y}`);
   await p.context().close();
 });
 // Заставка видна ещё до загрузки скриптов: она лежит прямо в index.html.
