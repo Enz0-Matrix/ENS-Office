@@ -164,6 +164,8 @@ await test('изображение: вставка из файла', async () =>
   await p.setInputFiles('#image-input', { name: 'точка.png', mimeType: 'image/png', buffer: png });
   await p.waitForFunction(() => JSON.stringify(window.ens.view.state.doc.toJSON()).includes('"image"'));
   ok(JSON.stringify(await json(p)).includes('data:image/png;base64'), 'данные картинки');
+  const fl = await p.evaluate(() => { let f = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') f = n.attrs.float; }); return f && [f.mode, f.vRel]; });
+  eq(fl, ['front', 'paragraph'], 'рисунок из файла плавающий «перед текстом», от абзаца');
   await p.context().close();
 });
 
@@ -901,8 +903,18 @@ await test('вид: «Несколько страниц» — листы ряд�
   ok(geo.tail <= 2, `лишняя высота: ${geo.tail}`);
   // Щелчок и ввод на втором листе.
   const q = await p.evaluate(() => { const v = window.ens.view; let q = 0; v.state.doc.forEach((n, off) => { if (!q && n.textContent.startsWith('Абзац 30.')) q = off + 3; }); return q; });
-  const at = await p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  // Раскладка листов ещё может дорисовываться: ждём, пока место символа перестанет двигаться (без таймеров), и только потом щёлкаем.
+  const coordsOf = () => p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  let at = await coordsOf();
+  for (let i = 0, same = 0; i < 100 && same < 3; i++) {
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const n = await coordsOf();
+    same = n.x === at.x && n.y === at.y ? same + 1 : 0;
+    at = n;
+  }
   await p.mouse.click(at.x, at.y);
+  // ProseMirror ставит выделение по щелчку не мгновенно: ждём (не больше 3 с), а не читаем сразу.
+  await p.waitForFunction((q) => Math.abs(window.ens.view.state.selection.head - q) <= 1, q, { timeout: 3000 }).catch(() => {});
   ok(Math.abs((await p.evaluate(() => window.ens.view.state.selection.head)) - q) <= 1, 'курсор после щелчка');
   await p.keyboard.type('Ж');
   ok((await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбЖзац 30') || (await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбзЖац 30'), 'ввод на втором листе');
@@ -4498,7 +4510,7 @@ await test('иллюстрации: фигура с текстом и значо
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 2; });
   // Фигура вставляется плавающей (перед текстом) и сразу перетаскивается; значок — строчный, как раньше.
   const fl = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') o.push(n.attrs.float?.mode ?? null); }); return o; });
-  eq(fl, ['front', null], 'фигура плавающая «перед текстом», значок строчный');
+  eq(fl, ['front', 'front'], 'фигура и значок плавающие «перед текстом» (рисунки по умолчанию перед текстом)');
   const r = await images(p);
   eq(r.map((x) => [x.src, x.alt]), [['data:image/png;base64,', 'Фигура: звезда — Важно'], ['data:image/png;base64,', 'Значок: почта']], 'картинки PNG с описанием');
   eq([r[0].w, r[0].h, r[1].w], [151, 95, 76], 'размеры: 4×2,5 см и средний значок');
@@ -5279,6 +5291,8 @@ await test('рисунок: «Сохранить как рисунок» ска�
       HTMLAnchorElement.prototype.click = function () { const a = this; fetch(a.href).then((r) => r.arrayBuffer()).then((b) => { window.__dl = { name: a.download, bytes: [...new Uint8Array(b)] }; }); };
     });
     await p.evaluate(() => window.ens.run('image.saveAs'));
+    await p.waitForSelector('.dialog button.primary:has-text("Сохранить"), #dialog button.primary:has-text("Сохранить")');
+    await p.click('button.primary:has-text("Сохранить")');
     await p.waitForFunction(() => window.__dl, null, { timeout: 5000 });
     const r = await p.evaluate(() => window.__dl);
     return { name: r.name, bytes: r.bytes };
@@ -5366,7 +5380,7 @@ await test('фигура: «Формат фигуры» меняет залив�
   await p.fill('.graphics-dialog input[aria-label="Заливка"]', '#c00000');
   await p.fill('.graphics-dialog input[aria-label="Контур"]', '#00aa00');
   await p.fill('.graphics-dialog input[aria-label="Толщина контура, px"]', '4');
-  await p.fill('.graphics-dialog input[aria-label="Текст фигуры"]', 'Стоп');
+  await p.fill('.graphics-dialog [aria-label="Текст фигуры"]', 'Стоп');
   await p.check('.graphics-dialog input[aria-label="Тень"]');
   await p.check('.graphics-dialog input[aria-label="Свечение"]');
   ok(await p.$('.graphics-dialog .gfx-preview svg filter'), 'в предпросмотре есть фильтры тени и свечения');
@@ -5534,11 +5548,435 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Режим обрезки не «залипает»: Esc и Enter выходят из него, снятие выделения и выбор другого рисунка тоже.
+await test('рисунок: режим обрезки сбрасывается (Esc, Enter, снятие выделения, другой рисунок)', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const mk = (alt, h) => s.nodes.image.create({ src: png, width: 80, height: 60, alt, float: { mode: 'front', hRel: 'page', hOff: h, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), mk('A', 100), mk('B', 300)]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'crop');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const select = (i) => p.evaluate((n) => { const E = window.ens; let k = 0, at = -1; E.view.state.doc.descendants((x, pos) => { if (x.type.name === 'image' && k++ === n) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); }, i);
+  const crop = () => p.$eval('.img-ov', (o) => !o.hidden && o.classList.contains('crop'));
+  await select(0);
+  await p.evaluate(() => window.ens.run('image.crop'));
+  eq(await crop(), true, 'обрезка включена');
+  await p.keyboard.press('Escape');
+  eq(await crop(), false, 'Esc выключает обрезку');
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await p.keyboard.press('Enter');
+  eq(await crop(), false, 'Enter выключает обрезку');
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await select(1);
+  await p.waitForTimeout(100);
+  eq(await crop(), false, 'другой рисунок без обрезки');
+  await select(0);
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 2))); });
+  await select(0);
+  await p.waitForTimeout(100);
+  eq(await crop(), false, 'после снятия выделения и повторного выбора обрезки нет');
+  eq(await p.evaluate(() => window.ens.isCropMode?.() ?? false), false, 'режим выключен');
+});
+// «Несколько страниц»: Enter посреди документа не уносит строку ввода к краю экрана, страницы не прыгают.
+await test('несколько страниц: Enter в середине документа держит курсор на месте экрана', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const paras = [];
+    for (let i = 0; i < 400; i++) paras.push(s.nodes.paragraph.create(null, s.text(`Абзац ${i}: ` + 'текст '.repeat(25))));
+    E.loadDoc(s.nodes.doc.create(null, paras), E.getMeta(), 'multi');
+    E.run('view.multiPage');
+  });
+  // Ждём, пока число страниц перестанет меняться.
+  let last = -1, same = 0;
+  for (let i = 0; i < 80 && same < 4; i++) { await p.waitForTimeout(500); const n = await p.evaluate(() => window.ens.pageCount()); same = n === last ? same + 1 : 0; last = n; }
+  ok(last > 10, `страниц в документе: ${last}`);
+  const caret = () => p.evaluate(() => { const E = window.ens; const c = E.view.coordsAtPos(E.view.state.selection.from); const d = document.getElementById('desk'); const r = d.getBoundingClientRect(); return { y: Math.round(c.top - r.top), top: Math.round(d.scrollTop), h: Math.round(r.height) }; });
+  await p.evaluate(() => { const E = window.ens; let at = 0; E.view.state.doc.forEach((n, off, i) => { if (i === 200) at = off + 40; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, at)).scrollIntoView()); E.view.focus(); });
+  await p.waitForTimeout(600);
+  const a = await caret();
+  ok(a.y >= 0 && a.y <= a.h, `курсор виден после перехода: ${a.y} из ${a.h}`);
+  for (let k = 0; k < 3; k++) {
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(800);
+  }
+  const b = await caret();
+  ok(Math.abs(b.top - a.top) < 300, `окно не прыгнуло: прокрутка ${a.top} → ${b.top}`);
+  ok(b.y >= 0 && b.y <= b.h, `курсор остался на экране: ${b.y} из ${b.h}`);
+  ok(Math.abs(b.y - a.y) < 150, `курсор почти на месте экрана: ${a.y} → ${b.y}`);
+  await p.context().close();
+});
 // Заставка видна ещё до загрузки скриптов: она лежит прямо в index.html.
 await test('заставка: рисуется из index.html до загрузки скриптов', async () => {
   const html = await (await fetch(`http://localhost:${PORT}/`)).text();
   ok(html.includes('id="ens-early"'), 'в index.html есть ранняя заставка');
   ok(html.indexOf('id="ens-early"') < html.indexOf('src="/src/main'), 'заставка стоит раньше скриптов');
+});
+// Выравнивание рисунка на странице значками (как выравнивание текста на «Главной»), вместо раскрывающегося списка.
+await test('рисунок: выравнивание на странице значками на вкладке «Формат рисунка»', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: { mode: 'front', hRel: 'page', hOff: 100, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'al');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('#tabs .tab:has-text("Формат рисунка")');
+  await p.click('#tabs .tab:has-text("Формат рисунка")');
+  const fl = () => p.evaluate(() => { let f = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') f = n.attrs.float; }); return [f.hAlign, f.vAlign]; });
+  ok(!(await p.$('#ribbon select[data-command="image.align"]')), 'раскрывающегося списка выравнивания нет');
+  await p.click('#ribbon [data-command="image.alignCenter"]');
+  eq((await fl())[0], 'center', 'по центру страницы');
+  await p.click('#ribbon [data-command="image.alignRight"]');
+  eq((await fl())[0], 'right', 'по правому краю');
+  await p.click('#ribbon [data-command="image.alignLeft"]');
+  eq((await fl())[0], 'left', 'по левому краю');
+  await p.click('#ribbon [data-command="image.alignMiddle"]');
+  eq((await fl())[1], 'center', 'посередине по высоте');
+  await p.click('#ribbon [data-command="image.alignBottom"]');
+  eq((await fl())[1], 'bottom', 'внизу');
+  await p.click('#ribbon [data-command="image.alignTop"]');
+  eq((await fl())[1], 'top', 'вверху');
+  await p.click('#ribbon [data-command="image.alignWidth"]');
+  const w = await p.evaluate(() => { let w = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') w = n.attrs.width; }); return w; });
+  ok(w > 300, `по ширине текста: ${w}`);
+});
+// Стрелки двигают выделенный плавающий рисунок (1 px, Ctrl 0,25, Shift 10), текстовый курсор не появляется.
+await test('рисунок: стрелки двигают выделенный плавающий рисунок, а не ставят текстовый курсор', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const float = { mode: 'front', hRel: 'page', hOff: 100, hAlign: null, vRel: 'page', vOff: 100, vAlign: null, dist: [0, 0, 8, 8] };
+    const pic = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'Фото', float });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'arrows');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const sel = () => p.evaluate(() => { const E = window.ens; const s = E.view.state.selection; return { node: s instanceof E.pm.NodeSelection, h: s.node?.attrs.float?.hOff, v: s.node?.attrs.float?.vOff }; });
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.keyboard.press('ArrowRight');
+  let r = await sel();
+  eq([r.node, r.h, r.v], [true, 101, 100], 'ArrowRight: +1 px, выделение осталось на рисунке');
+  await p.keyboard.press('Shift+ArrowDown');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 101, 110], 'Shift+ArrowDown: +10 px');
+  await p.keyboard.press('Control+ArrowLeft');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 100.75, 110], 'Ctrl+ArrowLeft: −0,25 px');
+  await p.keyboard.press('ArrowUp');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 100.75, 109], 'ArrowUp: −1 px');
+});
+// Повёрнутый плавающий рисунок после перетаскивания остаётся там, где его отпустили (смещение считается по рамке, а не по описанному прямоугольнику).
+await test('рисунок: повёрнутый объект не съезжает при перетаскивании', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const float = { mode: 'front', hRel: 'page', hOff: 200, hAlign: null, vRel: 'page', vOff: 200, vAlign: null, dist: [0, 0, 8, 8] };
+    const pic = s.nodes.image.create({ src: png, width: 200, height: 60, alt: 'Фото', float, rot: 45 });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'rot');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('.img-ov:not([hidden]) .img-ov-body');
+  const centre = () => p.$eval('.ProseMirror img', (i) => { const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const c0 = await centre();
+  const b = await p.$eval('.img-ov-body', (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await p.mouse.move(b.x, b.y);
+  await p.mouse.down();
+  await p.mouse.move(b.x + 20, b.y + 15, { steps: 4 });
+  await p.mouse.move(b.x + 40, b.y + 30, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const c1 = await centre();
+  ok(Math.abs(c1.x - c0.x - 40) <= 2 && Math.abs(c1.y - c0.y - 30) <= 2, `центр сместился на (${c1.x - c0.x}, ${c1.y - c0.y}), ждали (40, 30)`);
+});
+// Нажатие на другой плавающий рисунок при выделенном первом: выделяется и двигается именно он, копий не появляется.
+await test('рисунок: перетаскивание второго плавающего рисунка при выделенном первом двигает именно второй', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const fl = (h) => ({ mode: 'front', hRel: 'page', hOff: h, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] });
+    const a = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: fl(100) });
+    const b = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'B', float: fl(300) });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), a, b]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'two');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image' && at < 0) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  const rects = () => p.$$eval('.ProseMirror img[alt="A"], .ProseMirror img[alt="B"]', (l) => l.map((i) => { const r = i.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }));
+  const r0 = await rects();
+  eq(r0.length, 2, 'два рисунка');
+  const bx = r0[1].x + r0[1].w / 2, by = r0[1].y + r0[1].h / 2;
+  await p.mouse.move(bx, by);
+  await p.mouse.down();
+  await p.mouse.move(bx + 25, by + 20, { steps: 4 });
+  await p.mouse.move(bx + 50, by + 40, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const r1 = await rects();
+  eq(r1.length, 2, 'копий не появилось');
+  ok(Math.abs(r1[1].x - r0[1].x - 50) <= 2 && Math.abs(r1[1].y - r0[1].y - 40) <= 2, `второй сдвинулся на (${r1[1].x - r0[1].x}, ${r1[1].y - r0[1].y})`);
+  ok(Math.abs(r1[0].x - r0[0].x) <= 1 && Math.abs(r1[0].y - r0[0].y) <= 1, 'первый остался на месте');
+  await p.context().close();
+});
+// Рисунок в строке текста переносится своей мышью: призрак в текущем размере, место вставки, без копии от браузера.
+await test('рисунок: рисунок в строке переносится своей мышью в другой абзац, копии нет', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 60, height: 40, alt: 'A' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Первый '), pic, s.text(' абзац')]), s.nodes.paragraph.create(null, s.text('Второй абзац с текстом для переноса рисунка')), s.nodes.paragraph.create(null, s.text('Третий'))]), E.getMeta(), 'inl');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const where = () => p.evaluate(() => { const E = window.ens; const out = []; E.view.state.doc.forEach((n, o, i) => n.descendants((c) => { if (c.type.name === 'image') out.push(i); })); return out; });
+  eq(await where(), [0], 'исходно в первом абзаце');
+  const r = await p.$eval('.ProseMirror img[alt="A"]', (i) => { const b = i.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  const t = await p.$eval('.ProseMirror p:nth-child(2)', (n) => { const b = n.getBoundingClientRect(); return { x: b.left + 60, y: b.top + b.height / 2 }; });
+  await p.mouse.move(r.x, r.y);
+  await p.mouse.down();
+  await p.mouse.move((r.x + t.x) / 2, (r.y + t.y) / 2, { steps: 4 });
+  await p.mouse.move(t.x, t.y, { steps: 4 });
+  ok(await p.$$eval('body > img', (l) => l.length) === 1, 'призрак виден во время переноса');
+  await p.mouse.up();
+  await p.waitForTimeout(200);
+  eq(await where(), [1], 'рисунок переехал во второй абзац, копий нет');
+  eq(await p.$$eval('body > img', (l) => l.length), 0, 'призрак убран');
+});
+// Перенесённый рисунок привязывается к ближайшему абзацу (vRel paragraph) и едет вместе с ним; в docx — wp:anchor relativeFrom paragraph.
+await test('рисунок: после переноса привязан к ближайшему абзацу и едет с ним при сдвиге текста', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const paras = [];
+    for (let i = 0; i < 8; i++) paras.push(s.nodes.paragraph.create(null, i === 0 ? [s.text('Первый абзац '), s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: { mode: 'front', hRel: 'page', hOff: 150, hAlign: null, vRel: 'page', vOff: 150, vAlign: null, dist: [0, 0, 8, 8] } })] : s.text(`Абзац ${i}: ` + 'текст '.repeat(30))));
+    E.loadDoc(s.nodes.doc.create(null, paras), E.getMeta(), 'anchor');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image' && at < 0) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('.img-ov:not([hidden]) .img-ov-body');
+  const b = await p.$eval('.img-ov-body', (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await p.mouse.move(b.x, b.y);
+  await p.mouse.down();
+  await p.mouse.move(b.x + 20, b.y + 150, { steps: 5 });
+  await p.mouse.move(b.x + 40, b.y + 300, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const info = () => p.evaluate(() => {
+    const E = window.ens; let f = null, para = -1, idx = -1;
+    E.view.state.doc.forEach((n, off, i) => n.descendants((c) => { if (c.type.name === 'image') { f = c.attrs.float; para = off; idx = i; } }));
+    const top = document.querySelector('.ProseMirror img[alt="A"]').getBoundingClientRect().top;
+    return { f, idx, top };
+  });
+  const a = await info();
+  eq(a.f.vRel, 'paragraph', 'привязка к абзацу');
+  ok(a.idx > 0, `рисунок переехал в другой абзац: ${a.idx}`);
+  // Текст сдвинули: пустые абзацы над рисунком — рисунок едет вместе с абзацем.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; const tr = E.view.state.tr; for (let i = 0; i < 3; i++) tr.insert(1, s.nodes.paragraph.create(null, s.text('Вставка '.repeat(8)))); E.view.dispatch(tr); });
+  await p.waitForTimeout(500);
+  const c = await info();
+  ok(c.top - a.top >= 40, `рисунок сдвинулся вместе с текстом: ${c.top - a.top}`);
+});
+// Скругление углов рисунка: ползунок и число в окне, вид сразу, запись в docx как roundRect и чтение обратно.
+await test('рисунок: скругление углов окном, docx хранит roundRect и читает обратно', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 100, height: 60, alt: 'A' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'rad');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('image.radius'));
+  await p.waitForSelector('input[type=range][aria-label="Скругление углов, %"]');
+  await p.$eval('input[type=range][aria-label="Скругление углов, %"]', (r) => { r.value = '25'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+  eq(await p.$eval('input[type=number][aria-label="Скругление углов, %"]', (n) => n.value), '25', 'число следует за ползунком');
+  eq(await p.$eval('.ProseMirror img[alt="A"]', (i) => i.style.borderRadius), '15px', 'вид сразу: 25 % от меньшей стороны (60 px)');
+  await p.click('button:has-text("Применить")');
+  await p.waitForTimeout(200);
+  const res = await p.evaluate(() => {
+    const E = window.ens;
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'rad');
+    const back = E.importDocx(bytes);
+    let r = null, r0 = null;
+    E.view.state.doc.descendants((n) => { if (n.type.name === 'image') r0 = n.attrs.radius; });
+    back.doc.descendants((n) => { if (n.type.name === 'image') r = n.attrs.radius; });
+    return { r0, r };
+  });
+  eq([res.r0, res.r], [25, 25], 'радиус в документе и после круга docx');
+});
+// «Формат фигуры»: цвет, размер, начертание, выравнивание, список и длинный текст с переносом по словам.
+await test('фигура: оформление текста внутри (цвет, размер, Ж К Ч, выравнивание, список, перенос длинного текста)', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.shape'));
+  await p.waitForSelector('.graphics-dialog .gfx-grid button');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  const pos = await p.evaluate(() => { let at = -1; window.ens.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); return at; });
+  await p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, pos))); }, pos);
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForSelector('.graphics-dialog [aria-label="Текст фигуры"]');
+  await p.fill('.graphics-dialog [aria-label="Текст фигуры"]', 'Первый абзац с длинным текстом, который должен переноситься по словам внутри фигуры\nВторой абзац');
+  await p.uncheck('.graphics-dialog input[aria-label="Цвет текста: автоматически"]');
+  await p.fill('.graphics-dialog input[aria-label="Цвет текста"]', '#ff0000');
+  await p.fill('.graphics-dialog input[aria-label^="Размер текста"]', '12');
+  await p.check('.graphics-dialog input[aria-label="Полужирный"]');
+  await p.check('.graphics-dialog input[aria-label="Курсив"]');
+  await p.check('.graphics-dialog input[aria-label="Подчёркнутый"]');
+  await p.selectOption('.graphics-dialog select[aria-label="Выравнивание текста"]', 'left');
+  await p.selectOption('.graphics-dialog select[aria-label="Положение текста по вертикали"]', 'top');
+  await p.selectOption('.graphics-dialog select[aria-label="Список"]', 'bullet');
+  const pv = await p.$eval('.graphics-dialog .gfx-preview', (n) => {
+    const t = n.querySelector('text');
+    return { lines: n.querySelectorAll('tspan').length, fill: t?.getAttribute('fill'), size: t?.getAttribute('font-size'), weight: t?.getAttribute('font-weight'), style: t?.getAttribute('font-style'), deco: t?.getAttribute('text-decoration'), anchor: t?.getAttribute('text-anchor'), first: n.querySelector('tspan')?.textContent };
+  });
+  ok(pv.lines >= 4, `длинный текст перенесён на несколько строк: ${pv.lines}`);
+  eq([pv.fill, pv.size, pv.weight, pv.style, pv.deco, pv.anchor], ['#ff0000', '12', 'bold', 'italic', 'underline', 'start'], 'оформление текста в предпросмотре');
+  ok(pv.first.startsWith('•'), `маркер списка: ${pv.first}`);
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForTimeout(300);
+  const spec = await p.evaluate(() => { let s = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.shape; }); return s; });
+  eq([spec.textColor, spec.fontSize, spec.bold, spec.italic, spec.underline, spec.align, spec.valign, spec.list], ['#ff0000', 12, true, true, true, 'left', 'top', 'bullet'], 'свойства текста сохранены в фигуре');
+  const back = await p.evaluate(() => { const E = window.ens; const b = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'f')); let s = null; b.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.shape; }); return s; });
+  eq([back.textColor, back.fontSize, back.bold, back.list, back.text.includes('Второй абзац')], ['#ff0000', 12, true, 'bullet', true], 'после круга docx');
+});
+// «Сохранить как рисунок»: выбор вида (текущий или исходный) и формата; PNG с прозрачностью, JPEG с белым фоном.
+await test('рисунок: «Сохранить как рисунок» — вид и формат: поворот даёт прозрачные углы в PNG и белые в JPEG, есть исходный вид', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const c = document.createElement('canvas'); c.width = 60; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#2060c0'; x.fillRect(0, 0, 60, 60);
+    const png = c.toDataURL('image/png');
+    const img = s.nodes.image.create({ src: png, width: 100, height: 100, alt: 'Кадр', rot: 45, orig: png, fx: { clip: '', bright: 10, contrast: 0, border: false, borderColor: '#000', borderW: 1, shadow: false, glow: false, soft: false, reflection: false } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), img])]), E.getMeta(), 'sv2');
+  });
+  await p.waitForFunction(() => [...document.querySelectorAll('.ProseMirror img')].every((i) => i.complete));
+  await p.waitForTimeout(500);
+  const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden])');
+  const grab = async (view, fmt) => {
+    await p.evaluate(() => {
+      window.__dl = null;
+      HTMLAnchorElement.prototype.click = function () { const a = this; fetch(a.href).then((r) => r.arrayBuffer()).then((buf) => { window.__dl = { name: a.download, type: '', bytes: [...new Uint8Array(buf)] }; }); };
+    });
+    await p.evaluate(() => window.ens.run('image.saveAs'));
+    await p.waitForSelector('select[aria-label="Вид рисунка"]');
+    await p.selectOption('select[aria-label="Вид рисунка"]', view);
+    await p.selectOption('select[aria-label="Формат файла"]', fmt);
+    await p.click('button.primary:has-text("Сохранить")');
+    await p.waitForFunction(() => window.__dl, null, { timeout: 5000 });
+    return p.evaluate(() => window.__dl);
+  };
+  const corner = (bytes, mime) => p.evaluate(async ({ bytes, mime }) => {
+    const bmp = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: mime }));
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+    return [...x.getImageData(0, 0, 1, 1).data];
+  }, { bytes, mime });
+  const png = await grab('current', 'auto');
+  eq([...png.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'изменённый рисунок сохраняется как PNG');
+  eq((await corner(png.bytes, 'image/png'))[3], 0, 'угол PNG прозрачный');
+  const jpg = await grab('current', 'jpeg');
+  eq([...jpg.bytes.slice(0, 2)], [0xff, 0xd8], 'по выбору JPEG');
+  ok(jpg.name.endsWith('.jpg'), `имя .jpg: ${jpg.name}`);
+  const c = await corner(jpg.bytes, 'image/jpeg');
+  ok(c[0] > 240 && c[1] > 240 && c[2] > 240, `угол JPEG белый: ${c}`);
+  const orig = await grab('orig', 'auto');
+  eq([...orig.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'исходный вид: файл без поворота');
+});
+// Галерея стилей: образцы, применение, свой стиль из выделенного, правка и сброс встроенного.
+await test('стили: галерея с образцами, применение, свой стиль, правка и сброс', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Первый абзац')), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'st');
+    localStorage.removeItem('ens-text.styles');
+  });
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 3))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.waitForSelector('.styles-gallery .style-card');
+  const labels = await p.$$eval('.styles-gallery .style-card', (c) => c.map((x) => x.title));
+  for (const need of ['Обычный', 'Заголовок 1', 'Название', 'Подзаголовок', 'Цитата', 'Без интервала']) ok(labels.includes(need), `в галерее есть «${need}»: ${labels}`);
+  const sz = await p.$eval('.style-card[data-style="title"] div', (d) => getComputedStyle(d).fontSize);
+  ok(parseFloat(sz) > 18, `образец «Название» крупный: ${sz}`);
+  // Применяем «Название».
+  await p.click('.style-card[data-style="title"]');
+  const info = () => p.evaluate(() => { const E = window.ens; const n = E.view.state.doc.child(0); const m = n.firstChild.marks.map((x) => x.type.name + (x.attrs.size ? ':' + x.attrs.size : '') + (x.attrs.color ? ':' + x.attrs.color : '')); return { type: n.type.name, align: n.attrs.align, after: n.attrs.after, marks: m, second: E.view.state.doc.child(1).type.name }; });
+  let a = await info();
+  eq([a.type, a.align, a.after, a.second], ['paragraph', 'center', 12, 'paragraph'], 'Название: по центру, интервал после 12, второй абзац не тронут');
+  ok(a.marks.some((m) => m.startsWith('textStyle:26')) && a.marks.includes('strong'), `размер 26 и жирный: ${a.marks}`);
+  // Заголовок 1 снимает оформление «Названия».
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('.style-card[data-style="h1"]');
+  a = await info();
+  eq([a.type, a.align, a.marks], ['heading', null, []], 'Заголовок 1: заголовок без прежнего оформления');
+  // Свой стиль из выделенного: оформляем второй абзац и создаём стиль.
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, E.view.state.doc.child(0).nodeSize + 2))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('.style-card[data-style="quote"]');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  await p.click('button:has-text("Создать стиль из выделенного")');
+  await p.fill('input[aria-label="Название стиля"]', 'Моя цитата');
+  await p.click('button.primary:has-text("Создать")');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  ok((await p.$$eval('.styles-gallery .style-card', (c) => c.map((x) => x.title))).includes('Моя цитата'), 'свой стиль появился в галерее');
+  // Правка встроенного: «Цитата» без курсива.
+  await p.click('.style-card[data-style="quote"] button:has-text("Изменить")');
+  await p.waitForSelector('input[aria-label="Курсив"]');
+  await p.uncheck('input[aria-label="Курсив"]');
+  await p.click('button.primary:has-text("Сохранить")');
+  await p.evaluate(() => window.ens.run('styles.gallery'));
+  ok(await p.$('.style-card[data-style="quote"] button:has-text("Сбросить")'), 'у изменённого стиля есть «Сбросить»');
+  await p.click('.style-card[data-style="quote"] button:has-text("Сбросить")');
+  ok(!(await p.$('.style-card[data-style="quote"] button:has-text("Сбросить")')), 'после сброса кнопки нет');
+  await p.evaluate(() => localStorage.removeItem('ens-text.styles'));
+});
+// Схемы: новые виды (цикл, пирамида, матрица, связи) и кнопки правки блоков (уровень, порядок, добавить, удалить).
+await test('схема: новые виды и кнопки правки блоков', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.scheme'));
+  await p.waitForSelector('select[aria-label="Вид схемы"]');
+  const kinds = await p.$$eval('select[aria-label="Вид схемы"] option', (o) => o.map((x) => x.value));
+  for (const k of ['process', 'hierarchy', 'list', 'cycle', 'pyramid', 'matrix', 'relation']) ok(kinds.includes(k), `вид «${k}»: ${kinds}`);
+  const ta = 'textarea[aria-label="Пункты схемы"]';
+  await p.fill(ta, 'Центр\nА\nБ\nВ\nГ');
+  const counts = {};
+  for (const k of ['cycle', 'pyramid', 'matrix', 'relation', 'process']) {
+    await p.selectOption('select[aria-label="Вид схемы"]', k);
+    counts[k] = await p.$eval('.gfx-preview', (n) => ({ text: n.querySelectorAll('text').length, svg: !!n.querySelector('svg') }));
+  }
+  eq(Object.values(counts).every((c) => c.svg && c.text >= 5), true, `во всех видах 5 подписей: ${JSON.stringify(counts)}`);
+  // Кнопки: понизить уровень второй строки, поднять и добавить.
+  await p.selectOption('select[aria-label="Вид схемы"]', 'hierarchy');
+  await p.fill(ta, 'Директор\nОтдел\nСектор');
+  const sel = (i, j) => p.$eval(ta, (t, [a, b]) => { t.focus(); t.setSelectionRange(a, b); }, [i, j]);
+  await sel(9, 9);
+  await p.click('button:has-text("Понизить уровень")');
+  eq(await p.inputValue(ta), 'Директор\n  Отдел\nСектор', 'понизить уровень');
+  await p.click('button:has-text("Повысить уровень")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'повысить уровень');
+  await p.click('button:has-text("Вниз")');
+  eq(await p.inputValue(ta), 'Директор\nСектор\nОтдел', 'вниз');
+  await p.click('button:has-text("Вверх")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'вверх');
+  await p.click('button:has-text("Добавить блок")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nНовый блок\nСектор', 'добавить блок после выделенного');
+  await p.click('button:has-text("Удалить блок")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'удалить блок');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
