@@ -4,7 +4,7 @@
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import {
-  THEMES, allThemes, applyTheme, readThemeFiles, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
+  THEMES, allThemes, applyTheme, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
 } from '../../shared/src/themes';
 import { copyText } from '../../shared/src/platform';
 import { saveSettings, settings } from '../../shared/src/settings';
@@ -61,6 +61,7 @@ export function themeDialog(): void {
         textContent: moving ? 'Выключить анимацию темы' : reduce ? 'Включить анимацию темы (в системе она уменьшена)' : 'Включить анимацию темы',
         onclick: () => { settings.themeMotion = !moving; settings.themeMotionForced = !moving && reduce; saveSettings(); setTheme(); reopen(); },
       }),
+      ...(themeHasOptions() ? [el('button', { textContent: 'Настройки темы…', onclick: () => { close(); openThemeSettings(themeById(settings.theme).name); } })] : []),
       el('button', { textContent: 'Загрузить тему из файла…', onclick: () => loadThemeFile(reopen) }),
       el('button', {
         textContent: 'Сохранить образец темы (в буфер обмена)',

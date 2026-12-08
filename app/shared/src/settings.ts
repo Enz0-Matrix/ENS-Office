@@ -1,5 +1,8 @@
 // Настройки пользователя. Хранятся в браузере (в оболочке Tauri — в профиле).
 
+import type { CustomTheme } from './themes';
+import type { ThemeState } from './themes-extras';
+
 export interface Settings {
   /** Разделитель целой и дробной части: запятая (русская локаль) или точка. */
   decimal: 'comma' | 'point';
@@ -19,7 +22,9 @@ export interface Settings {
   /** Действие задевает скрытые строки/столбцы: спрашивать, как в Excel, всегда со скрытыми, только видимые. */
   hiddenPolicy: 'ask' | 'excel' | 'all' | 'visible';
   /** Свои темы, загруженные из файлов (themes.ts), и скрытые из списка встроенные. */
-  customThemes: { id: string; name: string; note: string; tone?: 'light' | 'dark'; vars: Record<string, string>; grid: Record<string, string>; css?: string }[];
+  customThemes: CustomTheme[];
+  /** Параметры тем из файлов (гирлянда, снег…) и расставленные игрушки: по номеру темы (themes-extras.ts). */
+  themeState: Record<string, ThemeState>;
   hiddenThemes: string[];
   /** Высота строки формул (пиксели) и последняя развёрнутая высота — для кнопки ⌄. */
   formulaHeight: number;
@@ -60,7 +65,7 @@ export interface Settings {
 
 const KEY = 'ens-table.settings';
 const defaults: Settings = {
-  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperLock: false, startupSplash: true, startupSplashSeconds: 3, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
+  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperLock: false, startupSplash: true, startupSplashSeconds: 3, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], themeState: {}, hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
 };
 
 export const settings: Settings = (() => {
