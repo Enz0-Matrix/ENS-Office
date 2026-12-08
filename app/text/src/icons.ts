@@ -89,6 +89,8 @@ Object.assign(ICONS, {
   bookmark_24: bookmark24,
   branch_compare_24: compare24, checkmark_circle_24: checkCircle24, arrow_up_24: arrowUp24, arrow_down_24: arrowDown24,
   link_square_24: linkSquare24,
+  // Квадрат со скруглёнными углами (значок «Скругление углов»; в наборе Fluent нужного нет).
+  round_square_24: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="3.75" y="3.75" width="16.5" height="16.5" rx="5" stroke="#212121" stroke-width="1.5"/></svg>',
   shapes_24: shapes24, emoji_24: emoji24, flowchart_24: flow24, video_24: video24,
   rotate_right_24: rotateRight24, rotate_left_24: rotateLeft24, flip_horizontal_24: flipH24, flip_vertical_24: flipV24,
   position_to_front_24: toFront24, position_to_back_24: toBack24, delete_24: delete24, arrow_maximize_24: maximize24, arrow_minimize_24: minimize24,
