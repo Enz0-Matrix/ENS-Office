@@ -4482,7 +4482,7 @@ const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, se
 setCustomThemes(settings.customThemes);
 setTheme();
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
-void showStartupSplash(tableLogo, { durationMs: 1700 });
+void showStartupSplash(tableLogo);
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */
 function loadThemeFile(): void {

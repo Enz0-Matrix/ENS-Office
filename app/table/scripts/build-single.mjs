@@ -43,7 +43,9 @@ html = html
   .replace('<title>', () => `<meta name="generator" content="ENS-Table ${version} (один файл)">\n  <title>`);
 
 // Страховка: код в файле не должен быть искажён при сборке (раньше «$'» в коде ломал страницу).
-const embedded = html.slice(html.indexOf('<script type="module">') + 22, html.lastIndexOf('</script>'));
+// Конец модуля ищем сразу после его начала (в коде `</script` экранирован): ниже в теле страницы есть другие скрипты (ранняя заставка).
+const modStart = html.indexOf('<script type="module">') + 22;
+const embedded = html.slice(modStart, html.indexOf('</script>', modStart));
 writeFileSync(join(dir, 'check.mjs'), embedded);
 try { execFileSync(process.execPath, ['--check', join(dir, 'check.mjs')], { stdio: 'pipe' }); }
 catch (e) { throw new Error(`код в одном файле искажён: ${e.stderr?.toString().split('\n')[0] ?? e}`); }
