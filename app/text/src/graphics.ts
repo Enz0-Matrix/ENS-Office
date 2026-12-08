@@ -81,6 +81,66 @@ export function shapeSvg(kind: string, w: number, h: number, fill: string, line:
 }
 const contrast = (hex: string) => { const n = parseInt(hex.replace('#', ''), 16); const l = ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; return l < 140 ? '#FFFFFF' : '#000000'; };
 
+/** Доля ширины фигуры, доступная под текст (у овала, ромба и звезды углы пустые). */
+const TEXT_ROOM: Record<string, number> = { ellipse: 0.74, diamond: 0.56, triangle: 0.56, star: 0.5, callout: 0.92 };
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+/** Ширина строки в px для данного размера и начертания (через canvas; запасной расчёт, если canvas недоступен). */
+function textWidth(t: string, size: number, bold: boolean, italic: boolean): number {
+  measureCtx ??= typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+  if (!measureCtx) return t.length * size * 0.56;
+  measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px Arial, Helvetica, sans-serif`;
+  return measureCtx.measureText(t).width;
+}
+
+/** Строки текста фигуры с переносом по словам под ширину `maxW`; абзацы разделены переводом строки, у списка добавляется маркер или номер. */
+export function shapeTextLines(spec: ShapeSpec, size: number, maxW: number): string[] {
+  const out: string[] = [];
+  const paras = spec.text.replace(/\r/g, '').split('\n').filter((x, i, a) => x.trim() || i < a.length - 1);
+  let n = 0;
+  for (const raw of paras) {
+    const para = raw.trim();
+    if (!para) { out.push(''); continue; }
+    const mark = spec.list === 'bullet' ? '• ' : spec.list === 'number' ? `${++n}. ` : '';
+    const words = para.split(/\s+/);
+    let line = mark;
+    let first = true;
+    for (const w of words) {
+      const test = line.trim() === mark.trim() && first ? line + w : `${line} ${w}`;
+      if (!first && textWidth(test, size, !!spec.bold, !!spec.italic) > maxW) { out.push(line); line = (mark ? '   ' : '') + w; }
+      else line = test;
+      first = false;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** Текст внутри фигуры: цвет, размер, начертание, выравнивание, список, перенос по словам. Размер без указания подбирается (до 18 px). */
+function shapeTextSvg(spec: ShapeSpec, kind: string, iw: number, ih: number): string {
+  if (!spec.text.trim() || kind === 'line') return '';
+  const area = kind === 'callout' ? ih * 0.72 : ih;
+  const room = (TEXT_ROOM[kind] ?? 0.92) * iw;
+  const padX = Math.max(4, (iw - room) / 2 + 4);
+  const maxW = Math.max(10, iw - 2 * padX);
+  const manual = Math.max(0, Math.min(200, Number(spec.fontSize) || 0));
+  let size = manual || 18;
+  let lines = shapeTextLines(spec, size, maxW);
+  // Автоподбор: уменьшаем, пока текст не помещается по высоте (не меньше 8 px).
+  while (!manual && size > 8 && lines.length * size * 1.2 > area - 6) { size -= 1; lines = shapeTextLines(spec, size, maxW); }
+  const lh = size * 1.2;
+  const total = lines.length * lh;
+  const al = spec.align ?? 'center';
+  const x = al === 'left' ? padX : al === 'right' ? iw - padX : iw / 2;
+  const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
+  const va = spec.valign ?? 'middle';
+  const y0 = va === 'top' ? 3 : va === 'bottom' ? area - total - 3 : (area - total) / 2;
+  const color = spec.textColor || (spec.noFill ? '#000000' : contrast(spec.fill));
+  const deco = spec.underline ? ' text-decoration="underline"' : '';
+  const tspans = lines.map((l, i) => `<tspan x="${x}" y="${(y0 + (i + 0.5) * lh).toFixed(1)}">${esc(l) || ' '}</tspan>`).join('');
+  return `<text text-anchor="${anchor}" dominant-baseline="middle" font-size="${size}" ${FONT}${spec.bold ? ' font-weight="bold"' : ''}${spec.italic ? ' font-style="italic"' : ''}${deco} fill="${color}" xml:space="preserve">${tspans}</text>`;
+}
+
 /** Свойства фигуры: по ним картинка рисуется заново при любой правке (заливка, контур, эффекты, текст). */
 export interface ShapeSpec {
   kind: string;
@@ -99,6 +159,17 @@ export interface ShapeSpec {
   /** Отражение под фигурой. */
   reflection?: boolean;
   text: string;
+  /** Оформление текста внутри фигуры (всё необязательное: без полей текст чёрный или белый по заливке, размер подбирается). */
+  textColor?: string | null;
+  /** Размер шрифта, px; 0 или пусто — подбирается по размеру фигуры. */
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: 'left' | 'center' | 'right';
+  valign?: 'top' | 'middle' | 'bottom';
+  /** Список: у каждой строки маркер или номер. */
+  list?: 'none' | 'bullet' | 'number';
 }
 
 export const defaultShape = (kind = 'rect'): ShapeSpec => ({ kind, fill: '#4472C4', noFill: false, transparency: 0, line: '#2F528F', lineW: 2, shadow: false, glow: false, soft: false, reflection: false, text: '' });
@@ -152,7 +223,7 @@ export function shapeSvgSpec(spec: ShapeSpec, w: number, h: number): string {
   const lw = Math.max(0, Math.min(20, spec.lineW));
   const a = `fill="${fill}"${op} stroke="${lw ? spec.line : 'none'}" stroke-width="${lw || 0}"`;
   return fxSvg((iw, ih) => {
-    const t = spec.text.trim() ? `<text x="${iw / 2}" y="${(kind === 'callout' ? ih * 0.38 : ih / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(18, ih / 4))}" ${FONT} fill="${spec.noFill ? '#000000' : contrast(spec.fill)}">${esc(spec.text.trim())}</text>` : '';
+    const t = shapeTextSvg(spec, kind, iw, ih);
     return SHAPES[kind].draw(iw, ih, a) + t;
   }, spec, w, h, spec.line);
 }
@@ -551,7 +622,17 @@ export function shapeFormatDialog(view: EditorView): void {
     const glow = el('input', { type: 'checkbox', checked: spec.glow, ariaLabel: 'Свечение' });
     const soft = el('input', { type: 'checkbox', checked: !!spec.soft, ariaLabel: 'Сглаживание краёв' });
     const refl = el('input', { type: 'checkbox', checked: !!spec.reflection, ariaLabel: 'Отражение' });
-    const text = el('input', { type: 'text', value: spec.text, placeholder: 'Текст внутри', ariaLabel: 'Текст фигуры' });
+    const text = el('textarea', { rows: 4, value: spec.text, placeholder: 'Текст внутри (Enter — новый абзац)', ariaLabel: 'Текст фигуры' }) as HTMLTextAreaElement;
+    text.style.width = '100%';
+    const autoColor = el('input', { type: 'checkbox', checked: !spec.textColor, ariaLabel: 'Цвет текста: автоматически' });
+    const tcol = el('input', { type: 'color', value: spec.textColor || '#000000', ariaLabel: 'Цвет текста' });
+    const fsz = el('input', { type: 'number', min: '0', max: '200', step: '1', value: String(spec.fontSize || 0), ariaLabel: 'Размер текста, px (0 — автоматически)' });
+    const toggle = (label: string, on: boolean, title: string) => el('label', { title }, el('input', { type: 'checkbox', checked: on, ariaLabel: title }), ` ${label}`);
+    const bold = toggle('Ж', !!spec.bold, 'Полужирный'), italic = toggle('К', !!spec.italic, 'Курсив'), underline = toggle('Ч', !!spec.underline, 'Подчёркнутый');
+    const sel = (label: string, opts: [string, string][], v: string) => { const x = el('select', { ariaLabel: label }) as HTMLSelectElement; for (const [k, t] of opts) x.add(new Option(t, k)); x.value = v; return x; };
+    const al = sel('Выравнивание текста', [['left', 'по левому краю'], ['center', 'по центру'], ['right', 'по правому краю']], spec.align ?? 'center');
+    const va = sel('Положение текста по вертикали', [['top', 'вверху'], ['middle', 'посередине'], ['bottom', 'внизу']], spec.valign ?? 'middle');
+    const lst = sel('Список', [['none', 'без списка'], ['bullet', 'маркеры'], ['number', 'нумерация']], spec.list ?? 'none');
     const preview = el('div', { class: 'gfx-preview' });
     const node = view.state.doc.nodeAt(pos)!;
     const w = Number(node.attrs.width) || 150, h = Number(node.attrs.height) || 95;
@@ -559,15 +640,22 @@ export function shapeFormatDialog(view: EditorView): void {
       spec.fill = fill.value; spec.noFill = noFill.checked; spec.transparency = Number(tr.value) || 0;
       spec.line = line.value; spec.lineW = Math.max(0, Math.min(20, Number(lw.value) || 0));
       spec.shadow = shadow.checked; spec.glow = glow.checked; spec.soft = soft.checked; spec.reflection = refl.checked; spec.text = text.value;
+      spec.textColor = autoColor.checked ? null : tcol.value; spec.fontSize = Math.max(0, Math.min(200, Number(fsz.value) || 0));
+      const on = (l: HTMLElement) => (l.querySelector('input') as HTMLInputElement).checked;
+      spec.bold = on(bold); spec.italic = on(italic); spec.underline = on(underline);
+      spec.align = al.value as ShapeSpec['align']; spec.valign = va.value as ShapeSpec['valign']; spec.list = lst.value as ShapeSpec['list'];
     };
     const draw = () => { read(); preview.innerHTML = shapeSvgSpec(spec, w, h); };
-    for (const c of [fill, noFill, tr, line, lw, shadow, glow, soft, refl, text]) c.addEventListener('input', draw);
+    for (const c of [fill, noFill, tr, line, lw, shadow, glow, soft, refl, text, autoColor, tcol, fsz, bold, italic, underline, al, va, lst]) c.addEventListener('input', draw);
     box.append(el('h2', { textContent: 'Формат фигуры' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Заливка' }), fill, el('label', {}, noFill, ' без заливки')),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Прозрачность' }), tr),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Контур' }), line, lw, el('span', { textContent: 'px' })),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Эффекты' }), el('label', {}, shadow, ' тень'), el('label', {}, glow, ' свечение'), el('label', {}, soft, ' сглаживание краёв'), el('label', {}, refl, ' отражение')),
-      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Текст' }), text), preview,
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Текст' })), el('div', { class: 'dlg-row' }, text),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Цвет текста' }), tcol, el('label', {}, autoColor, ' автоматически'), el('label', { textContent: 'Размер' }), fsz, el('span', { textContent: 'px (0 — авто)' })),
+      el('div', { class: 'dlg-row' }, bold, italic, underline, al, va, lst),
+      preview,
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: 'Применить', onclick: () => {
         read();
         close();

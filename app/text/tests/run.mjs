@@ -5354,7 +5354,7 @@ await test('фигура: «Формат фигуры» меняет залив�
   await p.fill('.graphics-dialog input[aria-label="Заливка"]', '#c00000');
   await p.fill('.graphics-dialog input[aria-label="Контур"]', '#00aa00');
   await p.fill('.graphics-dialog input[aria-label="Толщина контура, px"]', '4');
-  await p.fill('.graphics-dialog input[aria-label="Текст фигуры"]', 'Стоп');
+  await p.fill('.graphics-dialog [aria-label="Текст фигуры"]', 'Стоп');
   await p.check('.graphics-dialog input[aria-label="Тень"]');
   await p.check('.graphics-dialog input[aria-label="Свечение"]');
   ok(await p.$('.graphics-dialog .gfx-preview svg filter'), 'в предпросмотре есть фильтры тени и свечения');
@@ -5520,6 +5520,43 @@ await test('большой документ: окно раскладки, отм
   await p.waitForFunction(() => !document.querySelector('.ens-busy'), null, { timeout: 120000 });
   const after = await p.evaluate(() => window.ens.pageCount());
   ok(after > 20, `страницы появились: ${after}`);
+  await p.context().close();
+});
+// «Формат фигуры»: цвет, размер, начертание, выравнивание, список и длинный текст с переносом по словам.
+await test('фигура: оформление текста внутри (цвет, размер, Ж К Ч, выравнивание, список, перенос длинного текста)', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.shape'));
+  await p.waitForSelector('.graphics-dialog .gfx-grid button');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  const pos = await p.evaluate(() => { let at = -1; window.ens.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); return at; });
+  await p.evaluate((pos) => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, pos))); }, pos);
+  await p.evaluate(() => window.ens.run('shape.format'));
+  await p.waitForSelector('.graphics-dialog [aria-label="Текст фигуры"]');
+  await p.fill('.graphics-dialog [aria-label="Текст фигуры"]', 'Первый абзац с длинным текстом, который должен переноситься по словам внутри фигуры\nВторой абзац');
+  await p.uncheck('.graphics-dialog input[aria-label="Цвет текста: автоматически"]');
+  await p.fill('.graphics-dialog input[aria-label="Цвет текста"]', '#ff0000');
+  await p.fill('.graphics-dialog input[aria-label^="Размер текста"]', '12');
+  await p.check('.graphics-dialog input[aria-label="Полужирный"]');
+  await p.check('.graphics-dialog input[aria-label="Курсив"]');
+  await p.check('.graphics-dialog input[aria-label="Подчёркнутый"]');
+  await p.selectOption('.graphics-dialog select[aria-label="Выравнивание текста"]', 'left');
+  await p.selectOption('.graphics-dialog select[aria-label="Положение текста по вертикали"]', 'top');
+  await p.selectOption('.graphics-dialog select[aria-label="Список"]', 'bullet');
+  const pv = await p.$eval('.graphics-dialog .gfx-preview', (n) => {
+    const t = n.querySelector('text');
+    return { lines: n.querySelectorAll('tspan').length, fill: t?.getAttribute('fill'), size: t?.getAttribute('font-size'), weight: t?.getAttribute('font-weight'), style: t?.getAttribute('font-style'), deco: t?.getAttribute('text-decoration'), anchor: t?.getAttribute('text-anchor'), first: n.querySelector('tspan')?.textContent };
+  });
+  ok(pv.lines >= 4, `длинный текст перенесён на несколько строк: ${pv.lines}`);
+  eq([pv.fill, pv.size, pv.weight, pv.style, pv.deco, pv.anchor], ['#ff0000', '12', 'bold', 'italic', 'underline', 'start'], 'оформление текста в предпросмотре');
+  ok(pv.first.startsWith('•'), `маркер списка: ${pv.first}`);
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForTimeout(300);
+  const spec = await p.evaluate(() => { let s = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.shape; }); return s; });
+  eq([spec.textColor, spec.fontSize, spec.bold, spec.italic, spec.underline, spec.align, spec.valign, spec.list], ['#ff0000', 12, true, true, true, 'left', 'top', 'bullet'], 'свойства текста сохранены в фигуре');
+  const back = await p.evaluate(() => { const E = window.ens; const b = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'f')); let s = null; b.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.shape; }); return s; });
+  eq([back.textColor, back.fontSize, back.bold, back.list, back.text.includes('Второй абзац')], ['#ff0000', 12, true, 'bullet', true], 'после круга docx');
   await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
