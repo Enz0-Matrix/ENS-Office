@@ -1,12 +1,13 @@
 mod conditional_formatting;
-mod metadata;
-pub(crate) mod shared_strings;
 mod drawings;
 mod external_links;
+mod metadata;
+mod ods;
 mod other_formats;
 mod progress;
-pub use progress::{set_clock, set_progress, stage, take_stages};
+pub(crate) mod shared_strings;
 pub use other_formats::{load_from_csv_bytes, load_from_other_bytes};
+pub use progress::{set_clock, set_progress, stage, take_stages};
 mod sheet_data;
 mod styles;
 mod tables;
@@ -101,17 +102,24 @@ fn reparse_formula_hack(formula: &str, worksheets: &[String]) -> Result<String, 
 /// Russian locale. The table of built-ins has the American `mm-dd-yy`, which showed a Russian file's dates as «12-07-26». When the file does
 /// not define id 14 itself, the format of the workbook's locale is used (with a four digit year, as typed dates are shown).
 fn apply_builtin_short_date(styles: &mut ironcalc_base::types::Styles, locale: &str) {
-    if styles.num_fmts.iter().any(|n| n.num_fmt_id == 14) || !styles.cell_xfs.iter().any(|x| x.num_fmt_id == 14) {
+    if styles.num_fmts.iter().any(|n| n.num_fmt_id == 14)
+        || !styles.cell_xfs.iter().any(|x| x.num_fmt_id == 14)
+    {
         return;
     }
-    let Ok(locale) = ironcalc_base::locale::get_locale(locale) else { return };
+    let Ok(locale) = ironcalc_base::locale::get_locale(locale) else {
+        return;
+    };
     let mut code = locale.dates.date_formats.short.clone();
     if !code.contains("yyyy") {
         code = code.replace("yy", "yyyy");
     }
     // The locale writes the month as `MM` or `M`; the format codes of the cells use `mm` and `m` for it.
     let code = code.replace('M', "m");
-    styles.num_fmts.push(ironcalc_base::types::NumFmt { num_fmt_id: 14, format_code: code });
+    styles.num_fmts.push(ironcalc_base::types::NumFmt {
+        num_fmt_id: 14,
+        format_code: code,
+    });
 }
 
 fn load_xlsx_from_reader<R: Read + std::io::Seek>(
@@ -144,7 +152,11 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     let external_sheet_names: Vec<String> = external
         .iter()
         .filter(|b| !b.file.is_empty())
-        .flat_map(|b| b.sheets.iter().map(|(name, _)| ironcalc_base::external::external_sheet_name(&b.file, name)))
+        .flat_map(|b| {
+            b.sheets
+                .iter()
+                .map(|(name, _)| ironcalc_base::external::external_sheet_name(&b.file, name))
+        })
         .collect();
     let (mut worksheets, selected_sheet) = load_sheets(
         &mut archive,
@@ -161,17 +173,21 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     let mut next_sheet_id = worksheets.iter().map(|w| w.sheet_id).max().unwrap_or(0) + 1;
     for book in external.iter().filter(|b| !b.file.is_empty()) {
         for (name, values) in &book.sheets {
-            let mut ws = ironcalc_base::external::new_external_worksheet(&book.file, name, next_sheet_id);
+            let mut ws =
+                ironcalc_base::external::new_external_worksheet(&book.file, name, next_sheet_id);
             next_sheet_id += 1;
             for (row, column, value) in values {
                 let _ = match value {
                     ExternalValue::Number(n) => ws.set_cell_with_number(*row, *column, *n, 0),
                     ExternalValue::Bool(b) => ws.set_cell_with_boolean(*row, *column, *b, 0),
-                    ExternalValue::Text(t) => ws.set_cell_with_string(*row, *column, shared_strings.index_of(t), 0),
+                    ExternalValue::Text(t) => {
+                        ws.set_cell_with_string(*row, *column, shared_strings.index_of(t), 0)
+                    }
                     ExternalValue::Error(e) => ws.set_cell_with_error(
                         *row,
                         *column,
-                        get_error_by_english_name(e).unwrap_or(ironcalc_base::expressions::token::Error::NA),
+                        get_error_by_english_name(e)
+                            .unwrap_or(ironcalc_base::expressions::token::Error::NA),
                         0,
                     ),
                 };
@@ -216,7 +232,10 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     }
     let ens_external_books: Vec<ExternalBook> = external
         .iter()
-        .map(|b| ExternalBook { target: b.target.clone(), file: b.file.clone() })
+        .map(|b| ExternalBook {
+            target: b.target.clone(),
+            file: b.file.clone(),
+        })
         .collect();
     let ens_code_name = load_workbook_code_name(&mut archive);
     // ENS-Office: система дат 1904 (Excel для Mac) → обычная система 1900.
@@ -265,13 +284,19 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
 }
 
 /// ENS-Office: `<workbookPr codeName>`.
-fn load_workbook_code_name<R: Read + std::io::Seek>(archive: &mut zip::read::ZipArchive<R>) -> String {
+fn load_workbook_code_name<R: Read + std::io::Seek>(
+    archive: &mut zip::read::ZipArchive<R>,
+) -> String {
     let mut text = String::new();
-    let read = archive.by_name("xl/workbook.xml").map(|mut f| f.read_to_string(&mut text));
+    let read = archive
+        .by_name("xl/workbook.xml")
+        .map(|mut f| f.read_to_string(&mut text));
     if !matches!(read, Ok(Ok(_))) {
         return String::new();
     }
-    let Ok(root) = XmlNode::parse(text.as_bytes()) else { return String::new() };
+    let Ok(root) = XmlNode::parse(text.as_bytes()) else {
+        return String::new();
+    };
     let name = root
         .children()
         .find(|n| n.has_tag_name("workbookPr"))
@@ -309,17 +334,26 @@ pub fn lost_features_of(names: &[String]) -> Vec<String> {
     const KNOWN: &[(&str, &str)] = &[
         ("xl/pivottables/", "сводные таблицы"),
         ("xl/pivotcache/", "сводные таблицы"),
-        ("xl/externallinks/", "связи с другими книгами (сохранённые значения из них)"),
+        (
+            "xl/externallinks/",
+            "связи с другими книгами (сохранённые значения из них)",
+        ),
         ("xl/slicers/", "срезы"),
         ("xl/slicercaches/", "срезы"),
         ("xl/timelines/", "временные шкалы"),
         ("xl/timelinecaches/", "временные шкалы"),
         ("xl/connections.xml", "подключения к внешним данным"),
         ("xl/querytables/", "запросы к внешним данным"),
-        ("xl/ctrlprops/", "элементы управления (флажки, списки, кнопки)"),
+        (
+            "xl/ctrlprops/",
+            "элементы управления (флажки, списки, кнопки)",
+        ),
         ("xl/activex/", "элементы ActiveX"),
         ("xl/embeddings/", "внедрённые объекты (OLE)"),
-        ("xl/threadedcomments/", "цепочки комментариев (останутся как примечания)"),
+        (
+            "xl/threadedcomments/",
+            "цепочки комментариев (останутся как примечания)",
+        ),
         ("xl/richdata/", "изображения в ячейках"),
         ("xl/model/", "модель данных Power Pivot"),
         ("xl/webextensions/", "надстройки Office"),
@@ -341,15 +375,28 @@ pub fn lost_features_of(names: &[String]) -> Vec<String> {
 
 /// ENS-Office: `<workbookProtection lockStructure>` of `xl/workbook.xml`: locked or not, and the password
 /// hash as attributes named as in `<sheetProtection>`.
-fn load_structure_locked<R: Read + std::io::Seek>(archive: &mut zip::read::ZipArchive<R>) -> (bool, String) {
+fn load_structure_locked<R: Read + std::io::Seek>(
+    archive: &mut zip::read::ZipArchive<R>,
+) -> (bool, String) {
     let mut text = String::new();
-    let read = archive.by_name("xl/workbook.xml").map(|mut f| f.read_to_string(&mut text));
+    let read = archive
+        .by_name("xl/workbook.xml")
+        .map(|mut f| f.read_to_string(&mut text));
     if !matches!(read, Ok(Ok(_))) {
         return (false, String::new());
     }
-    let Ok(root) = XmlNode::parse(text.as_bytes()) else { return (false, String::new()) };
-    let Some(n) = root.children().find(|n| n.has_tag_name("workbookProtection")) else { return (false, String::new()) };
-    let locked = n.attribute("lockStructure").is_some_and(|v| v == "1" || v == "true");
+    let Ok(root) = XmlNode::parse(text.as_bytes()) else {
+        return (false, String::new());
+    };
+    let Some(n) = root
+        .children()
+        .find(|n| n.has_tag_name("workbookProtection"))
+    else {
+        return (false, String::new());
+    };
+    let locked = n
+        .attribute("lockStructure")
+        .is_some_and(|v| v == "1" || v == "true");
     let attrs = [
         ("workbookPassword", "password"),
         ("workbookAlgorithmName", "algorithmName"),
@@ -358,7 +405,16 @@ fn load_structure_locked<R: Read + std::io::Seek>(archive: &mut zip::read::ZipAr
         ("workbookSpinCount", "spinCount"),
     ]
     .iter()
-    .filter_map(|(from, to)| n.attribute(from).map(|v| format!(" {to}=\"{}\"", v.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"))))
+    .filter_map(|(from, to)| {
+        n.attribute(from).map(|v| {
+            format!(
+                " {to}=\"{}\"",
+                v.replace('&', "&amp;")
+                    .replace('"', "&quot;")
+                    .replace('<', "&lt;")
+            )
+        })
+    })
     .collect::<String>();
     (locked, attrs)
 }
@@ -442,11 +498,15 @@ pub fn load_from_icalc<'a>(file_name: &str, language_id: &'a str) -> Result<Mode
 /// ENS-Office: `<workbookPr date1904>` — книга в системе дат 1904 (Excel для Mac).
 fn load_date1904<R: Read + std::io::Seek>(archive: &mut zip::read::ZipArchive<R>) -> bool {
     let mut text = String::new();
-    let read = archive.by_name("xl/workbook.xml").map(|mut f| f.read_to_string(&mut text));
+    let read = archive
+        .by_name("xl/workbook.xml")
+        .map(|mut f| f.read_to_string(&mut text));
     if !matches!(read, Ok(Ok(_))) {
         return false;
     }
-    let Ok(root) = XmlNode::parse(text.as_bytes()) else { return false };
+    let Ok(root) = XmlNode::parse(text.as_bytes()) else {
+        return false;
+    };
     let on = root
         .children()
         .find(|n| n.has_tag_name("workbookPr"))
@@ -458,13 +518,21 @@ fn load_date1904<R: Read + std::io::Seek>(archive: &mut zip::read::ZipArchive<R>
 /// ENS-Office: книга в системе дат 1904 переводится в систему 1900: числа с форматом даты
 /// сдвигаются на 1462 дня, в ячейках остаются те же даты, функции дат работают как обычно.
 /// Числа без формата даты не трогаются. Возвращает, сколько ячеек сдвинуто.
-fn convert_date1904(worksheets: &mut [ironcalc_base::types::Worksheet], styles: &ironcalc_base::types::Styles) -> usize {
-    use ironcalc_base::types::Cell;
+fn convert_date1904(
+    worksheets: &mut [ironcalc_base::types::Worksheet],
+    styles: &ironcalc_base::types::Styles,
+) -> usize {
     use ironcalc_base::formatter::dates::{shows_calendar_date, DATE1904_OFFSET};
+    use ironcalc_base::types::Cell;
     let is_date: Vec<bool> = styles
         .cell_xfs
         .iter()
-        .map(|xf| shows_calendar_date(&ironcalc_base::number_format::get_num_fmt(xf.num_fmt_id, &styles.num_fmts)))
+        .map(|xf| {
+            shows_calendar_date(&ironcalc_base::number_format::get_num_fmt(
+                xf.num_fmt_id,
+                &styles.num_fmts,
+            ))
+        })
         .collect();
     let mut count = 0;
     for ws in worksheets.iter_mut() {

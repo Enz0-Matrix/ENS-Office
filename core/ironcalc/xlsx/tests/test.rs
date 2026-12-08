@@ -465,12 +465,24 @@ fn test_import_many_merged_cells_is_fast() {
     model.pause_evaluation();
     for row in 1..=3_000 {
         model
-            .merge_cells(&Area { sheet: 0, row, column: 1, width: 3, height: 1 })
+            .merge_cells(&Area {
+                sheet: 0,
+                row,
+                column: 1,
+                width: 3,
+                height: 1,
+            })
             .unwrap();
     }
     // A tall range in its own columns, beyond the short ones.
     model
-        .merge_cells(&Area { sheet: 0, row: 1, column: 6, width: 2, height: 2_500 })
+        .merge_cells(&Area {
+            sheet: 0,
+            row: 1,
+            column: 6,
+            width: 2,
+            height: 2_500,
+        })
         .unwrap();
     let temp_file_name = "temp_file_test_many_merged.xlsx";
     save_to_xlsx(model.get_model(), temp_file_name).unwrap();
@@ -493,7 +505,11 @@ fn test_import_error_cell_without_value_is_empty() {
     assert_eq!(model.is_empty_cell(0, 9, 4), Ok(true), "D9: no value");
     assert_eq!(model.is_empty_cell(0, 9, 6), Ok(true), "F9: empty <v>");
     assert_eq!(model.get_formatted_cell_value(0, 9, 4), Ok(String::new()));
-    assert_eq!(model.get_formatted_cell_value(0, 9, 5), Ok("#N/A".to_string()), "E9: a real error stays");
+    assert_eq!(
+        model.get_formatted_cell_value(0, 9, 5),
+        Ok("#N/A".to_string()),
+        "E9: a real error stays"
+    );
 }
 
 #[test]

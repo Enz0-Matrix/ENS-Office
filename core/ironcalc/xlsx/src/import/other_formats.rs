@@ -19,7 +19,7 @@ const OTHER_FORMAT_LOSSES: &[&str] = &[
     "примечания, рисунки и диаграммы",
 ];
 
-fn excel_date_format(value: f64) -> &'static str {
+pub(crate) fn excel_date_format(value: f64) -> &'static str {
     if value.fract().abs() < 1e-9 {
         "dd.mm.yyyy"
     } else if value < 1.0 {
@@ -39,7 +39,7 @@ fn serial_of(dt: chrono::NaiveDateTime) -> f64 {
 }
 
 /// ISO-дата `2026-11-17` или `2026-11-17T08:30:00` (ODS) → число Excel.
-fn iso_to_serial(s: &str) -> Option<f64> {
+pub(crate) fn iso_to_serial(s: &str) -> Option<f64> {
     let (date, time) = match s.split_once('T') {
         Some((d, t)) => (d, Some(t)),
         None => (s, None),
@@ -64,7 +64,7 @@ fn iso_to_serial(s: &str) -> Option<f64> {
 }
 
 /// ISO-длительность `PT12H30M00S` (ODS, время) → доля суток.
-fn iso_duration(s: &str) -> Option<f64> {
+pub(crate) fn iso_duration(s: &str) -> Option<f64> {
     let t = s.strip_prefix("PT").or_else(|| s.strip_prefix("-PT"))?;
     let (mut h, mut m, mut sec, mut num) = (0.0, 0.0, 0.0, String::new());
     for c in t.chars() {
@@ -202,6 +202,26 @@ pub fn load_from_other_bytes<'a>(
     tz: &str,
     language: &'a str,
 ) -> Result<Model<'a>, XlsxError> {
+    if super::ods::is_ods(bytes) {
+        match super::ods::load(bytes, name, tz) {
+            Ok((mut workbook, losses)) => {
+                workbook.name = name.to_string();
+                workbook.settings.locale = locale.to_string();
+                workbook.ens_lost_features = losses;
+                let mut model =
+                    Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)?;
+                model.evaluate();
+                return Ok(model);
+            }
+            Err(super::ods::OdsError::Encrypted) => {
+                return Err(XlsxError::Workbook(
+                    "Файл защищён паролем: такие файлы программа не открывает. Снимите пароль в LibreOffice и откройте снова".to_string(),
+                ));
+            }
+            // собственный разбор не справился: запасной путь через calamine
+            Err(super::ods::OdsError::Other(_)) => {}
+        }
+    }
     let mut book = open_workbook_auto_from_rs(Cursor::new(bytes.to_vec()))
         .map_err(|e| XlsxError::Workbook(format!("Не удалось прочитать книгу: {e}")))?;
     let is_ods = matches!(book, Sheets::Ods(_));
@@ -442,7 +462,7 @@ pub fn load_from_csv_bytes<'a>(
             }
         }
     }
-    let mut workbook = m.workbook;
+    let workbook = m.workbook;
     // CSV открывается как новая книга: исходный файл не перезаписывается, терять нечего
     let mut model = Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)?;
     model.evaluate();

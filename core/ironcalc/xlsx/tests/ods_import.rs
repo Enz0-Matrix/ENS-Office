@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! ADR-033, шаг ODS-1: собственный разбор `.ods` (фикстура создана LibreOffice из текстового описания).
+
+use ironcalc::import::load_from_other_bytes;
+
+fn open() -> ironcalc::base::Model<'static> {
+    let bytes = std::fs::read("tests/ens/ods/basic.ods").unwrap();
+    load_from_other_bytes(&bytes, "basic", "en", "UTC", "en").unwrap()
+}
+
+#[test]
+fn ods_values_and_formulas() {
+    let m = open();
+    let v = |r, c| m.get_formatted_cell_value(0, r, c).unwrap();
+    assert_eq!(v(1, 1), "Товар");
+    assert_eq!(v(2, 1), "Стол   большой\nвторая строка");
+    assert_eq!(v(2, 2), "1234.5");
+    assert_eq!(v(2, 3), "08.12.2026");
+    assert_eq!(v(2, 4), "TRUE");
+    // повторённые строки и ячейки
+    assert_eq!(v(3, 2), "7");
+    assert_eq!(v(4, 1), "7");
+    // формулы пересчитаны нами: 1234.5 + 7 + 7 = 1248.5; ссылка на другой лист: 5*2
+    assert_eq!(v(6, 1), "1248.5");
+    assert_eq!(v(6, 2), "10");
+    assert_eq!(v(6, 3), "12:30:00");
+    assert_eq!(
+        m.get_localized_cell_content(0, 6, 1).unwrap(),
+        "=SUM(B2:B4)"
+    );
+    assert_eq!(
+        m.get_localized_cell_content(0, 6, 2).unwrap(),
+        "=Второй!A1*2"
+    );
+}
+
+#[test]
+fn ods_layout() {
+    let m = open();
+    assert!((m.get_column_width(0, 1).unwrap() - 4.0 / 2.54 * 96.0).abs() < 0.5);
+    assert!((m.get_row_height(0, 1).unwrap() - 1.2 / 2.54 * 96.0).abs() < 0.5);
+    assert!(m.is_row_hidden(0, 5).unwrap());
+    assert!(!m.is_row_hidden(0, 6).unwrap());
+    // объединение A7:B8, а «после» в C8 (покрытые ячейки учтены)
+    assert_eq!(m.get_formatted_cell_value(0, 7, 1).unwrap(), "Объединено");
+    assert_eq!(m.get_formatted_cell_value(0, 8, 3).unwrap(), "после");
+    let merged = &m.workbook.worksheet(0).unwrap().merged_cells;
+    assert!(merged
+        .iter()
+        .any(|c| c.row == 7 && c.column == 1 && c.width == 2 && c.height == 2));
+}
+
+#[test]
+fn ods_sheets_and_losses() {
+    let m = open();
+    let names: Vec<_> = m
+        .workbook
+        .worksheets
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
+    assert_eq!(names, vec!["Данные", "Второй", "Скрытый"]);
+    assert_eq!(
+        format!("{:?}", m.workbook.worksheet(2).unwrap().state),
+        "Hidden"
+    );
+    let lost = &m.workbook.ens_lost_features;
+    assert!(lost.iter().any(|l| l == "примечания"), "{lost:?}");
+    // текст примечания не попал в ячейку
+    assert_eq!(m.get_formatted_cell_value(0, 8, 3).unwrap(), "после");
+}
+
+#[test]
+fn ods_encrypted_and_broken() {
+    assert!(load_from_other_bytes(b"PK\x03\x04junk", "x", "en", "UTC", "en").is_err());
+}
