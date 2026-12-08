@@ -5522,6 +5522,38 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Выравнивание рисунка на странице значками (как выравнивание текста на «Главной»), вместо раскрывающегося списка.
+await test('рисунок: выравнивание на странице значками на вкладке «Формат рисунка»', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: { mode: 'front', hRel: 'page', hOff: 100, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'al');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('#tabs .tab:has-text("Формат рисунка")');
+  await p.click('#tabs .tab:has-text("Формат рисунка")');
+  const fl = () => p.evaluate(() => { let f = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') f = n.attrs.float; }); return [f.hAlign, f.vAlign]; });
+  ok(!(await p.$('#ribbon select[data-command="image.align"]')), 'раскрывающегося списка выравнивания нет');
+  await p.click('#ribbon [data-command="image.alignCenter"]');
+  eq((await fl())[0], 'center', 'по центру страницы');
+  await p.click('#ribbon [data-command="image.alignRight"]');
+  eq((await fl())[0], 'right', 'по правому краю');
+  await p.click('#ribbon [data-command="image.alignLeft"]');
+  eq((await fl())[0], 'left', 'по левому краю');
+  await p.click('#ribbon [data-command="image.alignMiddle"]');
+  eq((await fl())[1], 'center', 'посередине по высоте');
+  await p.click('#ribbon [data-command="image.alignBottom"]');
+  eq((await fl())[1], 'bottom', 'внизу');
+  await p.click('#ribbon [data-command="image.alignTop"]');
+  eq((await fl())[1], 'top', 'вверху');
+  await p.click('#ribbon [data-command="image.alignWidth"]');
+  const w = await p.evaluate(() => { let w = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') w = n.attrs.width; }); return w; });
+  ok(w > 300, `по ширине текста: ${w}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
