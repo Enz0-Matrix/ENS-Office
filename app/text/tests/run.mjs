@@ -5685,6 +5685,59 @@ await test('рисунок: повёрнутый объект не съезжа�
   const c1 = await centre();
   ok(Math.abs(c1.x - c0.x - 40) <= 2 && Math.abs(c1.y - c0.y - 30) <= 2, `центр сместился на (${c1.x - c0.x}, ${c1.y - c0.y}), ждали (40, 30)`);
 });
+// Нажатие на другой плавающий рисунок при выделенном первом: выделяется и двигается именно он, копий не появляется.
+await test('рисунок: перетаскивание второго плавающего рисунка при выделенном первом двигает именно второй', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const fl = (h) => ({ mode: 'front', hRel: 'page', hOff: h, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] });
+    const a = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: fl(100) });
+    const b = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'B', float: fl(300) });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), a, b]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'two');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image' && at < 0) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  const rects = () => p.$$eval('.ProseMirror img[alt="A"], .ProseMirror img[alt="B"]', (l) => l.map((i) => { const r = i.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }));
+  const r0 = await rects();
+  eq(r0.length, 2, 'два рисунка');
+  const bx = r0[1].x + r0[1].w / 2, by = r0[1].y + r0[1].h / 2;
+  await p.mouse.move(bx, by);
+  await p.mouse.down();
+  await p.mouse.move(bx + 25, by + 20, { steps: 4 });
+  await p.mouse.move(bx + 50, by + 40, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const r1 = await rects();
+  eq(r1.length, 2, 'копий не появилось');
+  ok(Math.abs(r1[1].x - r0[1].x - 50) <= 2 && Math.abs(r1[1].y - r0[1].y - 40) <= 2, `второй сдвинулся на (${r1[1].x - r0[1].x}, ${r1[1].y - r0[1].y})`);
+  ok(Math.abs(r1[0].x - r0[0].x) <= 1 && Math.abs(r1[0].y - r0[0].y) <= 1, 'первый остался на месте');
+  await p.context().close();
+});
+// Рисунок в строке текста переносится своей мышью: призрак в текущем размере, место вставки, без копии от браузера.
+await test('рисунок: рисунок в строке переносится своей мышью в другой абзац, копии нет', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 60, height: 40, alt: 'A' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Первый '), pic, s.text(' абзац')]), s.nodes.paragraph.create(null, s.text('Второй абзац с текстом для переноса рисунка')), s.nodes.paragraph.create(null, s.text('Третий'))]), E.getMeta(), 'inl');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const where = () => p.evaluate(() => { const E = window.ens; const out = []; E.view.state.doc.forEach((n, o, i) => n.descendants((c) => { if (c.type.name === 'image') out.push(i); })); return out; });
+  eq(await where(), [0], 'исходно в первом абзаце');
+  const r = await p.$eval('.ProseMirror img[alt="A"]', (i) => { const b = i.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  const t = await p.$eval('.ProseMirror p:nth-child(2)', (n) => { const b = n.getBoundingClientRect(); return { x: b.left + 60, y: b.top + b.height / 2 }; });
+  await p.mouse.move(r.x, r.y);
+  await p.mouse.down();
+  await p.mouse.move((r.x + t.x) / 2, (r.y + t.y) / 2, { steps: 4 });
+  await p.mouse.move(t.x, t.y, { steps: 4 });
+  ok(await p.$$eval('body > img', (l) => l.length) === 1, 'призрак виден во время переноса');
+  await p.mouse.up();
+  await p.waitForTimeout(200);
+  eq(await where(), [1], 'рисунок переехал во второй абзац, копий нет');
+  eq(await p.$$eval('body > img', (l) => l.length), 0, 'призрак убран');
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
