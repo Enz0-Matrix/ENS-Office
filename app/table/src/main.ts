@@ -22,7 +22,7 @@ import { exampleFor, type FunctionExample } from './examples';
 import { askExpand, columnTitle, customSort, type SortRequest } from './sortdialog';
 import { conditionalMenu, editRule, initConditional, manageRules, rectRef } from './cfdialog';
 import { changeDecimals, formatCellsDialog, toggleGrouping } from './numfmt';
-import { THEMES, allThemes, applyTheme, setHiddenThemes, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
+import { THEMES, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
 import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
@@ -4521,7 +4521,8 @@ function themeMenu(): void {
       label: `${t.name} — ${t.note}`, checked: t.id === settings.theme, icon: '',
       run: () => { settings.theme = t.id; saveSettings(); setTheme(); },
     })),
-    { label: 'Загрузить тему из файла…', separator: true, run: loadThemeFile },
+    ...(themeHasOptions() ? [{ label: 'Настройки темы…', separator: true, run: () => openThemeSettings(allThemes().find((t) => t.id === settings.theme)?.name ?? '') }] : []),
+    { label: 'Загрузить тему из файла…', separator: !themeHasOptions(), run: loadThemeFile },
     {
       label: 'Сохранить образец темы (в буфер обмена)',
       run: () => {
