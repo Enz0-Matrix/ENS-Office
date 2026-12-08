@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Сверка собственного разбора .ods с LibreOffice (ADR-033): LibreOffice сохраняет .ods как .xlsx,
-# `ods_compare` сравнивает с тем, что прочитал наш разбор. Использование: tools/ods-vs-libreoffice.sh файл.ods…
+# `ods_compare` сравнивает с тем, что прочитал наш разбор. Использование: tools/ods-vs-libreoffice.sh файл.ods|файл.xls…
 set -euo pipefail
 export LANG=C.UTF-8
 root="$(cd "$(dirname "$0")/.." && pwd)"

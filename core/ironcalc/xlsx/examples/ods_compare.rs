@@ -4,7 +4,7 @@
 //! значения «как показано», формулы, объединения, скрытые строки, ширины, шрифт и заливка.
 //! Запуск: `cargo run --example ods_compare -- файл.ods файл-от-LibreOffice.xlsx`; код возврата 1 при отличиях.
 
-use ironcalc::import::{load_from_other_bytes, load_from_xlsx_bytes};
+use ironcalc::import::{load_from_other_bytes, load_from_xlsx_bytes, load_xls_own};
 use ironcalc::base::Model;
 
 /// «12/8/26» и «12/08/26»: нули слева в числах не считаем отличием (LibreOffice дополняет месяц и день).
@@ -32,7 +32,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let ods = std::fs::read(&args[1]).expect("ods");
     let xlsx = std::fs::read(&args[2]).expect("xlsx");
-    let ours = load_from_other_bytes(&ods, "a", "en", "UTC", "en").expect("разбор ods");
+    let ours = if args[1].ends_with(".xls") {
+        load_xls_own(&ods, "a", "en", "UTC", "en").expect("разбор xls")
+    } else {
+        load_from_other_bytes(&ods, "a", "en", "UTC", "en").expect("разбор ods")
+    };
     let wb = load_from_xlsx_bytes(&xlsx, "b", "en", "UTC").expect("разбор xlsx LibreOffice");
     let lo = Model::from_workbook(wb, "en").expect("модель");
     let mut diffs = Vec::new();

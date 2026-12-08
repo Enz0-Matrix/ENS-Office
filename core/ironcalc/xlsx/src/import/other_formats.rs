@@ -192,6 +192,31 @@ fn quote_sheet_names(formula: &str, sheets: &[String]) -> String {
     out
 }
 
+/// Собственный разбор `.xls` (ADR-033). Пока не подключён к «Открыть»: ждёт формул и оформления
+/// (шаги XLS-2 и XLS-3); нужен для сверки с LibreOffice.
+pub fn load_xls_own<'a>(
+    bytes: &[u8],
+    name: &str,
+    locale: &str,
+    tz: &str,
+    language: &'a str,
+) -> Result<Model<'a>, XlsxError> {
+    match super::xls::load(bytes, name, tz) {
+        Ok((mut workbook, losses)) => {
+            workbook.name = name.to_string();
+            workbook.settings.locale = locale.to_string();
+            workbook.ens_lost_features = losses;
+            let mut model = Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)?;
+            model.evaluate();
+            Ok(model)
+        }
+        Err(super::xls::XlsError::Encrypted) => Err(XlsxError::Workbook(
+            "Файл защищён паролем: такие файлы программа не открывает. Снимите пароль в Excel и откройте снова".to_string(),
+        )),
+        Err(super::xls::XlsError::Other(e)) => Err(XlsxError::Workbook(format!("Не удалось прочитать .xls: {e}"))),
+    }
+}
+
 /// Открывает `.xls` или `.ods`: листы, значения, формулы, даты.
 /// Книга создаётся по-английски (формулы xls и ods записаны по-английски), затем переводится
 /// в язык и локаль пользователя.
