@@ -903,8 +903,18 @@ await test('вид: «Несколько страниц» — листы ряд�
   ok(geo.tail <= 2, `лишняя высота: ${geo.tail}`);
   // Щелчок и ввод на втором листе.
   const q = await p.evaluate(() => { const v = window.ens.view; let q = 0; v.state.doc.forEach((n, off) => { if (!q && n.textContent.startsWith('Абзац 30.')) q = off + 3; }); return q; });
-  const at = await p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  // Раскладка листов ещё может дорисовываться: ждём, пока место символа перестанет двигаться (без таймеров), и только потом щёлкаем.
+  const coordsOf = () => p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  let at = await coordsOf();
+  for (let i = 0, same = 0; i < 100 && same < 3; i++) {
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const n = await coordsOf();
+    same = n.x === at.x && n.y === at.y ? same + 1 : 0;
+    at = n;
+  }
   await p.mouse.click(at.x, at.y);
+  // ProseMirror ставит выделение по щелчку не мгновенно: ждём (не больше 3 с), а не читаем сразу.
+  await p.waitForFunction((q) => Math.abs(window.ens.view.state.selection.head - q) <= 1, q, { timeout: 3000 }).catch(() => {});
   ok(Math.abs((await p.evaluate(() => window.ens.view.state.selection.head)) - q) <= 1, 'курсор после щелчка');
   await p.keyboard.type('Ж');
   ok((await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбЖзац 30') || (await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбзЖац 30'), 'ввод на втором листе');
@@ -5281,6 +5291,8 @@ await test('рисунок: «Сохранить как рисунок» ска�
       HTMLAnchorElement.prototype.click = function () { const a = this; fetch(a.href).then((r) => r.arrayBuffer()).then((b) => { window.__dl = { name: a.download, bytes: [...new Uint8Array(b)] }; }); };
     });
     await p.evaluate(() => window.ens.run('image.saveAs'));
+    await p.waitForSelector('.dialog button.primary:has-text("Сохранить"), #dialog button.primary:has-text("Сохранить")');
+    await p.click('button.primary:has-text("Сохранить")');
     await p.waitForFunction(() => window.__dl, null, { timeout: 5000 });
     const r = await p.evaluate(() => window.__dl);
     return { name: r.name, bytes: r.bytes };
@@ -5837,6 +5849,51 @@ await test('фигура: оформление текста внутри (цве
   eq([spec.textColor, spec.fontSize, spec.bold, spec.italic, spec.underline, spec.align, spec.valign, spec.list], ['#ff0000', 12, true, true, true, 'left', 'top', 'bullet'], 'свойства текста сохранены в фигуре');
   const back = await p.evaluate(() => { const E = window.ens; const b = E.importDocx(E.exportDocx(E.view.state.doc, E.getMeta(), 'f')); let s = null; b.doc.descendants((n) => { if (n.type.name === 'image') s = n.attrs.shape; }); return s; });
   eq([back.textColor, back.fontSize, back.bold, back.list, back.text.includes('Второй абзац')], ['#ff0000', 12, true, 'bullet', true], 'после круга docx');
+});
+// «Сохранить как рисунок»: выбор вида (текущий или исходный) и формата; PNG с прозрачностью, JPEG с белым фоном.
+await test('рисунок: «Сохранить как рисунок» — вид и формат: поворот даёт прозрачные углы в PNG и белые в JPEG, есть исходный вид', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const c = document.createElement('canvas'); c.width = 60; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#2060c0'; x.fillRect(0, 0, 60, 60);
+    const png = c.toDataURL('image/png');
+    const img = s.nodes.image.create({ src: png, width: 100, height: 100, alt: 'Кадр', rot: 45, orig: png, fx: { clip: '', bright: 10, contrast: 0, border: false, borderColor: '#000', borderW: 1, shadow: false, glow: false, soft: false, reflection: false } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), img])]), E.getMeta(), 'sv2');
+  });
+  await p.waitForFunction(() => [...document.querySelectorAll('.ProseMirror img')].every((i) => i.complete));
+  await p.waitForTimeout(500);
+  const b = await (await p.$('.ProseMirror img[src^="data:"]')).boundingBox();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.waitForSelector('.img-ov:not([hidden])');
+  const grab = async (view, fmt) => {
+    await p.evaluate(() => {
+      window.__dl = null;
+      HTMLAnchorElement.prototype.click = function () { const a = this; fetch(a.href).then((r) => r.arrayBuffer()).then((buf) => { window.__dl = { name: a.download, type: '', bytes: [...new Uint8Array(buf)] }; }); };
+    });
+    await p.evaluate(() => window.ens.run('image.saveAs'));
+    await p.waitForSelector('select[aria-label="Вид рисунка"]');
+    await p.selectOption('select[aria-label="Вид рисунка"]', view);
+    await p.selectOption('select[aria-label="Формат файла"]', fmt);
+    await p.click('button.primary:has-text("Сохранить")');
+    await p.waitForFunction(() => window.__dl, null, { timeout: 5000 });
+    return p.evaluate(() => window.__dl);
+  };
+  const corner = (bytes, mime) => p.evaluate(async ({ bytes, mime }) => {
+    const bmp = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: mime }));
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+    return [...x.getImageData(0, 0, 1, 1).data];
+  }, { bytes, mime });
+  const png = await grab('current', 'auto');
+  eq([...png.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'изменённый рисунок сохраняется как PNG');
+  eq((await corner(png.bytes, 'image/png'))[3], 0, 'угол PNG прозрачный');
+  const jpg = await grab('current', 'jpeg');
+  eq([...jpg.bytes.slice(0, 2)], [0xff, 0xd8], 'по выбору JPEG');
+  ok(jpg.name.endsWith('.jpg'), `имя .jpg: ${jpg.name}`);
+  const c = await corner(jpg.bytes, 'image/jpeg');
+  ok(c[0] > 240 && c[1] > 240 && c[2] > 240, `угол JPEG белый: ${c}`);
+  const orig = await grab('orig', 'auto');
+  eq([...orig.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'исходный вид: файл без поворота');
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
