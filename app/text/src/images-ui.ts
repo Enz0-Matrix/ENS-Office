@@ -565,14 +565,17 @@ export function initImageTools(h: ImgHost): void {
     v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos)));
     v.focus();
   }, true);
-  // Alt+стрелки сдвигают плавающий рисунок на 1 px (с Shift — на 10).
+  // Стрелки сдвигают выделенный плавающий рисунок или фигуру: 1 px, с Ctrl — 0,25 px, с Shift — 10 px (Alt работает как прежде).
+  // Текстовый курсор при этом не появляется. У рисунка в строке текста стрелки работают как обычно.
   host.sheet.addEventListener('keydown', (e) => {
-    if (!e.altKey || !e.key.startsWith('Arrow')) return;
+    if (!e.key.startsWith('Arrow') || e.metaKey || (e.ctrlKey && e.altKey)) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"] [contenteditable="true"]')) return;
     const img = selectedImage();
     const f = img ? floatOf(img.node) : null;
     if (!img || !f || !isAbs(f)) return;
     e.preventDefault();
-    const step = e.shiftKey ? 10 : 1;
+    e.stopPropagation();
+    const step = e.shiftKey ? 10 : e.ctrlKey ? 0.25 : 1;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
     setAttrs(img.pos, img.node, { float: { ...f, hAlign: null, vAlign: null, hOff: (f.hOff ?? 0) + dx, vOff: (f.vOff ?? 0) + dy } });
