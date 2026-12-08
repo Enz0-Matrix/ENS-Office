@@ -5983,7 +5983,7 @@ await test('схема: новые виды и кнопки правки бло�
   await p.click('.graphics-dialog button.primary');
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
 });
-// «Всеядность» (ADR-035, шаг 1): формат по содержимому, txt/md/html, спасение повреждённых файлов, ошибки только когда читать нечего.
+// «Всеядность» (ADR-036, шаг 1): формат по содержимому, txt/md/html, спасение повреждённых файлов, ошибки только когда читать нечего.
 await test('открытие: формат по содержимому, txt (кодировки), Markdown, HTML', async () => {
   const p = await page();
   const r = await p.evaluate(() => {
@@ -6122,7 +6122,7 @@ await test('открытие: все docx из образцов целиком �
   ok(res.filter((r) => r.half.ok && r.half.len > 0).length >= 5, `обрезанные на половину в большинстве дают текст: ${res.map((r) => r.half.len)}`);
   await p.context().close();
 });
-// ODT (ADR-035, шаг 2): файлы, сохранённые LibreOffice из docx (tests/fixtures/odt): оформление, списки, таблицы, колонтитулы, круг через docx.
+// ODT (ADR-036, шаг 2): файлы, сохранённые LibreOffice из docx (tests/fixtures/odt): оформление, списки, таблицы, колонтитулы, круг через docx.
 await test('odt: оформление, списки, таблица с объединением, колонтитулы и поля страницы из файла LibreOffice, круг через docx', async () => {
   const p = await page();
   const r = await p.evaluate((rich) => {
@@ -6187,7 +6187,7 @@ await test('odt: все образцы из LibreOffice открываются �
   ok(by.sample.tables >= 1, `sample.odt: таблицы: ${by.sample.tables}`);
   await p.context().close();
 });
-// RTF (ADR-035, шаг 3): файлы, сохранённые LibreOffice из docx (tests/fixtures/rtf).
+// RTF (ADR-036, шаг 3): файлы, сохранённые LibreOffice из docx (tests/fixtures/rtf).
 await test('rtf: оформление, списки, таблица с объединением, колонтитулы, поля страницы из файла LibreOffice, круг через docx', async () => {
   const p = await page();
   const r = await p.evaluate((rich) => {
@@ -6249,6 +6249,67 @@ await test('rtf: все образцы из LibreOffice открываются �
   ok(by.sample.tables >= 1, `sample.rtf: таблицы: ${by.sample.tables}`);
   await p.context().close();
 });
+// DOC (ADR-036, шаг 4): файлы Word 97, сохранённые LibreOffice из docx (tests/fixtures/doc).
+await test('doc: оформление, списки, таблица с объединением, колонтитулы, поля страницы из файла LibreOffice, круг через docx', async () => {
+  const p = await page();
+  const r = await p.evaluate((rich) => {
+    const E = window.ens;
+    const o = E.openAny(new Uint8Array(rich), 'rich.doc');
+    const out = { format: o.format, converted: o.converted, notes: o.notes, page: o.meta.page };
+    const marks = new Map(); const blocks = [];
+    o.doc.forEach((n) => { blocks.push([n.type.name, n.attrs.level ?? '', n.attrs.align ?? '', n.attrs.after ?? '', n.attrs.indent ?? '', n.attrs.first ?? '', n.attrs.pageBreakBefore ? 'pb' : '', n.textContent.slice(0, 30)]); });
+    o.doc.descendants((n) => { if (n.isText) for (const m of n.marks) marks.set(m.type.name + (m.type.name === 'textStyle' ? JSON.stringify(m.attrs) : ''), n.text); });
+    out.blocks = blocks; out.marks = [...marks.keys()];
+    let table = null; o.doc.forEach((n) => { if (n.type.name === 'table') { const rows = []; n.forEach((r2) => { const cells = []; r2.forEach((c) => cells.push([c.attrs.colspan, c.attrs.rowspan, c.textContent])); rows.push(cells); }); table = { rows }; } });
+    out.table = table;
+    const lists = []; o.doc.forEach((n) => { if (n.type.name.endsWith('_list')) lists.push([n.type.name, n.childCount, n.attrs.fmt ?? '']); });
+    out.lists = lists;
+    out.header = JSON.stringify(o.meta.hf.header ?? null).includes('Колонтитул вверху');
+    out.footer = JSON.stringify(o.meta.hf.footer ?? null).includes('Колонтитул внизу');
+    const bytes = E.exportDocx(o.doc, o.meta, 'rich');
+    const back = E.importDocx(bytes);
+    out.round = [back.doc.textContent === o.doc.textContent, back.doc.childCount === o.doc.childCount];
+    return out;
+  }, fixture('doc/rich.doc'));
+  eq([r.format, r.converted], ['doc', true], 'формат doc распознан');
+  ok(r.blocks[0][0] === 'heading' && r.blocks[0][1] === 1 && r.blocks[0][7].startsWith('Заголовок первого'), `заголовок 1: ${JSON.stringify(r.blocks[0])}`);
+  ok(r.blocks.some((b) => b[0] === 'heading' && b[1] === 2), 'заголовок 2');
+  for (const m of ['strong', 'em', 'underline']) ok(r.marks.includes(m), `метка ${m}: ${r.marks}`);
+  ok(r.marks.some((m) => m.startsWith('textStyle') && m.includes('#c00000') && m.includes('"size":16') && m.includes('Arial')), `цвет, размер, шрифт: ${r.marks}`);
+  const center = r.blocks.find((b) => b[7].startsWith('Выровнено'));
+  eq([center[2], Math.round(center[3])], ['center', 12], 'выравнивание по центру и интервал после 12 pt');
+  const ind = r.blocks.find((b) => b[7].startsWith('Отступ слева'));
+  eq([Math.round(ind[4]), Math.round(ind[5])], [57, 28], 'отступ слева 2 см и красная строка 1 см');
+  ok(r.blocks.some((b) => b[6] === 'pb' && b[7].startsWith('Текст на второй')), 'разрыв страницы перед абзацем');
+  eq(r.lists, [['bullet_list', 3, ''], ['ordered_list', 3, 'decimal']], 'маркированный и нумерованный списки по три пункта');
+  eq([r.table.rows.length, r.table.rows[0][0][0], r.table.rows[0].length], [3, 2, 2], 'таблица 3 строки, первая ячейка на два столбца');
+  ok(r.table.rows[1][2][2] === 'Ячейка 2.3', 'ячейки читаются по строкам');
+  ok(Math.abs(r.page.left - 85) < 1 && Math.abs(r.page.right - 42.5) < 1, `поля страницы 3 и 1,5 см: ${r.page.left}, ${r.page.right}`);
+  ok(r.header && r.footer, 'верхний и нижний колонтитулы');
+  eq(r.round, [true, true], 'круг doc → docx → открыть: текст и число блоков те же');
+  await p.context().close();
+});
+
+await test('doc: все образцы из LibreOffice открываются целиком и обрезанные; картинки и потери', async () => {
+  const p = await page();
+  const names = ['rich', 'sample', 'header', 'floats', 'frames', 'sections'];
+  const res = await p.evaluate((files) => {
+    const E = window.ens;
+    return files.map(({ name, bytes }) => {
+      const b = new Uint8Array(bytes);
+      const one = (data) => { try { const o = E.openAny(data, name + '.doc'); let imgs = 0, tables = 0; o.doc.descendants((n) => { if (n.type.name === 'image') imgs++; if (n.type.name === 'table') tables++; }); return { ok: true, len: o.doc.textContent.length, imgs, tables, note: o.notes[0] }; } catch (e) { return { ok: false, err: String(e.message) }; } };
+      return { name, whole: one(b), cut: one(b.subarray(0, Math.floor(b.length * 0.5))) };
+    });
+  }, names.map((n) => ({ name: n, bytes: fixture(`doc/${n}.doc`) })));
+  for (const r of res) {
+    ok(r.whole.ok && r.whole.len > 0, `${r.name}.doc целиком: ${JSON.stringify(r.whole)}`);
+    ok(!r.whole.note.includes('повреждён'), `${r.name}.doc: не принят за повреждённый: ${r.whole.note}`);
+    ok(r.cut.ok && r.cut.len > 0, `${r.name}.doc обрезан: открыт с текстом: ${JSON.stringify(r.cut)}`);
+  }
+  const by = Object.fromEntries(res.map((r) => [r.name, r.whole]));
+  ok(by.sample.tables >= 1, `sample.doc: таблицы: ${by.sample.tables}`);
+  await p.context().close();
+});
 // RTF в стиле Word: \'hh по кодовой странице шрифта (\fcharset204), поля-ссылки, таблица, сноска, повреждённая концовка.
 await test('rtf: файл в стиле Word (кодовая страница, ссылка, таблица, сноска) и «грязные» варианты', async () => {
   const p = await page();
@@ -6289,6 +6350,54 @@ await test('rtf: файл в стиле Word (кодовая страница, �
   eq(r.align, 'center', 'заголовок по центру');
   ok(r.cut, 'обрезанный rtf открывается с текстом');
   ok(r.noisy.includes('Просто текст') && r.noisy.includes('Второй абзац') && !r.noisy.includes('unknownthing') && !r.noisy.includes('bar'), `грязный rtf: ${r.noisy}`);
+  await p.context().close();
+});
+// Картинки png и jpeg в строке текста: odt, rtf и doc, сохранённые LibreOffice из одного docx.
+await test('картинки в строке: png и jpeg читаются из odt, rtf и doc, размер сохраняется', async () => {
+  const p = await page();
+  const res = await p.evaluate((files) => {
+    const E = window.ens;
+    return files.map(({ name, bytes }) => {
+      const o = E.openAny(new Uint8Array(bytes), name);
+      const imgs = [];
+      o.doc.descendants((n) => { if (n.type.name === 'image') imgs.push([n.attrs.src.slice(0, 15), n.attrs.width, n.attrs.height]); });
+      return { name, imgs, text: o.doc.textContent.includes('Между картинками') };
+    });
+  }, ['pics.odt', 'pics.rtf', 'pics.doc'].map((n) => ({ name: n, bytes: fixture(`${n.split('.')[1]}/${n}`) })));
+  for (const r of res) {
+    eq(r.imgs.length, 2, `${r.name}: две картинки`);
+    ok(r.imgs[0][0].includes('png') && r.imgs[1][0].includes('jpeg'), `${r.name}: png и jpeg: ${JSON.stringify(r.imgs)}`);
+    ok(r.imgs[0][1] > 100 && r.imgs[0][1] < 200 && r.imgs[1][1] > 150 && r.imgs[1][1] < 260, `${r.name}: ширина около 4 и 5 см: ${r.imgs[0][1]}, ${r.imgs[1][1]}`);
+    ok(r.text, `${r.name}: текст между картинками`);
+  }
+  await p.context().close();
+});
+// DOC: повреждённые и необычные файлы не роняют программу: обрыв, мусор после сигнатуры CFB, пустой поток.
+await test('doc: обрезанный и повреждённый файл открываются с текстом или честной ошибкой, пароль называется причиной', async () => {
+  const p = await page();
+  const r = await p.evaluate((rich) => {
+    const E = window.ens;
+    const b = new Uint8Array(rich);
+    const out = {};
+    const tryOpen = (k, data) => { try { const o = E.openAny(data, 'x.doc'); out[k] = { ok: true, len: o.doc.textContent.length, note: o.notes[0].slice(0, 60) }; } catch (e) { out[k] = { ok: false, err: e.message }; } };
+    for (const f of [0.3, 0.5, 0.8, 0.95]) tryOpen('cut' + f, b.subarray(0, Math.floor(b.length * f)));
+    // портим середину файла (таблица форматирования)
+    const bad = b.slice(); for (let i = 3000; i < 6000 && i < bad.length; i += 7) bad[i] = 0xff;
+    tryOpen('bad', bad);
+    // только сигнатура CFB и мусор
+    const junk = new Uint8Array(2048); junk.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]); for (let i = 8; i < junk.length; i++) junk[i] = (i * 31) & 255;
+    tryOpen('junk', junk);
+    // флаг шифрования в FIB: ищем сигнатуру A5EC в потоке WordDocument и ставим бит
+    const enc = b.slice();
+    for (let i = 0; i + 12 < enc.length; i++) if (enc[i] === 0xec && enc[i + 1] === 0xa5 && [0xc1, 0x01, 0x0c, 0x12].includes(enc[i + 2]) && enc[i + 3] <= 1) { enc[i + 11] |= 0x01; break; }
+    tryOpen('enc', enc);
+    return out;
+  }, fixture('doc/rich.doc'));
+  for (const k of ['cut0.5', 'cut0.8', 'cut0.95']) ok(r[k].ok && r[k].len > 0, `${k}: открыт с текстом: ${JSON.stringify(r[k])}`);
+  ok(r['cut0.3'].ok || /текст|найден|CFB|прочесть/i.test(r['cut0.3'].err), `cut0.3: открыт или честная ошибка: ${JSON.stringify(r['cut0.3'])}`);
+  ok(r.bad.ok, `повреждённая середина: открыт: ${JSON.stringify(r.bad)}`);
+  ok(r.junk.ok === false && !/undefined|TypeError|Cannot/.test(r.junk.err), `мусор после сигнатуры: понятная ошибка: ${JSON.stringify(r.junk)}`);
+  ok(r.enc.ok === false && r.enc.err.includes('парол'), `пароль: ${JSON.stringify(r.enc)}`);
   await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
