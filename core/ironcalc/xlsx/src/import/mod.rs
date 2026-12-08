@@ -3,6 +3,7 @@ mod drawings;
 mod external_links;
 mod metadata;
 mod ods;
+mod ods_style;
 mod other_formats;
 mod progress;
 pub(crate) mod shared_strings;

@@ -15,7 +15,8 @@ fn ods_values_and_formulas() {
     assert_eq!(v(1, 1), "Товар");
     assert_eq!(v(2, 1), "Стол   большой\nвторая строка");
     assert_eq!(v(2, 2), "1234.5");
-    assert_eq!(v(2, 3), "08.12.2026");
+    // формат даты берётся из файла (LibreOffice сохранил «М/Д/ГГ ЧЧ:ММ AM/PM»)
+    assert_eq!(v(2, 3), "12/8/26 12:00 AM");
     assert_eq!(v(2, 4), "TRUE");
     // повторённые строки и ячейки
     assert_eq!(v(3, 2), "7");
@@ -23,7 +24,7 @@ fn ods_values_and_formulas() {
     // формулы пересчитаны нами: 1234.5 + 7 + 7 = 1248.5; ссылка на другой лист: 5*2
     assert_eq!(v(6, 1), "1248.5");
     assert_eq!(v(6, 2), "10");
-    assert_eq!(v(6, 3), "12:30:00");
+    assert_eq!(v(6, 3), "12:30:00 PM");
     assert_eq!(
         m.get_localized_cell_content(0, 6, 1).unwrap(),
         "=SUM(B2:B4)"
@@ -65,7 +66,6 @@ fn ods_sheets_and_losses() {
         "Hidden"
     );
     let lost = &m.workbook.ens_lost_features;
-    assert!(lost.iter().any(|l| l == "примечания"), "{lost:?}");
     // текст примечания не попал в ячейку
     assert_eq!(m.get_formatted_cell_value(0, 8, 3).unwrap(), "после");
 }
@@ -73,4 +73,46 @@ fn ods_sheets_and_losses() {
 #[test]
 fn ods_encrypted_and_broken() {
     assert!(load_from_other_bytes(b"PK\x03\x04junk", "x", "en", "UTC", "en").is_err());
+}
+
+fn open_styles() -> ironcalc::base::Model<'static> {
+    let bytes = std::fs::read("tests/ens/ods/styles.ods").unwrap();
+    load_from_other_bytes(&bytes, "styles", "en", "UTC", "en").unwrap()
+}
+
+#[test]
+fn ods_number_formats() {
+    let m = open_styles();
+    let v = |r, c| m.get_formatted_cell_value(0, r, c).unwrap();
+    assert_eq!(v(1, 2), "25.5%");
+    assert_eq!(v(1, 3), "08.12.2026");
+    assert_eq!(v(1, 4), "09:05");
+    assert_eq!(v(2, 2), "1,234.568");
+    let fmt = m.get_style_for_cell(0, 1, 1).unwrap().num_fmt;
+    assert!(fmt.contains("#,##0.00"), "{fmt}");
+    assert!(v(1, 1).starts_with("1,234.50"), "{}", v(1, 1));
+}
+
+#[test]
+fn ods_cell_style_comment_and_freeze() {
+    let m = open_styles();
+    let s = m.get_style_for_cell(0, 2, 3).unwrap();
+    assert!(s.font.b && s.font.i && s.font.u);
+    assert_eq!(s.font.sz, 14);
+    assert_eq!(s.font.name, "Arial");
+    assert_eq!(format!("{:?}", s.fill.color), "Rgb(\"#FFFF00\")");
+    assert_eq!(format!("{:?}", s.font.color), "Rgb(\"#0000FF\")");
+    assert!(s.border.left.is_some() && s.border.bottom.is_some());
+    let a = s.alignment.unwrap();
+    assert!(a.wrap_text);
+    // пустая ячейка с границей не теряется
+    assert!(m.get_style_for_cell(0, 2, 4).unwrap().border.bottom.is_some());
+    // примечание с автором
+    let ws = m.workbook.worksheet(0).unwrap();
+    let c = ws.comments.iter().find(|c| c.cell_ref == "C2").expect("примечание");
+    assert_eq!(c.text, "Это примечание");
+    assert_eq!(c.author_name, "Автор");
+    // закрепление: 1 столбец, 2 строки
+    assert_eq!((ws.frozen_columns, ws.frozen_rows), (1, 2));
+    assert!(!m.workbook.ens_lost_features.iter().any(|l| l == "примечания"));
 }

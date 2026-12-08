@@ -70,3 +70,13 @@ fn elapsed_hour_padded() {
     let formatted = format_number(value, format, locale);
     assert_eq!(formatted.text, "02:24:00");
 }
+
+#[test]
+fn float_noise_does_not_lose_a_minute() {
+    // ENS-Office: 9:05 = 32700/86400; из-за шума double минуты раньше показывались как 9:04
+    let locale = get_default_locale();
+    let value = 32_700.0 / 86_400.0;
+    assert_eq!(format_number(value, "hh:mm", locale).text, "09:05");
+    assert_eq!(format_number(value, "hh:mm:ss", locale).text, "09:05:00");
+    assert_eq!(format_number(12.5 / 24.0 + 1.0, "h:mm", locale).text, "12:30");
+}
