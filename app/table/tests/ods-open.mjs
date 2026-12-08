@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
-const dir = fileURLToPath(new globalThis.URL('../../../core/ironcalc/xlsx/tests/ens/ods/', import.meta.url));
+const root = fileURLToPath(new globalThis.URL('../../../core/ironcalc/xlsx/tests/ens/', import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), 'ens-'));
 const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
 const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
@@ -23,9 +23,9 @@ const ok = (cond, what) => { console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); i
 
 async function open(name) {
   const f = join(tmp, name);
-  copyFileSync(join(dir, name), f);
+  copyFileSync(join(root, name.endsWith('.xls') ? 'xls' : 'ods', name), f);
   await page.setInputFiles('#file-input', f);
-  await page.waitForFunction((n) => window.__ens.model().getWorksheetsProperties().length > 0 && document.title.includes(n), name.replace('.ods', ''), { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction((n) => window.__ens.model().getWorksheetsProperties().length > 0 && document.title.includes(n), name.replace(/\.(ods|xls)$/, ''), { timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(800);
 }
 const snapshot = () => page.evaluate(() => {
@@ -44,7 +44,7 @@ const roundTrip = () => page.evaluate(async () => {
   return bytes.length;
 });
 
-for (const name of ['basic.ods', 'styles.ods', 'orders.ods']) {
+for (const name of ['basic.ods', 'styles.ods', 'orders.ods', 'formulas.ods', 'basic.xls', 'styles.xls', 'orders.xls', 'formulas.xls']) {
   await open(name);
   const before = await snapshot();
   const lost = await page.evaluate(() => window.__ens.model().lostFeatures?.() ?? []);
@@ -73,14 +73,16 @@ for (const name of ['basic.ods', 'styles.ods', 'orders.ods']) {
   ok(same.length === 0, `${name}: открыть → сохранить как xlsx → открыть: значения, объединения, закрепление те же ${same.slice(0, 5).join(' | ')}`);
 }
 
-// конкретные значения
-await open('styles.ods');
+// конкретные значения (.ods и .xls одинаково)
+for (const nm of ['styles.ods', 'styles.xls']) {
+await open(nm);
 const v = await page.evaluate(() => { const m = window.__ens.model(); return { pct: m.getFormattedCellValue(0, 1, 2), date: m.getFormattedCellValue(0, 1, 3), time: m.getFormattedCellValue(0, 1, 4), frozen: [m.getFrozenRowsCount(0), m.getFrozenColumnsCount(0)], bold: m.getCellStyle(0, 2, 3).style.font.b }; });
-ok(v.pct === '25.5%' || v.pct.endsWith('%'), `процент: ${v.pct}`);
+ok(v.pct.endsWith('%'), `процент: ${v.pct}`);
 ok(v.date === '08.12.2026', `дата из формата файла: ${v.date}`);
 ok(v.time === '09:05', `время: ${v.time}`);
-ok(v.frozen[0] === 2 && v.frozen[1] === 1, `закрепление 2 строки и 1 столбец: ${v.frozen}`);
-ok(v.bold === true, 'жирный шрифт перенесён');
+if (nm.endsWith('.ods')) ok(v.frozen[0] === 2 && v.frozen[1] === 1, `закрепление 2 строки и 1 столбец: ${v.frozen}`);
+ok(v.bold === true, `${nm}: жирный шрифт перенесён`);
+}
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();
 if (fails) { console.log(`ПРОВАЛЕНО: ${fails}`); process.exit(1); }
