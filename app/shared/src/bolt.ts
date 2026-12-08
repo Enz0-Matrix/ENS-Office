@@ -1,40 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// «У. Болт» — необязательный помощник (выключен по умолчанию) для всех редакторов ENS-Office.
-// Болт-спринтер, скептик и саркастичный социофоб: подсказывает по ошибкам и больше всего любит,
-// когда его кладут. Живёт в углу окна, не трогает данные. Рисунок — свой (SVG + CSS).
+// Помощник (выключен по умолчанию) для всех редакторов ENS-Office: «У. Болт» (болт-спринтер, скептик и социофоб, больше всего любит, когда его кладут)
+// и ещё четыре персонажа на выбор в «Параметрах» (helpers.ts: Фенёк-Пенёк, Капибара, Удюдюка, Цветок). Живёт в углу окна, не трогает данные. Рисунок — свой (SVG + CSS).
 // Что именно он подсказывает, решает редактор: boltComplain(ключ, текст), свои реплики — configureBolt.
 
 import { saveSettings, settings } from './settings';
 
-const OPENERS = ['Опять?', 'Ну вот.', 'Я так и знал.', 'Не смотри на меня.', 'Хм.'];
-/** Общие реплики; редактор добавляет свои через configureBolt. */
-let IDLE = [
-  'Если что — я не здесь.',
-  'Сохраняйся почаще. Я серьёзно. Мне всё равно, но тебе будет не всё равно.',
-  'Положи меня, пожалуйста. Мне так спокойнее.',
-];
-const IDLE_BASE = IDLE;
+import { characterById, type Character } from './helpers';
 
-/** Реплики «от скуки», свои для редактора (ENS-Table: про формулы, ENS-Text: про текст). */
-export function configureBolt(opts: { idle: string[] }): void {
-  IDLE = [...IDLE_BASE, ...opts.idle];
+/** Реплики «от скуки», свои для редактора: `idle` в голосе «У. Болта» (только у него), `tips` нейтральные подсказки (их говорит любой персонаж). */
+let APP_IDLE: string[] = [];
+let APP_TIPS: string[] = [];
+
+export function configureBolt(opts: { idle: string[]; tips?: string[] }): void {
+  APP_IDLE = opts.idle;
+  APP_TIPS = opts.tips ?? [];
 }
-const LAID = ['Ну, положили — и ладно.', 'Вот теперь хорошо.', 'Горизонтально — значит, правильно.', 'Спасибо. Не ожидал.'];
-const STOOD = ['Опять стоять…', 'Ладно, постою.', 'Вертикально. Как неудобно.'];
 
 const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 
-const SVG = `<svg viewBox="0 0 80 120" width="72" height="108" aria-hidden="true">
-  <polygon points="14,4 66,4 76,22 66,40 14,40 4,22" fill="#8a96a3" stroke="#4a5560" stroke-width="3" stroke-linejoin="round"/>
-  <rect x="26" y="40" width="28" height="70" rx="3" fill="#a7b2bd" stroke="#4a5560" stroke-width="3"/>
-  <g stroke="#4a5560" stroke-width="2.5"><line x1="26" y1="54" x2="54" y2="60"/><line x1="26" y1="70" x2="54" y2="76"/><line x1="26" y1="86" x2="54" y2="92"/><line x1="26" y1="102" x2="54" y2="108"/></g>
-  <circle cx="28" cy="22" r="7" fill="#fff" stroke="#4a5560" stroke-width="2"/><circle cx="52" cy="22" r="7" fill="#fff" stroke="#4a5560" stroke-width="2"/>
-  <circle class="bolt-pupil" cx="30" cy="24" r="3" fill="#222"/><circle class="bolt-pupil" cx="50" cy="24" r="3" fill="#222"/>
-  <path d="M19 15 L36 19" stroke="#4a5560" stroke-width="3" stroke-linecap="round"/><path d="M61 15 L44 19" stroke="#4a5560" stroke-width="3" stroke-linecap="round"/>
-  <path d="M30 34 Q40 30 50 34" fill="none" stroke="#4a5560" stroke-width="2.5" stroke-linecap="round"/>
-</svg>`;
+/** Текущий персонаж (настройка «Помощник» в «Параметрах», по умолчанию «У. Болт»). */
+let who: Character = characterById(settings.helperCharacter);
+/** Реплики «от скуки»: свои у персонажа и подсказки редактора; у «У. Болта» ещё его собственные от редактора. */
+const idleLines = (): string[] => [...who.idle, ...(who.id === 'bolt' ? APP_IDLE : []), ...APP_TIPS];
 
 let root: HTMLElement | null = null;
+let builtFor = '';
 let bubble: HTMLElement;
 let lying = false;
 let bubbleTimer = 0;
@@ -62,27 +52,29 @@ function lay(down: boolean, byUser = false): void {
   lying = down;
   if (byUser) onBoltLay(down);
   root!.classList.toggle('lying', down);
-  say(pick(down ? LAID : STOOD), 5000);
+  say(pick(down ? who.laid : who.stood), 5000);
 }
 
 function scheduleIdle(): void {
   clearTimeout(idleTimer);
   idleTimer = window.setTimeout(() => {
-    if (root && bubble.hidden && !lying) say(pick(IDLE), 7000);
+    if (root && bubble.hidden && !lying) say(pick(idleLines()), 7000);
     scheduleIdle();
   }, 150_000 + Math.random() * 150_000);
 }
 
 function build(): void {
+  who = characterById(settings.helperCharacter);
+  builtFor = who.id;
   root = document.createElement('div');
-  root.className = 'bolt';
-  root.innerHTML = `<div class="bolt-bubble" hidden></div><div class="bolt-body" title="У. Болт. Перетащите — перенести; двойной щелчок — уложить или поставить">${SVG}</div><button class="bolt-x" title="Убрать помощника (вернуть: Файл → Параметры)">✕</button>`;
+  root.className = `bolt bolt-${who.id}`;
+  root.innerHTML = `<div class="bolt-bubble" hidden></div><div class="bolt-body" title="${who.name}. ${who.layHint}">${who.svg}</div><button class="bolt-x" title="Убрать помощника (вернуть: Файл → Параметры)">✕</button>`;
   bubble = root.querySelector('.bolt-bubble')!;
   document.body.append(root);
   const body = root.querySelector<HTMLElement>('.bolt-body')!;
   root.querySelector('.bolt-x')!.addEventListener('click', () => { settings.helper = false; boltApply(); saveSettings(); });
   body.addEventListener('dblclick', () => lay(!lying, true));
-  body.addEventListener('click', () => { if (!bubble.hidden) bubble.hidden = true; else say(pick(IDLE), 6000); });
+  body.addEventListener('click', () => { if (!bubble.hidden) bubble.hidden = true; else say(pick(idleLines()), 6000); });
   let drag: { dx: number; dy: number; moved: boolean } | null = null;
   body.addEventListener('pointerdown', (e) => {
     const r = root!.getBoundingClientRect();
@@ -104,11 +96,19 @@ function build(): void {
     drag = null;
   });
   scheduleIdle();
-  say('Ну, привет. Я У. Болт. Не обращай на меня внимания.', 6000);
+  say(who.hello, 6000);
 }
 
 /** Включить или выключить помощника по настройке. */
 export function boltApply(): void {
+  // Сменили персонажа: пересобрать (место на экране не теряем).
+  if (root && settings.helper && builtFor !== characterById(settings.helperCharacter).id) {
+    const { left, top, right, bottom } = root.style;
+    clearTimeout(bubbleTimer); clearTimeout(idleTimer); root.remove(); root = null; lying = false; lastKey = '';
+    build();
+    Object.assign(root!.style, { left, top, right, bottom });
+    return;
+  }
   if (settings.helper && !root) build();
   else if (!settings.helper && root) { clearTimeout(bubbleTimer); clearTimeout(idleTimer); root.remove(); root = null; lastKey = ''; }
 }
@@ -125,5 +125,5 @@ export function boltComplain(key: string, text: string | null): void {
   if (key === lastKey) return;
   lastKey = key;
   if (lying) lay(false);
-  say(`${pick(OPENERS)} ${text}`, 14000);
+  say(`${pick(who.openers)} ${text}`, 14000);
 }

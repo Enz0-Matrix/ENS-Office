@@ -2,6 +2,7 @@
 
 import { run } from '../../shared/src/commands';
 import { FONTS, icon } from '../../shared/src/ribbon';
+import { CHARACTERS } from '../../shared/src/helpers';
 import { settings, saveSettings } from '../../shared/src/settings';
 import { isDesktop } from '../../shared/src/platform';
 import { DONATE_URL } from './modules';
@@ -288,8 +289,9 @@ function render(section: Section): void {
         <select data-set="undoScope"><option value="book">вся книга</option><option value="sheet">только действия на этом листе</option><option value="others">все листы, кроме этого</option></select></label>
       <p class="bs-muted">Быстро переключить можно и стрелкой ▾ рядом с кнопками отмены вверху окна.</p>
       <label class="bs-row"><input type="checkbox" data-set="startupSplash"> Показывать заставку с логотипом при запуске</label>
-      <label class="bs-row"><input type="checkbox" data-set="helper"> Помощник «У. Болт»: подсказывает по ошибкам в формулах (скептик, но добрый)</label>
-      <label class="bs-row"><input type="checkbox" data-set="helperLock"> Уложенный «У. Болт» (двойной щелчок) защищает текущий лист от правок, поднятый — снимает защиту</label>
+      <label class="bs-row"><input type="checkbox" data-set="helper"> Помощник: подсказывает по ошибкам в формулах, напоминает про сохранение. Кто:
+        <select data-set="helperCharacter">${CHARACTERS.map((c) => `<option value="${c.id}">${c.name} — ${c.note}</option>`).join('')}</select></label>
+      <label class="bs-row"><input type="checkbox" data-set="helperLock"> Уложенный помощник (двойной щелчок) защищает текущий лист от правок, поднятый — снимает защиту</label>
       <label class="bs-row"><input type="checkbox" data-set="recognizeDates"> Распознавать даты при вводе в ячейки «Общий»</label>
       <label class="bs-row"><input type="checkbox" data-set="colonDivides"> Двоеточие между ячейками вне функций — деление (=A1:B1 станет =A1/B1; диапазоны внутри функций и формулы из файлов не меняются)</label>
       <label class="bs-row">Запасная копия в xlsx в снимке восстановления — для книг до <input type="number" min="0" step="0.5" data-set="snapshotXlsxMillions" style="width:5em"> млн ячеек (больше — не строится: она занимает гигабайты памяти; 0 — по умолчанию, 3 млн). Основной снимок остаётся всегда.</label>
@@ -338,6 +340,9 @@ function render(section: Section): void {
     const helper = body.querySelector<HTMLInputElement>('[data-set="helper"]')!;
     helper.checked = settings.helper;
     helper.addEventListener('change', () => { settings.helper = helper.checked; saveSettings(); host.applySettings(); });
+    const who = body.querySelector<HTMLSelectElement>('[data-set="helperCharacter"]')!;
+    who.value = settings.helperCharacter ?? 'bolt';
+    who.addEventListener('change', () => { settings.helperCharacter = who.value; saveSettings(); host.applySettings(); });
     const helperLock = body.querySelector<HTMLInputElement>('[data-set="helperLock"]')!;
     helperLock.checked = settings.helperLock;
     helperLock.addEventListener('change', () => { settings.helperLock = helperLock.checked; saveSettings(); });

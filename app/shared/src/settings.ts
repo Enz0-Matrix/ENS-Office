@@ -48,6 +48,8 @@ export interface Settings {
   lastOpened: Record<string, number>;
   /** Помощник «У. Болт» (выключен по умолчанию). */
   helper: boolean;
+  /** Какой персонаж-помощник: `bolt` (по умолчанию), `fenek`, `capybara`, `kind`, `naughty` (helpers.ts). */
+  helperCharacter: string;
   /** У. Болт лёг — лист защищён (без пароля), встал — защита снята. По умолчанию выключено. */
   helperLock: boolean;
   /** Короткая заставка с логотипом при запуске (splash.ts). */
@@ -58,7 +60,7 @@ export interface Settings {
 
 const KEY = 'ens-table.settings';
 const defaults: Settings = {
-  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperLock: false, startupSplash: true, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
+  decimal: 'comma', undoScope: 'book', defaultFont: 'Times New Roman', defaultFontSize: 12, expandEditor: false, autosaveMinutes: 10, saveReminderMinutes: 10, recognizeDates: true, recoveryRoot: '', recent: [], pinned: [], userName: '', chartTemplates: [], lastOpened: {}, helper: false, helperCharacter: 'bolt', helperLock: false, startupSplash: true, bigBookCelebrated: false, sortBlanks: 'last', borderType: 'All', borderStyle: 'thin', theme: 'classic', themeMotion: true, themeMotionForced: false, hiddenPolicy: 'ask', customThemes: [], hiddenThemes: [], formulaHeight: 26, formulaExpanded: 80,
 };
 
 export const settings: Settings = (() => {
