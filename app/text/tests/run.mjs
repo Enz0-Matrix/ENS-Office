@@ -1102,16 +1102,16 @@ await test('темы: те же, что в ENS-Table; лист меняет цв
   await p.evaluate(() => window.ens.run('view.theme'));
   await p.waitForSelector('.theme-list');
   const names = await p.$$eval('.theme-row b', (e) => e.map((x) => x.textContent.replace('✓ ', '')));
-  for (const need of ['Классическая', 'Пустошь', 'Матрица']) ok(names.includes(need), `нет темы «${need}»: ${names}`);
-  await p.click('.theme-row:has-text("Пустошь")');
-  eq(await p.evaluate(() => document.documentElement.dataset.theme), 'wasteland', 'атрибут темы');
-  eq(await p.evaluate(() => getComputedStyle(document.querySelector('.paper')).backgroundColor), 'rgb(242, 232, 207)', 'цвет листа на экране');
+  for (const need of ['Классическая', 'Учительская', 'Транспорт']) ok(names.includes(need), `нет темы «${need}»: ${names}`);
+  await p.click('.theme-row:has-text("Учительская")');
+  eq(await p.evaluate(() => document.documentElement.dataset.theme), 'teacher', 'атрибут темы');
+  eq(await p.evaluate(() => getComputedStyle(document.querySelector('.paper')).backgroundColor), 'rgb(255, 253, 246)', 'цвет листа на экране');
   await p.click('.modal button.primary');
   await p.emulateMedia({ media: 'print' });
   eq(await p.evaluate(() => getComputedStyle(document.querySelector('.paper')).backgroundColor), 'rgb(255, 255, 255)', 'в печати лист белый');
   await p.emulateMedia({ media: 'screen' });
   // Тема запоминается и общая с ENS-Table (настройка theme).
-  eq(await p.evaluate(() => JSON.parse(localStorage.getItem('ens-table.settings')).theme), 'wasteland', 'настройка сохранена');
+  eq(await p.evaluate(() => JSON.parse(localStorage.getItem('ens-table.settings')).theme), 'teacher', 'настройка сохранена');
   await p.context().close();
 });
 

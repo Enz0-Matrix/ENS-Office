@@ -2,7 +2,7 @@
 // Расширения файла темы (8.12.2026, сезонные темы): параметры темы и окно «Настройки темы», лёгкие «частицы» (снег, листья),
 // неподвижный и интерактивный «декор» в углах окна (гирлянда, ёлка с игрушками), «часы до даты».
 // Всё описывается в самом файле темы (JSON), общий код только исполняет описание; формат: `app/shared/themes/README.md`.
-// Лёгкость: один canvas на все частицы, 30 кадров в секунду, не больше 150 частиц, пауза в фоне и когда окно скрыто,
+// Лёгкость: один canvas на все частицы, ~24 кадра в секунду, холст в половину разрешения, не больше 150 частиц, пауза в фоне и когда окно скрыто,
 // без движения (в «уменьшить движение» или при выключенной анимации темы) частицы рисуются один раз неподвижными.
 
 import { saveSettings, settings } from './settings';
@@ -57,7 +57,21 @@ export interface ThemeTicker {
   text: string;
 }
 
+/** Готовый эффект, который исполняет программа (данные, не код): сейчас только «цифровой дождь» в заголовке окна. */
+export interface ThemeEffect {
+  id: string;
+  kind: 'digital-rain';
+  /** Символы дождя. */
+  glyphs: string;
+  /** Размер ячейки, px. */
+  step: number;
+  /** Обычный и яркий цвет символов. */
+  color: string;
+  glow: string;
+}
+
 export interface ThemeExtras {
+  effects?: ThemeEffect[];
   options?: ThemeOption[];
   particles?: ThemeParticles[];
   decor?: ThemeDecor[];
@@ -129,6 +143,13 @@ export function parseExtras(j: Record<string, unknown>): ThemeExtras | undefined
     return ID.test(id) && /^\d\d-\d\d$/.test(date) ? [{ id, option: t.option ? str(t.option, 40) : undefined, date, text: str(t.text, 80) || '{n}' }] : [];
   });
   if (ticker.length) out.ticker = ticker;
+  const css = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : d);
+  const effects = arr(j.effects).flatMap((e): ThemeEffect[] => {
+    const id = str(e.id, 40);
+    return ID.test(id) && e.kind === 'digital-rain'
+      ? [{ id, kind: 'digital-rain', glyphs: str(e.glyphs, 200) || '01', step: num(e.step, 10, 6, 24), color: css(e.color, '#00e04a'), glow: css(e.glow, '#d8ffe0') }] : [];
+  });
+  if (effects.length) out.effects = effects;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -170,6 +191,7 @@ export function applyThemeExtras(themeId: string, extras: ThemeExtras | undefine
   renderDecor();
   renderTickers();
   restartParticles();
+  runEffects();
 }
 
 /** У текущей темы есть параметры (нужна кнопка «Настройки темы»). */
@@ -177,6 +199,9 @@ export const themeHasOptions = (): boolean => !!active?.extras.options?.length;
 
 // Частицы: один canvas на всё окно, несколько слоёв (например, лепестки и птицы) делят его и общий предел числа частиц.
 let canvas: HTMLCanvasElement | null = null;
+/** Разрешение холста относительно окна и частота кадров: частицы мелкие и медленные, лишняя чёткость стоила бы процессора (замер 8.12.2026). */
+const Q = Number((window as unknown as { __ensParticleQ?: number }).__ensParticleQ ?? 0.5);
+const FRAME_MS = Number((window as unknown as { __ensParticleMs?: number }).__ensParticleMs ?? 41);
 interface Part { x: number; y: number; s: number; v: number; ph: number; sw: number; rot: number; spin: number; img: number; layer: number }
 let parts: Part[] = [];
 let layers: { spec: ThemeParticles; sprites: HTMLImageElement[] }[] = [];
@@ -215,7 +240,7 @@ function restartParticles(): void {
   canvas.setAttribute('aria-hidden', 'true');
   Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '60' });
   document.body.append(canvas);
-  canvas.width = innerWidth; canvas.height = innerHeight;
+  canvas.width = Math.ceil(innerWidth * Q); canvas.height = Math.ceil(innerHeight * Q);
   specs.forEach((spec, li) => {
     for (let i = 0; i < counts[li]; i++) {
       parts.push({
@@ -232,9 +257,10 @@ function restartParticles(): void {
 function paint(dt: number): void {
   const c = canvas;
   if (!c || !layers.length) return;
-  if (c.width !== innerWidth || c.height !== innerHeight) { c.width = innerWidth; c.height = innerHeight; }
+  if (c.width !== Math.ceil(innerWidth * Q) || c.height !== Math.ceil(innerHeight * Q)) { c.width = Math.ceil(innerWidth * Q); c.height = Math.ceil(innerHeight * Q); }
   const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.setTransform(Q, 0, 0, Q, 0, 0);
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
   for (const p of parts) {
     const { spec, sprites } = layers[p.layer];
     const kind = spec.kind ?? 'fall';
@@ -244,14 +270,14 @@ function paint(dt: number): void {
         const dir = kind === 'rise' ? -1 : 1;
         p.y += dir * p.v * dt;
         p.x += Math.sin(p.ph) * p.sw * dt;
-        if (dir > 0 && p.y - p.s > c.height) { p.y = -p.s; p.x = Math.random() * c.width; }
-        if (dir < 0 && p.y + p.s < 0) { p.y = c.height + p.s; p.x = Math.random() * c.width; }
+        if (dir > 0 && p.y - p.s > innerHeight) { p.y = -p.s; p.x = Math.random() * innerWidth; }
+        if (dir < 0 && p.y + p.s < 0) { p.y = innerHeight + p.s; p.x = Math.random() * innerWidth; }
       } else {
         const dir = kind === 'right' ? 1 : -1;
         p.x += dir * p.v * dt;
         p.y += Math.cos(p.ph) * p.sw * dt;
-        if (dir > 0 && p.x - p.s > c.width) { p.x = -p.s * 2; p.y = Math.random() * c.height; }
-        if (dir < 0 && p.x + p.s < 0) { p.x = c.width + p.s * 2; p.y = Math.random() * c.height; }
+        if (dir > 0 && p.x - p.s > innerWidth) { p.x = -p.s * 2; p.y = Math.random() * innerHeight; }
+        if (dir < 0 && p.x + p.s < 0) { p.x = innerWidth + p.s * 2; p.y = Math.random() * innerHeight; }
       }
     }
     const img = sprites[p.img];
@@ -267,8 +293,8 @@ function paint(dt: number): void {
 function tick(t: number): void {
   raf = requestAnimationFrame(tick);
   if (hidden || document.hidden) { lastT = 0; return; }
-  if (t - lastT < 33) return; // 30 кадров в секунду
-  const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0.033;
+  if (t - lastT < FRAME_MS - 3) return; // ~24 кадра в секунду
+  const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : FRAME_MS / 1000;
   lastT = t;
   paint(dt);
 }
@@ -412,3 +438,41 @@ export function openThemeSettings(themeName: string, done?: () => void): void {
   document.body.append(back);
 }
 void onChange;
+
+// --- Эффекты: «цифровой дождь» в заголовке окна (лёгкий: ~15 кадров в секунду; только при включённой анимации темы) ---
+let rain: { canvas: HTMLCanvasElement; timer: number } | null = null;
+
+function runEffects(): void {
+  if (rain) { clearInterval(rain.timer); rain.canvas.remove(); rain = null; }
+  const eff = active?.motion ? active.extras.effects?.find((e) => e.kind === 'digital-rain') : undefined;
+  if (!eff) return;
+  const bar = document.querySelector<HTMLElement>('.titlebar');
+  if (!bar) return;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'matrix-rain';
+  canvas.setAttribute('aria-hidden', 'true');
+  bar.prepend(canvas);
+  const ctx = canvas.getContext('2d')!;
+  const glyphs = [...eff.glyphs];
+  const step = eff.step;
+  let drops: number[] = [];
+  const resize = () => {
+    canvas.width = bar.clientWidth;
+    canvas.height = bar.clientHeight;
+    drops = Array.from({ length: Math.ceil(canvas.width / step) }, () => Math.random() * -20);
+  };
+  resize();
+  const timer = window.setInterval(() => {
+    if (canvas.width !== bar.clientWidth) resize();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `${step}px monospace`;
+    drops.forEach((y, i) => {
+      const ch = glyphs[(Math.random() * glyphs.length) | 0];
+      ctx.fillStyle = Math.random() < 0.06 ? eff.glow : eff.color;
+      ctx.fillText(ch, i * step, y * step);
+      drops[i] = y * step > canvas.height && Math.random() > 0.9 ? 0 : y + 1;
+    });
+  }, 66);
+  rain = { canvas, timer };
+}
