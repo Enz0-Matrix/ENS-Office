@@ -164,6 +164,8 @@ await test('изображение: вставка из файла', async () =>
   await p.setInputFiles('#image-input', { name: 'точка.png', mimeType: 'image/png', buffer: png });
   await p.waitForFunction(() => JSON.stringify(window.ens.view.state.doc.toJSON()).includes('"image"'));
   ok(JSON.stringify(await json(p)).includes('data:image/png;base64'), 'данные картинки');
+  const fl = await p.evaluate(() => { let f = null; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') f = n.attrs.float; }); return f && [f.mode, f.vRel]; });
+  eq(fl, ['front', 'paragraph'], 'рисунок из файла плавающий «перед текстом», от абзаца');
   await p.context().close();
 });
 
@@ -4498,7 +4500,7 @@ await test('иллюстрации: фигура с текстом и значо
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 2; });
   // Фигура вставляется плавающей (перед текстом) и сразу перетаскивается; значок — строчный, как раньше.
   const fl = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'image') o.push(n.attrs.float?.mode ?? null); }); return o; });
-  eq(fl, ['front', null], 'фигура плавающая «перед текстом», значок строчный');
+  eq(fl, ['front', 'front'], 'фигура и значок плавающие «перед текстом» (рисунки по умолчанию перед текстом)');
   const r = await images(p);
   eq(r.map((x) => [x.src, x.alt]), [['data:image/png;base64,', 'Фигура: звезда — Важно'], ['data:image/png;base64,', 'Значок: почта']], 'картинки PNG с описанием');
   eq([r[0].w, r[0].h, r[1].w], [151, 95, 76], 'размеры: 4×2,5 см и средний значок');
