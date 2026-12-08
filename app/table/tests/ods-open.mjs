@@ -55,7 +55,7 @@ for (const name of ['basic.ods', 'styles.ods', 'orders.ods']) {
     const mod = await import('/src/engine.ts');
     const m = window.__ens.model();
     const bytes = m.toXlsx();
-    const m2 = mod.fromBytes(bytes);
+    const m2 = mod.openXlsx(bytes, 'круг', window.__ens.locale?.() ?? 'ru');
     const out = [];
     m2.evaluate?.();
     const sheets = m.getWorksheetsProperties();
@@ -75,7 +75,7 @@ for (const name of ['basic.ods', 'styles.ods', 'orders.ods']) {
 
 // конкретные значения
 await open('styles.ods');
-const v = await page.evaluate(() => { const m = window.__ens.model(); return { pct: m.getFormattedCellValue(0, 1, 2), date: m.getFormattedCellValue(0, 1, 3), time: m.getFormattedCellValue(0, 1, 4), frozen: [m.getFrozenRowsCount(0), m.getFrozenColumnsCount(0)], bold: m.getCellStyle(0, 2, 3).font.b }; });
+const v = await page.evaluate(() => { const m = window.__ens.model(); return { pct: m.getFormattedCellValue(0, 1, 2), date: m.getFormattedCellValue(0, 1, 3), time: m.getFormattedCellValue(0, 1, 4), frozen: [m.getFrozenRowsCount(0), m.getFrozenColumnsCount(0)], bold: m.getCellStyle(0, 2, 3).style.font.b }; });
 ok(v.pct === '25.5%' || v.pct.endsWith('%'), `процент: ${v.pct}`);
 ok(v.date === '08.12.2026', `дата из формата файла: ${v.date}`);
 ok(v.time === '09:05', `время: ${v.time}`);
