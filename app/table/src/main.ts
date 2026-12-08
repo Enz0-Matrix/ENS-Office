@@ -4531,10 +4531,10 @@ function themeMenu(): void {
     { label: 'Загрузить тему из файла…', separator: !themeHasOptions(), run: loadThemeFile },
     { label: 'Где взять темы…', run: () => showThemeHelp(loadThemeFile, showToast) },
     {
-      label: 'Сохранить образец темы (в буфер обмена)',
+      label: 'Сохранить копию темы (в буфер обмена)',
       run: () => {
         void copyText(themeTemplate(settings.theme))
-          .then(() => showToast('Образец темы скопирован. Вставьте в Блокнот, поменяйте цвета и сохраните как файл .json.'))
+          .then(() => showToast('Копия темы скопирована (цвета, правила, частицы, декор). Вставьте в Блокнот, поправьте и сохраните как файл .json.'))
           .catch((e) => showToast(String(e)));
       },
     },
