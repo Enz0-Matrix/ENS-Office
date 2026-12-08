@@ -86,11 +86,11 @@ const frames = await page.evaluate(() => new Promise((res) => { let n = 0; const
 ok(frames === 0, `без движения кадры не перерисовываются (${frames})`);
 await page.context().close();
 
-// Нагрузка: с движением canvas перерисовывается не чаще ~30 раз в секунду.
+// Нагрузка: с движением canvas перерисовывается не чаще ~24 раз в секунду.
 page = await open();
 await loadTheme(page);
 const fps = await page.evaluate(() => new Promise((res) => { const c = document.querySelector('canvas.ens-theme-particles'); const ctx = c.getContext('2d'); let n = 0; const orig = ctx.clearRect.bind(ctx); ctx.clearRect = (...a) => { n++; return orig(...a); }; setTimeout(() => res(n), 1000); }));
-ok(fps > 5 && fps <= 36, `с движением около 30 кадров в секунду (${fps})`);
+ok(fps > 12 && fps <= 30, `с движением около 24 кадров в секунду (${fps})`);
 await page.context().close();
 
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
