@@ -8,7 +8,7 @@ import type { PageBox } from './pagination';
 import { PX } from './pagination';
 import type { Float } from './floats';
 import { applyCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
-import { saveImageAs } from '../../shared/src/save-image';
+import { parseImageSrc, saveImageAs } from '../../shared/src/save-image';
 import { schema } from './schema';
 import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
 import { dialog, el, toast } from './ui';
@@ -896,11 +896,82 @@ export function insertTextBox(): void {
   toast('Надпись вставлена. Esc или «Выделить надпись» — чтобы тянуть и менять размер.');
 }
 
-/** «Сохранить как рисунок»: выделенная картинка записывается отдельным файлом (общий код app/shared). */
+/** Адрес data: из Blob. */
+const blobToDataUrl = (b: Blob): Promise<string> => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+
+const loadImg = (src: string): Promise<HTMLImageElement> => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('image')); i.src = src; });
+
+/**
+ * Рисунок «в текущем виде» отрисовывается на холсте: обрезка, скругление углов, отражение и поворот; фон прозрачный (PNG)
+ * или белый (JPEG). Без изменений и без перекодирования отдаётся сам файл.
+ */
+async function renderPicture(node: PMNode, src: string, fmt: 'auto' | 'png' | 'jpeg', current: boolean): Promise<string> {
+  const crop = current ? (node.attrs.crop as number[] | null) : null;
+  const radius = current ? Math.max(0, Math.min(50, Number(node.attrs.radius) || 0)) : 0;
+  const rot = current ? (((Number(node.attrs.rot) || 0) % 360) + 360) % 360 : 0;
+  const flipH = current && !!node.attrs.flipH, flipV = current && !!node.attrs.flipV;
+  const altered = !!(crop && crop.some((x) => x > 0)) || radius > 0 || rot > 0 || flipH || flipV;
+  if (!altered && fmt === 'auto') return src;
+  const file = parseImageSrc(src);
+  if (!altered && file && ((fmt === 'png' && file.ext === 'png') || (fmt === 'jpeg' && file.ext === 'jpg'))) return src;
+  const img = await loadImg(src);
+  const nw = img.naturalWidth || Number(node.attrs.width) || 200, nh = img.naturalHeight || Number(node.attrs.height) || 150;
+  const [cl, ct, cr, cb] = crop && crop.some((x) => x > 0) ? crop : [0, 0, 0, 0];
+  const sx = nw * cl, sy = nh * ct, sw = Math.max(1, nw * (1 - cl - cr)), sh = Math.max(1, nh * (1 - ct - cb));
+  const a = rot * Math.PI / 180;
+  const W = Math.ceil(Math.abs(sw * Math.cos(a)) + Math.abs(sh * Math.sin(a))), H = Math.ceil(Math.abs(sw * Math.sin(a)) + Math.abs(sh * Math.cos(a)));
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d')!;
+  const jpeg = fmt === 'jpeg';
+  if (jpeg) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(a);
+  ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+  if (radius > 0) {
+    const r = Math.min(sw, sh) * radius / 100;
+    ctx.beginPath();
+    ctx.roundRect(-sw / 2, -sh / 2, sw, sh, r);
+    ctx.clip();
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+  const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', 0.92));
+  if (!blob) throw new Error('canvas');
+  return blobToDataUrl(blob);
+}
+
+/** «Сохранить как рисунок»: окно выбора вида (текущий или исходный) и формата (PNG с прозрачностью, JPEG с белым фоном, как в документе). */
 export async function saveImageFile(): Promise<void> {
   const img = selectedImage();
   if (!img || img.frame) { toast('Сначала выделите рисунок или фигуру (щёлкните по ним).'); return; }
-  const res = await saveImageAs(String(img.node.attrs.src ?? ''), { alt: String(img.node.attrs.alt ?? '') });
-  if (res === 'unsupported') toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.');
-  else if (res === 'saved') toast('Рисунок сохранён отдельным файлом.');
+  const node = img.node;
+  const cur = String(node.attrs.src ?? '');
+  const orig = typeof node.attrs.orig === 'string' && node.attrs.orig ? (node.attrs.orig as string) : '';
+  const alt = String(node.attrs.alt ?? '');
+  if (!parseImageSrc(cur)) { toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.'); return; }
+  dialog((box, close) => {
+    const view = el('select', { ariaLabel: 'Вид рисунка' }) as HTMLSelectElement;
+    view.add(new Option('В текущем виде (с обрезкой, скруглением, поворотом, эффектами)', 'current'));
+    if (orig) view.add(new Option('Исходный вид изображения (до эффектов)', 'orig'));
+    const fmt = el('select', { ariaLabel: 'Формат файла' }) as HTMLSelectElement;
+    fmt.add(new Option('Как в документе (PNG, если вид изменён)', 'auto'));
+    fmt.add(new Option('PNG (с прозрачностью)', 'png'));
+    fmt.add(new Option('JPEG с белым фоном', 'jpeg'));
+    box.append(el('h2', { textContent: 'Сохранить как рисунок' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), view),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Формат' }), fmt),
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: close }),
+        el('button', { class: 'primary', textContent: 'Сохранить', onclick: async () => {
+          const mode = view.value, f = fmt.value as 'auto' | 'png' | 'jpeg';
+          close();
+          try {
+            const src = mode === 'orig' ? orig : cur;
+            const data = await renderPicture(node, src, f, mode !== 'orig');
+            const res = await saveImageAs(data, { alt });
+            if (res === 'unsupported') toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.');
+            else if (res === 'saved') toast('Рисунок сохранён отдельным файлом.');
+          } catch { toast('Не удалось подготовить рисунок для сохранения.'); }
+        } })));
+  }, false);
 }
