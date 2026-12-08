@@ -33,19 +33,34 @@ await page.waitForFunction(() => !document.querySelector('.ens-splash'), null, {
 ok(true, 'закрывается по нажатию клавиши');
 await page.context().close();
 
-// 2. Сама уходит через ≈1,4 с.
+// 2. Сама уходит через 3 с от начала загрузки (настройка startupSplashSeconds).
 page = await open(null, false);
 await page.waitForSelector('.ens-splash', { timeout: 5000 });
 const t0 = Date.now();
 await page.waitForFunction(() => !document.querySelector('.ens-splash'), null, { timeout: 6000 });
 const spent = Date.now() - t0;
-ok(spent < 3500, `заставка ушла сама за ${spent} мс`);
+ok(spent < 4500, `заставка ушла сама за ${spent} мс`);
+ok(await page.evaluate(() => performance.now()) > 2800, 'заставка продержалась около 3 с от начала загрузки');
 await page.context().close();
+
+// 2а. Заставка есть ДО загрузки скриптов: main.ts задерживаем, а логотип уже на экране.
+{
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+  const p = await ctx.newPage();
+  await p.route(/\/src\/main\.ts/, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await p.goto(URL, { waitUntil: 'commit' });
+  await p.waitForSelector('#ens-early .ens-logo-plate', { timeout: 3000 });
+  const early = await p.evaluate(() => ({ main: !!window.__ens, vis: getComputedStyle(document.getElementById('ens-early')).opacity, name: document.querySelector('#ens-early .ens-logo-name')?.textContent }));
+  ok(!early.main && early.vis === '1' && early.name === 'ENS-Table', 'ранняя заставка на экране до загрузки скриптов');
+  await p.waitForFunction(() => window.__ens?.splash, null, { timeout: 8000 });
+  ok(await p.evaluate(() => document.querySelectorAll('.ens-splash').length === 1 && !document.getElementById('ens-early')), 'скрипты взяли раннюю заставку, второй нет');
+  await ctx.close();
+}
 
 // 3. Отключена в настройках: заставки нет.
 page = await open({ startupSplash: false }, false);
 await page.waitForTimeout(1200);
-ok(await page.evaluate(() => !document.querySelector('.ens-splash')), 'отключена настройкой: заставки нет');
+ok(await page.evaluate(() => !document.querySelector('.ens-splash') && !document.getElementById('ens-early')), 'отключена настройкой: заставки нет, ранней тоже');
 await page.context().close();
 
 // 4. «Уменьшить движение»: рамка не движется, ячейки мягко мерцают.
