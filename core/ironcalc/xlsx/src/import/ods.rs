@@ -137,6 +137,7 @@ struct Parser<'a> {
     merges: Vec<(u32, i32, i32, i32, i32)>,
     hidden_sheets: Vec<u32>,
     skipped_cells: usize,
+    names: Vec<(String, String)>,
 }
 
 impl Parser<'_> {
@@ -504,6 +505,7 @@ pub(crate) fn load<'a>(
         merges: Vec::new(),
         hidden_sheets: Vec::new(),
         skipped_cells: 0,
+        names: Vec::new(),
     };
 
     let mut reader = quick_xml::Reader::from_reader(content.as_slice());
@@ -589,7 +591,20 @@ pub(crate) fn load<'a>(
                             p.lose("условное форматирование")
                         }
                         "table:content-validations" => p.lose("проверка данных"),
-                        "table:named-expressions" => p.lose("именованные диапазоны"),
+                        "table:named-range" => {
+                            if let (Some(n), Some(a)) =
+                                (attr(e, "table:name"), attr(e, "table:cell-range-address"))
+                            {
+                                p.names.push((n, openformula_to_excel(&format!("of:=[{a}]"))));
+                            }
+                        }
+                        "table:named-expression" => {
+                            if let (Some(n), Some(x)) =
+                                (attr(e, "table:name"), attr(e, "table:expression"))
+                            {
+                                p.names.push((n, openformula_to_excel(&x)));
+                            }
+                        }
                         "table:filter" | "table:database-ranges" => {
                             p.lose("автофильтры и диапазоны базы данных")
                         }
@@ -672,6 +687,13 @@ pub(crate) fn load<'a>(
         return Err(OdsError::Other("В книге нет листов".into()));
     }
 
+    // именованные диапазоны (глобальные)
+    let names = std::mem::take(&mut p.names);
+    for (n, f) in names {
+        if p.m.new_defined_name(&n, None, &f).is_err() {
+            p.lose("именованные диапазоны, которые не удалось перенести");
+        }
+    }
     // объединения
     let merges = std::mem::take(&mut p.merges);
     for (sheet, row, col, w, h) in merges {
