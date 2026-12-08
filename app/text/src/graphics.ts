@@ -406,8 +406,60 @@ function wrap(t: string, w: number, size: number): string[] {
   return out.slice(0, 3);
 }
 
-export function schemeSvg(kind: 'process' | 'hierarchy' | 'list', items: Item[]): { svg: string; w: number; h: number } {
+export type SchemeKind = 'process' | 'hierarchy' | 'list' | 'cycle' | 'pyramid' | 'matrix' | 'relation';
+
+/** Виды схем для окна: значение и подпись (подпись до « (» идёт в описание рисунка). */
+export const SCHEME_KINDS: [SchemeKind, string][] = [
+  ['process', 'Процесс (шаги слева направо)'], ['hierarchy', 'Иерархия (оргструктура)'], ['list', 'Список блоков'],
+  ['cycle', 'Цикл (по кругу)'], ['pyramid', 'Пирамида (уровни)'], ['matrix', 'Матрица (таблица блоков)'], ['relation', 'Связи (центр и окружение)'],
+];
+
+const svgWrap = (w: number, h: number, s: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
+
+export function schemeSvg(kind: SchemeKind, items: Item[]): { svg: string; w: number; h: number } {
   const fills = ['#4472C4', '#8FAADC', '#DAE3F3'];
+  const flat = items.map((i) => i.text).filter((t) => t);
+  if (kind === 'cycle') {
+    const n = Math.max(1, flat.length), bw = 120, bh = 50;
+    const R = Math.max(90, n * 26), c = R + bw / 2 + 12, size = 2 * c;
+    let s = '';
+    // Стрелки между соседними блоками: по дуге, остриё по направлению обхода.
+    for (let i = 0; i < n && n > 1; i++) {
+      const a = -Math.PI / 2 + ((i + 0.5) / n) * 2 * Math.PI, tx = -Math.sin(a), ty = Math.cos(a);
+      const x = c + R * Math.cos(a), y = c + R * Math.sin(a);
+      s += `<polygon points="${x + tx * 12},${y + ty * 12} ${x - tx * 8 - ty * 9},${y - ty * 8 + tx * 9} ${x - tx * 8 + ty * 9},${y - ty * 8 - tx * 9}" fill="#7F7F7F"/>`;
+    }
+    flat.forEach((t, i) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; s += box(c + R * Math.cos(a) - bw / 2, c + R * Math.sin(a) - bh / 2, bw, bh, t, fills[i % 2]); });
+    return { svg: svgWrap(size, size, s), w: size, h: size };
+  }
+  if (kind === 'pyramid') {
+    const n = Math.max(1, flat.length), lh = 54, W = 420, h = n * lh + 8;
+    // Полуширина на глубине t (0..1): вершина срезана до 40 px, чтобы поместился текст верхнего уровня.
+    const hw = (t: number) => 40 + t * (W / 2 - 50);
+    let s = '';
+    flat.forEach((t, i) => {
+      const top = 4 + i * lh, a = hw(i / n), b = hw((i + 1) / n);
+      const fill = ['#2F5496', '#4472C4', '#8FAADC', '#B4C7E7', '#DAE3F3'][Math.min(i, 4)];
+      s += `<polygon points="${W / 2 - a},${top} ${W / 2 + a},${top} ${W / 2 + b},${top + lh - 3} ${W / 2 - b},${top + lh - 3}" fill="${fill}" stroke="#2F528F" stroke-width="1.5"/>`;
+      wrap(t, a * 2 - 16, 12).forEach((l, k, all) => { s += `<text x="${W / 2}" y="${top + lh / 2 + (k - (all.length - 1) / 2) * 15 + 2}" text-anchor="middle" font-size="12" ${FONT} fill="${contrast(fill)}">${esc(l)}</text>`; });
+    });
+    return { svg: svgWrap(W, h, s), w: W, h };
+  }
+  if (kind === 'matrix') {
+    const n = Math.max(1, flat.length), cols = n <= 2 ? n : n <= 4 ? 2 : Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols), bw = 150, bh = 80, g = 8;
+    const w = cols * bw + (cols + 1) * g, h = rows * bh + (rows + 1) * g;
+    const s = flat.map((t, i) => box(g + (i % cols) * (bw + g), g + Math.floor(i / cols) * (bh + g), bw, bh, t, fills[(Math.floor(i / cols) + (i % cols)) % 2])).join('');
+    return { svg: svgWrap(w, h, s), w, h };
+  }
+  if (kind === 'relation') {
+    const [center, ...rest] = flat;
+    const n = rest.length, bw = 120, bh = 50, R = Math.max(110, n * 24), c = R + bw / 2 + 12, size = 2 * c;
+    let s = '';
+    rest.forEach((_, i) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; s += `<line x1="${c}" y1="${c}" x2="${c + R * Math.cos(a)}" y2="${c + R * Math.sin(a)}" stroke="#7F7F7F" stroke-width="1.5"/>`; });
+    rest.forEach((t, i) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; s += box(c + R * Math.cos(a) - bw / 2, c + R * Math.sin(a) - bh / 2, bw, bh, t, fills[1]); });
+    if (center) s += box(c - 65, c - 30, 130, 60, center, fills[0]);
+    return { svg: svgWrap(size, size, s), w: size, h: size };
+  }
   if (kind === 'process') {
     const n = items.length, bw = 120, bh = 60, gap = 34, w = n * bw + (n - 1) * gap + 8, h = bh + 8;
     let s = '';
@@ -452,7 +504,7 @@ export function schemeSvg(kind: 'process' | 'hierarchy' | 'list', items: Item[])
 export function schemeDialog(view: EditorView, edit?: { pos: number; node: import('prosemirror-model').Node; spec: DiagramSpec }): void {
   dialog((box2, close) => {
     box2.classList.add('graphics-dialog');
-    const kind = el('select', { ariaLabel: 'Вид схемы' }, new Option('Процесс (шаги слева направо)', 'process'), new Option('Иерархия (оргструктура)', 'hierarchy'), new Option('Список блоков', 'list'));
+    const kind = el('select', { ariaLabel: 'Вид схемы' }, ...SCHEME_KINDS.map(([v, t]) => new Option(t, v)));
     const text = el('textarea', { rows: 7, ariaLabel: 'Пункты схемы', value: edit ? edit.spec.text : 'Заявка\nПроверка\nСогласование\nИсполнение' });
     if (edit) kind.value = edit.spec.kind;
     const preview = el('div', { class: 'gfx-preview' });
@@ -462,9 +514,30 @@ export function schemeDialog(view: EditorView, edit?: { pos: number; node: impor
       draw();
     });
     text.addEventListener('input', draw);
+    // Кнопки правки блоков: действуют на строки, затронутые выделением в поле (отступ вручную пробелами больше не нужен).
+    const lines = (f: (ls: string[], a: number, b: number) => number | void) => () => {
+      const v = text.value, a = v.slice(0, text.selectionStart).split('\n').length - 1, b = v.slice(0, Math.max(text.selectionStart, text.selectionEnd - (text.selectionEnd > text.selectionStart && v[text.selectionEnd - 1] === '\n' ? 1 : 0))).split('\n').length - 1;
+      const ls = v.split('\n');
+      const at = f(ls, a, Math.max(a, b)) ?? a;
+      text.value = ls.join('\n');
+      // Курсор идёт за блоком: остаётся на его первой строке.
+      let off = 0;
+      for (let i = 0; i < Math.min(at, ls.length); i++) off += ls[i].length + 1;
+      text.focus();
+      text.setSelectionRange(off, off);
+      draw();
+    };
+    const tool = (label: string, title: string, f: (ls: string[], a: number, b: number) => number | void) => el('button', { textContent: label, title, type: 'button', onclick: lines(f) });
+    const tools = el('div', { class: 'dlg-row' },
+      tool('Понизить уровень', 'Сдвинуть блок вправо: он станет подчинённым', (ls, a, b) => { for (let i = a; i <= b; i++) ls[i] = `  ${ls[i]}`; }),
+      tool('Повысить уровень', 'Сдвинуть блок влево', (ls, a, b) => { for (let i = a; i <= b; i++) ls[i] = ls[i].replace(/^ {1,2}/, ''); }),
+      tool('Вверх', 'Поднять блок на строку выше', (ls, a, b) => { if (a > 0) { const [x] = ls.splice(a - 1, 1); ls.splice(b, 0, x); return a - 1; } }),
+      tool('Вниз', 'Опустить блок на строку ниже', (ls, a, b) => { if (b < ls.length - 1) { const [x] = ls.splice(b + 1, 1); ls.splice(a, 0, x); return a + 1; } }),
+      tool('Добавить блок', 'Новый блок после выделенного', (ls, _a, b) => { ls.splice(b + 1, 0, `${/^ */.exec(ls[b] ?? '')?.[0] ?? ''}Новый блок`); return b + 1; }),
+      tool('Удалить блок', 'Удалить выделенные блоки', (ls, a, b) => { ls.splice(a, b - a + 1); if (!ls.length) ls.push(''); }));
     box2.append(el('h2', { textContent: edit ? 'Изменить схему' : 'Схема' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
-      el('p', { class: 'hint', textContent: 'Каждый пункт — с новой строки; подчинённые пункты — с отступом в два пробела.' }), text, preview,
+      el('p', { class: 'hint', textContent: 'Один блок — одна строка. Подчинённые блоки: «Понизить уровень» (или отступ в два пробела). Текст блока правится прямо в строке.' }), tools, text, preview,
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const items = parseOutline(text.value);
         if (!items.length) return;

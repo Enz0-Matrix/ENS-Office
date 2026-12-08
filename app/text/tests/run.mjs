@@ -5522,6 +5522,43 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Схемы: новые виды (цикл, пирамида, матрица, связи) и кнопки правки блоков (уровень, порядок, добавить, удалить).
+await test('схема: новые виды и кнопки правки блоков', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.evaluate(() => window.ens.run('insert.scheme'));
+  await p.waitForSelector('select[aria-label="Вид схемы"]');
+  const kinds = await p.$$eval('select[aria-label="Вид схемы"] option', (o) => o.map((x) => x.value));
+  for (const k of ['process', 'hierarchy', 'list', 'cycle', 'pyramid', 'matrix', 'relation']) ok(kinds.includes(k), `вид «${k}»: ${kinds}`);
+  const ta = 'textarea[aria-label="Пункты схемы"]';
+  await p.fill(ta, 'Центр\nА\nБ\nВ\nГ');
+  const counts = {};
+  for (const k of ['cycle', 'pyramid', 'matrix', 'relation', 'process']) {
+    await p.selectOption('select[aria-label="Вид схемы"]', k);
+    counts[k] = await p.$eval('.gfx-preview', (n) => ({ text: n.querySelectorAll('text').length, svg: !!n.querySelector('svg') }));
+  }
+  eq(Object.values(counts).every((c) => c.svg && c.text >= 5), true, `во всех видах 5 подписей: ${JSON.stringify(counts)}`);
+  // Кнопки: понизить уровень второй строки, поднять и добавить.
+  await p.selectOption('select[aria-label="Вид схемы"]', 'hierarchy');
+  await p.fill(ta, 'Директор\nОтдел\nСектор');
+  const sel = (i, j) => p.$eval(ta, (t, [a, b]) => { t.focus(); t.setSelectionRange(a, b); }, [i, j]);
+  await sel(9, 9);
+  await p.click('button:has-text("Понизить уровень")');
+  eq(await p.inputValue(ta), 'Директор\n  Отдел\nСектор', 'понизить уровень');
+  await p.click('button:has-text("Повысить уровень")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'повысить уровень');
+  await p.click('button:has-text("Вниз")');
+  eq(await p.inputValue(ta), 'Директор\nСектор\nОтдел', 'вниз');
+  await p.click('button:has-text("Вверх")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'вверх');
+  await p.click('button:has-text("Добавить блок")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nНовый блок\nСектор', 'добавить блок после выделенного');
+  await p.click('button:has-text("Удалить блок")');
+  eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'удалить блок');
+  await p.click('.graphics-dialog button.primary');
+  await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
