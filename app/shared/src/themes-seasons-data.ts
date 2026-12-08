@@ -4,5 +4,8 @@
 
 import newyear from '../themes/seasons/newyear.json';
 import winter from '../themes/seasons/winter.json';
+import spring from '../themes/seasons/spring.json';
+import summer from '../themes/seasons/summer.json';
+import autumn from '../themes/seasons/autumn.json';
 
-export const SEASON_JSON: Record<string, Record<string, unknown>> = { newyear, winter };
+export const SEASON_JSON: Record<string, Record<string, unknown>> = { newyear, winter, spring, summer, autumn };

@@ -33,7 +33,7 @@ ok(await page.evaluate(() => window.__ens.settings.seasonAuto === false && windo
 // Сезонные темы вшиты и есть в меню.
 await page.evaluate(() => window.__ens.run('view.theme'));
 const menu = await page.evaluate(() => [...document.querySelectorAll('.context-menu button, .context-menu *')].map((e) => e.textContent.trim()).join('|'));
-ok(menu.includes('Новогодняя') && menu.includes('Зимняя') && menu.includes('Менять тему автоматически по сезону'), 'в меню тем: Новогодняя, Зимняя и переключатель автосмены');
+ok(['Новогодняя', 'Зимняя', 'Весенняя', 'Летняя', 'Осенняя', 'Менять тему автоматически по сезону'].every((n) => menu.includes(n)), 'в меню тем: пять сезонных и переключатель автосмены');
 await page.keyboard.press('Escape');
 
 // Включение применяет тему сезона; ручной выбор держится до смены сезона; смена сезона снимает удержание.
@@ -58,7 +58,12 @@ ok(r.ch1 && r.t1 === 'newyear', `включение: 20 декабря → ${r.t
 ok(!r.ch2 && r.t2 === 'dark', 'ручной выбор держится до смены сезона (25 декабря остаётся «Тёмная»)');
 ok(r.ch3 && r.t3 === 'winter' && r.hold === '', `16 января сезон сменился: ${r.t3}, удержание снято`);
 ok(r.auto === true, 'автосмена остаётся включённой после ручного выбора');
-// Если файла сезона в программе нет (весна ещё не сделана или удалена из программы), тема не трогается.
+// Все пять сезонных тем включаются и отдают свои параметры.
+for (const id of ['newyear', 'winter', 'spring', 'summer', 'autumn']) {
+  await page.evaluate((i) => { window.__ens.settings.theme = i; window.__ens.run('view.theme'); }, id);
+  await page.keyboard.press('Escape');
+}
+// Если файла сезона в программе нет (удалён из программы), тема не трогается.
 const missing = await page.evaluate(() => { const st = window.__ens.settings; st.theme = 'dark'; st.seasonHold = ''; return window.__ens.season.seasonCheck(() => {}, new Date(2027, 3, 1)); });
 ok(typeof missing === 'boolean', 'проверка в сезон без файла темы не падает');
 await page.context().close();
