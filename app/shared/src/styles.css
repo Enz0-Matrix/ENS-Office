@@ -499,11 +499,11 @@ footer { display: flex; flex-direction: column; }
 @keyframes helper-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.2); } }
 .helper-wink { transform-origin: 50px 45px; animation: helper-wink 7s ease-in-out infinite; }
 @keyframes helper-wink { 0%, 88%, 100% { transform: scaleY(1); } 91%, 95% { transform: scaleY(.1); } }
-.helper-petals { transform-origin: 40px 38px; animation: helper-sway 6s ease-in-out infinite; }
-@keyframes helper-sway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
+.helper-sparkle { animation: helper-twinkle 3.4s ease-in-out infinite; }
+@keyframes helper-twinkle { 0%, 55%, 100% { opacity: 0; transform: scale(.3) rotate(0); } 70% { opacity: 1; transform: scale(1) rotate(20deg); } 85% { opacity: .5; transform: scale(.7) rotate(40deg); } }
 .helper-tongue { transform-origin: 48px 70px; animation: helper-tongue 4s ease-in-out infinite; }
 @keyframes helper-tongue { 0%, 70%, 100% { transform: scaleY(1); } 78%, 90% { transform: scaleY(1.25); } }
-@media (prefers-reduced-motion: reduce) { .helper-ear-l, .helper-ear-r, .helper-tail, .helper-blink, .helper-wink, .helper-petals, .helper-tongue { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .helper-ear-l, .helper-ear-r, .helper-tail, .helper-blink, .helper-wink, .helper-tongue { animation: none; } .helper-sparkle { animation: none; opacity: .8; } }
 
 
 
