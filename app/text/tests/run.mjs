@@ -901,7 +901,15 @@ await test('вид: «Несколько страниц» — листы ряд�
   ok(geo.tail <= 2, `лишняя высота: ${geo.tail}`);
   // Щелчок и ввод на втором листе.
   const q = await p.evaluate(() => { const v = window.ens.view; let q = 0; v.state.doc.forEach((n, off) => { if (!q && n.textContent.startsWith('Абзац 30.')) q = off + 3; }); return q; });
-  const at = await p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  // Раскладка листов ещё может дорисовываться: ждём, пока место символа перестанет двигаться (без таймеров), и только потом щёлкаем.
+  const coordsOf = () => p.evaluate((q) => { const c = window.ens.view.coordsAtPos(q, 1); return { x: c.left + 1, y: (c.top + c.bottom) / 2 }; }, q);
+  let at = await coordsOf();
+  for (let i = 0, same = 0; i < 100 && same < 3; i++) {
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const n = await coordsOf();
+    same = n.x === at.x && n.y === at.y ? same + 1 : 0;
+    at = n;
+  }
   await p.mouse.click(at.x, at.y);
   ok(Math.abs((await p.evaluate(() => window.ens.view.state.selection.head)) - q) <= 1, 'курсор после щелчка');
   await p.keyboard.type('Ж');
