@@ -2909,4 +2909,9 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
 }
 
 // Заставка при запуске (общий каркас app/shared/src/splash.ts, логотип ENS-Text: перо пишет «Е»). В автоматических проверках её нет, там её включает ?splash=1.
-if (!(navigator.webdriver && !location.search.includes('splash=1'))) void showStartupSplash(textLogo);
+if (!(navigator.webdriver && !location.search.includes('splash=1'))) {
+  // Заставка показана ещё до загрузки скриптов; время общее от начала загрузки (настройка «длительность», 3 с по умолчанию),
+  // но не короче, чем нужно перу, чтобы дописать «Е» (иначе на быстрой загрузке рисунок обрывался).
+  const total = Math.min(10, Math.max(1, Number(settings.startupSplashSeconds) || 3)) * 1000;
+  void showStartupSplash(textLogo, { durationMs: Math.max((textLogo.durationMs ?? 2400) + 300, total - performance.now()) });
+}
