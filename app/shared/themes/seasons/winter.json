@@ -1,0 +1,128 @@
+{
+ "name": "Зимняя",
+ "note": "иней, снежинки, сугроб, холодные тона",
+ "tone": "light",
+ "vars": {
+  "--accent": "#3a86c8",
+  "--accent-dark": "#1f5f94",
+  "--accent2": "#9ad0f5",
+  "--bg": "#eaf3fb",
+  "--panel": "#f7fbff",
+  "--hover": "#d8e9f8",
+  "--panel-alt": "#eef6fd",
+  "--border": "#bcd6ee",
+  "--text": "#1d3a52",
+  "--muted": "#587a96",
+  "--on-bg": "#cfe4f7",
+  "--sheet": "#ffffff",
+  "--scroll": "#7fb4e0",
+  "--brand-bg": "radial-gradient(1.4px 1.4px at 30px 14px,#fff 0 90%,transparent),radial-gradient(1px 1px at 90px 28px,#fff 0 90%,transparent),radial-gradient(1.2px 1.2px at 150px 10px,#fff 0 90%,transparent),linear-gradient(180deg,#5aa7e0,#2f6fa8)"
+ },
+ "grid": {
+  "sheetBg": "#ffffff",
+  "gridLine": "#dcebf7",
+  "headerBg": "#e3effa",
+  "headerLine": "#bcd6ee",
+  "headerText": "#3a6c96",
+  "cornerBg": "#d3e5f5",
+  "cornerLine": "#bcd6ee",
+  "headerActiveFill": "#3a86c8",
+  "headerActiveText": "#ffffff",
+  "activeBorder": "#3a86c8",
+  "activeBorderInactive": "#9cc3e4",
+  "selectionFill": "rgba(58,134,200,0.14)"
+ },
+ "css": "\n[data-theme=\"{id}\"] .app-mark { color: #fff; text-shadow: 0 0 6px #5aa7e0, 0 1px 0 #1f5f94; letter-spacing: 2px; }\n[data-theme=\"{id}\"] .tab.active { color: #1f5f94; border-bottom-color: #3a86c8; }\n[data-theme=\"{id}\"] .group-name { color: #3a6c96; }\n[data-theme=\"{id}\"] .ribbon { border-color: #bcd6ee; background: linear-gradient(180deg, #f4faff, #e6f1fb); }\n[data-theme=\"{id}\"] .statusbar::before { content: \"\\2744\"; color: #5aa7e0; }\n[data-theme=\"{id}\"][data-opt-frost=\"off\"] .ens-theme-decor[data-decor=\"frost-l\"], [data-theme=\"{id}\"][data-opt-frost=\"off\"] .ens-theme-decor[data-decor=\"frost-r\"] { display: none; }\n",
+ "options": [
+  {
+   "id": "snow",
+   "label": "Снегопад",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "density",
+   "label": "Густота снега",
+   "type": "choice",
+   "default": "mid",
+   "choices": [
+    {
+     "value": "low",
+     "label": "Мало"
+    },
+    {
+     "value": "mid",
+     "label": "Средне"
+    },
+    {
+     "value": "high",
+     "label": "Много"
+    }
+   ]
+  },
+  {
+   "id": "drift",
+   "label": "Сугроб внизу справа",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "frost",
+   "label": "Иней в углах",
+   "type": "bool",
+   "default": true
+  }
+ ],
+ "particles": [
+  {
+   "id": "snow",
+   "option": "snow",
+   "densityOption": "density",
+   "count": {
+    "low": 20,
+    "mid": 55,
+    "high": 110
+   },
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\"><g stroke=\"#fff\" stroke-width=\"1.7\" stroke-linecap=\"round\" fill=\"none\"><path d=\"M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10\"/><path d=\"M9.5 3.8L12 6l2.5-2.2M9.5 20.2L12 18l2.5 2.2M4 10.2l3.2-.2-.9-3.1M20 13.8l-3.2.2.9 3.1M4 13.8l3.2.2-.9 3.1M20 10.2l-3.2-.2.9-3.1\"/></g></svg>",
+    "<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"6\" fill=\"#fff\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\"><g stroke=\"#fff\" stroke-width=\"1.7\" stroke-linecap=\"round\" fill=\"none\"><path d=\"M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10\"/><path d=\"M9.5 3.8L12 6l2.5-2.2M9.5 20.2L12 18l2.5 2.2M4 10.2l3.2-.2-.9-3.1M20 13.8l-3.2.2.9 3.1M4 13.8l3.2.2-.9 3.1M20 10.2l-3.2-.2.9-3.1\"/></g></svg>"
+   ],
+   "size": [
+    7,
+    15
+   ],
+   "speed": [
+    20,
+    52
+   ],
+   "sway": 18,
+   "spin": true,
+   "opacity": 0.85
+  }
+ ],
+ "decor": [
+  {
+   "id": "drift",
+   "option": "drift",
+   "where": "bottom-right",
+   "width": 260,
+   "height": 62,
+   "svg": "<svg viewBox=\"0 0 220 60\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 60 V38 Q22 22 48 34 Q76 46 104 28 Q136 10 168 30 Q196 44 220 30 V60 Z\" fill=\"#fff\" stroke=\"#bcd6ee\" stroke-width=\"1.5\"/><path d=\"M0 60 V46 Q30 36 60 46 Q100 56 140 42 Q180 30 220 44 V60 Z\" fill=\"#e4f0fb\"/></svg>"
+  },
+  {
+   "id": "frost-l",
+   "where": "top-left",
+   "width": 80,
+   "height": 80,
+   "svg": "<svg viewBox=\"0 0 120 120\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke=\"#bfe0f7\" stroke-width=\"1.6\" stroke-linecap=\"round\" opacity=\".9\"><path d=\"M0 0 L70 70 M20 0 L20 30 M0 20 L30 20 M40 40 L40 80 M40 40 L80 40 M60 60 L100 60 M60 60 L60 100\"/><path d=\"M12 12 l10 -4 M12 12 l-4 10 M30 30 l12 -5 M30 30 l-5 12 M50 50 l12 -5 M50 50 l-5 12\"/></g></svg>"
+  },
+  {
+   "id": "frost-r",
+   "where": "top-right",
+   "width": 80,
+   "height": 80,
+   "svg": "<svg viewBox=\"0 0 120 120\" style=\"transform:scaleX(-1)\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke=\"#bfe0f7\" stroke-width=\"1.6\" stroke-linecap=\"round\" opacity=\".9\"><path d=\"M0 0 L70 70 M20 0 L20 30 M0 20 L30 20 M40 40 L40 80 M40 40 L80 40 M60 60 L100 60 M60 60 L60 100\"/><path d=\"M12 12 l10 -4 M12 12 l-4 10 M30 30 l12 -5 M30 30 l-5 12 M50 50 l12 -5 M50 50 l-5 12\"/></g></svg>"
+  }
+ ]
+}
