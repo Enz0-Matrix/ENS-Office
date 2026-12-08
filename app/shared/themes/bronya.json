@@ -1,0 +1,38 @@
+{
+  "name": "Броня",
+  "note": "красный металл, золотая кромка, свет реактора",
+  "tone": "dark",
+  "vars": {
+    "--accent": "#b3121f",
+    "--accent-dark": "#7a0b14",
+    "--accent2": "#e0b23a",
+    "--bg": "#12090b",
+    "--panel": "#1d1012",
+    "--hover": "#2b1517",
+    "--panel-alt": "#2a1517",
+    "--border": "#4a2a23",
+    "--text": "#f3e6d0",
+    "--muted": "#c9a982",
+    "--hi": "#6fe8ff",
+    "--on-bg": "#4a1018",
+    "--input-bg": "#0c0607",
+    "--sheet": "#fbf6ee",
+    "--scroll": "#b3121f",
+    "--brand-bg": "linear-gradient(90deg, transparent 0 18%, rgba(224,178,58,.9) 18% 18.4%, transparent 18.4% 81.6%, rgba(224,178,58,.9) 81.6% 82%, transparent 82%),\n    repeating-linear-gradient(115deg, rgba(255,255,255,.06) 0 2px, transparent 2px 9px),\n    linear-gradient(180deg, #c4141f 0%, #8a0d16 100%)"
+  },
+  "grid": {
+    "sheetBg": "#fbf6ee",
+    "gridLine": "#eadfcf",
+    "headerBg": "#1d1012",
+    "headerLine": "#4a2a23",
+    "headerText": "#e0b23a",
+    "cornerBg": "#12090b",
+    "cornerLine": "#4a2a23",
+    "headerActiveFill": "#0f4a57",
+    "headerActiveText": "#6fe8ff",
+    "activeBorder": "#b3121f",
+    "activeBorderInactive": "#c9787e",
+    "selectionFill": "rgba(111,232,255,0.16)"
+  },
+  "css": "@keyframes ens-reactor { 0%, 100% { box-shadow: 0 0 6px 2px rgba(111,232,255,.7); } 50% { box-shadow: 0 0 12px 4px rgba(111,232,255,1); } }\n[data-theme=\"{id}\"] .titlebar { position: relative; color: #fff2d6; border-bottom: 2px solid var(--accent2); }\n[data-theme=\"{id}\"] .app-mark { color: var(--accent2); text-shadow: 0 0 4px rgba(224,178,58,.8); letter-spacing: 2px; }\n/* HUD: тонкие голубые линии на ленте. */\n[data-theme=\"{id}\"] .ribbon {\n  border-color: var(--accent2);\n  background:\n    linear-gradient(90deg, rgba(111,232,255,.18) 0 1px, transparent 1px) 0 0 / 60px 100%,\n    linear-gradient(0deg, rgba(111,232,255,.10) 0 1px, transparent 1px) 0 0 / 100% 30px,\n    #1d1012;\n  box-shadow: inset 0 0 22px rgba(111,232,255,.08);\n}\n[data-theme=\"{id}\"] .group-name { color: var(--hi); text-transform: uppercase; letter-spacing: .12em; font-size: 10px; }\n[data-theme=\"{id}\"] .btn:hover { box-shadow: 0 0 8px rgba(111,232,255,.45); }\n/* Реактор в строке состояния. */\n[data-theme=\"{id}\"] .statusbar::before {\n  content: \"\"; width: 10px; height: 10px; border-radius: 50%;\n  background: radial-gradient(circle, #fff 0 25%, #6fe8ff 45%, #1a6f86 100%); box-shadow: 0 0 6px 2px rgba(111,232,255,.7);\n}\n[data-theme=\"{id}\"]:not([data-theme-still]) .statusbar::before { animation: ens-reactor 2.4s ease-in-out infinite; }\n@media (prefers-reduced-motion: reduce) { :root:not([data-theme-forced])[data-theme=\"{id}\"] .statusbar::before { animation: none; } }\n"
+}

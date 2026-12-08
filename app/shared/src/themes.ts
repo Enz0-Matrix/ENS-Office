@@ -38,7 +38,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: 'neon',
-    name: 'Диско-неон',
+    name: 'Диско',
     note: 'ночной клуб: розовый и голубой неон, переливы',
     grid: {
       // Лист светлый (чтобы читался чёрный текст из файлов), чуть сиреневый.
@@ -76,7 +76,7 @@ export const THEMES: Theme[] = [
     },
   },
   {
-    id: 'clinic', name: 'Детская больница', note: 'мятный и небесный, крестики и пластыри', tone: 'light',
+    id: 'clinic', name: 'Медицина', note: 'мятный и небесный, крестики и пластыри', tone: 'light',
     grid: {
       sheetBg: '#ffffff', gridLine: '#dcefed', headerBg: '#eaf7f5', headerLine: '#c8e6e3', headerText: '#4b7a76',
       cornerBg: '#d5efec', cornerLine: '#c8e6e3', headerActiveFill: '#ffd6e0', headerActiveText: '#c2185b',
@@ -92,14 +92,6 @@ export const THEMES: Theme[] = [
     },
   },
   {
-    id: 'shell', name: 'Панцири', note: 'зелёные панцири, четыре цветные повязки', tone: 'dark',
-    grid: {
-      sheetBg: '#f4f8ee', gridLine: '#dbe8cf', headerBg: '#24302a', headerLine: '#3a4a3e', headerText: '#a3d18a',
-      cornerBg: '#1c2620', cornerLine: '#3a4a3e', headerActiveFill: '#f28c28', headerActiveText: '#1c2620',
-      activeBorder: '#3f8f2f', activeBorderInactive: '#8bb57c', selectionFill: 'rgba(63,143,47,0.15)',
-    },
-  },
-  {
     id: 'teacher', name: 'Учительская', note: 'доска, тетрадь в клетку, красная ручка', tone: 'light',
     grid: {
       sheetBg: '#fffdf6', gridLine: '#d6e2f0', headerBg: '#2f4a3a', headerLine: '#466a55', headerText: '#f1efe3',
@@ -108,19 +100,19 @@ export const THEMES: Theme[] = [
     },
   },
   {
-    id: 'armor', name: 'Броня', note: 'красный металл, золотая кромка, свет реактора', tone: 'dark',
-    grid: {
-      sheetBg: '#fbf6ee', gridLine: '#eadfcf', headerBg: '#1d1012', headerLine: '#4a2a23', headerText: '#e0b23a',
-      cornerBg: '#12090b', cornerLine: '#4a2a23', headerActiveFill: '#0f4a57', headerActiveText: '#6fe8ff',
-      activeBorder: '#b3121f', activeBorderInactive: '#c9787e', selectionFill: 'rgba(111,232,255,0.16)',
-    },
-  },
-  {
-    id: 'bubbles', name: 'Круглые друзья', note: 'пастельные шарики, всё круглое и мягкое', tone: 'light',
+    id: 'bubbles', name: 'Детская', note: 'пастельные шарики, всё круглое и мягкое', tone: 'light',
     grid: {
       sheetBg: '#ffffff', gridLine: '#f6e3ee', headerBg: '#fff0f7', headerLine: '#f3d6e6', headerText: '#8a6f9e',
       cornerBg: '#ffe3f0', cornerLine: '#f3d6e6', headerActiveFill: '#ffd36e', headerActiveText: '#6b4a00',
       activeBorder: '#ff7aa8', activeBorderInactive: '#f7b7d2', selectionFill: 'rgba(143,211,255,0.20)',
+    },
+  },
+  {
+    id: 'cosmos', name: 'Космос', note: 'звёзды, туманность, корабли-репликанты, планета с кольцом', tone: 'dark',
+    grid: {
+      sheetBg: '#f4f6ff', gridLine: '#dde3fa', headerBg: '#0e1530', headerLine: '#27336b', headerText: '#9fb0f0',
+      cornerBg: '#070b1a', cornerLine: '#27336b', headerActiveFill: '#ffb347', headerActiveText: '#0b1030',
+      activeBorder: '#5b7cff', activeBorderInactive: '#8da0e6', selectionFill: 'rgba(126,231,255,0.16)',
     },
   },
   {
@@ -187,7 +179,8 @@ export function setCustomThemes(list: CustomTheme[]): void {
   }
   el.textContent = list.map((t) => {
     const vars = Object.entries(t.vars).filter(([k]) => /^--[\w-]+$/.test(k)).map(([k, v]) => `${k}: ${cssValue(v)};`).join(' ');
-    return `:root[data-theme="${t.id}"] { ${vars} }\n${offlineCss(t.css ?? '')}`;
+    // В правилах темы `{id}` заменяется на её номер: `[data-theme="{id}"] .titlebar { … }` (так темы из файлов не зависят от имени).
+    return `:root[data-theme="${t.id}"] { ${vars} }\n${offlineCss(t.css ?? '').replaceAll('{id}', t.id)}`;
   }).join('\n');
 }
 
@@ -202,6 +195,20 @@ export function allThemes(): Theme[] {
     ...THEMES.filter((x) => !hiddenBuiltin().includes(x.id)),
     ...custom.map((t) => ({ id: t.id, name: t.name, note: t.note || 'своя тема', tone: t.tone, grid: t.grid as Partial<GridTheme> })),
   ];
+}
+
+/**
+ * Несколько файлов тем сразу (например, весь каталог `app/shared/themes`): возвращает добавленные темы и тексты ошибок
+ * по файлам. Одноимённая тема заменяется новой.
+ */
+export async function readThemeFiles(files: File[]): Promise<{ themes: CustomTheme[]; errors: string[] }> {
+  const themes: CustomTheme[] = [];
+  const errors: string[] = [];
+  for (const file of files) {
+    const t = parseThemeFile(await file.text());
+    if (typeof t === 'string') errors.push(`${file.name}: ${t}`); else themes.push(t);
+  }
+  return { themes, errors };
 }
 
 /** Файл темы → тема (или текст ошибки). */
@@ -238,6 +245,13 @@ export function themeTemplate(id: string): string {
     css: '/* Свои правила, например: [data-theme] .app-mark { color: gold; } */',
   }, null, 2);
 }
+
+/**
+ * Номера тем, которые были встроенными и ушли в файлы (`app/shared/themes`), для сохранённых настроек: такая тема
+ * открывается классической, а не ломает запуск. (Переименованные темы сохраняют прежний номер: «neon» → «Диско»,
+ * «clinic» → «Медицина», «bubbles» → «Детская», старые настройки продолжают работать.)
+ */
+export const REMOVED_THEME_IDS = ['shell', 'armor'];
 
 export function themeById(id: string): Theme {
   return allThemes().find((t) => t.id === id) ?? THEMES[0];

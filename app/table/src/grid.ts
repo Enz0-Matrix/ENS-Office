@@ -2023,6 +2023,8 @@ export class Grid {
   private imageAt(px: number, py: number): number {
     for (let i = this.objs().length - 1; i >= 0; i--) {
       const r = this.imageRect(i), o = this.objs()[i];
+      // Объект из прокручиваемой части скрыт под закреплённой областью: на неё не нажимается.
+      if ((this.fc > 0 && o.column > this.fc && px < this.headerW + this.frozenW) || (this.fr > 0 && o.row > this.fr && py < this.headerH + this.frozenH)) continue;
       const q = this.turn(px, py, r, -this.rotOf(i));
       const pad = o.kind === 'shape' && (this.shapes[o.index].kind === 3 || this.shapes[o.index].kind === 4) ? 6 : 0;
       if (q.x >= r.x - pad && q.x <= r.x + r.w + pad && q.y >= r.y - pad && q.y <= r.y + r.h + pad) return i;
@@ -2031,13 +2033,28 @@ export class Grid {
   }
 
   private drawImages(): void {
+    const all = this.objs();
+    // Закреплённые области: объект рисуется отдельно в каждой (угол, строки, столбцы, прокручиваемая часть)
+    // со своей прокруткой и обрезкой по границе, как в Excel: лежащий в закреплённой части стоит на месте,
+    // прокручиваемый не заходит поверх закреплённой.
+    const x0 = this.headerW, y0 = this.headerH;
+    const xs: { a: number; b: number; off: number; frozen: boolean }[] = [], ys: { a: number; b: number; off: number; frozen: boolean }[] = [];
+    if (this.fc > 0) xs.push({ a: x0, b: x0 + this.frozenW, off: 0, frozen: true });
+    xs.push({ a: x0 + (this.fc > 0 ? this.frozenW : 0), b: this.viewW, off: this.sLeft, frozen: false });
+    if (this.fr > 0) ys.push({ a: y0, b: y0 + this.frozenH, off: 0, frozen: true });
+    ys.push({ a: y0 + (this.fr > 0 ? this.frozenH : 0), b: this.viewH, off: this.sTop, frozen: false });
+    for (const py of ys) for (const px of xs) this.drawImagesIn(all, px, py);
+  }
+
+  private drawImagesIn(all: ReturnType<Grid['objs']>, px: { a: number; b: number; off: number; frozen: boolean }, py: { a: number; b: number; off: number; frozen: boolean }): void {
     const ctx = this.ctx, model = this.model();
     ctx.save();
-    ctx.beginPath(); ctx.rect(this.headerW, this.headerH, this.viewW - this.headerW, this.viewH - this.headerH); ctx.clip();
-    const all = this.objs();
+    ctx.beginPath(); ctx.rect(px.a, py.a, px.b - px.a, py.b - py.a); ctx.clip();
     all.forEach((o, i) => {
-      const r = this.imageRect(i);
-      if (r.x > this.viewW || r.y > this.viewH || r.x + r.w < this.headerW || r.y + r.h < this.headerH) return;
+      const base = this.imageRect(i);
+      // Экранное положение считано от прокрутки области, где лежит якорь; переводим в прокрутку этой области.
+      const r = { x: base.x + (o.column <= this.fc ? 0 : this.sLeft) - px.off, y: base.y + (o.row <= this.fr ? 0 : this.sTop) - py.off, w: base.w, h: base.h };
+      if (r.x > px.b || r.y > py.b || r.x + r.w < px.a || r.y + r.h < py.a) return;
       const rot = this.rotOf(i);
       const turned = (draw: () => void) => {
         if (!rot) { draw(); return; }

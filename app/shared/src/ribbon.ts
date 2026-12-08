@@ -28,6 +28,8 @@ export type RibbonItem =
 export interface RibbonGroup {
   name: string;
   items: RibbonItem[];
+  /** Рядов кнопок в группе: 3 (по умолчанию) или 2 (широкая группа, ряды по 28 px по центру высоты). */
+  rows?: 2 | 3;
 }
 
 /**
@@ -178,22 +180,25 @@ export const TABS: RibbonTab[] = [
           { type: 'small', command: 'format.subscript', icon: 'text_sub' },
           { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' },
           { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' },
+          { type: 'split', command: 'format.borders', icon: 'border_all' },
         ],
       },
       {
         name: 'Выравнивание',
+        // Два ряда кнопок, группа шире (как у Р7). Ряд 1: вертикальное выравнивание, перенос текста, объединить;
+        // ряд 2: горизонтальное выравнивание и направление текста. Границы живут в группе «Шрифт».
+        rows: 2,
         items: [
           { type: 'medium', command: 'align.top', icon: 'align_top' },
-          { type: 'medium', command: 'align.middle', icon: 'align_middle' },
-          { type: 'medium', command: 'align.bottom', icon: 'align_bottom' },
           { type: 'medium', command: 'align.left', icon: 'text_align_left' },
+          { type: 'medium', command: 'align.middle', icon: 'align_middle' },
           { type: 'medium', command: 'align.center', icon: 'text_align_center' },
+          { type: 'medium', command: 'align.bottom', icon: 'align_bottom' },
           { type: 'medium', command: 'align.right', icon: 'text_align_right' },
-          { type: 'medium', command: 'align.justify', icon: 'text_align_justify' },
           { type: 'medium', command: 'format.wrap', icon: 'text_wrap' },
-          { type: 'medium', command: 'format.rotate', icon: 'text_direction_rotate_90_left' },
+          { type: 'medium', command: 'align.justify', icon: 'text_align_justify' },
           { type: 'medium', command: 'format.merge', icon: 'merge' },
-          { type: 'split', command: 'format.borders', icon: 'border_all' },
+          { type: 'medium', command: 'format.rotate', icon: 'text_direction_rotate_90_left' },
         ],
       },
       {
@@ -443,6 +448,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       g.className = 'group';
       const items = document.createElement('div');
       items.className = 'items';
+      if (group.rows === 2) items.classList.add('rows-2');
       // Группа без мелких кнопок — в один ряд: над и под большими кнопками ничего нет.
       if (group.items.every((i) => i.type !== 'small' && i.type !== 'medium' && i.type !== 'color')) items.classList.add('row');
       for (const item of group.items) items.append(renderItem(item));
