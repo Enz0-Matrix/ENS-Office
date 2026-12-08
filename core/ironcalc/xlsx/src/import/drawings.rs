@@ -31,13 +31,26 @@ fn dir_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-fn rels_of<R: Read + std::io::Seek>(archive: &mut zip::read::ZipArchive<R>, path: &str) -> Vec<(String, String, String)> {
+fn rels_of<R: Read + std::io::Seek>(
+    archive: &mut zip::read::ZipArchive<R>,
+    path: &str,
+) -> Vec<(String, String, String)> {
     let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let Ok(f) = archive.by_name(&format!("{dir}/_rels/{file}.rels")) else { return vec![] };
-    let Ok(doc) = XmlNode::parse(BufReader::new(f)) else { return vec![] };
+    let Ok(f) = archive.by_name(&format!("{dir}/_rels/{file}.rels")) else {
+        return vec![];
+    };
+    let Ok(doc) = XmlNode::parse(BufReader::new(f)) else {
+        return vec![];
+    };
     doc.children()
         .filter(|n| n.has_tag_name("Relationship"))
-        .filter_map(|n| Some((n.attribute("Id")?.to_string(), n.attribute("Type")?.to_string(), n.attribute("Target")?.to_string())))
+        .filter_map(|n| {
+            Some((
+                n.attribute("Id")?.to_string(),
+                n.attribute("Type")?.to_string(),
+                n.attribute("Target")?.to_string(),
+            ))
+        })
         .collect()
 }
 
@@ -64,38 +77,78 @@ pub(crate) fn load_images<R: Read + std::io::Seek>(
         let drawing_path = resolve(&sheet_dir, &target);
         let drawing_rels = rels_of(archive, &drawing_path);
         let mut text = String::new();
-        if !matches!(archive.by_name(&drawing_path).map(|mut f| f.read_to_string(&mut text)), Ok(Ok(_))) {
+        if !matches!(
+            archive
+                .by_name(&drawing_path)
+                .map(|mut f| f.read_to_string(&mut text)),
+            Ok(Ok(_))
+        ) {
             continue;
         }
-        let Ok(doc) = XmlNode::parse(text.as_bytes()) else { continue };
+        let Ok(doc) = XmlNode::parse(text.as_bytes()) else {
+            continue;
+        };
         for anchor in doc.children() {
-            if !matches!(anchor.tag_name(), "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor") {
+            if !matches!(
+                anchor.tag_name(),
+                "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor"
+            ) {
                 continue;
             }
             if let Some(frame) = anchor.children().find(|n| n.has_tag_name("graphicFrame")) {
-                if let Some(c) = load_chart(archive, &drawing_rels, &drawing_path, anchor, frame, sheet_name) {
+                if let Some(c) = load_chart(
+                    archive,
+                    &drawing_rels,
+                    &drawing_path,
+                    anchor,
+                    frame,
+                    sheet_name,
+                ) {
                     charts.push(c);
                 }
                 continue;
             }
-            if let Some(node) = anchor.children().find(|n| n.has_tag_name("sp") || n.has_tag_name("cxnSp")) {
+            if let Some(node) = anchor
+                .children()
+                .find(|n| n.has_tag_name("sp") || n.has_tag_name("cxnSp"))
+            {
                 if let Some(sh) = load_shape(anchor, node) {
                     shapes.push(sh);
                 }
                 continue;
             }
-            let Some(pic) = anchor.descendants().find(|n| n.has_tag_name("pic")) else { continue };
-            let Some(embed) = pic.descendants().find(|n| n.has_tag_name("blip")).and_then(|b| b.attribute_ns(R_NS, "embed")) else { continue };
-            let Some((_, _, media)) = drawing_rels.iter().find(|(id, _, _)| id == embed) else { continue };
+            let Some(pic) = anchor.descendants().find(|n| n.has_tag_name("pic")) else {
+                continue;
+            };
+            let Some(embed) = pic
+                .descendants()
+                .find(|n| n.has_tag_name("blip"))
+                .and_then(|b| b.attribute_ns(R_NS, "embed"))
+            else {
+                continue;
+            };
+            let Some((_, _, media)) = drawing_rels.iter().find(|(id, _, _)| id == embed) else {
+                continue;
+            };
             let media_path = resolve(dir_of(&drawing_path), media);
-            let ext = match media_path.rsplit('.').next().map(str::to_lowercase).as_deref() {
+            let ext = match media_path
+                .rsplit('.')
+                .next()
+                .map(str::to_lowercase)
+                .as_deref()
+            {
                 Some("png") => "png",
                 Some("jpg") | Some("jpeg") => "jpeg",
                 Some("gif") => "gif",
                 _ => continue,
             };
             let mut data = Vec::new();
-            if !matches!(archive.by_name(&media_path).map(|mut f| f.read_to_end(&mut data)), Ok(Ok(_))) {
+            if !matches!(
+                archive
+                    .by_name(&media_path)
+                    .map(|mut f| f.read_to_end(&mut data)),
+                Ok(Ok(_))
+            ) {
                 continue;
             }
             let pic_xfrm = pic.descendants().find(|n| n.has_tag_name("xfrm"));
@@ -103,14 +156,28 @@ pub(crate) fn load_images<R: Read + std::io::Seek>(
             let ext_node = anchor
                 .children()
                 .find(|n| n.has_tag_name("ext"))
-                .or_else(|| pic.descendants().find(|n| n.has_tag_name("xfrm")).and_then(|x| x.children().find(|n| n.has_tag_name("ext"))));
-            let size = |a: &str| ext_node.and_then(|n| n.attribute(a)).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / EMU_PER_PX) as i32);
+                .or_else(|| {
+                    pic.descendants()
+                        .find(|n| n.has_tag_name("xfrm"))
+                        .and_then(|x| x.children().find(|n| n.has_tag_name("ext")))
+                });
+            let size = |a: &str| {
+                ext_node
+                    .and_then(|n| n.attribute(a))
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .map_or(0, |v| (v / EMU_PER_PX) as i32)
+            };
             let (mut width, mut height) = (size("cx"), size("cy"));
             if width <= 0 || height <= 0 {
                 (width, height) = (160, 120);
             }
             out.push(Image {
-                name: pic.descendants().find(|n| n.has_tag_name("cNvPr")).and_then(|n| n.attribute("name")).unwrap_or("").to_string(),
+                name: pic
+                    .descendants()
+                    .find(|n| n.has_tag_name("cNvPr"))
+                    .and_then(|n| n.attribute("name"))
+                    .unwrap_or("")
+                    .to_string(),
                 row: number(from, "row") as i32 + 1,
                 column: number(from, "col") as i32 + 1,
                 dx: (number(from, "colOff") / EMU_PER_PX) as i32,
@@ -119,8 +186,14 @@ pub(crate) fn load_images<R: Read + std::io::Seek>(
                 height,
                 ext: ext.to_string(),
                 data,
-                flip_h: pic_xfrm.is_some_and(|x| x.attribute("flipH").is_some_and(|v| v == "1" || v == "true")),
-                flip_v: pic_xfrm.is_some_and(|x| x.attribute("flipV").is_some_and(|v| v == "1" || v == "true")),
+                flip_h: pic_xfrm.is_some_and(|x| {
+                    x.attribute("flipH")
+                        .is_some_and(|v| v == "1" || v == "true")
+                }),
+                flip_v: pic_xfrm.is_some_and(|x| {
+                    x.attribute("flipV")
+                        .is_some_and(|v| v == "1" || v == "true")
+                }),
             });
         }
     }
@@ -146,19 +219,39 @@ fn load_chart<R: Read + std::io::Seek>(
     frame: &XmlNode,
     sheet_name: &str,
 ) -> Option<Chart> {
-    let id = frame.descendants().find(|n| n.has_tag_name("chart"))?.attribute_ns(R_NS, "id")?;
+    let id = frame
+        .descendants()
+        .find(|n| n.has_tag_name("chart"))?
+        .attribute_ns(R_NS, "id")?;
     let (_, _, target) = drawing_rels.iter().find(|(i, _, _)| i == id)?;
     let path = resolve(dir_of(drawing_path), target);
     let mut text = String::new();
-    archive.by_name(&path).ok()?.read_to_string(&mut text).ok()?;
+    archive
+        .by_name(&path)
+        .ok()?
+        .read_to_string(&mut text)
+        .ok()?;
     let doc = XmlNode::parse(text.as_bytes()).ok()?;
     let plot = doc.descendants().find(|n| n.has_tag_name("plotArea"))?;
     let (kind, chart) = plot.children().find_map(|n| match n.tag_name() {
         "barChart" => {
-            let value = |tag: &str| n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.attribute("val")).unwrap_or("");
+            let value = |tag: &str| {
+                n.children()
+                    .find(|c| c.has_tag_name(tag))
+                    .and_then(|c| c.attribute("val"))
+                    .unwrap_or("")
+            };
             // percentStacked тоже читается как «с накоплением» (шкала в процентах не поддержана).
             let stacked = matches!(value("grouping"), "stacked" | "percentStacked");
-            Some((match (value("barDir") == "bar", stacked) { (false, false) => 0u8, (false, true) => 3, (true, false) => 4, (true, true) => 7 }, n))
+            Some((
+                match (value("barDir") == "bar", stacked) {
+                    (false, false) => 0u8,
+                    (false, true) => 3,
+                    (true, false) => 4,
+                    (true, true) => 7,
+                },
+                n,
+            ))
         }
         "lineChart" => Some((1, n)),
         "pieChart" => Some((2, n)),
@@ -170,7 +263,12 @@ fn load_chart<R: Read + std::io::Seek>(
         .children()
         .flat_map(|c| c.children())
         .find(|n| n.has_tag_name("title"))
-        .map(|t| t.descendants().filter(|n| n.has_tag_name("t")).filter_map(|n| n.text()).collect())
+        .map(|t| {
+            t.descendants()
+                .filter(|n| n.has_tag_name("t"))
+                .filter_map(|n| n.text())
+                .collect()
+        })
         .unwrap_or_default();
     let formula = |ser: &XmlNode, tag: &str| {
         ser.children()
@@ -185,15 +283,26 @@ fn load_chart<R: Read + std::io::Seek>(
     let vals_first = formula(first, "val")?;
     let vals_last = formula(last, "val")?;
     // Данные могут лежать на другом листе (диаграмма на «Своде2» по ячейкам «Свода1»): тогда диапазон хранится с именем листа.
-    let data_sheet = if vals_first.0 == sheet_name { String::new() } else { format!("{}!", vals_first.0) };
+    let data_sheet = if vals_first.0 == sheet_name {
+        String::new()
+    } else {
+        format!("{}!", vals_first.0)
+    };
     let cat = formula(first, "cat");
     let c1 = cat.as_ref().map_or(vals_first.1 - 1, |c| c.1).max(1);
     let r1 = (vals_first.2 - 1).max(1);
     let (c2, r2) = (vals_last.3, vals_first.4);
     let from = anchor.children().find(|n| n.has_tag_name("from"));
     // oneCellAnchor: <ext> в самом якоре; twoCellAnchor: размер только в <xfrm><ext> рамки диаграммы.
-    let ext = anchor.children().find(|n| n.has_tag_name("ext")).or_else(|| frame.descendants().find(|n| n.has_tag_name("ext")));
-    let size = |a: &str| ext.and_then(|n| n.attribute(a)).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / EMU_PER_PX) as i32);
+    let ext = anchor
+        .children()
+        .find(|n| n.has_tag_name("ext"))
+        .or_else(|| frame.descendants().find(|n| n.has_tag_name("ext")));
+    let size = |a: &str| {
+        ext.and_then(|n| n.attribute(a))
+            .and_then(|v| v.parse::<i64>().ok())
+            .map_or(0, |v| (v / EMU_PER_PX) as i32)
+    };
     let (mut width, mut height) = (size("cx"), size("cy"));
     if width <= 0 || height <= 0 {
         (width, height) = (480, 288);
@@ -207,29 +316,66 @@ fn load_chart<R: Read + std::io::Seek>(
         let mut by_idx: Vec<(usize, String)> = first
             .children()
             .filter(|n| n.has_tag_name("dPt"))
-            .filter_map(|d| Some((d.children().find(|n| n.has_tag_name("idx"))?.attribute("val")?.parse().ok()?, rgb(d)?)))
+            .filter_map(|d| {
+                Some((
+                    d.children()
+                        .find(|n| n.has_tag_name("idx"))?
+                        .attribute("val")?
+                        .parse()
+                        .ok()?,
+                    rgb(d)?,
+                ))
+            })
             .collect();
         by_idx.sort();
         // A palette is kept only when every slice has its colour.
-        if by_idx.iter().enumerate().all(|(i, (k, _))| i == *k) { by_idx.into_iter().map(|(_, c)| c).collect() } else { vec![] }
+        if by_idx.iter().enumerate().all(|(i, (k, _))| i == *k) {
+            by_idx.into_iter().map(|(_, c)| c).collect()
+        } else {
+            vec![]
+        }
     } else {
-        let cs: Vec<Option<String>> = sers.iter().map(|x| x.children().find(|n| n.has_tag_name("spPr")).and_then(&rgb)).collect();
-        if cs.iter().all(Option::is_some) { cs.into_iter().flatten().collect() } else { vec![] }
+        let cs: Vec<Option<String>> = sers
+            .iter()
+            .map(|x| x.children().find(|n| n.has_tag_name("spPr")).and_then(&rgb))
+            .collect();
+        if cs.iter().all(Option::is_some) {
+            cs.into_iter().flatten().collect()
+        } else {
+            vec![]
+        }
     };
     let legend = doc
         .descendants()
         .find(|n| n.has_tag_name("legend"))
-        .map_or(2, |l| match l.children().find(|n| n.has_tag_name("legendPos")).and_then(|p| p.attribute("val")) {
-            Some("r") | Some("l") | Some("tr") => 1,
-            _ => 0,
+        .map_or(2, |l| {
+            match l
+                .children()
+                .find(|n| n.has_tag_name("legendPos"))
+                .and_then(|p| p.attribute("val"))
+            {
+                Some("r") | Some("l") | Some("tr") => 1,
+                _ => 0,
+            }
         });
-    let labels = chart.descendants().filter(|n| n.has_tag_name("dLbls")).any(|d| {
-        d.children().any(|n| matches!(n.tag_name(), "showVal" | "showPercent") && n.attribute("val").is_some_and(|v| v == "1" || v == "true"))
-    });
+    let labels = chart
+        .descendants()
+        .filter(|n| n.has_tag_name("dLbls"))
+        .any(|d| {
+            d.children().any(|n| {
+                matches!(n.tag_name(), "showVal" | "showPercent")
+                    && n.attribute("val").is_some_and(|v| v == "1" || v == "true")
+            })
+        });
     let axis = |tag: &str| plot.children().find(|n| n.has_tag_name(tag));
     let title_of = |ax: Option<&XmlNode>| -> String {
         ax.and_then(|a| a.children().find(|n| n.has_tag_name("title")))
-            .map(|t| t.descendants().filter(|n| n.has_tag_name("t")).filter_map(|n| n.text()).collect())
+            .map(|t| {
+                t.descendants()
+                    .filter(|n| n.has_tag_name("t"))
+                    .filter_map(|n| n.text())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let (cat_ax, val_ax) = (axis("catAx"), axis("valAx"));
@@ -242,10 +388,18 @@ fn load_chart<R: Read + std::io::Seek>(
     };
     let on = |n: &XmlNode, a: &str| n.attribute(a).map_or(true, |v| v == "1" || v == "true");
     let no_markers = kind == 1
-        && sers
-            .iter()
-            .all(|x| x.children().find(|n| n.has_tag_name("marker")).and_then(|m| m.children().find(|n| n.has_tag_name("symbol"))).is_some_and(|s| s.attribute("val") == Some("none")));
-    let smooth = kind == 1 && sers.iter().any(|x| x.children().find(|n| n.has_tag_name("smooth")).is_some_and(|n| on(n, "val")));
+        && sers.iter().all(|x| {
+            x.children()
+                .find(|n| n.has_tag_name("marker"))
+                .and_then(|m| m.children().find(|n| n.has_tag_name("symbol")))
+                .is_some_and(|s| s.attribute("val") == Some("none"))
+        });
+    let smooth = kind == 1
+        && sers.iter().any(|x| {
+            x.children()
+                .find(|n| n.has_tag_name("smooth"))
+                .is_some_and(|n| on(n, "val"))
+        });
     let thick = kind == 1
         && sers.iter().any(|x| {
             x.children()
@@ -259,7 +413,8 @@ fn load_chart<R: Read + std::io::Seek>(
         y_title: title_of(val_ax),
         y_min: limit("min"),
         y_max: limit("max"),
-        no_grid: kind != 2 && val_ax.is_some_and(|a| !a.children().any(|n| n.has_tag_name("majorGridlines"))),
+        no_grid: kind != 2
+            && val_ax.is_some_and(|a| !a.children().any(|n| n.has_tag_name("majorGridlines"))),
         no_markers,
         smooth,
         thick,
@@ -284,27 +439,53 @@ fn load_chart<R: Read + std::io::Seek>(
 
 /// `#RRGGBB` of the first `<a:srgbClr>` inside `n`.
 fn srgb(n: &XmlNode) -> Option<String> {
-    n.descendants().find(|c| c.has_tag_name("srgbClr")).and_then(|c| c.attribute("val")).map(|v| format!("#{}", v.to_uppercase()))
+    n.descendants()
+        .find(|c| c.has_tag_name("srgbClr"))
+        .and_then(|c| c.attribute("val"))
+        .map(|v| format!("#{}", v.to_uppercase()))
 }
 
 /// A shape (`<xdr:sp>`) or a line (`<xdr:cxnSp>`) of the drawing.
 fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
     let sp_pr = node.children().find(|n| n.has_tag_name("spPr"))?;
-    let geom = sp_pr.children().find(|n| n.has_tag_name("prstGeom")).and_then(|g| g.attribute("prst")).unwrap_or("rect");
+    let geom = sp_pr
+        .children()
+        .find(|n| n.has_tag_name("prstGeom"))
+        .and_then(|g| g.attribute("prst"))
+        .unwrap_or("rect");
     let is_line = node.has_tag_name("cxnSp") || matches!(geom, "line" | "straightConnector1");
     let has_style = node.children().any(|n| n.has_tag_name("style"));
     let ln = sp_pr.children().find(|n| n.has_tag_name("ln"));
-    let arrow = ln.is_some_and(|l| l.children().any(|n| matches!(n.tag_name(), "tailEnd" | "headEnd") && n.attribute("type").is_some_and(|t| t != "none")));
-    let is_text_box = node.children().find(|n| n.has_tag_name("nvSpPr")).and_then(|n| n.children().find(|c| c.has_tag_name("cNvSpPr"))).is_some_and(|c| c.attribute("txBox").is_some_and(|v| v == "1" || v == "true"));
+    let arrow = ln.is_some_and(|l| {
+        l.children().any(|n| {
+            matches!(n.tag_name(), "tailEnd" | "headEnd")
+                && n.attribute("type").is_some_and(|t| t != "none")
+        })
+    });
+    let is_text_box = node
+        .children()
+        .find(|n| n.has_tag_name("nvSpPr"))
+        .and_then(|n| n.children().find(|c| c.has_tag_name("cNvSpPr")))
+        .is_some_and(|c| {
+            c.attribute("txBox")
+                .is_some_and(|v| v == "1" || v == "true")
+        });
     let kind = if is_line {
-        if arrow { 4 } else { 3 }
+        if arrow {
+            4
+        } else {
+            3
+        }
     } else if is_text_box {
         5
     } else {
         match geom {
             "roundRect" => 1,
             "ellipse" => 2,
-            other => crate::util::SHAPE_PRST.iter().find(|(_, name)| *name == other).map_or(0, |(n, _)| *n),
+            other => crate::util::SHAPE_PRST
+                .iter()
+                .find(|(_, name)| *name == other)
+                .map_or(0, |(n, _)| *n),
         }
     };
     let fill = if sp_pr.children().any(|n| n.has_tag_name("noFill")) {
@@ -319,25 +500,60 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
     let (line_color, line_width) = match ln {
         Some(l) if l.children().any(|n| n.has_tag_name("noFill")) => (String::new(), 0),
         Some(l) => {
-            let c = l.children().find(|n| n.has_tag_name("solidFill")).and_then(srgb);
-            let w = l.attribute("w").and_then(|w| w.parse::<i64>().ok()).map_or(1, |w| (w / EMU_PER_PX).clamp(1, 20) as u8);
-            (c.unwrap_or_else(|| if has_style || is_line { "#2F528F".to_string() } else { String::new() }), w)
+            let c = l
+                .children()
+                .find(|n| n.has_tag_name("solidFill"))
+                .and_then(srgb);
+            let w = l
+                .attribute("w")
+                .and_then(|w| w.parse::<i64>().ok())
+                .map_or(1, |w| (w / EMU_PER_PX).clamp(1, 20) as u8);
+            (
+                c.unwrap_or_else(|| {
+                    if has_style || is_line {
+                        "#2F528F".to_string()
+                    } else {
+                        String::new()
+                    }
+                }),
+                w,
+            )
         }
         None if has_style => ("#2F528F".to_string(), 1),
         None => (String::new(), 0),
     };
-    let (mut text, mut text_color, mut font_size, mut bold, mut align) = (Vec::new(), String::new(), 0.0, false, 0u8);
+    let (mut text, mut text_color, mut font_size, mut bold, mut align) =
+        (Vec::new(), String::new(), 0.0, false, 0u8);
     if let Some(body) = node.children().find(|n| n.has_tag_name("txBody")) {
         for (i, p) in body.children().filter(|n| n.has_tag_name("p")).enumerate() {
-            let line: String = p.children().filter(|n| n.has_tag_name("r")).flat_map(|r| r.children().filter(|n| n.has_tag_name("t")).filter_map(|t| t.text())).collect();
+            let line: String = p
+                .children()
+                .filter(|n| n.has_tag_name("r"))
+                .flat_map(|r| {
+                    r.children()
+                        .filter(|n| n.has_tag_name("t"))
+                        .filter_map(|t| t.text())
+                })
+                .collect();
             if i == 0 {
-                align = match p.children().find(|n| n.has_tag_name("pPr")).and_then(|pp| pp.attribute("algn")) {
+                align = match p
+                    .children()
+                    .find(|n| n.has_tag_name("pPr"))
+                    .and_then(|pp| pp.attribute("algn"))
+                {
                     Some("ctr") => 1,
                     Some("r") => 2,
                     _ => 0,
                 };
-                if let Some(rpr) = p.children().find(|n| n.has_tag_name("r")).and_then(|r| r.children().find(|n| n.has_tag_name("rPr"))) {
-                    font_size = rpr.attribute("sz").and_then(|v| v.parse::<f64>().ok()).map_or(0.0, |v| v / 100.0);
+                if let Some(rpr) = p
+                    .children()
+                    .find(|n| n.has_tag_name("r"))
+                    .and_then(|r| r.children().find(|n| n.has_tag_name("rPr")))
+                {
+                    font_size = rpr
+                        .attribute("sz")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map_or(0.0, |v| v / 100.0);
                     bold = rpr.attribute("b").is_some_and(|v| v == "1" || v == "true");
                     text_color = srgb(rpr).unwrap_or_default();
                 }
@@ -346,10 +562,20 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
         }
     }
     let xfrm = sp_pr.children().find(|n| n.has_tag_name("xfrm"));
-    let flag = |a: &str| xfrm.and_then(|x| x.attribute(a)).is_some_and(|v| v == "1" || v == "true");
+    let flag = |a: &str| {
+        xfrm.and_then(|x| x.attribute(a))
+            .is_some_and(|v| v == "1" || v == "true")
+    };
     let from = anchor.children().find(|n| n.has_tag_name("from"));
-    let ext = anchor.children().find(|n| n.has_tag_name("ext")).or_else(|| xfrm.and_then(|x| x.children().find(|n| n.has_tag_name("ext"))));
-    let size = |a: &str| ext.and_then(|n| n.attribute(a)).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / EMU_PER_PX) as i32);
+    let ext = anchor
+        .children()
+        .find(|n| n.has_tag_name("ext"))
+        .or_else(|| xfrm.and_then(|x| x.children().find(|n| n.has_tag_name("ext"))));
+    let size = |a: &str| {
+        ext.and_then(|n| n.attribute(a))
+            .and_then(|v| v.parse::<i64>().ok())
+            .map_or(0, |v| (v / EMU_PER_PX) as i32)
+    };
     let (mut width, mut height) = (size("cx"), size("cy"));
     if width <= 0 && height <= 0 {
         (width, height) = (120, 60);
@@ -368,7 +594,10 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
         // A line keeps only its diagonal flag (`flip`); the mirror flags are for the other shapes.
         flip_h: !is_line && flag("flipH"),
         flip_v: !is_line && flag("flipV"),
-        rotation: xfrm.and_then(|x| x.attribute("rot")).and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v / 60000).rem_euclid(360) as i32),
+        rotation: xfrm
+            .and_then(|x| x.attribute("rot"))
+            .and_then(|v| v.parse::<i64>().ok())
+            .map_or(0, |v| (v / 60000).rem_euclid(360) as i32),
         row: number(from, "row") as i32 + 1,
         column: number(from, "col") as i32 + 1,
         dx: (number(from, "colOff") / EMU_PER_PX) as i32,

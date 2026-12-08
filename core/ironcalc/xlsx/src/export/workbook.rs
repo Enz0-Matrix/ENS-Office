@@ -129,14 +129,19 @@ pub(crate) fn get_workbook_xml(workbook: &Workbook, selected_sheet: u32) -> Stri
     let external_refs = if n_books == 0 {
         String::new()
     } else {
-        let items: String = (1..=n_books).map(|n| format!("<externalReference r:id=\"rIdExt{n}\"/>")).collect();
+        let items: String = (1..=n_books)
+            .map(|n| format!("<externalReference r:id=\"rIdExt{n}\"/>"))
+            .collect();
         format!("<externalReferences>{items}</externalReferences>")
     };
     // ENS-Office: codeName книги нужен макросам (модуль «ЭтаКнига»).
     let workbook_pr = if workbook.ens_code_name.is_empty() {
         String::new()
     } else {
-        format!("<workbookPr codeName=\"{}\"/>", escape_xml(&workbook.ens_code_name))
+        format!(
+            "<workbookPr codeName=\"{}\"/>",
+            escape_xml(&workbook.ens_code_name)
+        )
     };
     format!("{XML_DECLARATION}\n\
     <workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\

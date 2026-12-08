@@ -11,7 +11,16 @@ fn clock() -> f64 {
 fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(|l| l.split_whitespace().nth(1).unwrap_or("0").parse::<u64>().unwrap_or(0) / 1024))
+        .and_then(|s| {
+            s.lines().find(|l| l.starts_with("VmHWM")).map(|l| {
+                l.split_whitespace()
+                    .nth(1)
+                    .unwrap_or("0")
+                    .parse::<u64>()
+                    .unwrap_or(0)
+                    / 1024
+            })
+        })
         .unwrap_or(0)
 }
 
@@ -26,6 +35,9 @@ fn main() {
     for (n, ms) in ironcalc::import::take_stages() {
         println!("{n:>16} {ms:>8.0}");
     }
-    println!("size_of Cell = {}", std::mem::size_of::<ironcalc_base::types::Cell>());
+    println!(
+        "size_of Cell = {}",
+        std::mem::size_of::<ironcalc_base::types::Cell>()
+    );
     drop(wb);
 }

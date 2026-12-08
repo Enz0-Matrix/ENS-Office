@@ -8,7 +8,10 @@ pub(crate) fn get_shared_strings_xml(model: &Workbook) -> String {
     let unique_count = &model.shared_strings.len();
     for (index, shared_string) in model.shared_strings.iter().enumerate() {
         if let Some(runs) = model.ens_rich.get(&(index as i32)) {
-            shared_strings.push(format!("<si>{}</si>", runs.iter().map(rich_run_xml).collect::<String>()));
+            shared_strings.push(format!(
+                "<si>{}</si>",
+                runs.iter().map(rich_run_xml).collect::<String>()
+            ));
             continue;
         }
         shared_strings.push(format!("<si><t>{}</t></si>", escape_xml(shared_string)));
@@ -34,7 +37,12 @@ fn rich_run_xml(run: &RichRun) -> String {
     if run.strike {
         pr.push_str("<strike/>");
     }
-    if let Some(c) = run.color.as_deref().and_then(|c| c.strip_prefix('#')).filter(|c| c.len() == 6) {
+    if let Some(c) = run
+        .color
+        .as_deref()
+        .and_then(|c| c.strip_prefix('#'))
+        .filter(|c| c.len() == 6)
+    {
         pr.push_str(&format!("<color rgb=\"FF{}\"/>", c.to_uppercase()));
     }
     if let Some(sz) = run.sz {
@@ -48,6 +56,13 @@ fn rich_run_xml(run: &RichRun) -> String {
         2 => pr.push_str("<vertAlign val=\"subscript\"/>"),
         _ => {}
     }
-    let pr = if pr.is_empty() { String::new() } else { format!("<rPr>{pr}</rPr>") };
-    format!("<r>{pr}<t xml:space=\"preserve\">{}</t></r>", escape_xml(&run.text))
+    let pr = if pr.is_empty() {
+        String::new()
+    } else {
+        format!("<rPr>{pr}</rPr>")
+    };
+    format!(
+        "<r>{pr}<t xml:space=\"preserve\">{}</t></r>",
+        escape_xml(&run.text)
+    )
 }

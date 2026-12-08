@@ -18,8 +18,8 @@ use ironcalc_base::{
         utils::{column_to_number, is_valid_column_number, is_valid_row, parse_reference_a1},
     },
     types::{
-        ArrayKind, Cell, Col, Color, Comment, DefinedName, Dxf, FormulaValue, Link, MergedCell, Validation,
-        SheetState, SpillValue, Table, Theme, Worksheet, WorksheetView,
+        ArrayKind, Cell, Col, Color, Comment, DefinedName, Dxf, FormulaValue, Link, MergedCell,
+        SheetState, SpillValue, Table, Theme, Validation, Worksheet, WorksheetView,
     },
 };
 use thiserror::Error;
@@ -314,14 +314,18 @@ fn load_merge_cells(ws: &XmlNode) -> Result<Vec<MergedCell>, XlsxError> {
             }
             let first_block = row / BLOCK;
             let last_block = last_row / BLOCK;
-            let hits = |index: &u32| merged_cells[*index as usize].intersects(row, column, width, height);
+            let hits =
+                |index: &u32| merged_cells[*index as usize].intersects(row, column, width, height);
             let is_tall = last_block - first_block > TALL_BLOCKS;
             // A tall range is rare: it is checked against every earlier one.
             let overlaps = if is_tall {
-                merged_cells.iter().any(|m| m.intersects(row, column, width, height))
+                merged_cells
+                    .iter()
+                    .any(|m| m.intersects(row, column, width, height))
             } else {
                 tall.iter().any(hits)
-                    || (first_block..=last_block).any(|b| blocks.get(&b).is_some_and(|list| list.iter().any(hits)))
+                    || (first_block..=last_block)
+                        .any(|b| blocks.get(&b).is_some_and(|list| list.iter().any(hits)))
             };
             if overlaps {
                 continue;
@@ -662,7 +666,9 @@ pub(super) fn get_cell_from_excel(
             "b" => make_cell(FormulaValue::Boolean(cell_value == Some("1"))),
             // ENS-Office: у формулы нет кэшированного значения (книга из openpyxl и подобных: `<v></v>`
             // или нет `<v>`): она «не вычислена», а не равна 0; книгу пересчитают при открытии.
-            "n" if cell_value.is_none_or(|v| v.trim().is_empty()) => make_cell(FormulaValue::Unevaluated),
+            "n" if cell_value.is_none_or(|v| v.trim().is_empty()) => {
+                make_cell(FormulaValue::Unevaluated)
+            }
             "n" => make_cell(FormulaValue::Number(parse_cell_number(cell_value))),
             "e" => {
                 // For compatibility reasons Excel does not put the value #SPILL! but adds it as a metadata
@@ -948,7 +954,10 @@ fn get_sheet_view(ws: &XmlNode) -> SheetView {
             frozen_rows = get_number(pane[0], "ySplit");
             // ENS-Office: a window scrolled before the panes were frozen starts the frozen part below row 1 / right of
             // column A (Excel writes that as the sheet view's topLeftCell). The frozen rows are those from there.
-            if let Some(Ok((row, column))) = sheet_view.attribute("topLeftCell").map(parse_cell_reference) {
+            if let Some(Ok((row, column))) = sheet_view
+                .attribute("topLeftCell")
+                .map(parse_cell_reference)
+            {
                 if frozen_rows > 0 {
                     top_left.0 = row.max(1);
                     frozen_rows += top_left.0 - 1;
@@ -1074,7 +1083,10 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
                 }
                 // Only a cell that holds something is touched: asking for a cell to change turns a packed row of
                 // millions into full-size cells.
-                if sheet_data.cell(row, column).is_some_and(|c| !matches!(&*c, Cell::EmptyCell { .. })) {
+                if sheet_data
+                    .cell(row, column)
+                    .is_some_and(|c| !matches!(&*c, Cell::EmptyCell { .. }))
+                {
                     if let Some(cell) = sheet_data.cell_mut(row, column) {
                         *cell = Cell::EmptyCell {
                             s: cell.get_style(),
@@ -1167,9 +1179,20 @@ fn load_validations(ws: &XmlNode) -> Vec<Validation> {
     ws.children()
         .filter(|n| n.has_tag_name("dataValidations"))
         .flat_map(|n| n.children())
-        .filter(|n| n.has_tag_name("dataValidation") && matches!(n.attribute("type"), Some("list" | "whole" | "decimal" | "date" | "time" | "textLength" | "custom")))
+        .filter(|n| {
+            n.has_tag_name("dataValidation")
+                && matches!(
+                    n.attribute("type"),
+                    Some("list" | "whole" | "decimal" | "date" | "time" | "textLength" | "custom")
+                )
+        })
         .filter_map(|n| {
-            let source = n.children().find(|c| c.has_tag_name("formula1"))?.text()?.trim().to_string();
+            let source = n
+                .children()
+                .find(|c| c.has_tag_name("formula1"))?
+                .text()?
+                .trim()
+                .to_string();
             let flag = |a: &str| n.attribute(a).is_some_and(|v| v == "1" || v == "true");
             Some(Validation {
                 sqref: n.attribute("sqref")?.to_string(),
@@ -1177,9 +1200,19 @@ fn load_validations(ws: &XmlNode) -> Vec<Validation> {
                 allow_blank: flag("allowBlank"),
                 no_arrow: flag("showDropDown"),
                 error: n.attribute("error").unwrap_or_default().to_string(),
-                kind: n.attribute("type").filter(|t| *t != "list").unwrap_or_default().to_string(),
+                kind: n
+                    .attribute("type")
+                    .filter(|t| *t != "list")
+                    .unwrap_or_default()
+                    .to_string(),
                 op: n.attribute("operator").unwrap_or_default().to_string(),
-                source2: n.children().find(|c| c.has_tag_name("formula2")).and_then(|c| c.text()).unwrap_or_default().trim().to_string(),
+                source2: n
+                    .children()
+                    .find(|c| c.has_tag_name("formula2"))
+                    .and_then(|c| c.text())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
                 prompt_title: n.attribute("promptTitle").unwrap_or_default().to_string(),
                 prompt: n.attribute("prompt").unwrap_or_default().to_string(),
                 error_title: n.attribute("errorTitle").unwrap_or_default().to_string(),
@@ -1195,15 +1228,43 @@ fn load_validations(ws: &XmlNode) -> Vec<Validation> {
 
 /// ENS-Office: `<sheetProtection>`: whether the sheet is protected and the remaining attributes (password hash).
 fn load_protection(ws: &XmlNode) -> (bool, String) {
-    let Some(n) = ws.children().find(|n| n.has_tag_name("sheetProtection")) else { return (false, String::new()) };
-    let on = n.attribute("sheet").is_some_and(|v| v == "1" || v == "true");
+    let Some(n) = ws.children().find(|n| n.has_tag_name("sheetProtection")) else {
+        return (false, String::new());
+    };
+    let on = n
+        .attribute("sheet")
+        .is_some_and(|v| v == "1" || v == "true");
     let attrs = [
-        "password", "algorithmName", "hashValue", "saltValue", "spinCount", "formatCells", "formatColumns", "formatRows",
-        "insertColumns", "insertRows", "insertHyperlinks", "deleteColumns", "deleteRows", "selectLockedCells", "sort",
-        "autoFilter", "pivotTables", "selectUnlockedCells",
+        "password",
+        "algorithmName",
+        "hashValue",
+        "saltValue",
+        "spinCount",
+        "formatCells",
+        "formatColumns",
+        "formatRows",
+        "insertColumns",
+        "insertRows",
+        "insertHyperlinks",
+        "deleteColumns",
+        "deleteRows",
+        "selectLockedCells",
+        "sort",
+        "autoFilter",
+        "pivotTables",
+        "selectUnlockedCells",
     ]
     .iter()
-    .filter_map(|k| n.attribute(k).map(|v| format!(" {k}=\"{}\"", v.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"))))
+    .filter_map(|k| {
+        n.attribute(k).map(|v| {
+            format!(
+                " {k}=\"{}\"",
+                v.replace('&', "&amp;")
+                    .replace('"', "&quot;")
+                    .replace('<', "&lt;")
+            )
+        })
+    })
     .collect::<String>();
     (on, attrs)
 }
@@ -1230,7 +1291,10 @@ fn load_outline_summary(ws: &XmlNode) -> (bool, bool) {
         .children()
         .find(|n| n.has_tag_name("sheetPr"))
         .and_then(|p| p.children().find(|n| n.has_tag_name("outlinePr")));
-    let flag = |a: &str| pr.and_then(|n| n.attribute(a)).is_none_or(|v| matches!(v, "1" | "true"));
+    let flag = |a: &str| {
+        pr.and_then(|n| n.attribute(a))
+            .is_none_or(|v| matches!(v, "1" | "true"))
+    };
     (flag("summaryBelow"), flag("summaryRight"))
 }
 
@@ -1262,7 +1326,9 @@ fn load_page_setup(ws: &XmlNode) -> String {
         _ => "A4",
     };
     let mm = |a: &str, default: f64| {
-        let inches = attr(margins, a).and_then(|v| v.parse::<f64>().ok()).unwrap_or(default);
+        let inches = attr(margins, a)
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(default);
         (inches * 25.4 * 10.0).round() / 10.0
     };
     let options = child("printOptions");
@@ -1396,7 +1462,8 @@ pub(super) fn load_sheets<R: Read + std::io::Seek>(
                 external_books,
             )?;
             let mut s = s;
-            (s.ens_images, s.ens_charts, s.ens_shapes) = super::drawings::load_images(archive, &path, sheet_name);
+            (s.ens_images, s.ens_charts, s.ens_shapes) =
+                super::drawings::load_images(archive, &path, sheet_name);
             if is_selected {
                 selected_sheet = sheet_index;
             }
