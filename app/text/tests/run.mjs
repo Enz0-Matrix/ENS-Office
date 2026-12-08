@@ -911,6 +911,8 @@ await test('вид: «Несколько страниц» — листы ряд�
     at = n;
   }
   await p.mouse.click(at.x, at.y);
+  // ProseMirror ставит выделение по щелчку не мгновенно: ждём (не больше 3 с), а не читаем сразу.
+  await p.waitForFunction((q) => Math.abs(window.ens.view.state.selection.head - q) <= 1, q, { timeout: 3000 }).catch(() => {});
   ok(Math.abs((await p.evaluate(() => window.ens.view.state.selection.head)) - q) <= 1, 'курсор после щелчка');
   await p.keyboard.type('Ж');
   ok((await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбЖзац 30') || (await p.evaluate(() => window.ens.view.state.doc.textContent)).includes('АбзЖац 30'), 'ввод на втором листе');
