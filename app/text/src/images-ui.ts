@@ -81,6 +81,35 @@ function setAttrs(pos: number, node: PMNode, next: Record<string, unknown>): voi
 // ---------------------------------------------------------------- рамка с ручками
 
 /** Положение рамки: по прямоугольнику выделенного рисунка в координатах листа. */
+/** Скругление углов выделенного рисунка: ползунок и число (0–50 % от меньшей стороны), изменения видны сразу. */
+export function radiusDialog(): void {
+  const img = selectedImage();
+  if (!img || img.frame) { toast('Сначала выделите рисунок (щёлкните по нему).'); return; }
+  const { pos, node } = img;
+  const was = Number(node.attrs.radius) || 0;
+  const w = Number(node.attrs.width) || img.dom?.offsetWidth || 200, h = Number(node.attrs.height) || img.dom?.offsetHeight || 150;
+  const size = Math.min(w, h);
+  dialog((box, close) => {
+    const range = el('input', { type: 'range', min: '0', max: '50', step: '1', value: String(was), ariaLabel: 'Скругление углов, %' });
+    const num = el('input', { type: 'number', min: '0', max: '50', step: '1', value: String(was), ariaLabel: 'Скругление углов, %' });
+    const apply = (v: number) => {
+      const r = Math.max(0, Math.min(50, Math.round(v) || 0));
+      range.value = String(r);
+      num.value = String(r);
+      if (img.dom) img.dom.style.borderRadius = r ? `${(size * r / 100).toFixed(1)}px` : '';
+      return r;
+    };
+    range.addEventListener('input', () => apply(Number(range.value)));
+    num.addEventListener('input', () => apply(Number(num.value)));
+    box.append(el('h2', { textContent: 'Скругление углов' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Радиус, % от меньшей стороны' }), range, num),
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: () => { if (img.dom) img.dom.style.borderRadius = was ? `${(size * was / 100).toFixed(1)}px` : ''; close(); } }),
+        el('button', { textContent: 'Без скругления', onclick: () => { close(); setAttrs(pos, node, { radius: 0 }); host.relayout(); } }),
+        el('button', { class: 'primary', textContent: 'Применить', onclick: () => { const r = apply(Number(num.value)); close(); setAttrs(pos, node, { radius: r }); host.relayout(); } })));
+  }, false);
+}
+
 export function updateOverlay(): void {
   if (!overlay) return;
   const img = !host.locked() ? selectedImage() : null;

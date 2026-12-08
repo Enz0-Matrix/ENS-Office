@@ -94,7 +94,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableAt, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, radiusDialog, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -1026,6 +1026,7 @@ register(
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'diagram.edit', label: 'Изменить диаграмму или схему…', keywords: ['диаграмма', 'схема', 'изменить', 'данные', 'правка', 'график', 'гистограмма'], run: () => editDiagram(view) },
+  { id: 'image.radius', label: 'Скругление углов рисунка…', keywords: ['рисунок', 'скругление', 'углы', 'радиус', 'скруглить'], run: () => radiusDialog() },
   { id: 'image.effects', label: 'Эффекты рисунка (яркость, обрезка по фигуре, рамка, тень)…', keywords: ['рисунок', 'эффекты', 'яркость', 'контраст', 'тень', 'отражение', 'свечение', 'рамка', 'обрезка по фигуре', 'сглаживание'], run: () => imageFxDialog(view) },
   { id: 'shape.format', label: 'Формат фигуры (заливка, контур, тень)…', keywords: ['фигура', 'заливка', 'контур', 'тень', 'свечение', 'эффекты', 'прозрачность'], run: () => shapeFormatDialog(view) },
   { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
@@ -1859,6 +1860,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
           { type: 'large', command: 'diagram.edit', icon: 'flowchart', label: 'Изменить данные' },
           { type: 'large', command: 'image.effects', icon: 'shapes', label: 'Эффекты' },
+          { type: 'large', command: 'image.radius', icon: 'round_square', label: 'Скругление' },
           { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },

@@ -5773,6 +5773,35 @@ await test('рисунок: после переноса привязан к бл
   const c = await info();
   ok(c.top - a.top >= 40, `рисунок сдвинулся вместе с текстом: ${c.top - a.top}`);
 });
+// Скругление углов рисунка: ползунок и число в окне, вид сразу, запись в docx как roundRect и чтение обратно.
+await test('рисунок: скругление углов окном, docx хранит roundRect и читает обратно', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const pic = s.nodes.image.create({ src: png, width: 100, height: 60, alt: 'A' });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'rad');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.evaluate(() => window.ens.run('image.radius'));
+  await p.waitForSelector('input[type=range][aria-label="Скругление углов, %"]');
+  await p.$eval('input[type=range][aria-label="Скругление углов, %"]', (r) => { r.value = '25'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+  eq(await p.$eval('input[type=number][aria-label="Скругление углов, %"]', (n) => n.value), '25', 'число следует за ползунком');
+  eq(await p.$eval('.ProseMirror img[alt="A"]', (i) => i.style.borderRadius), '15px', 'вид сразу: 25 % от меньшей стороны (60 px)');
+  await p.click('button:has-text("Применить")');
+  await p.waitForTimeout(200);
+  const res = await p.evaluate(() => {
+    const E = window.ens;
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'rad');
+    const back = E.importDocx(bytes);
+    let r = null, r0 = null;
+    E.view.state.doc.descendants((n) => { if (n.type.name === 'image') r0 = n.attrs.radius; });
+    back.doc.descendants((n) => { if (n.type.name === 'image') r = n.attrs.radius; });
+    return { r0, r };
+  });
+  eq([res.r0, res.r], [25, 25], 'радиус в документе и после круга docx');
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
