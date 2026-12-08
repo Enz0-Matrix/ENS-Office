@@ -72,6 +72,7 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
+import { openStylesGallery } from './styles-gallery';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -1020,6 +1021,7 @@ register(
   { id: 'format.caseTitle', label: 'Регистр: Начинать С Прописных', run: () => applyCase('title') },
   { id: 'format.caseToggle', label: 'Регистр: иЗМЕНИТЬ рЕГИСТР (после Caps Lock)', keywords: ['caps lock', 'инверсия'], run: () => applyCase('toggle') },
   { id: 'para.after', label: 'Интервал после абзаца', run: (v) => dispatchCmd(setParaAttrs({ after: v === '' || v === undefined ? null : parseFloat(v) })) },
+  { id: 'styles.gallery', label: 'Галерея стилей', keywords: ['стили', 'стиль', 'заголовок', 'название', 'цитата', 'оформление', 'создать стиль'], run: () => openStylesGallery(active(), document.querySelector<HTMLElement>('#ribbon [data-command="styles.gallery"]')) },
   { id: 'para.style', label: 'Стиль абзаца', run: (v) => dispatchCmd(setStyle(+(v ?? 0))) },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], run: () => openFind(false) },
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
@@ -1489,7 +1491,7 @@ const TABS: RibbonTab[] = [
           { type: 'small', command: 'para.lineMenu', icon: 'line_spacing' },
         ],
       },
-      { name: 'Стили', items: [{ type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
+      { name: 'Стили', items: [{ type: 'large', command: 'styles.gallery', icon: 'text_font', label: 'Стили' }, { type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
       {
         name: 'Нумерация',
         items: [
