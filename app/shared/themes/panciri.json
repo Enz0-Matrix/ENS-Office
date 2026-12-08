@@ -1,0 +1,38 @@
+{
+  "name": "Панцири",
+  "note": "зелёные панцири, четыре цветные повязки",
+  "tone": "dark",
+  "vars": {
+    "--accent": "#3f8f2f",
+    "--accent-dark": "#25591b",
+    "--accent2": "#f28c28",
+    "--bg": "#1c2620",
+    "--panel": "#24302a",
+    "--hover": "#2f3e33",
+    "--panel-alt": "#2c3a31",
+    "--border": "#3a4a3e",
+    "--text": "#e3f0dd",
+    "--muted": "#a3bb9c",
+    "--hi": "#b6f07a",
+    "--on-bg": "#34501f",
+    "--input-bg": "#151d18",
+    "--sheet": "#f4f8ee",
+    "--scroll": "#4f9b3a",
+    "--brand-bg": "radial-gradient(circle at 50% 50%, rgba(0,0,0,.18) 0 9px, transparent 10px) 0 0 / 26px 22px,\n    radial-gradient(circle at 50% 50%, rgba(255,255,255,.08) 0 9px, transparent 10px) 13px 11px / 26px 22px,\n    linear-gradient(180deg, #4e9a3a, #356f27)"
+  },
+  "grid": {
+    "sheetBg": "#f4f8ee",
+    "gridLine": "#dbe8cf",
+    "headerBg": "#24302a",
+    "headerLine": "#3a4a3e",
+    "headerText": "#a3d18a",
+    "cornerBg": "#1c2620",
+    "cornerLine": "#3a4a3e",
+    "headerActiveFill": "#f28c28",
+    "headerActiveText": "#1c2620",
+    "activeBorder": "#3f8f2f",
+    "activeBorderInactive": "#8bb57c",
+    "selectionFill": "rgba(63,143,47,0.15)"
+  },
+  "css": "[data-theme=\"{id}\"] .titlebar { position: relative; }\n/* Четыре повязки: синяя, красная, оранжевая, фиолетовая. */\n[data-theme=\"{id}\"] .titlebar::after {\n  content: \"\"; position: absolute; left: 0; right: 0; bottom: -4px; height: 4px; pointer-events: none; z-index: 2;\n  background: linear-gradient(90deg, #1e6fd9 0 25%, #d7263d 25% 50%, #f28c28 50% 75%, #8e44ad 75% 100%);\n}\n[data-theme=\"{id}\"] .app-mark { color: #fff; text-shadow: 0 2px 0 #25591b; letter-spacing: 1px; }\n[data-theme=\"{id}\"] .ribbon { background: repeating-linear-gradient(0deg, rgba(255,255,255,.03) 0 2px, transparent 2px 18px), var(--panel); }\n[data-theme=\"{id}\"] .statusbar::before { content: \"\\1F355\"; }\n"
+}
