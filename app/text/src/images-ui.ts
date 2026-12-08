@@ -35,6 +35,8 @@ const CM = 96 / 2.54;
 let host: ImgHost;
 let overlay: HTMLElement;
 let cropMode = false;
+/** Позиция рисунка, для которого включена обрезка: другой рисунок или снятие выделения режим сбрасывают. */
+let cropPos = -1;
 
 export const isCropMode = (): boolean => cropMode;
 
@@ -82,6 +84,8 @@ function setAttrs(pos: number, node: PMNode, next: Record<string, unknown>): voi
 export function updateOverlay(): void {
   if (!overlay) return;
   const img = !host.locked() ? selectedImage() : null;
+  // Обрезка действует только для выделенного рисунка: при снятии выделения или выборе другого рисунка режим выключается.
+  if (cropMode && (!img || img.pos !== cropPos)) { cropMode = false; cropPos = -1; queueMicrotask(() => host.update()); }
   if (!img?.dom) { overlay.hidden = true; return; }
   const s = host.sheet.getBoundingClientRect();
   const r = img.dom.getBoundingClientRect();
@@ -597,6 +601,7 @@ function overText(x: number, y: number): boolean {
 
 export function setCropMode(on: boolean): void {
   cropMode = on && !!selectedImage() && !selectedImage()!.frame;
+  cropPos = cropMode ? selectedImage()!.pos : -1;
   updateOverlay();
   host.update();
 }

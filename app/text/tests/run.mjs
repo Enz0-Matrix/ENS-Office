@@ -5536,6 +5536,38 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Режим обрезки не «залипает»: Esc и Enter выходят из него, снятие выделения и выбор другого рисунка тоже.
+await test('рисунок: режим обрезки сбрасывается (Esc, Enter, снятие выделения, другой рисунок)', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const mk = (alt, h) => s.nodes.image.create({ src: png, width: 80, height: 60, alt, float: { mode: 'front', hRel: 'page', hOff: h, hAlign: null, vRel: 'page', vOff: 300, vAlign: null, dist: [0, 0, 8, 8] } });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), mk('A', 100), mk('B', 300)]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'crop');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const select = (i) => p.evaluate((n) => { const E = window.ens; let k = 0, at = -1; E.view.state.doc.descendants((x, pos) => { if (x.type.name === 'image' && k++ === n) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); }, i);
+  const crop = () => p.$eval('.img-ov', (o) => !o.hidden && o.classList.contains('crop'));
+  await select(0);
+  await p.evaluate(() => window.ens.run('image.crop'));
+  eq(await crop(), true, 'обрезка включена');
+  await p.keyboard.press('Escape');
+  eq(await crop(), false, 'Esc выключает обрезку');
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await p.keyboard.press('Enter');
+  eq(await crop(), false, 'Enter выключает обрезку');
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await select(1);
+  await p.waitForTimeout(100);
+  eq(await crop(), false, 'другой рисунок без обрезки');
+  await select(0);
+  await p.evaluate(() => window.ens.run('image.crop'));
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 2))); });
+  await select(0);
+  await p.waitForTimeout(100);
+  eq(await crop(), false, 'после снятия выделения и повторного выбора обрезки нет');
+  eq(await p.evaluate(() => window.ens.isCropMode?.() ?? false), false, 'режим выключен');
+});
 // «Несколько страниц»: Enter посреди документа не уносит строку ввода к краю экрана, страницы не прыгают.
 await test('несколько страниц: Enter в середине документа держит курсор на месте экрана', async () => {
   const p = await page();
