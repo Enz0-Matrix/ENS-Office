@@ -5522,6 +5522,33 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Стрелки двигают выделенный плавающий рисунок (1 px, Ctrl 0,25, Shift 10), текстовый курсор не появляется.
+await test('рисунок: стрелки двигают выделенный плавающий рисунок, а не ставят текстовый курсор', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const float = { mode: 'front', hRel: 'page', hOff: 100, hAlign: null, vRel: 'page', vOff: 100, vAlign: null, dist: [0, 0, 8, 8] };
+    const pic = s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'Фото', float });
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), pic]), s.nodes.paragraph.create(null, s.text('Второй абзац'))]), E.getMeta(), 'arrows');
+  }, PNG);
+  await p.waitForTimeout(300);
+  const sel = () => p.evaluate(() => { const E = window.ens; const s = E.view.state.selection; return { node: s instanceof E.pm.NodeSelection, h: s.node?.attrs.float?.hOff, v: s.node?.attrs.float?.vOff }; });
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.keyboard.press('ArrowRight');
+  let r = await sel();
+  eq([r.node, r.h, r.v], [true, 101, 100], 'ArrowRight: +1 px, выделение осталось на рисунке');
+  await p.keyboard.press('Shift+ArrowDown');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 101, 110], 'Shift+ArrowDown: +10 px');
+  await p.keyboard.press('Control+ArrowLeft');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 100.75, 110], 'Ctrl+ArrowLeft: −0,25 px');
+  await p.keyboard.press('ArrowUp');
+  r = await sel();
+  eq([r.node, r.h, r.v], [true, 100.75, 109], 'ArrowUp: −1 px');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
