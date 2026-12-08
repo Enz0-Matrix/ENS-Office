@@ -73,6 +73,7 @@ import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { openStylesGallery } from './styles-gallery';
+import { openAny } from './import';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -2550,7 +2551,7 @@ function startBusy(name: string): void {
   });
 }
 
-function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false, hinfo?: { raw: string; key: string; mtime?: number }): void {
+function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false, hinfo?: { raw: string; key: string; mtime?: number }, extraNotes: string[] = []): void {
   paginationControl.off = false;
   if (isBigDoc(doc)) startBusy(name); else { busy?.close(); busy = null; }
   if (hfSession) { hfSession.close(); hfSession = null; $('sheet').classList.remove('hf-mode'); }
@@ -2574,6 +2575,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
       : 'Оригинал не изменится: «Сохранить» скачивает новую копию, в ней этих элементов не будет.';
     notes.push(`В этой версии не перенесено: ${meta.lossy.join('; ')}. ${tail}`);
   }
+  notes.unshift(...extraNotes);
   if (hn) { notes.push(hn.text); buttons.unshift(...hn.buttons); }
   if (notes.length) showNotice(notes.join(' '), buttons);
   void warnMissingFonts(doc, meta);
@@ -2680,9 +2682,10 @@ $('file-input').addEventListener('change', async (e) => {
   input.value = '';
   if (!f) return;
   try {
-    const { doc, meta: m, history } = importDocx(new Uint8Array(await f.arrayBuffer()));
+    const r = openAny(new Uint8Array(await f.arrayBuffer()), f.name);
     void clearRecovery(docId);
-    loadDoc(doc, m, f.name.replace(/\.docx$/i, ''), false, { raw: history, key: f.name, mtime: f.lastModified });
+    // Файл не .docx (или спасён из повреждённого): документ новый и несохранённый, «Сохранить» предложит .docx.
+    loadDoc(r.doc, r.meta, f.name.replace(/\.[a-z0-9]{1,8}$/i, ''), r.converted, r.converted ? undefined : { raw: r.history ?? '', key: f.name, mtime: f.lastModified }, r.notes);
   } catch (err) {
     dialog((box, close) => {
       box.append(
@@ -2890,9 +2893,9 @@ if (desktop.isDesktop) {
     copyBytes: () => { snap('auto'); return exportDocx(view.state.doc, meta, docName, histText()); },
     snapshotJson: () => JSON.stringify({ doc: view.state.doc.toJSON(), meta, name: docName, history: histText() }),
     openBytes: (bytes, name, info) => {
-      const { doc, meta: m, history } = importDocx(bytes);
-      loadDoc(doc, m, name, false, info ? { raw: history, key: info.key, mtime: info.mtime } : undefined);
-      return m.lossy;
+      const r = openAny(bytes, info?.key ?? name);
+      loadDoc(r.doc, r.meta, name, r.converted, info && !r.converted ? { raw: r.history ?? '', key: info.key, mtime: info.mtime } : undefined, r.notes);
+      return { lossy: r.meta.lossy, converted: r.converted };
     },
     restoreJson: (json, title) => {
       const r = JSON.parse(json) as { doc: Record<string, unknown>; meta: DocMeta; history?: string };
@@ -2921,7 +2924,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 

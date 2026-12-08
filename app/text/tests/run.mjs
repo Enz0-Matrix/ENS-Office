@@ -219,10 +219,15 @@ await test('открытие через окно «Открыть»; не-docx �
   await p.waitForSelector('#notice:not([hidden])');
   ok((await p.textContent('#notice')).includes('сноски'), 'уведомление о потерях');
   ok((await text(p)).includes('Текст со сноской'), 'текст открыт');
-  await p.setInputFiles('#file-input', { name: 'письмо.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('это не zip') });
+  // Пустой файл — понятная ошибка, прежний документ цел.
+  await p.setInputFiles('#file-input', { name: 'письмо.docx', mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
   await p.waitForSelector('#dialog:not([hidden])');
-  ok((await p.textContent('#dialog')).includes('Не удалось открыть файл'), 'сообщение об ошибке');
+  ok((await p.textContent('#dialog')).includes('Не удалось открыть файл') && (await p.textContent('#dialog')).includes('пустой'), 'сообщение об ошибке: файл пустой');
   ok((await text(p)).includes('Текст со сноской'), 'прежний документ не тронут');
+  await p.click('#dialog button.primary');
+  // Текст под видом docx (расширение не совпадает с содержимым): открывается как простой текст, а не отказом.
+  await p.setInputFiles('#file-input', { name: 'письмо.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('это не zip, а просто текст письма') });
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('просто текст письма'));
   await p.context().close();
 });
 
@@ -5977,6 +5982,145 @@ await test('схема: новые виды и кнопки правки бло�
   eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'удалить блок');
   await p.click('.graphics-dialog button.primary');
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+});
+// «Всеядность» (ADR-035, шаг 1): формат по содержимому, txt/md/html, спасение повреждённых файлов, ошибки только когда читать нечего.
+await test('открытие: формат по содержимому, txt (кодировки), Markdown, HTML', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, enc = new TextEncoder();
+    const kinds = (doc) => { const k = []; doc.forEach((n) => k.push(n.type.name + (n.attrs.level ? n.attrs.level : ''))); return k; };
+    const text = (doc) => doc.textContent;
+    const out = {};
+    // txt: UTF-8, windows-1251, cp866
+    const cp1251 = (s) => Uint8Array.from([...s].map((c) => { const n = c.charCodeAt(0); return n >= 0x410 && n <= 0x44f ? n - 0x350 : n === 0x401 ? 0xa8 : n === 0x451 ? 0xb8 : n; }));
+    const cp866 = (s) => Uint8Array.from([...s].map((c) => { const n = c.charCodeAt(0); return n >= 0x410 && n <= 0x43f ? n - 0x410 + 0x80 : n >= 0x440 && n <= 0x44f ? n - 0x440 + 0xe0 : n; }));
+    const sample = 'Привет, мир!\nВторая строка документа\n\nПосле пустой';
+    const a = E.openAny(enc.encode(sample), 'a.txt');
+    out.utf8 = [a.format, a.converted, kinds(a.doc).length, text(a.doc).includes('Привет, мир!')];
+    const b = E.openAny(cp1251(sample), 'b.txt');
+    out.cp1251 = [text(b.doc).includes('Вторая строка документа'), b.notes[0].includes('windows-1251')];
+    const c = E.openAny(cp866(sample), 'c.txt');
+    out.cp866 = [text(c.doc).includes('Вторая строка документа'), c.notes[0].includes('ibm866')];
+    const bom = E.openAny(Uint8Array.from([0xff, 0xfe, ...[...'Текст'].flatMap((ch) => [ch.charCodeAt(0) & 255, ch.charCodeAt(0) >> 8])]), 'd.txt');
+    out.utf16 = text(bom.doc);
+    // Markdown
+    const md = '# Заголовок\n\nАбзац с **жирным**, *курсивом* и [ссылкой](https://example.org).\n\n- пункт один\n- пункт два\n  - вложенный\n\n1. раз\n2. два\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n> цитата\n\n```\nкод\n```';
+    const m = E.openAny(enc.encode(md), 'x.md');
+    let strong = false, em = false, link = false;
+    m.doc.descendants((n) => { for (const k of n.marks) { if (k.type.name === 'strong') strong = true; if (k.type.name === 'em') em = true; if (k.type.name === 'link') link = k.attrs.href; } });
+    out.md = { format: m.format, first: kinds(m.doc)[0], strong, em, link, lists: kinds(m.doc).filter((k) => k.includes('list')).length, table: kinds(m.doc).includes('table'), nested: JSON.stringify(m.doc.toJSON()).split('bullet_list').length > 2, code: text(m.doc).includes('код') };
+    // HTML
+    const html = '<!doctype html><html><head><title>T</title><style>p{color:red}</style><script>alert(1)</script></head><body><h2>Раздел</h2><p>Текст <b>жирный</b> <a href="https://e.org">ссылка</a></p><ul><li>один</li><li>два</li></ul><table><tr><td>1</td><td>2</td></tr></table><img src="http://e.org/a.png" alt="лого"><script>x()</script></body></html>';
+    const h = E.openAny(enc.encode(html), 'p.html');
+    out.html = { format: h.format, kinds: kinds(h.doc), noScript: !text(h.doc).includes('alert') && !text(h.doc).includes('color'), note: h.notes[0], remote: text(h.doc).includes('[картинка: лого]') };
+    // формат по содержимому, а не по расширению
+    out.sniff = [E.openAny(enc.encode('{\\rtf1\\ansi Привет\\par}'), 'письмо.txt').format, E.openAny(enc.encode('<html><body><p>x</p></body></html>'), 'noext').format];
+    return out;
+  });
+  eq(r.utf8, ['txt', true, 4, true], 'txt UTF-8: четыре строки, абзацы');
+  eq(r.cp1251, [true, true], 'txt windows-1251 распознан');
+  eq(r.cp866, [true, true], 'txt cp866 распознан');
+  eq(r.utf16, 'Текст', 'txt UTF-16 с меткой');
+  eq([r.md.format, r.md.first, r.md.strong, r.md.em, r.md.link, r.md.table, r.md.nested, r.md.code], ['md', 'heading1', true, true, 'https://example.org', true, true, true], 'Markdown: заголовок, жирный, курсив, ссылка, таблица, вложенный список, код');
+  ok(r.md.lists >= 2, `Markdown: списки: ${r.md.lists}`);
+  eq([r.html.format, r.html.noScript, r.html.remote], ['html', true, true], 'HTML: скрипты и стили не попали, удалённая картинка заменена подписью');
+  ok(r.html.kinds.includes('heading2') && r.html.kinds.some((k) => k.includes('list')) && r.html.kinds.includes('table'), `HTML: заголовок, список, таблица: ${r.html.kinds}`);
+  ok(r.html.note.includes('Не перенесено'), `HTML: в сообщении что не перенесено: ${r.html.note}`);
+  eq(r.sniff, ['rtf', 'html'], 'формат определяется по содержимому, не по расширению');
+  await p.context().close();
+});
+
+await test('открытие: повреждённые и нестандартные файлы открываются хотя бы частично, ошибка только когда читать нечего', async () => {
+  const p = await page();
+  const r = await p.evaluate((sampleArr) => {
+    const E = window.ens, enc = new TextEncoder();
+    const sample = new Uint8Array(sampleArr);
+    const text = (o) => o.doc.textContent;
+    const out = {};
+    const whole = E.openAny(sample, 'sample.docx');
+    out.whole = [whole.converted, text(whole).length > 50];
+    const sampleText = text(whole);
+    const head = sampleText.slice(0, 20);
+    // обрезанный docx (центрального каталога нет)
+    const cut = E.openAny(sample.subarray(0, Math.floor(sample.length * 0.7)), 'sample.docx');
+    out.cut = [cut.converted, text(cut).length > 0, cut.notes[0].includes('Открыт только текст') || !cut.converted];
+    // docx без styles.xml и numbering.xml, лишние части
+    const z = E.unzip(sample);
+    delete z['word/styles.xml']; delete z['word/numbering.xml']; z['junk.bin'] = enc.encode('мусор');
+    const lean = E.openAny(E.zip(z), 'lean.docx');
+    out.lean = [text(lean).includes(head)];
+    // document.xml с мусором в конце
+    const z2 = E.unzip(sample);
+    const xml = new TextDecoder().decode(z2['word/document.xml']);
+    z2['word/document.xml'] = enc.encode(xml.slice(0, Math.floor(xml.length * 0.6)));
+    const broken = E.openAny(E.zip(z2), 'broken.docx');
+    out.broken = [broken.converted, text(broken).length > 0];
+    // чужое расширение, пустой, книга, мусор
+    const attempts = {};
+    const tryOpen = (k, bytes, name) => { try { const o = E.openAny(bytes, name); attempts[k] = 'открыт:' + o.format; } catch (e) { attempts[k] = String(e.message); } };
+    tryOpen('empty', new Uint8Array(0), 'a.docx');
+    tryOpen('xlsx', E.zip({ 'xl/workbook.xml': enc.encode('<x/>'), '[Content_Types].xml': enc.encode('<x/>') }), 'a.docx');
+    tryOpen('noise', Uint8Array.from({ length: 400 }, (_, i) => (i * 7919) % 251), 'a.docx');
+    tryOpen('zipjunk', E.zip({ 'a.txt': enc.encode('просто файл внутри архива') }), 'a.docx');
+    out.attempts = attempts;
+    // odt (упрощённо), rtf, doc
+    const odt = E.zip({ mimetype: enc.encode('application/vnd.oasis.opendocument.text'), 'content.xml': enc.encode('<office:document-content><office:body><office:text><text:h text:outline-level="1">Заголовок ОДТ</text:h><text:p>Первый <text:span>абзац</text:span> документа</text:p><text:p/></office:text></office:body></office:document-content>') });
+    const o = E.openAny(odt, 'x.odt');
+    out.odt = [o.format, o.converted, text(o).includes('Заголовок ОДТ'), text(o).includes('Первый абзац документа'), o.doc.firstChild.type.name];
+    const rtf = E.openAny(enc.encode("{\\rtf1\\ansi\\ansicpg1251{\\fonttbl{\\f0 Arial;}}\\pard Привет \\b мир\\b0\\par Вторая \\'e1\\'f3\\'ea\\'e2\\'e0 \\u1099?\\par}"), 'x.rtf');
+    out.rtf = [rtf.format, text(rtf).includes('Вторая'), text(rtf).includes('бук'), text(rtf).includes('ы'), !text(rtf).includes('fonttbl')];
+    // doc: сигнатура CFB + имя потока + текст UTF-16
+    const wide = (s) => { const a = []; for (const ch of s) a.push(ch.charCodeAt(0) & 255, ch.charCodeAt(0) >> 8); return a; };
+    const docBytes = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(600).fill(0), ...wide('WordDocument'), ...new Array(40).fill(0), ...wide('Текст старого документа Word 97\r\rВторой абзац после пустого'), 0, 0, 0, 0]);
+    const dd = E.openAny(docBytes, 'x.doc');
+    out.doc = [dd.format, dd.converted, text(dd).includes('Текст старого документа')];
+    return out;
+  }, fixture('sample.docx'));
+  eq(r.whole, [false, true], 'целый docx открывается как раньше (не converted)');
+  eq(r.cut[0], true, 'обрезанный docx: помечен как восстановленный');
+  ok(r.cut[1], 'обрезанный docx: текст получен');
+  ok(r.lean[0], 'docx без styles.xml и numbering.xml открылся с текстом');
+  eq(r.broken, [true, true], 'document.xml с обрывом: текст восстановлен');
+  ok(r.attempts.empty.includes('пустой'), `пустой файл: ${r.attempts.empty}`);
+  ok(r.attempts.xlsx.includes('ENS-Table'), `книга Excel: подсказка про ENS-Table: ${r.attempts.xlsx}`);
+  ok(r.attempts.noise.includes('текста') || r.attempts.noise.includes('не найдено'), `мусор: ошибка: ${r.attempts.noise}`);
+  ok(r.attempts.zipjunk.startsWith('открыт') || r.attempts.zipjunk.includes('текст'), `архив с текстом: ${r.attempts.zipjunk}`);
+  eq([r.odt[0], r.odt[1], r.odt[2], r.odt[3], r.odt[4]], ['odt', true, true, true, 'heading'], 'odt: заголовок и абзац (упрощённо)');
+  eq(r.rtf, ['rtf', true, true, true, true], 'rtf: текст, кодовая страница, \\u, служебные группы отброшены');
+  eq(r.doc, ['doc', true, true], 'doc: текст из UTF-16 по сигнатуре CFB');
+  await p.context().close();
+});
+
+await test('открытие: файл .txt и .md через кнопку «Открыть» — новый несохранённый документ, сообщение о преобразовании', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', { name: 'заметка.txt', mimeType: 'text/plain', buffer: Buffer.from('Первая строка\nВторая строка', 'utf8') });
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Вторая строка'));
+  const st = await p.evaluate(() => ({ dirty: window.ens.isDirty(), notice: document.getElementById('notice')?.textContent ?? '', hidden: document.getElementById('notice')?.hidden }));
+  eq(st.dirty, true, 'преобразованный документ считается несохранённым (сохранить можно как .docx)');
+  ok(!st.hidden && st.notice.includes('Простой текст открыт как документ'), `плашка: ${st.notice}`);
+  await p.setInputFiles('#file-input', { name: 'мусор.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('это не zip, а просто длинная строка текста о том что файл испорчен') });
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('файл испорчен'));
+  await p.context().close();
+});
+// Все настоящие docx из tests/fixtures (Word, Р7-Офис, python-docx, комментарии): целиком открываются как есть, обрезанные на 50 % и 90 % открываются с текстом.
+await test('открытие: все docx из образцов целиком и обрезанные не падают', async () => {
+  const p = await page();
+  const names = ['sample.docx', 'frames.docx', 'floats.docx', 'sections.docx', 'lossy.docx', 'header.docx', 'r-7/0. Бланк_письма_пример.docx', 'windows/commens-docs.docx'];
+  const res = await p.evaluate((files) => {
+    const E = window.ens;
+    return files.map(({ name, bytes }) => {
+      const b = new Uint8Array(bytes);
+      const one = (data) => { try { const o = E.openAny(data, name); return { ok: true, converted: o.converted, len: o.doc.textContent.length, note: o.notes[0] ?? '' }; } catch (e) { return { ok: false, err: String(e.message) }; } };
+      return { name, whole: one(b), half: one(b.subarray(0, Math.floor(b.length * 0.5))), most: one(b.subarray(0, Math.floor(b.length * 0.9))) };
+    });
+  }, names.map((n) => ({ name: n, bytes: fixture(n) })));
+  for (const r of res) {
+    ok(r.whole.ok && !r.whole.converted, `${r.name}: целиком как docx: ${JSON.stringify(r.whole)}`);
+    ok(r.most.ok, `${r.name}: обрезан на 90 %: ${JSON.stringify(r.most)}`);
+    ok(r.half.ok || /текста/.test(r.half.err), `${r.name}: обрезан на 50 %: открыт или честно «текста нет»: ${JSON.stringify(r.half)}`);
+  }
+  ok(res.filter((r) => r.half.ok && r.half.len > 0).length >= 5, `обрезанные на половину в большинстве дают текст: ${res.map((r) => r.half.len)}`);
+  await p.context().close();
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
