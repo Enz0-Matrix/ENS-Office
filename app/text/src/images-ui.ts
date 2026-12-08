@@ -449,9 +449,72 @@ function finishMove(d: Drag): void {
 
 // ---------------------------------------------------------------- события
 
+/**
+ * Перенос рисунка в строке текста своей мышью (вместо «родного» перетаскивания браузера, которое оставляло копию в исходном размере):
+ * полупрозрачный призрак в текущем размере, чёрточка на месте вставки, Esc отменяет. Рисунок переезжает на новое место в тексте.
+ */
+function beginInlineMove(e: MouseEvent, pos: number, node: PMNode, dom: HTMLElement): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const v = host.view();
+  const r = dom.getBoundingClientRect();
+  const sx = e.clientX, sy = e.clientY;
+  let ghost: HTMLElement | null = null;
+  let mark: HTMLElement | null = null;
+  let target: number | null = null;
+  const place = (ev: MouseEvent) => {
+    if (!ghost) {
+      ghost = dom.cloneNode(true) as HTMLElement;
+      ghost.removeAttribute('id');
+      Object.assign(ghost.style, { position: 'fixed', width: `${r.width}px`, height: `${r.height}px`, opacity: '.55', pointerEvents: 'none', zIndex: '9999', margin: '0', left: '0', top: '0' });
+      mark = document.createElement('div');
+      Object.assign(mark.style, { position: 'fixed', width: '2px', background: 'var(--accent, #2b579a)', pointerEvents: 'none', zIndex: '9999' });
+      document.body.append(ghost, mark);
+      setBodyCursor(moveCursor);
+    }
+    ghost.style.transform = `translate(${r.left + ev.clientX - sx}px, ${r.top + ev.clientY - sy}px)`;
+    const at = v.posAtCoords({ left: ev.clientX, top: ev.clientY });
+    target = null;
+    if (at) {
+      const $p = v.state.doc.resolve(at.pos);
+      if ($p.parent.inlineContent) target = at.pos;
+    }
+    if (target == null || (target >= pos && target <= pos + node.nodeSize)) { target = null; mark!.hidden = true; return; }
+    const c = v.coordsAtPos(target);
+    mark!.hidden = false;
+    Object.assign(mark!.style, { left: `${c.left - 1}px`, top: `${c.top}px`, height: `${c.bottom - c.top}px` });
+  };
+  const end = () => {
+    document.removeEventListener('mousemove', mv);
+    document.removeEventListener('keydown', key, true);
+    ghost?.remove();
+    mark?.remove();
+    if (ghost) setBodyCursor(null);
+  };
+  const mv = (ev: MouseEvent) => {
+    if (!ghost && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+    place(ev);
+  };
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { target = null; ev.preventDefault(); end(); document.removeEventListener('mouseup', up); } };
+  const up = () => {
+    const t = target;
+    end();
+    if (t == null) return;
+    let tr = v.state.tr.delete(pos, pos + node.nodeSize);
+    const at = tr.mapping.map(t);
+    tr = tr.insert(at, node);
+    v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)));
+    v.focus();
+  };
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('keydown', key, true);
+  document.addEventListener('mouseup', up, { once: true });
+}
+
 /** Начать перетаскивание выделенного плавающего рисунка или надписи (рамка и сам объект двигаются «живьём»). */
 function beginMove(e: MouseEvent): void {
   const img = selectedImage();
+  if (img && !img.frame && img.dom && !isAbs(floatOf(img.node))) { beginInlineMove(e, img.pos, img.node, img.dom); return; }
   if (img && isAbs(floatOf(img.node)) && img.dom) {
       // Плавающий рисунок: перетаскиваем «живьём» — сдвигаем рисунок и рамку.
       e.preventDefault();
@@ -532,6 +595,8 @@ export function initImageTools(h: ImgHost): void {
   // Alt+щелчок: выбрать рисунок под курсором, в том числе «за текстом».
   // Без Alt — рисунок или надпись «за текстом», если в точке щелчка нет букв: текст над ним по-прежнему
   // ставит курсор, а пустое место (поле, пустая строка, хвост строки) выбирает рисунок.
+  // «Родное» перетаскивание картинки браузером отключено: переносы рисунков делаем сами (beginMove, beginInlineMove).
+  host.sheet.addEventListener('dragstart', (e) => { if ((e.target as HTMLElement | null)?.closest?.('img')) e.preventDefault(); }, true);
   host.sheet.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || host.locked()) return;
     const v = host.view();
@@ -546,6 +611,13 @@ export function initImageTools(h: ImgHost): void {
       let p0 = -1;
       try { p0 = v.posAtDOM(tgt, 0); } catch { p0 = -1; }
       const n0 = p0 >= 0 ? v.state.doc.nodeAt(p0) : null;
+      if (n0 && n0.type === schema.nodes.image && !isAbs(floatOf(n0))) {
+        // Рисунок в строке текста или с обтеканием: выделяем и несём своей мышью (без «родного» перетаскивания браузера).
+        v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p0)));
+        v.focus();
+        beginInlineMove(e, p0, n0, tgt);
+        return;
+      }
       if (n0 && n0.type === schema.nodes.image && isAbs(floatOf(n0))) {
         e.preventDefault();
         e.stopPropagation();
