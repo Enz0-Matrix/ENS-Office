@@ -415,9 +415,45 @@ function finishMove(d: Drag): void {
   if (!box) { host.relayout(); return; }
   const side = (box.left ?? 0) + (sheetW - box.W) / 2;
   const f = floatOf(d.node)!;
-  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(m.left - side), hAlign: null, vRel: 'page', vOff: Math.round(m.top - box.top), vAlign: null };
+  // Поворот: m и d.w/d.h описывают описанный прямоугольник повёрнутого объекта, а смещение хранится для неповёрнутой рамки
+  // с тем же центром. Переходим от описанного прямоугольника к рамке, иначе после отпускания объект съезжает.
+  const un = unrotatedSize(d.dom!, { width: d.w * k, height: d.h * k } as DOMRect, k, d.node, d.frame);
+  const frameLeft = m.left + (d.w - un.w) / 2, frameTop = m.top + (d.h - un.h) / 2;
+  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(frameLeft - side), hAlign: null, vRel: 'page', vOff: Math.round(frameTop - box.top), vAlign: null };
   const v = host.view();
-  // Если рисунок перенесли на другую страницу, он «привязывается» к абзацу рядом с новым местом.
+  const sheetRect = host.sheet.getBoundingClientRect();
+  // Рисунок привязывается к ближайшему абзацу, как в Word (wp:anchor, relativeFrom paragraph): положение по вертикали
+  // считается от верха этого абзаца, поэтому при сдвиге текста рисунок едет вместе с ним.
+  const anchorAt = v.posAtCoords({ left: sheetRect.left + (side + box.page.left * PX + 20) * k, top: sheetRect.top + (frameTop + 4) * k });
+  const topBlock = (pos: number): { start: number; node: PMNode } | null => {
+    const $p = v.state.doc.resolve(pos);
+    if ($p.depth < 1) return null;
+    const node = $p.node(1);
+    return node.type === schema.nodes.paragraph || node.type === schema.nodes.heading ? { start: $p.before(1), node } : null;
+  };
+  const target = !d.frame && anchorAt ? topBlock(anchorAt.pos) : null;
+  const targetDom = target ? v.nodeDOM(target.start) : null;
+  if (target && targetDom instanceof HTMLElement) {
+    const paraTop = (targetDom.getBoundingClientRect().top - sheetRect.top) / k;
+    const na: Float = { ...nf, vRel: 'paragraph', vOff: Math.round(frameTop - paraTop) };
+    const cur = topBlock(d.pos);
+    let tr = v.state.tr;
+    if (!cur || cur.start !== target.start) {
+      // Другой абзац: рисунок переезжает в него (в конец, чтобы не сдвигать буквы).
+      const node = d.node.type.create({ ...d.node.attrs, float: na });
+      const end = target.start + target.node.nodeSize - 1;
+      tr = tr.delete(d.pos, d.pos + d.node.nodeSize);
+      const mapped = tr.mapping.map(end);
+      tr = tr.insert(mapped, node);
+      v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, mapped)));
+      host.relayout();
+      return;
+    }
+    setAttrs(d.pos, d.node, { float: na });
+    host.relayout();
+    return;
+  }
+  // Надпись и места вне абзацев: прежняя привязка к странице; при переносе на другую страницу — к абзацу рядом.
   const cur = (() => {
     const para = v.nodeDOM(d.pos)?.parentElement;
     const r = para?.getBoundingClientRect();
@@ -428,15 +464,14 @@ function finishMove(d: Drag): void {
   for (let i = 0; i < boxes.length; i++) if (boxes[i].top <= cur + 1) curIdx = i;
   let tr = v.state.tr;
   if (curIdx !== idx) {
-    const s = host.sheet.getBoundingClientRect();
-    const at = v.posAtCoords({ left: s.left + (side + box.page.left * PX + 20) * k, top: s.top + (m.top + 4) * k });
+    const at = v.posAtCoords({ left: sheetRect.left + (side + box.page.left * PX + 20) * k, top: sheetRect.top + (m.top + 4) * k });
     if (at) {
       // Рисунок встаёт в строку, надпись — между блоками верхнего уровня.
       const $at = v.state.doc.resolve(at.pos);
-      const target = d.frame ? ($at.depth ? $at.before(1) : at.pos) : at.pos;
+      const tgt = d.frame ? ($at.depth ? $at.before(1) : at.pos) : at.pos;
       const node = d.node.type.create({ ...d.node.attrs, float: nf });
       tr = tr.delete(d.pos, d.pos + d.node.nodeSize);
-      const mapped = tr.mapping.map(target);
+      const mapped = tr.mapping.map(tgt);
       tr = tr.insert(mapped, node);
       v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, mapped)));
       host.relayout();

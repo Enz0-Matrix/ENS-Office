@@ -5522,6 +5522,42 @@ await test('большой документ: окно раскладки, отм
   ok(after > 20, `страницы появились: ${after}`);
   await p.context().close();
 });
+// Перенесённый рисунок привязывается к ближайшему абзацу (vRel paragraph) и едет вместе с ним; в docx — wp:anchor relativeFrom paragraph.
+await test('рисунок: после переноса привязан к ближайшему абзацу и едет с ним при сдвиге текста', async () => {
+  const p = await page();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  await p.evaluate((png) => {
+    const E = window.ens, s = E.schema;
+    const paras = [];
+    for (let i = 0; i < 8; i++) paras.push(s.nodes.paragraph.create(null, i === 0 ? [s.text('Первый абзац '), s.nodes.image.create({ src: png, width: 80, height: 60, alt: 'A', float: { mode: 'front', hRel: 'page', hOff: 150, hAlign: null, vRel: 'page', vOff: 150, vAlign: null, dist: [0, 0, 8, 8] } })] : s.text(`Абзац ${i}: ` + 'текст '.repeat(30))));
+    E.loadDoc(s.nodes.doc.create(null, paras), E.getMeta(), 'anchor');
+  }, PNG);
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const E = window.ens; let at = -1; E.view.state.doc.descendants((n, pos) => { if (n.type.name === 'image' && at < 0) at = pos; }); E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at))); E.view.focus(); });
+  await p.waitForSelector('.img-ov:not([hidden]) .img-ov-body');
+  const b = await p.$eval('.img-ov-body', (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await p.mouse.move(b.x, b.y);
+  await p.mouse.down();
+  await p.mouse.move(b.x + 20, b.y + 150, { steps: 5 });
+  await p.mouse.move(b.x + 40, b.y + 300, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const info = () => p.evaluate(() => {
+    const E = window.ens; let f = null, para = -1, idx = -1;
+    E.view.state.doc.forEach((n, off, i) => n.descendants((c) => { if (c.type.name === 'image') { f = c.attrs.float; para = off; idx = i; } }));
+    const top = document.querySelector('.ProseMirror img[alt="A"]').getBoundingClientRect().top;
+    return { f, idx, top };
+  });
+  const a = await info();
+  eq(a.f.vRel, 'paragraph', 'привязка к абзацу');
+  ok(a.idx > 0, `рисунок переехал в другой абзац: ${a.idx}`);
+  // Текст сдвинули: пустые абзацы над рисунком — рисунок едет вместе с абзацем.
+  await p.evaluate(() => { const E = window.ens, s = E.schema; const tr = E.view.state.tr; for (let i = 0; i < 3; i++) tr.insert(1, s.nodes.paragraph.create(null, s.text('Вставка '.repeat(8)))); E.view.dispatch(tr); });
+  await p.waitForTimeout(500);
+  const c = await info();
+  ok(c.top - a.top >= 40, `рисунок сдвинулся вместе с текстом: ${c.top - a.top}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
