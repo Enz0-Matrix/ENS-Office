@@ -4,6 +4,8 @@ mod external_links;
 mod metadata;
 mod ods;
 mod xls;
+mod xls_formula;
+mod xls_ftab;
 mod ods_style;
 mod other_formats;
 mod progress;

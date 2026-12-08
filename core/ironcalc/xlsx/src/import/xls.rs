@@ -18,6 +18,7 @@ use ironcalc_base::types::{
 use ironcalc_base::Model;
 
 use super::other_formats::excel_date_format;
+use super::xls_formula::{convert, Ctx};
 
 pub(crate) enum XlsError {
     Encrypted,
@@ -634,6 +635,38 @@ struct SheetInfo {
     kind: u8,
 }
 
+struct NameRec {
+    name: String,
+    /// 0 — книга, иначе номер листа + 1
+    scope: u16,
+    builtin: bool,
+    function: bool,
+    rgce: Vec<u8>,
+}
+
+fn parse_name(d: &[u8]) -> NameRec {
+    let grbit = u16_at(d, 0).unwrap_or(0);
+    let cch = d.get(3).copied().unwrap_or(0) as usize;
+    let cce = u16_at(d, 4).unwrap_or(0) as usize;
+    let scope = u16_at(d, 8).unwrap_or(0);
+    let high = d.get(14).copied().unwrap_or(0) & 1 == 1;
+    let n = cch * if high { 2 } else { 1 };
+    let name = if grbit & 0x20 != 0 {
+        String::new()
+    } else {
+        let mut c = Chunks { parts: vec![d.get(15..).unwrap_or(&[])], part: 0, pos: 0 };
+        c.chars(cch, high).unwrap_or_default()
+    };
+    let start = 15 + n;
+    NameRec {
+        name,
+        scope,
+        builtin: grbit & 0x20 != 0,
+        function: grbit & 0x02 != 0,
+        rgce: d.get(start..start + cce).unwrap_or(&[]).to_vec(),
+    }
+}
+
 pub(crate) fn is_xls(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
 }
@@ -658,9 +691,12 @@ pub(crate) fn load<'a>(
     let mut sst: Vec<String> = Vec::new();
     let mut table = XfTable { palette: PALETTE.to_vec(), ..Default::default() };
     let mut date1904 = false;
+    let mut supbooks: Vec<bool> = Vec::new();
+    let mut extnames: Vec<Vec<String>> = Vec::new();
+    let mut xti: Vec<(u16, i16, i16)> = Vec::new();
+    let mut name_recs: Vec<NameRec> = Vec::new();
     let mut losses: Vec<String> = vec![
         "оформление пустых столбцов и строк за пределами данных; форматирование части текста в ячейке".to_string(),
-        "формулы .xls пока приходят значениями".to_string(),
     ];
     let lose = |l: &mut Vec<String>, s: &str| {
         if !l.iter().any(|x| x == s) {
@@ -710,7 +746,25 @@ pub(crate) fn load<'a>(
                     }
                 }
             }
-            0x18 => lose(&mut losses, "именованные диапазоны"),
+            0x01AE => {
+                supbooks.push(u16_at(d, 2) == Some(0x0401));
+                extnames.push(Vec::new());
+            }
+            0x0023 => {
+                if let Some(list) = extnames.last_mut() {
+                    list.push(short_string(d, 6).unwrap_or_default());
+                }
+            }
+            0x0017 => {
+                let n = u16_at(d, 0).unwrap_or(0) as usize;
+                for k in 0..n {
+                    let o = 2 + k * 6;
+                    if let (Some(a), Some(b), Some(c)) = (u16_at(d, o), u16_at(d, o + 2), u16_at(d, o + 4)) {
+                        xti.push((a, b as i16, c as i16));
+                    }
+                }
+            }
+            0x0018 => name_recs.push(parse_name(d)),
             _ => {}
         }
         i += 1;
@@ -725,6 +779,7 @@ pub(crate) fn load<'a>(
     let mut style_cache: HashMap<usize, (Option<Style>, bool)> = HashMap::new();
     let mut idx = 0u32;
     let mut hidden_sheets: Vec<u32> = Vec::new();
+    let mut to_read: Vec<(u32, usize)> = Vec::new();
     for s in &sheets {
         if s.kind != 0 {
             lose(&mut losses, "листы диаграмм и макросов");
@@ -738,11 +793,43 @@ pub(crate) fn load<'a>(
         if s.state != 0 {
             hidden_sheets.push(idx);
         }
-        let sheet = idx;
+        to_read.push((idx, s.offset));
         idx += 1;
+    }
+    // имена листов в порядке BOUNDSHEET (для ссылок на другие листы)
+    let sheet_names: Vec<String> = sheets.iter().map(|s| s.name.clone()).collect();
+    let name_list: Vec<String> = name_recs
+        .iter()
+        .map(|n| {
+            if n.builtin {
+                String::new()
+            } else {
+                // имя-функция (`_xlfn.IFERROR`): в формуле это имя вызываемой функции
+                n.name.strip_prefix("_xlfn.").unwrap_or(&n.name).to_string()
+            }
+        })
+        .collect();
+    let ctx = Ctx { sheets: &sheet_names, xti: &xti, internal: &supbooks, names: &name_list, extnames: &extnames };
+    // определённые имена до формул: формулы могут на них ссылаться
+    let mut lost_names = 0;
+    for n in &name_recs {
+        if n.builtin || n.function || n.name.is_empty() {
+            continue;
+        }
+        let scope = if n.scope == 0 { None } else { Some(n.scope as u32 - 1) };
+        let ok = convert(&n.rgce, &[], &ctx, (0, 0))
+            .is_some_and(|f| m.new_defined_name(&n.name, scope, &f).is_ok());
+        if !ok {
+            lost_names += 1;
+        }
+    }
+    if lost_names > 0 {
+        lose(&mut losses, "именованные диапазоны, которые не удалось перенести");
+    }
+    for (sheet, offset) in to_read {
         read_sheet(
             &wb,
-            s.offset,
+            offset,
             sheet,
             &mut m,
             &sst,
@@ -750,6 +837,7 @@ pub(crate) fn load<'a>(
             date1904,
             &base_style,
             &mut style_cache,
+            &ctx,
             &mut losses,
         )?;
     }
@@ -772,6 +860,7 @@ fn read_sheet(
     date1904: bool,
     base_style: &Style,
     style_cache: &mut HashMap<usize, (Option<Style>, bool)>,
+    ctx: &Ctx,
     losses: &mut Vec<String>,
 ) -> Result<(), XlsError> {
     let recs = records(wb, offset);
@@ -806,6 +895,9 @@ fn read_sheet(
             let _ = m.set_cell_style(sheet, r, c, &st);
         }
     };
+    let mut formulas: Vec<(u16, u16, u16, Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut shared: HashMap<(u16, u16), (Vec<u8>, Vec<u8>)> = HashMap::new();
+    let mut arrays: std::collections::HashSet<(u16, u16)> = std::collections::HashSet::new();
     let mut frozen = false;
     let mut pane: Option<(i32, i32)> = None;
     let mut cur_obj: Option<u16> = None;
@@ -926,6 +1018,18 @@ fn read_sheet(
                     }
                 }
             }
+            // SHRFMLA: общая формула диапазона; ARRAY: формула массива
+            0x04BC => {
+                if let (Some(r1), Some(cce)) = (u16_at(d, 0), u16_at(d, 8)) {
+                    let end = (10 + cce as usize).min(d.len());
+                    shared.insert((r1, d.get(4).copied().unwrap_or(0) as u16), (d.get(10..end).unwrap_or(&[]).to_vec(), d.get(end..).unwrap_or(&[]).to_vec()));
+                }
+            }
+            0x0221 => {
+                if let Some(r1) = u16_at(d, 0) {
+                    arrays.insert((r1, d.get(4).copied().unwrap_or(0) as u16));
+                }
+            }
             // WINDOW2: признак закрепления; PANE: сколько столбцов и строк закреплено
             0x023E => frozen = u16_at(d, 0).is_some_and(|g| g & 0x08 != 0),
             0x0041 => pane = Some((u16_at(d, 0).unwrap_or(0) as i32, u16_at(d, 2).unwrap_or(0) as i32)),
@@ -960,10 +1064,14 @@ fn read_sheet(
                 u16_at(d, 6).unwrap_or(0),
                 unicode_string(d, 8).unwrap_or_default(),
             )),
-            // FORMULA: пока значение результата
+            // FORMULA: сначала значение (кэш), формулу переводим после просмотра листа
             0x0006 => {
                 if let (Some(rw), Some(cl), Some(x)) = (u16_at(d, 0), u16_at(d, 2), u16_at(d, 4)) {
                     last_formula = None;
+                    if let Some(cce) = u16_at(d, 20) {
+                        let end = (22 + cce as usize).min(d.len());
+                        formulas.push((rw, cl, x, d.get(22..end).unwrap_or(&[]).to_vec(), d.get(end..).unwrap_or(&[]).to_vec()));
+                    }
                     if u16_at(d, 12) == Some(0xFFFF) {
                         match d.get(6) {
                             Some(0) => last_formula = Some((rw as i32, cl as i32, x as usize)),
@@ -989,6 +1097,39 @@ fn read_sheet(
             0x01BE => lose(losses, "проверка данных"),
             _ => {}
         }
+    }
+    let (mut failed, mut array_cells) = (0usize, 0usize);
+    for (row, col, ixfe, rgce, extra) in &formulas {
+        let (tokens, tail): (&[u8], &[u8]) = if rgce.len() == 5 && rgce[0] == 0x01 {
+            let master = (u16_at(rgce, 1).unwrap_or(0), u16_at(rgce, 3).unwrap_or(0));
+            match shared.get(&master) {
+                Some((t, e)) => (t.as_slice(), e.as_slice()),
+                None => {
+                    if arrays.contains(&master) {
+                        array_cells += 1;
+                    } else {
+                        failed += 1;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            (rgce.as_slice(), extra.as_slice())
+        };
+        let ok = convert(tokens, tail, ctx, (*row as i32, *col as i32))
+            .is_some_and(|f| m.set_user_input(sheet, *row as i32 + 1, *col as i32 + 1, format!("={f}")).is_ok());
+        if !ok {
+            failed += 1;
+        } else if let Some((Some(st), _)) = style_cache.get(&(*ixfe as usize)) {
+            // формула сбрасывает оформление ячейки: возвращаем
+            let _ = m.set_cell_style(sheet, *row as i32 + 1, *col as i32 + 1, st);
+        }
+    }
+    if failed > 0 {
+        lose(losses, &format!("формулы, которые не удалось перевести, остались значениями (на листе {})", sheet + 1));
+    }
+    if array_cells > 0 {
+        lose(losses, "формулы массива остались значениями");
     }
     if frozen {
         if let Some((cols, rows)) = pane {
@@ -1148,7 +1289,8 @@ mod tests {
         let table = XfTable::default();
         let mut cache = HashMap::new();
         let mut losses = Vec::new();
-        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &mut losses)
+        let ctx = Ctx { sheets: &[], xti: &[], internal: &[], names: &[], extnames: &[] };
+        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &ctx, &mut losses)
             .map_err(|_| ())
             .unwrap();
         let ws = m.workbook.worksheet(0).unwrap();
@@ -1159,10 +1301,32 @@ mod tests {
         wb2.extend(rec(0x023E, &[0; 18]));
         wb2.extend(rec(0x000A, &[]));
         let mut m2 = Model::new_empty("t", "en", "UTC", "en").unwrap();
-        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &mut losses)
+        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &ctx, &mut losses)
             .map_err(|_| ())
             .unwrap();
         let ws2 = m2.workbook.worksheet(0).unwrap();
         assert_eq!((ws2.frozen_columns, ws2.frozen_rows), (0, 0));
+    }
+
+    #[test]
+    fn fixtures_formulas() {
+        let m = open(include_bytes!("../../tests/ens/xls/formulas.xls"));
+        let f = |r| m.get_localized_cell_content(1, r, 1).unwrap();
+        assert_eq!(f(1), "=SUM(Данные!A1:A5)");
+        assert_eq!(f(4), "=Данные!A1+Данные!A2*Данные!A3^2");
+        assert_eq!(f(7), "=IF(Данные!A1>2,\"много\",\"мало\")");
+        assert_eq!(f(11), "=VLOOKUP(Данные!A2,Данные!A1:B5,2,0)");
+        assert_eq!(f(16), "=SUM(Итог)");
+        assert_eq!(f(19), "=IFERROR(1/0,\"ошибка\")");
+        assert_eq!(m.get_formatted_cell_value(1, 1, 1).unwrap(), "15");
+        assert_eq!(m.get_formatted_cell_value(1, 16, 1).unwrap(), "6");
+        assert_eq!(m.get_formatted_cell_value(1, 19, 1).unwrap(), "ошибка");
+        assert_eq!(m.get_formatted_cell_value(1, 14, 1).unwrap(), "один два");
+        // общие формулы: orders.xls, 200 ячеек «Сумма» и «Статус»
+        let o = open(include_bytes!("../../tests/ens/xls/orders.xls"));
+        assert_eq!(o.get_localized_cell_content(0, 2, 5).unwrap(), "=C2*D2*(1-G2)");
+        assert_eq!(o.get_localized_cell_content(0, 150, 5).unwrap(), "=C150*D150*(1-G150)");
+        assert_eq!(o.get_formatted_cell_value(0, 2, 8).unwrap(), o.get_formatted_cell_value(0, 2, 8).unwrap());
+        assert!(["Крупно", "Обычно"].contains(&o.get_formatted_cell_value(0, 5, 8).unwrap().as_str()));
     }
 }

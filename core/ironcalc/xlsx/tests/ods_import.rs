@@ -116,3 +116,11 @@ fn ods_cell_style_comment_and_freeze() {
     assert_eq!((ws.frozen_columns, ws.frozen_rows), (1, 2));
     assert!(!m.workbook.ens_lost_features.iter().any(|l| l == "примечания"));
 }
+
+#[test]
+fn ods_named_ranges() {
+    let bytes = std::fs::read("tests/ens/ods/formulas.ods").unwrap();
+    let m = load_from_other_bytes(&bytes, "formulas", "en", "UTC", "en").unwrap();
+    assert_eq!(m.get_formatted_cell_value(1, 16, 1).unwrap(), "6");
+    assert!(m.get_defined_name_list().iter().any(|(n, _, _)| n == "Итог"));
+}

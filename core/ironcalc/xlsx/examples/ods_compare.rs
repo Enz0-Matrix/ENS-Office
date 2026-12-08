@@ -57,7 +57,7 @@ fn main() {
                     diffs.push(format!("«{}» ({r},{c}): значение {a:?} / LibreOffice {b:?}", ws.name));
                 }
                 let fa = ours.get_localized_cell_content(s, r, c).unwrap_or_default();
-                let fb = lo.get_localized_cell_content(s, r, c).unwrap_or_default();
+                let fb = lo.get_localized_cell_content(s, r, c).unwrap_or_default().replace('@', "");
                 if fa.starts_with('=') && fa != fb {
                     diffs.push(format!("«{}» ({r},{c}): формула {fa:?} / LibreOffice {fb:?}", ws.name));
                 }
