@@ -7,7 +7,7 @@
 
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import type { Float } from './floats';
+import { FLOAT_FRONT, type Float } from './floats';
 import { ICON_SET } from './icon-set';
 import { schema } from './schema';
 import { tableAt } from './tables-ui';
@@ -45,10 +45,8 @@ export interface DiagramSpec {
   text: string;
 }
 
-/** Положение «по умолчанию» для новой фигуры: плавающая, перед текстом, у начала абзаца с курсором (её можно сразу перетащить). */
-const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
 
-async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = false, shape: ShapeSpec | null = null, diagram: DiagramSpec | null = null): Promise<void> {
+async function insertPicture(view: EditorView, svg: string, w: number, h: number, alt: string, href?: string, floating = true, shape: ShapeSpec | null = null, diagram: DiagramSpec | null = null): Promise<void> {
   const src = await svgToPng(svg, w, h);
   const { from, to } = view.state.selection;
   const img = schema.nodes.image.create({ src, width: Math.round(w), height: Math.round(h), alt, shape, diagram, ...(floating ? { float: FLOAT_FRONT } : {}) }, null, href ? [schema.marks.link.create({ href })] : []);
@@ -371,7 +369,7 @@ export function chartDialog(view: EditorView, edit?: { pos: number; node: import
           const tr = view.state.tr.insert(t.pos + t.node.nodeSize, schema.nodes.paragraph.create({ align: 'center' }));
           view.dispatch(tr.setSelection(TextSelection.create(tr.doc, t.pos + t.node.nodeSize + 1)));
         }
-        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d), undefined, false, null, spec);
+        void insertPicture(view, chartSvg(kind.value as 'bar', d, title.value), 520, 300, chartAlt(kind.value, title.value.trim(), d), undefined, true, null, spec);
       } })));
     draw();
   }, false);
@@ -476,7 +474,7 @@ export function schemeDialog(view: EditorView, edit?: { pos: number; node: impor
         const svg2 = r.svg.replace(`width="${r.w}" height="${r.h}"`, `width="${r.w * k}" height="${r.h * k}"`);
         const alt = `Схема (${kind.selectedOptions[0].text.split(' (')[0].toLowerCase()}): ${text.value.trim().replace(/\n\s*/g, '; ')}`;
         if (edit) { void replaceDiagram(view, edit.pos, svg2, r.w * k, r.h * k, alt, spec); return; }
-        void insertPicture(view, svg2, r.w * k, r.h * k, alt, undefined, false, null, spec);
+        void insertPicture(view, svg2, r.w * k, r.h * k, alt, undefined, true, null, spec);
       } })));
     draw();
   }, false);
