@@ -88,6 +88,8 @@ pub(super) struct StyleInfo {
 struct DataStyle {
     name: String,
     out: String,
+    /// подряд идущие литералы склеиваются в один (две кавычки подряд значили бы «кавычка»)
+    pending: String,
     /// внутри date/time-style минуты и месяцы различаются по порядку; здесь достаточно признака
     date_like: bool,
     mapped: bool,
@@ -159,6 +161,16 @@ fn literal(s: &str, date_like: bool) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
+impl DataStyle {
+    fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            let lit = literal(&self.pending, self.date_like);
+            self.out.push_str(&lit);
+            self.pending.clear();
+        }
+    }
+}
+
 impl Styles {
     /// Читает стили из `styles.xml` или `content.xml` (останавливается на `office:body`).
     pub(super) fn scan(&mut self, xml: &[u8]) {
@@ -178,6 +190,9 @@ impl Styles {
                         break;
                     }
                     if let Some(d) = data.as_mut() {
+                        if !matches!(q.as_str(), "number:text" | "number:currency-symbol") {
+                            d.flush();
+                        }
                         match q.as_str() {
                             "number:number" => {
                                 let places: usize = attr(e, "number:decimal-places")
@@ -394,15 +409,18 @@ impl Styles {
                     match q.as_str() {
                         "number:text" | "number:currency-symbol" => {
                             if let (Some(t), Some(d)) = (text.take(), data.as_mut()) {
-                                let lit = literal(&t, d.date_like && !in_currency);
-                                d.out.push_str(&lit);
+                                if in_currency {
+                                    d.date_like = false;
+                                }
+                                d.pending.push_str(&t);
                             }
                             in_currency = false;
                         }
                         "number:number-style" | "number:percentage-style"
                         | "number:currency-style" | "number:date-style" | "number:time-style"
                         | "number:text-style" | "number:boolean-style" => {
-                            if let Some(d) = data.take() {
+                            if let Some(mut d) = data.take() {
+                                d.flush();
                                 let out = if d.out.is_empty() {
                                     "general".to_string()
                                 } else {
@@ -663,6 +681,8 @@ mod tests {
 <number:number-style style:name="B"><number:number number:decimal-places="1" number:min-integer-digits="3"/><number:text> кг</number:text></number:number-style>
 <number:date-style style:name="C"><number:day-of-week number:style="long"/><number:text>, </number:text><number:day/><number:text> </number:text><number:month number:style="long" number:textual="true"/></number:date-style>
 <number:time-style style:name="D"><number:hours number:truncate-on-overflow="false"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long" number:decimal-places="1"/></number:time-style>
+<number:currency-style style:name="E"><number:number number:decimal-places="2" number:grouping="true"/><number:text> </number:text><number:currency-symbol>₽</number:currency-symbol></number:currency-style>
+<style:style style:name="e" style:family="table-cell" style:data-style-name="E"/>
 <style:style style:name="a" style:family="table-cell" style:data-style-name="A"/>
 <style:style style:name="b" style:family="table-cell" style:data-style-name="B"/>
 <style:style style:name="c" style:family="table-cell" style:data-style-name="C"/>
@@ -676,5 +696,6 @@ mod tests {
         assert_eq!(f("b"), "000.0\" кг\"");
         assert_eq!(f("c"), "dddd\", \"d mmmm");
         assert_eq!(f("d"), "[h]:mm:ss.0");
+        assert_eq!(f("e"), "#,##0.00\" ₽\"");
     }
 }
