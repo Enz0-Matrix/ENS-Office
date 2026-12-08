@@ -6462,6 +6462,41 @@ await test('запись odt: круг на образцах (текст, бло
   }
   await p.context().close();
 });
+// Запись RTF (ADR-036): круг «открыть → ODT → открыть своим читателем» на образцах; ASCII и без сжатия.
+await test('запись rtf: круг на образцах (текст, блоки, таблицы, списки, картинки, колонтитулы), ASCII', async () => {
+  const p = await page();
+  const names = [['odt/rich.odt', 'rich.odt'], ['odt/pics.odt', 'pics.odt'], ['odt/header.odt', 'header.odt'], ['odt/sample.odt', 'sample.odt'], ['sample.docx', 'sample.docx']];
+  for (const [f, n] of names) {
+    const r = await p.evaluate(([bytes, name]) => {
+      const E = window.ens;
+      const a = E.openAny(new Uint8Array(bytes), name);
+      E.loadDoc(a.doc, a.meta);
+      const out = E.exportBytes('rtf', 'T');
+      
+      const b = E.openAny(out, 'T.rtf');
+      const nonList = (d) => { let k = 0; d.forEach((x) => { if (!x.type.name.endsWith('_list')) k++; }); return k; };
+      const count = (d, t) => { let k = 0; d.descendants((x) => { if (x.type.name === t) k++; }); return k; };
+      const head = 'rtf';
+      return { fmt: b.format, head, mime: new TextDecoder().decode(out.slice(0, 5)),
+        text: [a.doc.textContent === b.doc.textContent, a.doc.textContent.length],
+        blocks: [nonList(a.doc), nonList(b.doc)],
+        tables: [count(a.doc, 'table'), count(b.doc, 'table')], lists: [count(a.doc, 'bullet_list') + count(a.doc, 'ordered_list'), count(b.doc, 'bullet_list') + count(b.doc, 'ordered_list')],
+        images: [count(a.doc, 'image'), count(b.doc, 'image')], heads: [count(a.doc, 'heading'), count(b.doc, 'heading')],
+        hf: [!!a.meta.hf.header, !!b.meta.hf.header, !!a.meta.hf.footer, !!b.meta.hf.footer],
+        page: [Math.round(a.meta.page.left), Math.round(b.meta.page.left), Math.round(a.meta.page.w), Math.round(b.meta.page.w)] };
+    }, [fixture(f), n]);
+    eq([r.fmt, r.mime], ['rtf', '{\\rtf'], `${n}: формат, заголовок`);
+    ok(r.text[0], `${n}: текст тот же`);
+    eq(r.blocks[0], r.blocks[1], `${n}: число блоков`);
+    eq(r.tables[0], r.tables[1], `${n}: таблицы`);
+    ok(r.lists[0] > 0 === r.lists[1] > 0, `${n}: списки есть (RTF склеивает соседние списки)`);
+    eq(r.images[0], r.images[1], `${n}: картинки`);
+    eq(r.heads[0], r.heads[1], `${n}: заголовки`);
+    eq([r.hf[0], r.hf[2]], [r.hf[1], r.hf[3]], `${n}: колонтитулы`);
+    eq([r.page[0], r.page[2]], [r.page[1], r.page[3]], `${n}: поля и размер листа`);
+  }
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

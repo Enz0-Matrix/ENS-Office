@@ -77,6 +77,7 @@ import { openAny } from './import';
 import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
 import './export/odt';
+import './export/rtf';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
