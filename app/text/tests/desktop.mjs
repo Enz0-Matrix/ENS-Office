@@ -172,6 +172,9 @@ await test('документ с потерями: «Сохранить» пов�
   const copy = join(docs, 'копия.docx');
   writeFileSync(pickFile, copy);
   await p.click('#dialog button.primary');
+  // «Сохранить как…»: окно выбора формата (docx по умолчанию).
+  await p.waitForSelector('select[aria-label="Формат файла"]');
+  await p.click('#dialog button.primary');
   await p.waitForFunction(() => !window.ens.isDirty());
   ok(existsSync(copy), 'копия создана');
   eq(readFileSync(path).equals(before), true, 'исходный файл после копии');
@@ -224,6 +227,8 @@ await test('восстановление после аварийного зав�
   const saved = join(docs, 'восстановленный.docx');
   writeFileSync(pickFile, saved);
   await p2.keyboard.press('Control+KeyS');
+  await p2.waitForSelector('select[aria-label="Формат файла"]');
+  await p2.click('#dialog button.primary');
   await p2.waitForFunction(() => !window.ens.isDirty());
   ok((await readDocx(p2, saved)).includes('нельзя потерять'), 'сохранено в файл');
   await p2.context().close();

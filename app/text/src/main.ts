@@ -74,6 +74,8 @@ import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
+import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
+import { chooseSaveFormat } from './export/save-as-ui';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -2703,9 +2705,11 @@ async function save(asNew = false): Promise<void> {
   try {
     let name = docName;
     if (asNew || docName === 'Документ1') {
-      const entered = await askName(docName);
-      if (!entered) return;
-      name = entered;
+      const choice = await chooseSaveFormat(view.state.doc, meta, { name: docName, withName: true });
+      if (!choice) return;
+      if (choice.format === 'pdf') { await printDocument(); return; }
+      if (choice.format !== 'docx') { exportDownload(choice.format, choice.name); return; }
+      name = choice.name;
     }
     const bytes = buildDocx(name);
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
@@ -2735,20 +2739,23 @@ async function save(asNew = false): Promise<void> {
   }
 }
 
-function askName(current: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    dialog((box, close) => {
-      const name = el('input', { type: 'text', value: current });
-      const done = (v: string | null) => { close(); resolve(v); };
-      const ok = el('button', { class: 'primary', textContent: 'Сохранить', onclick: () => done(name.value.trim().replace(/[\\/:*?"<>|]/g, '_') || 'Документ') });
-      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') resolve(null); });
-      box.append(
-        el('h2', { textContent: 'Сохранить как' }),
-        el('div', { class: 'dlg-row' }, el('label', { textContent: 'Имя файла' }), name, el('span', { textContent: '.docx' })),
-        el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: () => done(null) }), ok),
-      );
-    });
-  });
+/** Экспорт в odt или rtf в браузере: файл скачивается, документ остаётся открытым как .docx и не считается сохранённым. */
+function exportDownload(format: ExportFormat, name: string): void {
+  const exp = exporterFor(format);
+  if (!exp) { toast('Этот формат пока недоступен.'); return; }
+  try {
+    const bytes = exp.build(view.state.doc, meta, name);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: FORMAT_INFO[format].mime }));
+    a.download = `${name}.${FORMAT_INFO[format].ext}`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(`Сохранено: ${name}.${FORMAT_INFO[format].ext}. Документ в программе остался в .docx.`);
+  } catch (err) {
+    toast(`Не удалось сохранить: ${(err as Error).message}. Документ в программе не потерян.`);
+  }
 }
 
 // ---------------------------------------------------------------- восстановление
@@ -2888,6 +2895,9 @@ if (desktop.isDesktop) {
     isDirty,
     isPristine: () => !isDirty() && view.state.doc.childCount === 1 && view.state.doc.firstChild!.content.size === 0,
     docxBytes: buildDocx,
+    chooseFormat: () => chooseSaveFormat(view.state.doc, meta, { name: docName, withName: false }).then((c) => (c ? { format: c.format } : null)),
+    exportBytes: (format, name) => { const exp = exporterFor(format); if (!exp) throw new Error('этот формат пока недоступен'); return exp.build(view.state.doc, meta, name); },
+    print: () => void printDocument(),
     rollbackSave,
     afterSaved: (key) => afterSaved(key),
     copyBytes: () => { snap('auto'); return exportDocx(view.state.doc, meta, docName, histText()); },

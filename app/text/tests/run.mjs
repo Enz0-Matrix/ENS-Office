@@ -6400,6 +6400,34 @@ await test('doc: обрезанный и повреждённый файл от�
   ok(r.enc.ok === false && r.enc.err.includes('парол'), `пароль: ${JSON.stringify(r.enc)}`);
   await p.context().close();
 });
+// «Сохранить как»: окно выбора формата (docx, odt, rtf, PDF через печать) со списком того, что формат не сохраняет (ADR-036).
+await test('сохранить как: окно с выбором формата; docx по умолчанию; PDF ведёт в печать с подсказкой; экспорт не меняет «несохранённость»', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Текст документа');
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  await p.waitForSelector('select[aria-label="Формат файла"]');
+  const opts = await p.$$eval('select[aria-label="Формат файла"] option', (o) => o.map((x) => x.value));
+  ok(opts[0] === 'docx' && opts.includes('pdf'), `форматы: ${opts}`);
+  eq(await p.$eval('select[aria-label="Формат файла"]', (s) => s.value), 'docx', 'docx по умолчанию');
+  eq(await p.$eval('#dialog .modal .dlg-row span', (s) => s.textContent), '.docx', 'расширение .docx рядом с именем');
+  await p.selectOption('select[aria-label="Формат файла"]', 'pdf');
+  const t = await p.textContent('#dialog');
+  ok(t.includes('Сохранить как PDF') && t.includes('Открыть печать'), `подсказка про печать: ${t.slice(0, 160)}`);
+  // Esc закрывает окно, документ не тронут.
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#dialog', { state: 'hidden' });
+  eq(await p.evaluate(() => window.ens.isDirty()), true, 'после отмены документ по-прежнему несохранён');
+  // docx: скачивание, как раньше.
+  const dl = p.waitForEvent('download');
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  await p.waitForSelector('select[aria-label="Формат файла"]');
+  await p.fill('input[aria-label="Имя файла"]', 'Letter');
+  await p.click('#dialog button.primary');
+  const d = await dl;
+  eq(d.suggestedFilename(), 'Letter.docx', 'скачан Letter.docx');
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {

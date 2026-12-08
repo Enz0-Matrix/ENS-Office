@@ -19,6 +19,12 @@ export interface Host {
   isPristine(): boolean;
   /** Собирает docx и проверяет его чтением; бросает ошибку, если файл не читается. */
   docxBytes(name: string): Uint8Array;
+  /** Окно «Сохранить как»: формат и список того, что он не сохраняет. null — отмена. */
+  chooseFormat(): Promise<{ format: 'docx' | 'odt' | 'rtf' | 'pdf' } | null>;
+  /** Файл другого формата (odt, rtf) из текущего документа. */
+  exportBytes(format: 'odt' | 'rtf', name: string): Uint8Array;
+  /** Системная печать (для «PDF»). */
+  print(): void;
   /** Снимок для восстановления: документ, страница, имя (JSON). */
   snapshotJson(): string;
   /** Открывает docx в окне; возвращает, что не перенесено. info — откуда (для журнала и вопроса «что изменилось»). */
@@ -161,11 +167,33 @@ export async function save(asNew = false): Promise<boolean> {
 }
 
 async function saveAs(): Promise<boolean> {
+  const choice = await host.chooseFormat();
+  if (!choice) return false;
+  if (choice.format === 'pdf') { host.print(); return false; }
+  if (choice.format !== 'docx') return exportAs(choice.format);
   const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
   const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
   const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
   return writeTo(/\.docx$/i.test(path) ? path : `${path}.docx`, true);
+}
+
+/** Экспорт в odt или rtf: отдельный файл по выбору пользователя; документ не привязывается к нему и остаётся несохранённым как .docx. */
+async function exportAs(format: 'odt' | 'rtf'): Promise<boolean> {
+  const base = host.name().replace(/ \(восстановлено\)$/, '');
+  const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${base}.${format}` : `${base}.${format}`);
+  if (!path) return false;
+  const target = new RegExp(`\\.${format}$`, 'i').test(path) ? path : `${path}.${format}`;
+  try {
+    const bytes = host.exportBytes(format, baseName(target));
+    await backupExisting(target);
+    await saveFile(target, bytes, 0, true);
+    toast(`Сохранено: ${target}. Документ в программе остался в .docx.`);
+  } catch (e) {
+    toast(`Не удалось сохранить: ${(e as Error)?.message ?? e}. Документ в программе не потерян.`);
+  }
+  return false;
 }
 
 async function writeTo(path: string, isNew: boolean): Promise<boolean> {
