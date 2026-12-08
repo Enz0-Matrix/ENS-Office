@@ -124,3 +124,53 @@ fn ods_named_ranges() {
     assert_eq!(m.get_formatted_cell_value(1, 16, 1).unwrap(), "6");
     assert!(m.get_defined_name_list().iter().any(|(n, _, _)| n == "Итог"));
 }
+
+/// Круг «открыть .xls/.ods → сохранить как xlsx → открыть»: значения, формулы, объединения, скрытие.
+#[test]
+fn round_trip_through_xlsx() {
+    for f in [
+        "tests/ens/xls/basic.xls",
+        "tests/ens/xls/styles.xls",
+        "tests/ens/xls/orders.xls",
+        "tests/ens/xls/formulas.xls",
+        "tests/ens/ods/basic.ods",
+        "tests/ens/ods/formulas.ods",
+    ] {
+        let bytes = std::fs::read(f).unwrap();
+        let a = load_from_other_bytes(&bytes, "a", "en", "UTC", "en").unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        ironcalc::export::save_xlsx_to_writer(&a, &mut out).unwrap();
+        let wb = ironcalc::import::load_from_xlsx_bytes(&out.into_inner(), "b", "en", "UTC").unwrap();
+        let mut b = ironcalc::base::Model::from_workbook(wb, "en").unwrap();
+        b.evaluate();
+        for (i, ws) in a.workbook.worksheets.iter().enumerate() {
+            let s = i as u32;
+            let d = ws.dimension();
+            for r in 1..=d.max_row {
+                for c in 1..=d.max_column {
+                    assert_eq!(
+                        a.get_formatted_cell_value(s, r, c).unwrap(),
+                        b.get_formatted_cell_value(s, r, c).unwrap(),
+                        "{f} {}!{r},{c}",
+                        ws.name
+                    );
+                    assert_eq!(
+                        a.get_localized_cell_content(s, r, c).unwrap(),
+                        b.get_localized_cell_content(s, r, c).unwrap(),
+                        "{f} формула {}!{r},{c}",
+                        ws.name
+                    );
+                }
+            }
+            assert_eq!(ws.merged_cells.len(), b.workbook.worksheet(s).unwrap().merged_cells.len(), "{f} объединения");
+        }
+    }
+}
+
+#[test]
+fn xls_opens_through_the_main_entry() {
+    let bytes = std::fs::read("tests/ens/xls/formulas.xls").unwrap();
+    let m = load_from_other_bytes(&bytes, "f", "en", "UTC", "en").unwrap();
+    assert_eq!(m.get_localized_cell_content(1, 1, 1).unwrap(), "=SUM(Данные!A1:A5)");
+    assert_eq!(m.get_formatted_cell_value(1, 16, 1).unwrap(), "6");
+}

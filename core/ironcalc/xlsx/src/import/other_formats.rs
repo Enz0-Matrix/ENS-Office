@@ -247,6 +247,25 @@ pub fn load_from_other_bytes<'a>(
             Err(super::ods::OdsError::Other(_)) => {}
         }
     }
+    if super::xls::is_xls(bytes) {
+        match super::xls::load(bytes, name, tz) {
+            Ok((mut workbook, losses)) => {
+                workbook.name = name.to_string();
+                workbook.settings.locale = locale.to_string();
+                workbook.ens_lost_features = losses;
+                let mut model = Model::from_workbook(workbook, language).map_err(XlsxError::Workbook)?;
+                model.evaluate();
+                return Ok(model);
+            }
+            Err(super::xls::XlsError::Encrypted) => {
+                return Err(XlsxError::Workbook(
+                    "Файл защищён паролем: такие файлы программа не открывает. Снимите пароль в Excel и откройте снова".to_string(),
+                ));
+            }
+            // собственный разбор не справился (Excel 5/95, повреждение): запасной путь через calamine
+            Err(super::xls::XlsError::Other(_)) => {}
+        }
+    }
     let mut book = open_workbook_auto_from_rs(Cursor::new(bytes.to_vec()))
         .map_err(|e| XlsxError::Workbook(format!("Не удалось прочитать книгу: {e}")))?;
     let is_ods = matches!(book, Sheets::Ods(_));
