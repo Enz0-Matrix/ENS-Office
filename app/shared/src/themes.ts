@@ -4,6 +4,7 @@
 
 import { CLASSIC_GRID, type GridTheme } from './gridtheme';
 import { applyThemeExtras, parseExtras, type ThemeExtras } from './themes-extras';
+import { SEASON_JSON } from './themes-seasons-data';
 export { themeHasOptions, openThemeSettings } from './themes-extras';
 
 export interface Theme {
@@ -162,6 +163,24 @@ export interface CustomTheme {
 
 let custom: CustomTheme[] = [];
 
+/** Темы, вшитые в программу из файлов `app/shared/themes/seasons` (сезонные): тот же формат, что у загружаемых. */
+const fileThemes: CustomTheme[] = Object.entries(SEASON_JSON).flatMap(([id, j]) => { const t = themeFromJson(j, id); return typeof t === 'string' ? [] : [t]; });
+const themeCss = (t: CustomTheme): string => {
+  const vars = Object.entries(t.vars).filter(([k]) => /^--[\w-]+$/.test(k)).map(([k, v]) => `${k}: ${cssValue(v)};`).join(' ');
+  // В правилах темы `{id}` заменяется на её номер: `[data-theme="{id}"] .titlebar { … }` (так темы из файлов не зависят от имени).
+  return `:root[data-theme="${t.id}"] { ${vars} }\n${offlineCss(t.css ?? '').replaceAll('{id}', t.id)}`;
+};
+function injectFileThemes(): void {
+  if (typeof document === 'undefined' || document.getElementById('ens-file-themes')) return;
+  const el = document.createElement('style');
+  el.id = 'ens-file-themes';
+  el.textContent = fileThemes.map(themeCss).join('\n');
+  document.head.append(el);
+}
+
+/** Тема из программы (встроенная в код или вшитая из файла), а не загруженная пользователем. */
+export const isBuiltinTheme = (id: string): boolean => THEMES.some((t) => t.id === id) || fileThemes.some((t) => t.id === id);
+
 /** Без сети: никаких внешних ссылок и импортов в CSS темы. */
 function offlineCss(css: string): string {
   return css
@@ -181,11 +200,7 @@ export function setCustomThemes(list: CustomTheme[]): void {
     el.id = 'ens-user-themes';
     document.head.append(el);
   }
-  el.textContent = list.map((t) => {
-    const vars = Object.entries(t.vars).filter(([k]) => /^--[\w-]+$/.test(k)).map(([k, v]) => `${k}: ${cssValue(v)};`).join(' ');
-    // В правилах темы `{id}` заменяется на её номер: `[data-theme="{id}"] .titlebar { … }` (так темы из файлов не зависят от имени).
-    return `:root[data-theme="${t.id}"] { ${vars} }\n${offlineCss(t.css ?? '').replaceAll('{id}', t.id)}`;
-  }).join('\n');
+  el.textContent = list.map(themeCss).join('\n');
 }
 
 /** Какие встроенные темы скрыты из меню (настройка «Скрыть тему»); задаётся из main. */
@@ -197,6 +212,7 @@ const hiddenBuiltin = () => hiddenIds;
 export function allThemes(): Theme[] {
   return [
     ...THEMES.filter((x) => !hiddenBuiltin().includes(x.id)),
+    ...fileThemes.filter((x) => !hiddenBuiltin().includes(x.id)).map((t) => ({ id: t.id, name: t.name, note: t.note, tone: t.tone, grid: t.grid as Partial<GridTheme> })),
     ...custom.map((t) => ({ id: t.id, name: t.name, note: t.note || 'своя тема', tone: t.tone, grid: t.grid as Partial<GridTheme> })),
   ];
 }
@@ -218,13 +234,18 @@ export async function readThemeFiles(files: File[]): Promise<{ themes: CustomThe
 /** Файл темы → тема (или текст ошибки). */
 export function parseThemeFile(text: string): CustomTheme | string {
   let j: Record<string, unknown>;
-  try { j = JSON.parse(text.replace(/^﻿/, '')); } catch { return 'Файл темы — не JSON. Возьмите за основу «Сохранить образец темы».'; }
+  try { j = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return 'Файл темы — не JSON. Возьмите за основу «Сохранить образец темы».'; }
+  return themeFromJson(j);
+}
+
+/** JSON темы → тема. `fixedId` у вшитых в программу тем из файлов (сезонные); у загруженных номер `user-<имя>`. */
+export function themeFromJson(j: Record<string, unknown>, fixedId?: string): CustomTheme | string {
   const name = typeof j.name === 'string' ? j.name.trim().slice(0, 40) : '';
   if (!name) return 'В файле темы нет имени («name»).';
   const obj = (v: unknown) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, String(x)])) : {});
   const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'theme';
   return {
-    id: `user-${slug}`,
+    id: fixedId ?? `user-${slug}`,
     name,
     note: typeof j.note === 'string' ? j.note.slice(0, 80) : '',
     tone: j.tone === 'dark' ? 'dark' : j.tone === 'light' ? 'light' : undefined,
@@ -278,7 +299,8 @@ export function applyTheme(id: string, grid: { theme: GridTheme; render: () => v
   grid.render();
   const moving = motion && (forced || !systemReducesMotion());
   digitalRain(t.id === 'matrix' && moving);
-  applyThemeExtras(t.id, custom.find((c) => c.id === t.id)?.extras, moving);
+  injectFileThemes();
+  applyThemeExtras(t.id, (custom.find((c) => c.id === t.id) ?? fileThemes.find((c) => c.id === t.id))?.extras, moving);
 }
 
 // --- «Матрица»: цифровой дождь в заголовке окна (лёгкий: ~15 кадров в секунду) ---

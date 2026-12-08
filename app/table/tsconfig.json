@@ -8,6 +8,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "paths": { "@tauri-apps/*": ["./node_modules/@tauri-apps/*"] }
   },
   "include": ["src"]
