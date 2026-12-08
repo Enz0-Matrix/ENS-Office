@@ -8,6 +8,7 @@
 import { compile, detect, resolve, LABELS } from './detectors';
 import type { Raw } from './detectors';
 import { Mapping } from './mapping';
+import { formulaLiterals } from './literals';
 import { writeEnsmap } from './xlsx';
 import type { EnsmapInfo } from './xlsx';
 import type { Category, Finding, Item, Rules } from './types';
@@ -17,6 +18,9 @@ export { Mapping, normalizeKey } from './mapping';
 export { parseNameList, parsePhraseList, parseRules, parseWordList } from './dict';
 export { validCard, validInn, validSnils } from './checks';
 export { writeEnsmap, zipStore, crc32 } from './xlsx';
+export { readEnsmap, planRestore, restoreText } from './restore';
+export type { EnsmapFile, RestoreFinding, RestorePlan, RestoreOptions } from './restore';
+export { readZip } from './zip';
 export type { EnsmapInfo } from './xlsx';
 export { AUTO_CATEGORIES, BUILTIN_EQUIPMENT, LABELS } from './detectors';
 
@@ -24,32 +28,7 @@ export { AUTO_CATEGORIES, BUILTIN_EQUIPMENT, LABELS } from './detectors';
 export const COMPLETENESS_WARNING =
   'Автоматический поиск не гарантирует полноты: часть данных может остаться, особенно ФИО в свободном тексте. Проверьте результат сами; программа не называет его безопасным для публикации.';
 
-/** Строковые литералы формулы: [начало содержимого, конец содержимого). Удвоенные кавычки остаются внутри. */
-export function formulaLiterals(f: string): [number, number][] {
-  const out: [number, number][] = [];
-  let i = 0;
-  while (i < f.length) {
-    if (f[i] !== '"') {
-      i++;
-      continue;
-    }
-    const s = i + 1;
-    i = s;
-    while (i < f.length) {
-      if (f[i] === '"') {
-        if (f[i + 1] === '"') {
-          i += 2;
-          continue;
-        }
-        break;
-      }
-      i++;
-    }
-    out.push([s, i]);
-    i++;
-  }
-  return out;
-}
+export { formulaLiterals } from './literals';
 
 export class Anonymizer {
   readonly mapping: Mapping;
