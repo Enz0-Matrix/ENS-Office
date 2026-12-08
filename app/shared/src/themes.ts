@@ -3,6 +3,8 @@
 // Интерфейс красит CSS ([data-theme] в themes.css), сетку — GridTheme.
 
 import { CLASSIC_GRID, type GridTheme } from './gridtheme';
+import { applyThemeExtras, parseExtras, type ThemeExtras } from './themes-extras';
+export { themeHasOptions, openThemeSettings } from './themes-extras';
 
 export interface Theme {
   id: string;
@@ -154,6 +156,8 @@ export interface CustomTheme {
   vars: Record<string, string>;
   grid: Record<string, string>;
   css?: string;
+  /** Параметры, частицы, декор и «часы до даты» (themes-extras.ts, формат: app/shared/themes/README.md). */
+  extras?: ThemeExtras;
 }
 
 let custom: CustomTheme[] = [];
@@ -227,6 +231,7 @@ export function parseThemeFile(text: string): CustomTheme | string {
     vars: obj(j.vars),
     grid: obj(j.grid),
     css: typeof j.css === 'string' ? j.css.slice(0, 50_000) : undefined,
+    extras: parseExtras(j),
   };
 }
 
@@ -271,7 +276,9 @@ export function applyTheme(id: string, grid: { theme: GridTheme; render: () => v
   root.toggleAttribute('data-theme-dark', t.tone === 'dark');
   grid.theme = { ...CLASSIC_GRID, ...t.grid };
   grid.render();
-  digitalRain(t.id === 'matrix' && motion && (forced || !systemReducesMotion()));
+  const moving = motion && (forced || !systemReducesMotion());
+  digitalRain(t.id === 'matrix' && moving);
+  applyThemeExtras(t.id, custom.find((c) => c.id === t.id)?.extras, moving);
 }
 
 // --- «Матрица»: цифровой дождь в заголовке окна (лёгкий: ~15 кадров в секунду) ---
