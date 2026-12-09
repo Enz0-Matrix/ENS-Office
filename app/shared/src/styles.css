@@ -32,7 +32,7 @@ body { display: flex; flex-direction: column; }
 .window-buttons button.close:hover { background: #c42b1c; }
 .window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
 .app-mark { font-weight: 700; letter-spacing: .5px; }
-.doc-name { font-weight: 600; }
+.doc-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .search { margin: 0 auto; display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 4px; padding: 0 8px; width: min(460px, 50vw); height: 28px; color: var(--muted); }
 .search svg { width: 16px; height: 16px; fill: currentColor; }
 .search input { border: 0; outline: 0; flex: 1; font: 14px "Segoe UI", "Carlito", "Arimo", sans-serif; color: var(--text); background: transparent; }
@@ -57,7 +57,8 @@ body { display: flex; flex-direction: column; }
 ::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); }
 ::-webkit-scrollbar-corner { background: var(--sb-track); }
 .ribbon { display: flex; min-height: 92px; margin: 0 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; overflow-x: auto; }
-.group { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid var(--border); }
+/* Группа не сжимается: в узком окне лента прокручивается по горизонтали, а не обрезает значки и не налезает подписью на кнопки. */
+.group { display: flex; flex-direction: column; flex: 0 0 auto; padding: 0 8px; border-right: 1px solid var(--border); }
 .group .items { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 2px; flex: 1; max-width: 220px; }
 .group-name { text-align: center; color: var(--muted); font-size: 11px; padding-top: 2px; }
 .btn { border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; color: var(--text); display: inline-flex; align-items: center; justify-content: center; font: inherit; }
