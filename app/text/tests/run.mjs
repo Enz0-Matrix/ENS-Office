@@ -6171,7 +6171,7 @@ await test('odt: все образцы из LibreOffice открываются �
     const E = window.ens;
     return files.map(({ name, bytes }) => {
       const b = new Uint8Array(bytes);
-      const one = (data) => { try { const o = E.openAny(data, name + '.odt'); let imgs = 0, tables = 0; o.doc.descendants((n) => { if (n.type.name === 'image') imgs++; if (n.type.name === 'table') tables++; }); return { ok: true, len: o.doc.textContent.length, imgs, tables, note: o.notes[0] }; } catch (e) { return { ok: false, err: String(e.message) }; } };
+      const one = (data) => { try { const o = E.openAny(data, name + '.odt'); let imgs = 0, tables = 0, frames = 0, floatImgs = 0; o.doc.descendants((n) => { if (n.type.name === 'image') { imgs++; if (n.attrs.float) floatImgs++; } if (n.type.name === 'table') tables++; if (n.type.name === 'frame') frames++; }); return { ok: true, len: o.doc.textContent.length, imgs, tables, frames, floatImgs, note: o.notes[0] }; } catch (e) { return { ok: false, err: String(e.message) }; } };
       return { name, whole: one(b), cut: one(b.subarray(0, Math.floor(b.length * 0.6))) };
     });
   }, names.map((n) => ({ name: n, bytes: fixture(`odt/${n}.odt`) })));
@@ -6181,8 +6181,8 @@ await test('odt: все образцы из LibreOffice открываются �
     ok(r.cut.ok || /текста/.test(r.cut.err), `${r.name}.odt обрезан: открыт или честно «текста нет»: ${JSON.stringify(r.cut)}`);
   }
   const by = Object.fromEntries(res.map((r) => [r.name, r.whole]));
-  ok(res.find((r) => r.name === 'frames').whole.note.includes('надписи'), 'frames.odt: потеря надписей названа');
-  ok(res.find((r) => r.name === 'floats').whole.note.includes('положение картинок'), 'floats.odt: потеря положения картинок названа');
+  ok(res.find((r) => r.name === 'frames').whole.frames > 0, 'frames.odt: надписи читаются как рамки');
+  ok(res.find((r) => r.name === 'floats').whole.floatImgs > 0, 'floats.odt: положение картинок читается');
   ok(by.floats.imgs >= 1, `floats.odt: картинки встроены: ${by.floats.imgs}`);
   ok(by.sample.tables >= 1, `sample.odt: таблицы: ${by.sample.tables}`);
   await p.context().close();
@@ -6496,6 +6496,73 @@ await test('запись rtf: круг на образцах (текст, бло
     eq([r.page[0], r.page[2]], [r.page[1], r.page[3]], `${n}: поля и размер листа`);
   }
   await p.context().close();
+});
+// Реальные файлы Р7 (tests/fixtures/r-7): один документ, сохранённый Р7 в docx, odt и rtf (PDF — эталонный вид, 3 страницы: две книжные и альбомная).
+// Проверяем, что все три читаются одинаково (текст, таблицы, рамка с таблицей, картинка, закладки, разделы), и круг «открыть → сохранить как → открыть».
+const R7 = (ext) => `r-7/!Выделение ГСМ Исходник.${ext}`;
+await test('Р7 исходник: docx, odt, rtf читаются одинаково (текст, таблицы, рамка, картинка, закладки, два раздела, 3 страницы)', async () => {
+  const res = {};
+  for (const ext of ['docx', 'odt', 'rtf']) {
+    const p = await page();
+    res[ext] = await p.evaluate(async ([bytes, name]) => {
+      const E = window.ens;
+      const a = E.openAny(new Uint8Array(bytes), name);
+      E.loadDoc(a.doc, a.meta, a.notes);
+      await new Promise((r) => setTimeout(r, 1200));
+      const c = {}; a.doc.descendants((n) => { c[n.type.name] = (c[n.type.name] || 0) + 1; });
+      const words = []; a.doc.descendants((n) => { if (n.isText) words.push(...n.text.split(/\s+/).filter(Boolean)); });
+      return { c, words: words.join(' '), page: [Math.round(a.meta.page.w), Math.round(a.meta.page.h)], boxes: E.pageBoxes().map((b) => b.W > b.H), notes: a.notes };
+    }, [fixture(R7(ext)), `src.${ext}`]);
+    await p.context().close();
+  }
+  for (const ext of ['docx', 'odt', 'rtf']) {
+    const r = res[ext];
+    eq([r.c.table, r.c.frame, r.c.image, r.c.section_break, r.c.bookmark], [4, 1, 1, 1, 2], `${ext}: таблицы, рамка, картинка, разрыв раздела, закладки`);
+    eq(r.page, [595, 842], `${ext}: первый раздел книжный A4`);
+    eq(r.boxes, [false, false, true], `${ext}: три страницы, третья альбомная`);
+  }
+  eq(res.odt.words, res.docx.words, 'odt: слова те же, что в docx');
+  eq(res.rtf.words, res.docx.words, 'rtf: слова те же, что в docx');
+  ok(!res.odt.notes.join(' ').includes('надписи') && !res.rtf.notes.join(' ').includes('разделы'), `потерь про рамку и разделы нет: ${res.odt.notes} | ${res.rtf.notes}`);
+});
+await test('Р7: круг «открыть → сохранить как docx, odt, rtf → открыть» на исходнике, бланке письма и образце вида', async () => {
+  const files = [R7('docx'), '0. Бланк_письма_пример.docx', 'r-7/Выделение ГСМ 4-пример (Вид примерно такой должен быть).docx'].map((f) => (f.startsWith('r-7/') ? f : `r-7/${f}`));
+  for (const f of files) {
+    const base = await (async () => {
+      const p = await page();
+      const r = await p.evaluate(async ([bytes, name]) => {
+        const E = window.ens;
+        const a = E.openAny(new Uint8Array(bytes), name);
+        E.loadDoc(a.doc, a.meta, a.notes);
+        await new Promise((r) => setTimeout(r, 800));
+        const out = {};
+        const cnt = (d) => { const c = {}; d.descendants((n) => { if (['table', 'frame', 'image', 'section_break', 'bookmark'].includes(n.type.name)) c[n.type.name] = (c[n.type.name] || 0) + 1; }); return JSON.stringify(c); };
+        const words = (d) => { const w = []; d.descendants((n) => { if (n.isText) w.push(...n.text.split(/\s+/).filter(Boolean)); }); return w.join(' '); };
+        out.base = [cnt(a.doc), words(a.doc), E.pageBoxes().length];
+        for (const fmt of ['docx', 'odt', 'rtf']) {
+          const bytes2 = fmt === 'docx' ? E.exportDocx(a.doc, a.meta, 'T') : E.exportBytes(fmt, 'T');
+          const b2 = E.openAny(bytes2, `T.${fmt}`);
+          E.loadDoc(b2.doc, b2.meta, b2.notes);
+          await new Promise((r) => setTimeout(r, 1200));
+          out[fmt] = [cnt(b2.doc), words(b2.doc), E.pageBoxes().length, b2.format];
+          E.loadDoc(a.doc, a.meta, a.notes);
+        }
+        return out;
+      }, [fixture(f), 'in.docx']);
+      await p.context().close();
+      return r;
+    })();
+    for (const fmt of ['docx', 'odt', 'rtf']) {
+      eq(base[fmt][3], fmt, `${f}: ${fmt} читается как ${fmt}`);
+      eq(base[fmt][1], base.base[1], `${f}: ${fmt}: слова те же`);
+      // RTF не хранит SVG-фигуры и надписи (в окне «Сохранить как» это названо): для него сверяем таблицы, разделы и закладки.
+      const pick = (j) => { const o = JSON.parse(j); return fmt === 'rtf' ? JSON.stringify({ table: o.table, section_break: o.section_break, bookmark: o.bookmark }) : j; };
+      eq(pick(base[fmt][0]), pick(base.base[0]), `${f}: ${fmt}: таблицы, рамки, картинки, разделы, закладки те же`);
+    }
+    // docx и odt возвращают то же число страниц (rtf считаем отдельно: Р7 считает высоты строк иначе).
+    eq(base.docx[2], base.base[2], `${f}: docx: число страниц то же`);
+    eq(base.odt[2], base.base[2], `${f}: odt: число страниц то же`);
+  }
 });
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).

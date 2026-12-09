@@ -8,7 +8,7 @@
 import { strFromU8 } from 'fflate';
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { schema } from '../schema';
-import { newMeta, type DocMeta, type HfDoc } from '../docx';
+import { newMeta, type DocMeta, type HfDoc, type PageSetup } from '../docx';
 import { findPart, scanZip, type ZipPart } from './zipscan';
 
 const NS = {
@@ -25,7 +25,9 @@ const NS = {
 interface Props {
   align?: string; ml?: number; mt?: number; mb?: number; indent?: number; line?: number; breakBefore?: boolean;
   bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string; bg?: string; font?: string; size?: number; pos?: 'sup' | 'sub';
-  cellBg?: string; border?: boolean; colW?: number; valign?: string;
+  cellBg?: string; border?: boolean; colW?: number; valign?: string; tableAlign?: string;
+  /** Рамка (draw:frame): от чего отсчитывается положение, обтекание, поверх или под текстом. */
+  hrel?: string; vrel?: string; hpos?: string; vpos?: string; wrap?: string; behind?: boolean;
 }
 interface St { name: string; family: string; parent?: string; props: Props; list?: string; master?: string }
 interface ListLevel { ordered: boolean; fmt: string; start: number }
@@ -53,6 +55,8 @@ class Importer {
   defaults: Props = {};
   baseText: Props = {};
   masters = new Set<string>();
+  /** Абзацы, с которых начинается другой стиль страницы (master-page-name): из них получаются разделы. */
+  masterOf = new Map<PMNode, string>();
   constructor(private zip: Uint8Array, private parts: ZipPart[]) {}
 
   lose(what: string, n = 1): void { this.loss.set(what, (this.loss.get(what) ?? 0) + n); }
@@ -120,6 +124,15 @@ class Importer {
       p.border = !!b && b !== 'none';
       p.valign = cp.getAttributeNS(NS.style, 'vertical-align') ?? undefined;
     }
+    const gp = get('graphic-properties');
+    if (gp) {
+      p.hrel = gp.getAttributeNS(NS.style, 'horizontal-rel') ?? undefined; p.vrel = gp.getAttributeNS(NS.style, 'vertical-rel') ?? undefined;
+      p.hpos = gp.getAttributeNS(NS.style, 'horizontal-pos') ?? undefined; p.vpos = gp.getAttributeNS(NS.style, 'vertical-pos') ?? undefined;
+      p.wrap = gp.getAttributeNS(NS.style, 'wrap') ?? undefined;
+      p.behind = gp.getAttributeNS(NS.style, 'run-through') === 'background';
+    }
+    const tbp = get('table-properties');
+    if (tbp) { const ta = tbp.getAttributeNS(NS.table, 'align'); if (ta === 'center' || ta === 'right') p.tableAlign = ta; }
     if (colp) p.colW = pt(colp.getAttributeNS(NS.style, 'column-width'));
     return p;
   }
@@ -235,6 +248,21 @@ class Importer {
     out.push(schema.nodes.footnote.create({ content: blocks.map((b) => b.toJSON() as Record<string, unknown>), end }, null, marks.filter((m) => m.type !== schema.marks.sup)));
   }
 
+  /** Положение рамки или картинки: привязка к странице, полю, колонке или абзацу и смещение (svg:x, svg:y); `as-char` — в строке. */
+  floatOf(e: Element): Record<string, unknown> | null {
+    const anchor = e.getAttributeNS(NS.text, 'anchor-type');
+    if (!anchor || anchor === 'as-char') return null;
+    const gp = this.resolve('graphic', e.getAttributeNS(NS.draw, 'style-name'));
+    const x = px(e.getAttributeNS(NS.svg, 'x')), y = px(e.getAttributeNS(NS.svg, 'y'));
+    const onPage = anchor === 'page';
+    const hRel = gp.hrel === 'page' || gp.hrel === 'page-start-margin' || gp.hrel === 'page-end-margin' ? 'page' : gp.hrel === 'page-content' ? 'margin' : gp.hrel ? 'column' : onPage ? 'page' : 'column';
+    const vRel = gp.vrel === 'page' ? 'page' : gp.vrel === 'page-content' ? 'margin' : gp.vrel === 'line' || gp.vrel === 'baseline' ? 'line' : gp.vrel ? 'paragraph' : onPage ? 'page' : 'paragraph';
+    const wrapped = !!gp.wrap && gp.wrap !== 'none' && gp.wrap !== 'run-through';
+    const hAlign = gp.hpos === 'center' ? 'center' : gp.hpos === 'right' ? 'right' : gp.hpos === 'left' ? 'left' : null;
+    const vAlign = gp.vpos === 'middle' ? 'center' : gp.vpos === 'bottom' ? 'bottom' : gp.vpos === 'top' ? 'top' : null;
+    return { mode: wrapped ? 'wrap' : gp.behind ? 'behind' : 'front', ...(wrapped ? { side: gp.wrap === 'right' ? 'right' : 'left' } : {}), hRel, hOff: hAlign ? null : x ?? 0, hAlign, vRel, vOff: vAlign ? null : y ?? 0, vAlign, dist: [0, 0, 12, 12] };
+  }
+
   frame(e: Element, out: PMNode[]): void {
     if (e.localName !== 'frame') { this.lose('рисованные объекты и фигуры'); return; }
     const img = Array.from(e.children).find((c) => c.localName === 'image' && c.namespaceURI === NS.draw);
@@ -247,14 +275,18 @@ class Importer {
       let bin = '';
       for (let i = 0; i < data.length; i += 8192) bin += String.fromCharCode(...data.subarray(i, i + 8192));
       const alt = Array.from(e.children).find((c) => c.localName === 'desc' || c.localName === 'title')?.textContent ?? '';
-      out.push(schema.nodes.image.create({ src: `data:${MIME[ext]};base64,${btoa(bin)}`, alt, width: px(e.getAttributeNS(NS.svg, 'width')) ?? null, height: px(e.getAttributeNS(NS.svg, 'height')) ?? null }));
-      if (anchor && anchor !== 'as-char') this.lose('положение картинок (обтекание, привязка к странице): картинки стоят в строке текста');
+      out.push(schema.nodes.image.create({ src: `data:${MIME[ext]};base64,${btoa(bin)}`, alt, width: px(e.getAttributeNS(NS.svg, 'width')) ?? null, height: px(e.getAttributeNS(NS.svg, 'height')) ?? null, float: this.floatOf(e) }));
       return;
     }
     const box = Array.from(e.children).find((c) => c.localName === 'text-box');
     if (box) {
-      this.lose('надписи (текст надписи стал обычными абзацами)');
-      for (const b of this.blocks(box)) { if (b.type === schema.nodes.paragraph) b.forEach((c) => { if (c.isInline) out.push(c); }); }
+      const inner = this.blocks(box);
+      if (!inner.length) return;
+      // Надпись (и таблица в рамке, как у Р7): плавающая рамка; ставится перед абзацем-носителем.
+      const asTable = inner.length === 1 && inner[0].type === schema.nodes.table;
+      const w = px(e.getAttributeNS(NS.svg, 'width')), h = px(e.getAttributeNS(NS.svg, 'height')) ?? px(box.getAttributeNS(NS.fo, 'min-height'));
+      const float = this.floatOf(e) ?? { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 12, 12] };
+      this.floating.push(schema.nodes.frame.create({ float, width: asTable ? null : w ?? null, height: asTable ? null : h ?? null, border: null, fill: null, pad: asTable ? [0, 0, 0, 0] : null, kind: asTable ? 'table' : 'textbox' }, inner));
       return;
     }
     this.lose('вложенные объекты (диаграммы, формулы, внедрённые документы)');
@@ -269,20 +301,23 @@ class Importer {
       align: p.align && p.align !== 'left' ? p.align : null,
       indent: p.ml ? Math.round(p.ml * 10) / 10 : null,
       first: p.indent ? Math.round(p.indent * 10) / 10 : null,
-      before: p.mt ? Math.round(p.mt * 10) / 10 : null,
-      after: p.mb ? Math.round(p.mb * 10) / 10 : null,
-      line: p.line && Math.abs(p.line - 1) > 0.01 ? Math.round(p.line * 100) / 100 : null,
+      // 0 и одинарный интервал нельзя терять: умолчание документа может быть другим (у Р7 отступ после 8 pt и множитель 1,08).
+      before: p.mt != null ? Math.round(p.mt * 10) / 10 : null,
+      after: p.mb != null ? Math.round(p.mb * 10) / 10 : null,
+      line: p.line ? Math.round(p.line * 100) / 100 : null,
       pageBreakBefore: !!p.breakBefore,
     };
     const st = this.styles.get(`paragraph:${sname}`);
     if (st?.master) this.masters.add(st.master);
     const out: PMNode[] = [];
     this.inline(e, p, [], out, heading, { start: true });
+    let made: PMNode;
     if (heading) {
       const lvl = Number(e.getAttributeNS(NS.text, 'outline-level') ?? 1) || 1;
-      return schema.nodes.heading.create({ ...attrs, level: Math.max(1, Math.min(6, lvl)) }, out);
-    }
-    return schema.nodes.paragraph.create(attrs, out);
+      made = schema.nodes.heading.create({ ...attrs, level: Math.max(1, Math.min(6, lvl)) }, out);
+    } else made = schema.nodes.paragraph.create(attrs, out);
+    if (st?.master) this.masterOf.set(made, st.master);
+    return made;
   }
 
   list(e: Element, styleName: string | null, depth: number): PMNode | null {
@@ -345,10 +380,25 @@ class Importer {
     }
     readRows(e, false);
     if (!rows.length) return null;
-    return schema.nodes.table.create({ borders: anyBorder }, rows);
+    const talign = this.resolve('table', e.getAttributeNS(NS.table, 'style-name')).tableAlign ?? null;
+    return schema.nodes.table.create({ borders: anyBorder, align: talign }, rows);
   }
 
+  /** Плавающие рамки, найденные в текущем абзаце: встают перед ним. */
+  floating: PMNode[] = [];
+
   block(c: Element, listStyle: string | null = null, depth = 0): PMNode[] {
+    const saved = this.floating;
+    this.floating = [];
+    const r = this.block0(c, listStyle, depth);
+    const fl = this.floating;
+    this.floating = saved;
+    // Пустой абзац-носитель рамки, который пишет ENS-Text (стиль ENS_Frame_Anchor), после чтения не нужен: остаётся рамка.
+    if (fl.length && c.getAttributeNS(NS.text, 'style-name') === 'ENS_Frame_Anchor' && r.length === 1 && r[0].type === schema.nodes.paragraph && r[0].content.size === 0) return fl;
+    return fl.length ? [...fl, ...r] : r;
+  }
+
+  block0(c: Element, listStyle: string | null = null, depth = 0): PMNode[] {
     if (c.namespaceURI === NS.text) {
       switch (c.localName) {
         case 'p': return [this.paraNode(c, 'p')];
@@ -379,6 +429,8 @@ class Importer {
 }
 
 /** Прочитать .odt. Бросает ошибку, если это не OpenDocument Text или нет content.xml; вызывающий код тогда берёт запасной путь. */
+const sectionsSig2 = (p: PageSetup): string => `${p.w.toFixed(1)}x${p.h.toFixed(1)}:${p.top.toFixed(1)},${p.bottom.toFixed(1)},${p.left.toFixed(1)},${p.right.toFixed(1)}:${p.cols ?? 1}`;
+
 export function importOdt(bytes: Uint8Array): OdtResult {
   const parts = scanZip(bytes);
   const read = (n: string) => { const d = findPart(bytes, parts, n); return d ? strFromU8(d) : null; };
@@ -401,22 +453,32 @@ export function importOdt(bytes: Uint8Array): OdtResult {
 
   const meta: DocMeta = newMeta();
   meta.defaults = { font: std.font ?? meta.defaults.font, size: std.size ?? meta.defaults.size, line: std.line ?? 1, before: std.mt ?? 0, after: std.mb ?? 0 };
-  // Страница: первый стиль страницы из styles.xml.
-  if (styles) {
-    const mp = styles.getElementsByTagNameNS(NS.style, 'master-page')[0];
+  // Страница: стиль страницы, с которого начинается документ (у первого абзаца своё master-page-name, иначе первый в styles.xml).
+  const masterEls = styles ? Array.from(styles.getElementsByTagNameNS(NS.style, 'master-page')) : [];
+  const masterByName = (n: string | null | undefined): Element | undefined => masterEls.find((m) => m.getAttributeNS(NS.style, 'name') === n);
+  const pageOfMaster = (mp: Element | undefined): PageSetup | null => {
+    if (!styles) return null;
     const plName = mp?.getAttributeNS(NS.style, 'page-layout-name');
     const pl = Array.from(styles.getElementsByTagNameNS(NS.style, 'page-layout')).find((x) => x.getAttributeNS(NS.style, 'name') === plName) ?? styles.getElementsByTagNameNS(NS.style, 'page-layout')[0];
     const pp = pl ? Array.from(pl.children).find((c) => c.localName === 'page-layout-properties') : undefined;
-    if (pp) {
-      const g = (n: string) => pt(pp.getAttributeNS(NS.fo, n));
-      const page = { ...meta.page };
-      page.w = g('page-width') ?? page.w; page.h = g('page-height') ?? page.h;
-      page.top = g('margin-top') ?? page.top; page.bottom = g('margin-bottom') ?? page.bottom; page.left = g('margin-left') ?? page.left; page.right = g('margin-right') ?? page.right;
-      const colsEl = Array.from(pp.children).find((c) => c.localName === 'columns');
-      const cc = Number(colsEl?.getAttributeNS(NS.fo, 'column-count') ?? 1);
-      if (cc > 1) { page.cols = cc; page.colSpace = pt(colsEl?.getAttributeNS(NS.fo, 'column-gap')) ?? 36; }
-      meta.page = page;
-    }
+    if (!pp) return null;
+    const g = (n: string) => pt(pp.getAttributeNS(NS.fo, n));
+    const page = { ...meta.page };
+    page.w = g('page-width') ?? page.w; page.h = g('page-height') ?? page.h;
+    page.top = g('margin-top') ?? page.top; page.bottom = g('margin-bottom') ?? page.bottom; page.left = g('margin-left') ?? page.left; page.right = g('margin-right') ?? page.right;
+    const colsEl = Array.from(pp.children).find((c) => c.localName === 'columns');
+    const cc = Number(colsEl?.getAttributeNS(NS.fo, 'column-count') ?? 1);
+    if (cc > 1) { page.cols = cc; page.colSpace = pt(colsEl?.getAttributeNS(NS.fo, 'column-gap')) ?? 36; }
+    return page;
+  };
+  const body0 = content.getElementsByTagNameNS(NS.office, 'text')[0];
+  if (!body0) throw new Error('в content.xml нет текста документа');
+  const blocks0 = imp.blocks(body0);
+  const startMaster = blocks0.length ? imp.masterOf.get(blocks0[0]) : undefined;
+  if (styles) {
+    const mp = masterByName(startMaster) ?? masterEls[0];
+    const pg = pageOfMaster(mp);
+    if (pg) meta.page = pg;
     // Колонтитулы: верхний и нижний первого стиля страницы.
     const hf = (tag: string): HfDoc => {
       const el = mp ? Array.from(mp.children).find((c) => c.localName === tag && c.namespaceURI === NS.style) : undefined;
@@ -428,10 +490,28 @@ export function importOdt(bytes: Uint8Array): OdtResult {
     meta.hf.footer = hf('footer');
     if (mp && Array.from(mp.children).some((c) => ['header-left', 'footer-left', 'header-first', 'footer-first'].includes(c.localName))) imp.lose('отдельные колонтитулы чётных и первой страницы');
   }
-  const body = content.getElementsByTagNameNS(NS.office, 'text')[0];
-  if (!body) throw new Error('в content.xml нет текста документа');
-  const blocks = imp.blocks(body);
-  if (imp.masters.size > 1) imp.lose(`разные стили страниц в одном документе (${imp.masters.size}): поля и размер взяты у первого`);
+  // Смена стиля страницы посреди документа — новый раздел (как w:sectPr в docx): другой лист или поля — узел section_break,
+  // тот же лист — просто начало новой страницы.
+  const blocks: PMNode[] = [];
+  let curMaster = startMaster ?? masterEls[0]?.getAttributeNS(NS.style, 'name') ?? '';
+  let curPage = meta.page;
+  blocks0.forEach((n, i) => {
+    const m = imp.masterOf.get(n);
+    if (m && i > 0 && m !== curMaster) {
+      const pg = pageOfMaster(masterByName(m));
+      curMaster = m;
+      if (pg && sectionsSig2(pg) !== sectionsSig2(curPage)) {
+        blocks.push(schema.nodes.section_break.create({ page: pg }));
+        curPage = pg;
+        // Пустой абзац с новым стилем страницы — носитель разрыва (Word хранит его в конце прошлого раздела, ODT в начале нового): отдельным абзацем не нужен.
+        if (!(n.type === schema.nodes.paragraph && n.content.size === 0)) blocks.push(n);
+        return;
+      }
+      blocks.push(n.attrs.pageBreakBefore ? n : n.type.create({ ...n.attrs, pageBreakBefore: true }, n.content, n.marks));
+      return;
+    }
+    blocks.push(n);
+  });
   const doc = schema.nodes.doc.create(null, blocks.length ? blocks : [schema.nodes.paragraph.create()]);
   const lossy = [...imp.loss].map(([k, n]) => (n > 1 ? `${k} (${n})` : k));
   return { doc, meta, lossy };

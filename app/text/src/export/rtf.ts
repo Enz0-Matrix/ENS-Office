@@ -4,10 +4,12 @@
 
 import type { Node as PMNode, Mark } from 'prosemirror-model';
 import { schema } from '../schema';
-import type { DocMeta, HfDoc } from '../docx';
+import type { DocMeta, HfDoc, PageSetup } from '../docx';
 import { citeLabel, formatSource, numbering } from '../biblio';
 import { tocEntries } from '../toc';
 import { xrefText } from '../xref';
+import type { Float } from '../floats';
+import { sectionsOf } from '../sections';
 import { registerExporter, type Features } from './index';
 
 const tw = (pt: number): number => Math.round(pt * 20);
@@ -18,6 +20,7 @@ interface Ctx {
   lists: { fmt: string; start: number; id: number }[];
   seq: Map<string, number>; bib: ReturnType<typeof numbering>;
   bm: number; inNote: boolean; skippedPics: number;
+  secs: PageSetup[]; secIdx: number;
 }
 
 /** Текст → RTF: управляющие знаки экранируются, не-ASCII идёт как \uN?. */
@@ -75,7 +78,13 @@ function image(ctx: Ctx, n: PMNode): string {
   for (let i = 0; i < bin.length; i++) { const b = bin.charCodeAt(i); hex += (b < 16 ? '0' : '') + b.toString(16); if (i % 40 === 39) hex += '\n'; }
   const w = (n.attrs.width as number | null) || 200, h = (n.attrs.height as number | null) || 150;
   // Размер в пикселях → 0,01 мм для \picw/\pich и твипы для \picwgoal/\pichgoal.
-  return `{\\pict\\${m[1] === 'png' ? 'pngblip' : 'jpegblip'}\\picw${Math.round(w * 26.46)}\\pich${Math.round(h * 26.46)}\\picwgoal${tw(w * 0.75)}\\pichgoal${tw(h * 0.75)}\n${hex}}`;
+  const pict = `{\\pict\\${m[1] === 'png' ? 'pngblip' : 'jpegblip'}\\picw${Math.round(w * 26.46)}\\pich${Math.round(h * 26.46)}\\picwgoal${tw(w * 0.75)}\\pichgoal${tw(h * 0.75)}\n${hex}}`;
+  const fl = n.attrs.float as Float | null;
+  if (!fl) return pict;
+  // Плавающая картинка — фигура \shp с положением и обтеканием; картинка внутри свойства pib.
+  const l = Math.round((fl.hOff ?? 0) * 15), t = Math.round((fl.vOff ?? 0) * 15);
+  const bx = fl.hRel === 'page' ? 'page' : fl.hRel === 'margin' ? 'margin' : 'column', by = fl.vRel === 'page' ? 'page' : fl.vRel === 'margin' ? 'margin' : 'para';
+  return `{\\shp{\\*\\shpinst\\shpleft${l}\\shptop${t}\\shpright${l + tw(w * 0.75)}\\shpbottom${t + tw(h * 0.75)}\\shpbx${bx}\\shpby${by}\\shpwr${fl.mode === 'wrap' ? 2 : 3}\\shpfblwtxt${fl.mode === 'behind' ? 1 : 0}\\shpz0{\\sp{\\sn shapeType}{\\sv 75}}{\\sp{\\sn pib}{\\sv ${pict}}}}}`;
 }
 
 function inline(ctx: Ctx, parent: PMNode, base: number): string {
@@ -117,16 +126,16 @@ function inline(ctx: Ctx, parent: PMNode, base: number): string {
   return out;
 }
 
-function paraProps(n: PMNode, extra = ''): string {
+function paraProps(ctx: Ctx, n: PMNode, extra = ''): string {
   const a = n.attrs as Record<string, unknown>;
+  const d = ctx.meta.defaults;
   let p = '\\pard' + extra;
   if (a.align) p += a.align === 'center' ? '\\qc' : a.align === 'right' ? '\\qr' : a.align === 'justify' ? '\\qj' : '\\ql';
   if (typeof a.indent === 'number') p += `\\li${tw(a.indent)}`;
   if (typeof a.first === 'number') p += `\\fi${tw(a.first)}`;
   if (typeof a.rindent === 'number') p += `\\ri${tw(a.rindent)}`;
-  if (typeof a.before === 'number') p += `\\sb${tw(a.before)}`;
-  if (typeof a.after === 'number') p += `\\sa${tw(a.after)}`;
-  if (typeof a.line === 'number' && a.line) p += `\\sl${Math.round(a.line * 240)}\\slmult1`;
+  // Умолчания документа пишем явно: в RTF у абзаца без \\sa и \\sl они были бы нулевыми, а не как в документе.
+  p += `\\sb${tw(typeof a.before === 'number' ? a.before : d.before)}\\sa${tw(typeof a.after === 'number' ? a.after : d.after)}\\sl${Math.round((typeof a.line === 'number' && a.line ? a.line : d.line || 1) * 240)}\\slmult1`;
   if (a.pageBreakBefore) p += '\\pagebb';
   return p;
 }
@@ -149,14 +158,14 @@ function list(ctx: Ctx, n: PMNode, fmt: string, start: number, level: number, ba
       if (c.type.name === 'bullet_list') out += list(ctx, c, 'bullet', 1, level + 1, cpos + 1, cell);
       else if (c.type.name === 'ordered_list') out += list(ctx, c, (c.attrs.fmt as string) || 'decimal', (c.attrs.order as number) || 1, level + 1, cpos + 1, cell);
       else if (c.type.name === 'paragraph' && coff === 0) {
-        out += `${paraProps(c, `${cell ? '\\intbl' : ''}\\ls${id}\\ilvl${Math.min(level, 8)}`)}\\li${720 * (level + 1)}\\fi-360 ${inline(ctx, c, cpos + 1)}\\par\n`;
+        out += `${paraProps(ctx, c, `${cell ? '\\intbl' : ''}\\ls${id}\\ilvl${Math.min(level, 8)}`)}\\li${720 * (level + 1)}\\fi-360 ${inline(ctx, c, cpos + 1)}\\par\n`;
       } else out += block(ctx, c, cpos, cell ? '\\intbl' : '');
     });
   });
   return out;
 }
 
-function table(ctx: Ctx, t: PMNode, base: number): string {
+function table(ctx: Ctx, t: PMNode, base: number, fl: Float | null = null): string {
   const usable = ctx.meta.page.w - ctx.meta.page.left - ctx.meta.page.right;
   const widths: number[] = [];
   const first = t.firstChild;
@@ -171,7 +180,8 @@ function table(ctx: Ctx, t: PMNode, base: number): string {
   const busy: number[] = new Array(cols.length).fill(0);
   let out = '';
   t.forEach((row, roff) => {
-    let def = `\\trowd\\trgaph108\\trleft0${row.attrs.header ? '\\trhdr' : ''}${row.attrs.height ? `\\trrh${tw(row.attrs.height as number)}` : ''}`;
+    const pos = fl ? `\\tdfrmtxtLeft${tw(fl.dist[2] * 0.75)}\\tdfrmtxtRight${tw(fl.dist[3] * 0.75)}\\tdfrmtxtTop${tw(fl.dist[0] * 0.75)}\\tdfrmtxtBottom${tw(fl.dist[1] * 0.75)}\\${fl.hRel === 'page' ? 'tphpg' : fl.hRel === 'margin' ? 'tphmrg' : 'tphcol'}\\tposx${Math.round((fl.hOff ?? 0) * 15)}\\${fl.vRel === 'page' ? 'tpvpg' : fl.vRel === 'margin' ? 'tpvmrg' : 'tpvpara'}\\tposy${Math.round((fl.vOff ?? 0) * 15)}` : '';
+    let def = `\\trowd\\trgaph108\\trleft0${pos}${row.attrs.header ? '\\trhdr' : ''}${row.attrs.height ? `\\trrh${tw(row.attrs.height as number)}` : ''}`;
     let cellsXml = '';
     let col = 0;
     const rpos = base + 1 + roff + 1;
@@ -206,7 +216,8 @@ function table(ctx: Ctx, t: PMNode, base: number): string {
       }
       if (a.rowspan > 1) for (let k = 0; k < span; k++) busy[col + k] = a.rowspan - 1;
       const inner = blocks(ctx, cell, rpos + coff + 1, '\\intbl');
-      cellsXml += (inner || '\\pard\\intbl ') + '\\cell';
+      // Последний абзац ячейки закрывает сама ячейка: лишний \\par дал бы ещё один пустой абзац.
+      cellsXml += (inner.replace(/\\par\n$/, '') || '\\pard\\intbl ') + '\\cell';
       for (let k = 1; k < span; k++) cellsXml += '\\pard\\intbl \\cell';
       col += span;
     });
@@ -219,17 +230,25 @@ function table(ctx: Ctx, t: PMNode, base: number): string {
 
 function block(ctx: Ctx, n: PMNode, pos: number, intbl: string): string {
   switch (n.type.name) {
-    case 'paragraph': return `${paraProps(n, intbl)} ${inline(ctx, n, pos + 1)}\\par\n`;
+    case 'paragraph': return `${paraProps(ctx, n, intbl)} ${inline(ctx, n, pos + 1)}\\par\n`;
     case 'heading': {
       const lvl = Math.min(Math.max(n.attrs.level as number, 1), 6);
-      return `${paraProps(n, `${intbl}\\keepn\\outlinelevel${lvl - 1}`)} {\\b\\fs${HS[lvl]} ${inline(ctx, n, pos + 1)}}\\par\n`;
+      return `${paraProps(ctx, n, `${intbl}\\keepn\\outlinelevel${lvl - 1}`)} {\\b\\fs${HS[lvl]} ${inline(ctx, n, pos + 1)}}\\par\n`;
     }
     case 'bullet_list': return list(ctx, n, 'bullet', 1, 0, pos + 1, !!intbl);
     case 'ordered_list': return list(ctx, n, (n.attrs.fmt as string) || 'decimal', (n.attrs.order as number) || 1, 0, pos + 1, !!intbl);
     case 'table': return table(ctx, n, pos);
     case 'toc': return tocEntries(ctx.doc, (n.attrs.levels as number) ?? 3, (n.attrs.caption as string | null) ?? null).map((e) => `\\pard${intbl}\\li${tw((e.level - 1) * 14)} ${txt(e.text)}\\par\n`).join('');
     case 'biblio': return ctx.bib.order.map((s, i) => `\\pard${intbl}\\qj\\fi709 ${txt(`${i + 1}. ${formatSource(s)}`)}\\par\n`).join('');
-    case 'frame': return blocks(ctx, n, pos, intbl);
+    case 'frame': {
+      // Плавающая таблица — таблица с положением (\\tposx, \\tposy); надпись выводится обычными блоками.
+      if (n.attrs.kind === 'table' && n.firstChild?.type.name === 'table' && !intbl) return table(ctx, n.firstChild, pos + 1, n.attrs.float as Float | null);
+      return blocks(ctx, n, pos, intbl);
+    }
+    case 'section_break': {
+      const pg = ctx.secs[Math.min(++ctx.secIdx, ctx.secs.length - 1)];
+      return `\\sect\\sectd\\sbkpage\\pgwsxn${tw(pg.w)}\\pghsxn${tw(pg.h)}${pg.w > pg.h ? '\\lndscpsxn' : ''}\\marglsxn${tw(pg.left)}\\margrsxn${tw(pg.right)}\\margtsxn${tw(pg.top)}\\margbsxn${tw(pg.bottom)}${pg.cols && pg.cols > 1 ? `\\cols${pg.cols}\\colsx${tw(pg.colSpace ?? 36)}` : ''}\n`;
+    }
     default: return '';
   }
 }
@@ -239,7 +258,7 @@ function blocks(ctx: Ctx, parent: PMNode, base: number, intbl: string): string {
   parent.forEach((c, off, idx) => {
     out += block(ctx, c, base + off, intbl);
     // Таблицу в RTF должен закрывать абзац: свой, если он идёт следом, иначе пустой.
-    if (c.type.name === 'table' && parent.maybeChild(idx + 1)?.type.name !== 'paragraph' && parent.maybeChild(idx + 1)?.type.name !== 'heading') out += '\\pard\\par\n';
+    if ((c.type.name === 'table' || (c.type.name === 'frame' && c.attrs.kind === 'table' && c.firstChild?.type.name === 'table')) && parent.maybeChild(idx + 1)?.type.name !== 'paragraph' && parent.maybeChild(idx + 1)?.type.name !== 'heading') out += '\\pard\\par\n';
   });
   return out;
 }
@@ -252,7 +271,7 @@ function hf(ctx: Ctx, h: HfDoc): string {
 const NFC: Record<string, number> = { decimal: 0, upperRoman: 1, lowerRoman: 2, upperLetter: 3, lowerLetter: 4, decimalZero: 22, russianLower: 0, russianUpper: 0, bullet: 23 };
 
 function build(doc: PMNode, meta: DocMeta, _name: string): Uint8Array {
-  const ctx: Ctx = { doc, meta, fonts: [meta.defaults.font], colors: [], lists: [], seq: new Map(), bib: numbering(doc), bm: 0, inNote: false, skippedPics: 0 };
+  const ctx: Ctx = { doc, meta, fonts: [meta.defaults.font], colors: [], lists: [], seq: new Map(), bib: numbering(doc), bm: 0, inNote: false, skippedPics: 0, secs: sectionsOf(doc, meta.page).map((x) => x.page), secIdx: 0 };
   const body = blocks(ctx, doc, 0, '');
   const h = meta.hf;
   const header = hf(ctx, h.header), footer = hf(ctx, h.footer);
@@ -277,7 +296,7 @@ function build(doc: PMNode, meta: DocMeta, _name: string): Uint8Array {
   }
   const hfXml = (header ? `{\\header ${header}}` : '') + (footer ? `{\\footer ${footer}}` : '') + (hFirst ? `{\\headerf ${hFirst}}` : '') + (fFirst ? `{\\footerf ${fFirst}}` : '');
   const size = Math.round(meta.defaults.size * 2);
-  const rtf = `{\\rtf1\\ansi\\ansicpg1251\\deff0\\deflang1049{\\fonttbl${fonts}}${colors}${lt}${sect}\\fs${size}\n${hfXml}${body || '\\pard\\par\n'}}`;
+  const rtf = `{\\rtf1\\ansi\\ansicpg1251\\deff0\\deflang1049{\\fonttbl${fonts}}${colors}{\\stylesheet{\\s0\\snext0\\f0\\fs${size} Normal;}}${lt}${sect}\\fs${size}\n${hfXml}${body || '\\pard\\par\n'}}`;
   const out = new Uint8Array(rtf.length);
   // Всё ASCII: недопустимые знаки уже ушли в \uN, но перестрахуемся.
   for (let i = 0; i < rtf.length; i++) { const c = rtf.charCodeAt(i); out[i] = c < 128 ? c : 63; }
