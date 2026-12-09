@@ -6,7 +6,7 @@
 
 ## Формат файла темы (JSON)
 - `name` — имя (обязательно), `note` — короткая подпись в меню, `tone` — `"light"` или `"dark"` (основа интерфейса).
-- `vars` — цвета интерфейса, CSS-переменные (`--accent`, `--bg`, `--panel`, `--border`, `--text`, `--muted`, `--hover`, `--on-bg`, `--brand-bg` и другие; образец даёт «Сохранить образец темы»).
+- `vars` — цвета интерфейса, CSS-переменные (`--accent`, `--bg`, `--panel`, `--border`, `--text`, `--muted`, `--hover`, `--on-bg`, `--brand-bg` и другие; полную копию текущей темы даёт «Сохранить копию темы»).
 - `grid` — цвета сетки листа (`sheetBg`, `gridLine`, `headerBg`, `headerText`, `activeBorder`, `selectionFill`…).
 - `css` — свои правила. `{id}` в них заменяется на номер темы: `[data-theme="{id}"] .titlebar { … }`. Ссылки на интернет и `@import` вырезаются, программа работает без сети. Движение оформляйте через `:not([data-theme-still])` и отключайте при `prefers-reduced-motion`, как встроенные темы.
 
