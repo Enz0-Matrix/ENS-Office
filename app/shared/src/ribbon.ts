@@ -22,6 +22,8 @@ export type RibbonItem =
   | { type: 'color'; command: string; icon: string; kind: 'fill' | 'font' }
   /** Ползунок «Правила отмены»: что отменяют кнопки отмены и повтора (вся книга, один лист, остальные листы). */
   | { type: 'undoScope' }
+  /** Крупная кнопка со стрелкой: список команд (значок, название, сочетание). Для групп из нескольких однотипных кнопок. */
+  | { type: 'menu'; icon: string; label: string; items: { command: string; label?: string; icon?: string }[] }
   | { type: 'select'; command: string; options: { value: string; label: string }[]; width?: number }
   | { type: 'separator' };
 
@@ -499,6 +501,50 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     return wrap;
   }
 
+  /** Закрыть открытое меню ленты. */
+  let closeMenu: (() => void) | null = null;
+
+  function renderMenu(item: Extract<RibbonItem, { type: 'menu' }>): HTMLElement {
+    const b = document.createElement('button');
+    b.className = 'btn large ribbon-menu-btn';
+    b.setAttribute('aria-haspopup', 'menu');
+    b.setAttribute('aria-expanded', 'false');
+    b.title = item.label;
+    b.innerHTML = `${icon(item.icon, 24)}<span>${item.label}<i class="chev">▾</i></span>`;
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (closeMenu) { const wasOpen = b.getAttribute('aria-expanded') === 'true'; closeMenu(); if (wasOpen) return; }
+      const pop = document.createElement('div');
+      pop.className = 'ribbon-menu';
+      pop.setAttribute('role', 'menu');
+      for (const it of item.items) {
+        const c = command(it.command);
+        const m = document.createElement('button');
+        m.className = 'ribbon-menu-item';
+        m.setAttribute('role', 'menuitem');
+        m.dataset.command = it.command;
+        const keys = c?.keys?.length ? keyLabel(c.keys[0]) : '';
+        m.innerHTML = `${it.icon ? icon(it.icon, 20) : '<span class="ph"></span>'}<span>${it.label ?? c?.label ?? it.command}</span>${keys ? `<small>${keys}</small>` : ''}`;
+        m.addEventListener('mousedown', (e) => e.preventDefault());
+        m.addEventListener('click', () => { closeMenu?.(); run(it.command); });
+        pop.append(m);
+      }
+      document.body.append(pop);
+      const r = b.getBoundingClientRect();
+      const { width, height } = pop.getBoundingClientRect();
+      pop.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - width - 4))}px`;
+      pop.style.top = `${r.bottom + 2 + height > window.innerHeight ? Math.max(4, r.top - height - 2) : r.bottom + 2}px`;
+      b.setAttribute('aria-expanded', 'true');
+      const off = (e: Event): void => { if (!(e.target instanceof Node) || !pop.contains(e.target)) closeMenu?.(); };
+      const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') closeMenu?.(); };
+      document.addEventListener('mousedown', off, true);
+      document.addEventListener('keydown', key, true);
+      window.addEventListener('resize', off);
+      closeMenu = () => { pop.remove(); b.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', key, true); window.removeEventListener('resize', off); closeMenu = null; };
+    });
+    return b;
+  }
+
   function renderItem(item: RibbonItem): HTMLElement {
     if (item.type === 'separator') {
       const s = document.createElement('div');
@@ -506,6 +552,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       return s;
     }
     if (item.type === 'undoScope') return renderUndoScope();
+    if (item.type === 'menu') return renderMenu(item);
     const cmd = command(item.command);
     if (item.type === 'color') {
       const wrap = document.createElement('div');
