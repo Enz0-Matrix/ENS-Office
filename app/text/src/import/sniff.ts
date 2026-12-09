@@ -48,7 +48,8 @@ export function sniff(b: Uint8Array, fileName = ''): Format {
   }
   if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
     if (hasStream(b, 'WordDocument')) return 'doc';
-    if (hasStream(b, 'Workbook') || hasStream(b, 'Book')) return 'xls';
+    if (ext === 'doc' && !hasStream(b, 'Workbook')) return 'doc'; // у обрезанного файла каталог мог пропасть
+    if (hasStream(b, 'Workbook')) return 'xls';
     if (hasStream(b, 'PowerPoint Document')) return 'ppt';
     return ext === 'doc' ? 'doc' : 'binary';
   }

@@ -9,6 +9,7 @@ import { crudeDoc, crudeRtf, parasToDoc, salvageDocx, salvageOdt, type Para } fr
 import { FORMAT_NAMES, sniff, type Format } from './sniff';
 import { importOdt } from './odt';
 import { importRtf } from './rtf';
+import { importDoc } from './doc';
 import { decodeText, htmlToDoc, mdToHtml, txtToDoc } from './text';
 
 export { sniff, FORMAT_NAMES, type Format };
@@ -78,9 +79,15 @@ export function openAny(bytes: Uint8Array, fileName = ''): Opened {
     return fallbackText(bytes, format, 'В RTF не найден текст');
   }
   if (format === 'doc') {
-    const paras = crudeDoc(bytes);
-    if (paras.length) return withParas(paras, format, ['Документ Word 97–2003 (.doc) открыт упрощённо: найден только текст, без оформления, таблиц и картинок; возможны лишние обрывки и перепутанный порядок (собственный разбор .doc ещё в разработке). Проверьте результат. Исходный файл не изменён.']);
-    throw new Error('В файле .doc не найден текст (возможно, он защищён паролем).');
+    try {
+      const r = importDoc(bytes);
+      return { doc: r.doc, meta: r.meta, format, converted: true, notes: [`Документ Word 97–2003 (.doc) преобразован в документ ENS-Text; исходный файл не изменён, сохранить можно как .docx.${r.lossy.length ? ` Не перенесено: ${r.lossy.join('; ')}.` : ''}`] };
+    } catch (e) {
+      if (/парол/.test(String((e as Error).message))) throw e;
+      const paras = crudeDoc(bytes);
+      if (paras.length) return withParas(paras, format, [`Файл .doc повреждён или нестандартный (${short(e)}): найден только текст, без оформления, таблиц и картинок; возможны лишние обрывки. Проверьте результат. Исходный файл не изменён.`]);
+      throw new Error('В файле .doc не найден текст.');
+    }
   }
   if (format === 'html') {
     const { text, encoding } = decodeText(bytes);
