@@ -901,6 +901,12 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   acc.chunks.forEach((chunk, k) => {
     // Абзац, состоящий только из разрыва страницы, не оставляет пустого абзаца до разрыва.
     if (!chunk.nodes.length && !chunk.breakBefore && !chunk.colBefore && k < acc.chunks.length - 1) return;
+    // Пустой абзац «в одну точку» (интервал ровно 1 pt), к которому прицеплена плавающая надпись, — носитель, который пишет сам ENS-Text:
+    // после чтения от него остаётся только рамка, иначе при каждом круге «открыть → сохранить» появлялся бы лишний абзац.
+    if (acc.blocks.length && !chunk.nodes.length && !chunk.breakBefore && !chunk.colBefore && k === acc.chunks.length - 1 && acc.chunks.length === 1) {
+      const sp = kid(pPr, 'spacing');
+      if (attr(sp, 'line') === '20' && attr(sp, 'lineRule') === 'exact') return;
+    }
     const attrs = {
       align: para.align && para.align !== 'left' ? para.align : null,
       indent: !info && para.left ? para.left : null,
