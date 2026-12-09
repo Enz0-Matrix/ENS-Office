@@ -86,6 +86,14 @@ body { display: flex; flex-direction: column; }
 @media (prefers-reduced-motion: reduce) { .wink svg { animation: none; } }
 .btn.large { flex-direction: column; width: auto; min-width: 60px; max-width: 112px; padding: 0 6px; height: 58px; gap: 3px; font-size: 12px; line-height: 1.1; text-align: center; }
 .btn.large svg { width: 24px; height: 24px; }
+.ribbon-menu-btn span { white-space: nowrap; }
+.ribbon-menu-btn .chev { font-style: normal; font-size: 9px; margin-left: 3px; opacity: .7; }
+.ribbon-menu { position: fixed; z-index: 36; background: var(--panel, #fff); color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 4px; min-width: 190px; display: flex; flex-direction: column; }
+.ribbon-menu-item { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.ribbon-menu-item:hover { background: var(--hover, rgba(127,127,127,.18)); }
+.ribbon-menu-item svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.ribbon-menu-item .ph { width: 20px; flex: none; }
+.ribbon-menu-item small { margin-left: auto; padding-left: 16px; color: var(--muted); }
 .group .items.row { flex-wrap: nowrap; max-width: none; align-items: flex-start; }
 .group .items.row .ribbon-select { align-self: center; }
 .ribbon-select { height: 26px; font: inherit; margin-top: 2px; }

@@ -139,7 +139,8 @@ await test('таблица: вставка, Tab между ячейками', as
   const p = await page();
   await p.click('.ProseMirror');
   await p.click('.tab:has-text("Вставка")');
-  await p.click('.btn[data-command="insert.table"]');
+  await p.click('.ribbon-menu-btn[title="Таблица"]');
+  await p.click('.ribbon-menu-item[data-command="insert.table"]');
   await p.fill('#dialog input[type=number] >> nth=0', '2');
   await p.fill('#dialog input[type=number] >> nth=1', '2');
   await p.click('#dialog button.primary');
@@ -3166,7 +3167,7 @@ await test('чёткие значки ленты: большие — рисун�
   const p = await page();
   await p.click('#tabs .tab:has-text("Вставка")');
   const info = (sel) => p.$eval(sel, (b) => [...b.querySelectorAll('svg')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => [s.getAttribute('viewBox'), Math.round(s.getBoundingClientRect().width)]));
-  eq(await info('.btn.large[data-command="insert.table"]'), [['0 0 32 32', 32]], 'Таблица: значок под 32 px');
+  eq(await info('.ribbon-menu-btn[title="Таблица"]'), [['0 0 32 32', 32]], 'Таблица: значок под 32 px');
   await p.click('#tabs .tab:has-text("Главная")');
   const small = await p.$$eval('#ribbon .btn.small, #ribbon .btn.medium', (bs) => bs.map((b) => [...b.querySelectorAll('svg')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => [s.getAttribute('viewBox'), Math.round(s.getBoundingClientRect().width)])).filter((x) => x.length));
   ok(small.every((x) => x.length === 1), 'у каждой кнопки виден один рисунок');
@@ -3309,7 +3310,9 @@ await test('таблица из файла Excel (.xlsx): формулы из ф
   const p = await page();
   await p.click('.ProseMirror');
   await p.click('#tabs .tab:has-text("Вставка")');
-  ok(await p.$('[data-command="insert.excel"]'), 'кнопка «Из Excel» на ленте «Вставка»');
+  await p.click('.ribbon-menu-btn[title="Таблица"]');
+  ok(await p.$('.ribbon-menu-item[data-command="insert.excel"]'), 'пункт «Из Excel» в меню «Таблица» на ленте «Вставка»');
+  await p.keyboard.press('Escape');
   await p.setInputFiles('#xlsx-input', { name: 'книга.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
   await p.waitForSelector('.sheet-pick');
   eq(await p.$$eval('.sheet-pick', (b) => b.map((x) => x.textContent)), ['Лист1 — 3×5', 'Цены — 2×2'], 'выбор листа');
@@ -5982,6 +5985,29 @@ await test('схема: новые виды и кнопки правки бло�
   eq(await p.inputValue(ta), 'Директор\nОтдел\nСектор', 'удалить блок');
   await p.click('.graphics-dialog button.primary');
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
+});
+// Вкладка «Вставка»: однотипные кнопки собраны в выпадающие меню (Таблица, Фигуры, Ещё, Ссылки, Сноски, Символы, Литература, По-русски).
+await test('лента «Вставка»: кнопки собраны в меню; пункт выполняет команду, Esc и щелчок мимо закрывают меню', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.click('#tabs .tab:has-text("Вставка")');
+  const menus = await p.$$eval('#ribbon .ribbon-menu-btn', (b) => b.map((x) => x.title));
+  eq(menus, ['Таблица', 'Фигуры', 'Ещё', 'Ссылки', 'Сноски', 'Символы', 'Литература', 'По-русски'], 'меню на ленте «Вставка»');
+  ok((await p.$$('#ribbon .btn')).length <= 24, 'кнопок на ленте «Вставка» стало заметно меньше');
+  await p.click('.ribbon-menu-btn[title="Ссылки"]');
+  eq(await p.$$eval('.ribbon-menu-item', (x) => x.map((e) => e.dataset.command)), ['insert.link', 'insert.bookmark', 'insert.xref', 'insert.caption'], 'в меню «Ссылки» четыре команды');
+  eq(await p.getAttribute('.ribbon-menu-btn[title="Ссылки"]', 'aria-expanded'), 'true', 'меню открыто');
+  await p.keyboard.press('Escape');
+  eq(await p.$$eval('.ribbon-menu', (x) => x.length), 0, 'Esc закрывает меню');
+  await p.click('.ribbon-menu-btn[title="Символы"]');
+  await p.mouse.click(600, 500);
+  eq(await p.$$eval('.ribbon-menu', (x) => x.length), 0, 'щелчок мимо закрывает меню');
+  // Пункт выполняет команду: «Символ…» открывает окно символов.
+  await p.click('.ribbon-menu-btn[title="Символы"]');
+  await p.click('.ribbon-menu-item[data-command="insert.symbol"]');
+  await p.waitForSelector('.modal');
+  eq(await p.$$eval('.ribbon-menu', (x) => x.length), 0, 'меню закрылось после выбора');
+  await p.context().close();
 });
 // Лента в узком окне: группы не сжимаются (раньше «Абзац» в 900 px сжималась до 50 px, значки обрезались, подпись налезала на кнопки); лента прокручивается.
 await test('лента: в узком окне группы не сжимаются, лента прокручивается по горизонтали', async () => {
