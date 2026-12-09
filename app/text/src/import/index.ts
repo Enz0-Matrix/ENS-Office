@@ -7,6 +7,7 @@ import { importDocx, newMeta, type DocMeta } from '../docx';
 import type { Node as PMNode } from 'prosemirror-model';
 import { crudeDoc, crudeRtf, parasToDoc, salvageDocx, salvageOdt, type Para } from './crude';
 import { FORMAT_NAMES, sniff, type Format } from './sniff';
+import { importOdt } from './odt';
 import { decodeText, htmlToDoc, mdToHtml, txtToDoc } from './text';
 
 export { sniff, FORMAT_NAMES, type Format };
@@ -57,9 +58,14 @@ export function openAny(bytes: Uint8Array, fileName = ''): Opened {
     }
   }
   if (format === 'odt') {
-    const paras = salvageOdt(bytes);
-    if (paras) return withParas(paras, format, ['Документ OpenDocument (.odt) открыт упрощённо: только текст и заголовки; оформление, списки, таблицы, картинки и сноски не перенесены (собственный разбор .odt ещё в разработке). Исходный файл не изменён.']);
-    return fallbackText(bytes, format, 'Не удалось прочесть содержимое .odt');
+    try {
+      const r = importOdt(bytes);
+      return { doc: r.doc, meta: r.meta, format, converted: true, notes: [`Документ OpenDocument (.odt) преобразован в документ ENS-Text; исходный файл не изменён, сохранить можно как .docx.${r.lossy.length ? ` Не перенесено: ${r.lossy.join('; ')}.` : ''}`] };
+    } catch (e) {
+      const paras = salvageOdt(bytes);
+      if (paras) return withParas(paras, format, [`Файл .odt повреждён или нестандартный (${short(e)}). Открыт только текст и заголовки: ${paras.length} абзацев; оформление, таблицы и картинки не восстановлены. Исходный файл не изменён.`]);
+      return fallbackText(bytes, format, 'Не удалось прочесть содержимое .odt');
+    }
   }
   if (format === 'rtf') {
     const paras = crudeRtf(bytes);

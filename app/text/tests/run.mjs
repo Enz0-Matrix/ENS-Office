@@ -6122,6 +6122,71 @@ await test('открытие: все docx из образцов целиком �
   ok(res.filter((r) => r.half.ok && r.half.len > 0).length >= 5, `обрезанные на половину в большинстве дают текст: ${res.map((r) => r.half.len)}`);
   await p.context().close();
 });
+// ODT (ADR-035, шаг 2): файлы, сохранённые LibreOffice из docx (tests/fixtures/odt): оформление, списки, таблицы, колонтитулы, круг через docx.
+await test('odt: оформление, списки, таблица с объединением, колонтитулы и поля страницы из файла LibreOffice, круг через docx', async () => {
+  const p = await page();
+  const r = await p.evaluate((rich) => {
+    const E = window.ens;
+    const o = E.openAny(new Uint8Array(rich), 'rich.odt');
+    const out = { format: o.format, converted: o.converted, notes: o.notes, page: o.meta.page, defaults: o.meta.defaults };
+    const marks = new Map(); const blocks = [];
+    o.doc.forEach((n) => { blocks.push([n.type.name, n.attrs.level ?? '', n.attrs.align ?? '', n.attrs.after ?? '', n.attrs.indent ?? '', n.attrs.first ?? '', n.attrs.pageBreakBefore ? 'pb' : '', n.textContent.slice(0, 30)]); });
+    o.doc.descendants((n) => { if (n.isText) for (const m of n.marks) marks.set(m.type.name + (m.type.name === 'textStyle' ? JSON.stringify(m.attrs) : ''), n.text); });
+    out.blocks = blocks; out.marks = [...marks.keys()];
+    let table = null; o.doc.forEach((n) => { if (n.type.name === 'table') { const rows = []; n.forEach((r2) => { const cells = []; r2.forEach((c) => cells.push([c.attrs.colspan, c.attrs.rowspan, c.textContent])); rows.push(cells); }); table = { borders: n.attrs.borders, rows }; } });
+    out.table = table;
+    const lists = []; o.doc.forEach((n) => { if (n.type.name.endsWith('_list')) lists.push([n.type.name, n.childCount, n.attrs.fmt ?? '']); });
+    out.lists = lists;
+    out.header = JSON.stringify(o.meta.hf.header ?? null).includes('Колонтитул вверху');
+    out.footer = JSON.stringify(o.meta.hf.footer ?? null).includes('Колонтитул внизу');
+    // круг: odt → docx → docx
+    const bytes = E.exportDocx(o.doc, o.meta, 'rich');
+    const back = E.importDocx(bytes);
+    out.round = [back.doc.textContent === o.doc.textContent, back.doc.childCount === o.doc.childCount];
+    return out;
+  }, fixture('odt/rich.odt'));
+  eq([r.format, r.converted], ['odt', true], 'формат odt распознан, документ новый (converted)');
+  ok(r.blocks[0][0] === 'heading' && r.blocks[0][1] === 1 && r.blocks[0][7].startsWith('Заголовок первого'), `заголовок 1: ${JSON.stringify(r.blocks[0])}`);
+  ok(r.blocks.some((b) => b[0] === 'heading' && b[1] === 2), 'заголовок 2');
+  for (const m of ['strong', 'em', 'underline']) ok(r.marks.includes(m), `метка ${m}: ${r.marks}`);
+  ok(r.marks.some((m) => m.startsWith('textStyle') && m.includes('#c00000') && m.includes('"size":16') && m.includes('Arial')), `цвет, размер, шрифт: ${r.marks}`);
+  const center = r.blocks.find((b) => b[7].startsWith('Выровнено'));
+  eq([center[2], Math.round(center[3])], ['center', 12], 'выравнивание по центру и интервал после 12 pt');
+  const ind = r.blocks.find((b) => b[7].startsWith('Отступ слева'));
+  eq([Math.round(ind[4]), Math.round(ind[5])], [57, 28], 'отступ слева 2 см и красная строка 1 см');
+  ok(r.blocks.some((b) => b[6] === 'pb' && b[7].startsWith('Текст на второй')), 'разрыв страницы перед абзацем');
+  eq(r.lists, [['bullet_list', 3, ''], ['ordered_list', 3, 'decimal']], 'маркированный и нумерованный списки по три пункта');
+  eq([r.table.rows.length, r.table.rows[0][0][0], r.table.rows[0].length, r.table.borders], [3, 2, 2, true], 'таблица 3 строки, первая ячейка на два столбца, границы');
+  ok(r.table.rows[1][2][2] === 'Ячейка 2.3', 'ячейки читаются по строкам');
+  ok(Math.abs(r.page.left - 85) < 1 && Math.abs(r.page.right - 42.5) < 1, `поля страницы 3 и 1,5 см: ${r.page.left}, ${r.page.right}`);
+  ok(r.header && r.footer, 'верхний и нижний колонтитулы');
+  eq(r.round, [true, true], 'круг odt → docx → открыть: текст и число блоков те же');
+  await p.context().close();
+});
+
+await test('odt: все образцы из LibreOffice открываются целиком и обрезанные; картинки, надписи и потери перечисляются', async () => {
+  const p = await page();
+  const names = ['rich', 'sample', 'header', 'floats', 'frames', 'sections'];
+  const res = await p.evaluate((files) => {
+    const E = window.ens;
+    return files.map(({ name, bytes }) => {
+      const b = new Uint8Array(bytes);
+      const one = (data) => { try { const o = E.openAny(data, name + '.odt'); let imgs = 0, tables = 0; o.doc.descendants((n) => { if (n.type.name === 'image') imgs++; if (n.type.name === 'table') tables++; }); return { ok: true, len: o.doc.textContent.length, imgs, tables, note: o.notes[0] }; } catch (e) { return { ok: false, err: String(e.message) }; } };
+      return { name, whole: one(b), cut: one(b.subarray(0, Math.floor(b.length * 0.6))) };
+    });
+  }, names.map((n) => ({ name: n, bytes: fixture(`odt/${n}.odt`) })));
+  for (const r of res) {
+    ok(r.whole.ok && r.whole.len > 0, `${r.name}.odt целиком: ${JSON.stringify(r.whole)}`);
+    ok(!r.whole.note.includes('повреждён'), `${r.name}.odt: не принят за повреждённый: ${r.whole.note}`);
+    ok(r.cut.ok || /текста/.test(r.cut.err), `${r.name}.odt обрезан: открыт или честно «текста нет»: ${JSON.stringify(r.cut)}`);
+  }
+  const by = Object.fromEntries(res.map((r) => [r.name, r.whole]));
+  ok(res.find((r) => r.name === 'frames').whole.note.includes('надписи'), 'frames.odt: потеря надписей названа');
+  ok(res.find((r) => r.name === 'floats').whole.note.includes('положение картинок'), 'floats.odt: потеря положения картинок названа');
+  ok(by.floats.imgs >= 1, `floats.odt: картинки встроены: ${by.floats.imgs}`);
+  ok(by.sample.tables >= 1, `sample.odt: таблицы: ${by.sample.tables}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
