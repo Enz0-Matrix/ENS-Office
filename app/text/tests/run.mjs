@@ -5995,6 +5995,23 @@ await test('лента: в узком окне группы не сжимают�
   ok(r.scroll && r.over === 'auto', `лента прокручивается: ${JSON.stringify([r.scroll, r.over])}`);
   await p.context().close();
 });
+// Правый щелчок по таблице в плавающей рамке (так лежит адресат в письмах Р7): курсор встаёт в ячейку и открывается меню таблицы
+// (раньше выделялась вся рамка как объект с ручками, и работать с ячейкой, строкой и столбцом было нельзя). Рамка по-прежнему выделяется как объект по своей кнопке.
+await test('правый щелчок в таблице внутри плавающей рамки: курсор в ячейке и меню таблицы (строки, столбцы, объединение)', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', { name: 'src.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(fixture('r-7/!Выделение ГСМ Исходник.docx')) });
+  await p.waitForFunction(() => document.querySelector('.frame-box td'));
+  await p.waitForTimeout(800);
+  const td = await (await p.$('.frame-box td')).boundingBox();
+  await p.mouse.click(td.x + 8, td.y + td.height / 2, { button: 'right' });
+  await p.waitForSelector('.context-menu:not([hidden])');
+  const r = await p.evaluate(() => { const s = window.ens.view.state.selection; let rows = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'frame') n.descendants((m) => { if (m.type.name === 'table_row') rows++; }); }); return { node: s.node?.type.name ?? null, empty: s.empty, rows, menu: [...document.querySelectorAll('.context-menu:not([hidden]) button')].map((x) => x.textContent) }; });
+  eq([r.node, r.empty], [null, true], 'выделен курсор в ячейке, а не рамка как объект');
+  for (const need of ['Вставить строку ниже', 'Вставить столбец справа', 'Удалить строку', 'Удалить столбец', 'Объединить ячейки', 'Свойства таблицы…']) ok(r.menu.some((m) => m.startsWith(need)), `в меню есть «${need}»: ${r.menu}`);
+  await p.click('.context-menu button:has-text("Вставить строку ниже")');
+  eq(await p.evaluate(() => { let rows = 0; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'frame') n.descendants((m) => { if (m.type.name === 'table_row') rows++; }); }); return rows; }), r.rows + 1, 'строка добавлена в таблицу рамки из меню');
+  await p.context().close();
+});
 // «Всеядность» (ADR-036, шаг 1): формат по содержимому, txt/md/html, спасение повреждённых файлов, ошибки только когда читать нечего.
 await test('открытие: формат по содержимому, txt (кодировки), Markdown, HTML', async () => {
   const p = await page();
