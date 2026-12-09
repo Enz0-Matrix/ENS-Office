@@ -5983,6 +5983,18 @@ await test('схема: новые виды и кнопки правки бло�
   await p.click('.graphics-dialog button.primary');
   await p.waitForFunction(() => { let n = 0; window.ens.view.state.doc.descendants((x) => { if (x.type.name === 'image') n++; }); return n === 1; });
 });
+// Лента в узком окне: группы не сжимаются (раньше «Абзац» в 900 px сжималась до 50 px, значки обрезались, подпись налезала на кнопки); лента прокручивается.
+await test('лента: в узком окне группы не сжимаются, лента прокручивается по горизонтали', async () => {
+  const p = await page();
+  await p.setViewportSize({ width: 1600, height: 700 });
+  const wide = await p.$$eval('#ribbon .group', (g) => g.map((x) => Math.round(x.getBoundingClientRect().width)));
+  await p.setViewportSize({ width: 700, height: 700 });
+  await p.waitForTimeout(300);
+  const r = await p.evaluate(() => { const rb = document.getElementById('ribbon'); return { groups: [...rb.querySelectorAll('.group')].map((x) => Math.round(x.getBoundingClientRect().width)), scroll: rb.scrollWidth > rb.clientWidth, over: getComputedStyle(rb).overflowX }; });
+  eq(r.groups, wide, 'ширина групп в узком окне та же, что в широком');
+  ok(r.scroll && r.over === 'auto', `лента прокручивается: ${JSON.stringify([r.scroll, r.over])}`);
+  await p.context().close();
+});
 // Правый щелчок по таблице в плавающей рамке (так лежит адресат в письмах Р7): курсор встаёт в ячейку и открывается меню таблицы
 // (раньше выделялась вся рамка как объект с ручками, и работать с ячейкой, строкой и столбцом было нельзя). Рамка по-прежнему выделяется как объект по своей кнопке.
 await test('правый щелчок в таблице внутри плавающей рамки: курсор в ячейке и меню таблицы (строки, столбцы, объединение)', async () => {
