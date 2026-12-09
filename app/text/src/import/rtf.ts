@@ -135,7 +135,9 @@ export function importRtf(bytes: Uint8Array): RtfResult {
     hexBytes = [];
     addText(t);
   };
-  const addText = (t: string): void => {
+  const addText = (t0: string): void => {
+    // Нулевые знаки (в конце файлов Р7 бывает «\0») в текст не идут.
+    const t = t0.replace(/\u0000/g, '');
     if (!t || g.hidden) return;
     if (g.dest === 'fldinst') { fldinst += t; return; }
     if (g.dest === 'bkm') { bkmName += t; return; }
@@ -592,7 +594,7 @@ export function importRtf(bytes: Uint8Array): RtfResult {
         flushHex();
         const code = p < 0 ? p + 65536 : p;
         const ch = String.fromCodePoint(code);
-        if (g.dest === 'fontentry' && fontDef) fontDef.name += ch; else addText(ch);
+        if (g.dest === 'fontentry' && fontDef) fontDef.name += ch; else if (code !== 0) addText(ch);
         // Пропуск запасных знаков после \uN (по \uc, обычно один: «\'3f» или «?»).
         let skip = g.uc;
         while (skip > 0 && i < n) {
