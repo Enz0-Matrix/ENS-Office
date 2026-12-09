@@ -168,7 +168,7 @@ export async function readThemeFiles(files: File[]): Promise<{ themes: CustomThe
 /** Файл темы → тема (или текст ошибки). */
 export function parseThemeFile(text: string): CustomTheme | string {
   let j: Record<string, unknown>;
-  try { j = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return 'Файл темы — не JSON. Возьмите за основу «Сохранить образец темы».'; }
+  try { j = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return 'Файл темы — не JSON. Возьмите за основу «Сохранить копию темы».'; }
   return themeFromJson(j);
 }
 
@@ -185,25 +185,84 @@ export function themeFromJson(j: Record<string, unknown>, fixedId?: string): Cus
     tone: j.tone === 'dark' ? 'dark' : j.tone === 'light' ? 'light' : undefined,
     vars: obj(j.vars),
     grid: obj(j.grid),
-    css: typeof j.css === 'string' ? j.css.slice(0, 50_000) : undefined,
+    css: typeof j.css === 'string' ? j.css.slice(0, 200_000) : undefined,
     extras: parseExtras(j),
   };
 }
 
-/** Образец файла темы — от текущей темы: цвета, которые можно менять. */
+/** Селекторы правила (через запятую вне скобок). */
+function splitSelectors(sel: string): string[] {
+  const out: string[] = [];
+  let depth = 0, cur = '';
+  for (const ch of sel) {
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth--;
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+/**
+ * Оформление встроенной темы из таблиц стилей страницы: переменные (правило `:root[data-theme="…"]`) и остальные правила,
+ * где `[data-theme="номер"]` заменён на `[data-theme="{id}"]`; вместе с `@media` и нужными `@keyframes`.
+ */
+function pageThemeRules(id: string): { vars: Record<string, string>; css: string } {
+  const needle = `[data-theme="${id}"]`;
+  const vars: Record<string, string> = {};
+  const out: string[] = [];
+  const keyframes = new Map<string, string>();
+  const walk = (rules: CSSRuleList, sink: string[]): void => {
+    for (const r of Array.from(rules)) {
+      if (r instanceof CSSStyleRule) {
+        const sels = splitSelectors(r.selectorText).filter((x) => x.includes(needle));
+        if (!sels.length) continue;
+        if (sels.length === 1 && sels[0].replace(/\s/g, '') === `:root${needle}`) {
+          for (let i = 0; i < r.style.length; i++) {
+            const prop = r.style[i];
+            if (prop.startsWith('--')) vars[prop] = r.style.getPropertyValue(prop).trim();
+          }
+          continue;
+        }
+        sink.push(`${sels.join(', ')} { ${r.style.cssText} }`.replaceAll(needle, '[data-theme="{id}"]'));
+      } else if (r instanceof CSSMediaRule) {
+        const inner: string[] = [];
+        walk(r.cssRules, inner);
+        if (inner.length) sink.push(`@media ${r.conditionText} { ${inner.join(' ')} }`);
+      } else if (r instanceof CSSKeyframesRule) {
+        keyframes.set(r.name, r.cssText);
+      }
+    }
+  };
+  for (const sheet of Array.from(document.styleSheets)) {
+    const owner = sheet.ownerNode as HTMLElement | null;
+    if (owner?.id === 'ens-user-themes' || owner?.id === 'ens-file-themes') continue;
+    try { walk(sheet.cssRules, out); } catch { /* чужая таблица стилей: пропускаем */ }
+  }
+  const body = out.join('\n');
+  const used = [...keyframes].filter(([name]) => body.includes(name)).map(([, text]) => text);
+  return { vars, css: [...used, body].join('\n') };
+}
+
+/**
+ * Образец файла темы: ТОЧНАЯ копия выбранной темы, которую можно править (цвета, правила, частицы, декор, параметры).
+ * Раньше образец содержал только десяток цветов и пустой css: тема «Космос» после загрузки теряла звёзды, корабли, планету.
+ */
 export function themeTemplate(id: string): string {
   const t = themeById(id);
+  const own = custom.find((x) => x.id === id) ?? fileThemes.find((x) => x.id === id);
+  const base = { name: `${t.name} (копия)`, note: t.note || 'своя тема', tone: t.tone ?? 'light' };
+  const grid = { ...CLASSIC_GRID, ...t.grid };
+  if (own) {
+    return JSON.stringify({ ...base, vars: own.vars, grid, css: own.css ?? '', ...(own.extras ?? {}) }, null, 2);
+  }
+  const page = pageThemeRules(id);
   const cs = getComputedStyle(document.documentElement);
+  // у классической темы своих правил нет: берём основные цвета как они сейчас на странице
   const names = ['--accent', '--accent-dark', '--bg', '--panel', '--border', '--text', '--muted', '--hover', '--on-bg', '--status-bg', '--brand-bg'];
-  const vars = Object.fromEntries(names.map((n) => [n, cs.getPropertyValue(n).trim()]).filter(([, v]) => v));
-  return JSON.stringify({
-    name: `Моя тема (на основе «${t.name}»)`,
-    note: 'своя тема',
-    tone: t.tone ?? 'light',
-    vars,
-    grid: { ...CLASSIC_GRID, ...t.grid },
-    css: '/* Свои правила, например: [data-theme] .app-mark { color: gold; } */',
-  }, null, 2);
+  const vars = Object.keys(page.vars).length ? page.vars : Object.fromEntries(names.map((n) => [n, cs.getPropertyValue(n).trim()]).filter(([, v]) => v));
+  const css = page.css || '/* Свои правила, например: [data-theme="{id}"] .app-mark { color: gold; } */';
+  return JSON.stringify({ ...base, vars, grid, css }, null, 2);
 }
 
 /**

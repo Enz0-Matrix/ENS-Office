@@ -72,8 +72,8 @@ export function themeDialog(): void {
       el('button', { textContent: 'Загрузить тему из файла…', onclick: () => loadThemeFile(reopen) }),
       el('button', { textContent: 'Где взять темы…', onclick: () => showThemeHelp(() => loadThemeFile(reopen), toast) }),
       el('button', {
-        textContent: 'Сохранить образец темы (в буфер обмена)',
-        onclick: () => { void copyText(themeTemplate(settings.theme)).then(() => toast('Образец темы скопирован. Вставьте в Блокнот, поменяйте цвета и сохраните как .json.')); },
+        textContent: 'Сохранить копию темы (в буфер обмена)',
+        onclick: () => { void copyText(themeTemplate(settings.theme)).then(() => toast('Копия темы скопирована (цвета, правила, частицы, декор). Вставьте в Блокнот, поправьте и сохраните как .json.')); },
       }),
       el('button', {
         textContent: 'Скрыть выбранную тему из списка', disabled: settings.theme === 'classic' || !BUILTIN.has(settings.theme),
