@@ -6,7 +6,9 @@
 import { zipSync, strToU8 } from 'fflate';
 import type { Node as PMNode, Mark } from 'prosemirror-model';
 import { schema } from '../schema';
-import type { DocMeta, HfDoc } from '../docx';
+import type { DocMeta, HfDoc, PageSetup } from '../docx';
+import type { Float } from '../floats';
+import { sectionsOf } from '../sections';
 import { citeLabel, formatSource, numbering } from '../biblio';
 import { tocEntries } from '../toc';
 import { xrefText } from '../xref';
@@ -32,6 +34,11 @@ interface Ctx {
   bib: ReturnType<typeof numbering>;
   noteN: number;
   inNote: boolean;
+  /** Страницы разделов (первая — основная), номер следующего разрыва, стиль страницы, который надо повесить на ближайший абзац. */
+  secs: PageSetup[];
+  secIdx: number;
+  pendingMaster: string | null;
+  frameN: number;
 }
 
 function style(ctx: Ctx, family: 'paragraph' | 'text' | 'table' | 'table-cell' | 'table-column' | 'graphic' | 'section', prefix: string, body: string, extra = ''): string {
@@ -46,7 +53,7 @@ function style(ctx: Ctx, family: 'paragraph' | 'text' | 'table' | 'table-cell' |
 }
 
 /** Автостиль абзаца. Пустое свойство → null (стиль не нужен). */
-function paraStyle(ctx: Ctx, n: PMNode, parent: string | null, extraProps = ''): string | null {
+function paraStyle(ctx: Ctx, n: PMNode, parent: string | null, extraProps = '', master: string | null = null): string | null {
   const a = n.attrs as Record<string, unknown>;
   const p: string[] = [];
   if (a.align) p.push(`fo:text-align="${a.align === 'left' ? 'start' : a.align === 'right' ? 'end' : a.align === 'justify' ? 'justify' : 'center'}"`);
@@ -59,8 +66,8 @@ function paraStyle(ctx: Ctx, n: PMNode, parent: string | null, extraProps = ''):
   if (a.pageBreakBefore) p.push('fo:break-before="page"');
   else if (a.colBreakBefore) p.push('fo:break-before="column"');
   if (extraProps) p.push(extraProps);
-  if (!p.length) return parent;
-  return style(ctx, 'paragraph', 'P', `<style:paragraph-properties ${p.join(' ')}/>`, parent ? ` style:parent-style-name="${parent}"` : '');
+  if (!p.length && !master) return parent;
+  return style(ctx, 'paragraph', 'P', p.length ? `<style:paragraph-properties ${p.join(' ')}/>` : '', (parent ? ` style:parent-style-name="${parent}"` : '') + (master ? ` style:master-page-name="${master}"` : ''));
 }
 
 function textStyle(ctx: Ctx, marks: readonly Mark[]): string | null {
@@ -111,6 +118,19 @@ function runText(s: string): string {
   return out;
 }
 
+/** Стиль и привязка рамки: положение от страницы, поля, колонки или абзаца; null — в строке (as-char). */
+function floatGraphic(ctx: Ctx, fl: Float | null): { style: string; anchor: string; xy: string } {
+  if (!fl) return { style: style(ctx, 'graphic', 'fr', '<style:graphic-properties style:wrap="none" style:vertical-pos="top" style:vertical-rel="baseline" style:horizontal-pos="center" style:horizontal-rel="paragraph"/>', ' style:parent-style-name="Graphics"'), anchor: 'as-char', xy: '' };
+  const hRel = fl.hRel === 'page' ? 'page' : fl.hRel === 'margin' ? 'page-content' : 'paragraph';
+  const vRel = fl.vRel === 'page' ? 'page' : fl.vRel === 'margin' ? 'page-content' : fl.vRel === 'line' ? 'baseline' : 'paragraph';
+  const hPos = fl.hAlign ?? 'from-left', vPos = fl.vAlign === 'center' ? 'middle' : fl.vAlign ?? 'from-top';
+  const wrap = fl.mode === 'wrap' ? (fl.side === 'right' ? 'right' : 'left') : 'none';
+  const props = `<style:graphic-properties style:wrap="${wrap}" style:run-through="${fl.mode === 'behind' ? 'background' : 'foreground'}" style:horizontal-pos="${hPos}" style:horizontal-rel="${hRel}" style:vertical-pos="${vPos}" style:vertical-rel="${vRel}" fo:margin-top="${pt(fl.dist[0] * PX)}" fo:margin-bottom="${pt(fl.dist[1] * PX)}" fo:margin-left="${pt(fl.dist[2] * PX)}" fo:margin-right="${pt(fl.dist[3] * PX)}" fo:padding="0pt" fo:border="none" draw:fill="none"/>`;
+  const st = style(ctx, 'graphic', 'fr', props, ' style:parent-style-name="Graphics"');
+  const anchor = fl.vRel === 'page' && fl.hRel === 'page' ? 'page' : 'paragraph';
+  return { style: st, anchor, xy: `${fl.hOff != null ? ` svg:x="${pt(fl.hOff * PX)}"` : ''}${fl.vOff != null ? ` svg:y="${pt(fl.vOff * PX)}"` : ''}` };
+}
+
 function imageXml(ctx: Ctx, n: PMNode): string {
   const m = /^data:([^;,]+);base64,(.*)$/s.exec(n.attrs.src as string);
   if (!m) return '';
@@ -121,9 +141,10 @@ function imageXml(ctx: Ctx, n: PMNode): string {
   const path = `Pictures/image${ctx.pics.length + 1}.${ext === 'jpeg' ? 'jpg' : ext === 'svg+xml' ? 'svg' : ext}`;
   ctx.pics.push({ path, bytes, mime: m[1] });
   const w = ((n.attrs.width as number | null) || 200) * PX, h = ((n.attrs.height as number | null) || 150) * PX;
-  const gs = style(ctx, 'graphic', 'fr', '<style:graphic-properties style:wrap="none" style:vertical-pos="top" style:vertical-rel="baseline" style:horizontal-pos="center" style:horizontal-rel="paragraph"/>', ' style:parent-style-name="Graphics"');
+  const fl = n.attrs.float as Float | null;
+  const fg = floatGraphic(ctx, fl);
   const alt = n.attrs.alt ? `<svg:desc>${esc(n.attrs.alt as string)}</svg:desc>` : '';
-  return `<draw:frame draw:style-name="${gs}" text:anchor-type="as-char" svg:width="${pt(w)}" svg:height="${pt(h)}"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${alt}</draw:frame>`;
+  return `<draw:frame draw:style-name="${fg.style}" text:anchor-type="${fg.anchor}"${fg.xy} svg:width="${pt(w)}" svg:height="${pt(h)}"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${alt}</draw:frame>`;
 }
 
 /** Содержимое абзаца или заголовка. `base` — позиция начала содержимого в документе (для перекрёстных ссылок). */
@@ -270,14 +291,26 @@ function tableXml(ctx: Ctx, t: PMNode, base: number): string {
 }
 
 function block(ctx: Ctx, n: PMNode, pos: number): string {
+  // После разрыва раздела ближайший абзац (или пустой абзац-носитель перед таблицей и другими блоками) получает новый стиль страницы.
+  let carrier = '';
+  let master: string | null = null;
+  if (ctx.pendingMaster && n.type.name !== 'section_break') {
+    if (n.type.name === 'paragraph' || n.type.name === 'heading') master = ctx.pendingMaster;
+    else carrier = `<text:p text:style-name="${style(ctx, 'paragraph', 'P', '', ` style:master-page-name="${ctx.pendingMaster}"`)}"/>`;
+    ctx.pendingMaster = null;
+  }
+  return carrier + block0(ctx, n, pos, master);
+}
+
+function block0(ctx: Ctx, n: PMNode, pos: number, master: string | null): string {
   switch (n.type.name) {
     case 'paragraph': {
-      const ps = paraStyle(ctx, n, null);
+      const ps = paraStyle(ctx, n, null, '', master);
       return `<text:p${ps ? ` text:style-name="${ps}"` : ''}>${inline(ctx, n, pos + 1)}</text:p>`;
     }
     case 'heading': {
       const lvl = Math.min(Math.max(n.attrs.level as number, 1), 6);
-      const ps = paraStyle(ctx, n, `Heading_20_${lvl}`);
+      const ps = paraStyle(ctx, n, `Heading_20_${lvl}`, '', master);
       return `<text:h text:style-name="${ps}" text:outline-level="${lvl}">${inline(ctx, n, pos + 1)}</text:h>`;
     }
     case 'bullet_list': return listXml(ctx, n, pos + 1, 'bullet', 1, false);
@@ -289,10 +322,25 @@ function block(ctx: Ctx, n: PMNode, pos: number): string {
     }
     case 'biblio': return ctx.bib.order.map((s, i) => `<text:p text:style-name="${style(ctx, 'paragraph', 'P', '<style:paragraph-properties fo:text-align="justify" fo:text-indent="35.4pt"/>')}">${esc(`${i + 1}. ${formatSource(s)}`)}</text:p>`).join('') || '<text:p/>';
     case 'frame': {
-      // Надпись: содержимое выводим обычными блоками (положение и обводка теряются, об этом говорит окно).
-      return blocks(ctx, n, pos);
+      // Плавающая надпись или таблица в рамке: draw:frame с draw:text-box в пустом абзаце-носителе (стиль ENS_Frame_Anchor: после чтения от него остаётся только рамка).
+      const fl = n.attrs.float as Float | null;
+      const inner = blocks(ctx, n, pos);
+      if (!inner) return '';
+      const asTable = n.attrs.kind === 'table' && n.firstChild?.type.name === 'table';
+      let w = (n.attrs.width as number | null) ? (n.attrs.width as number) * PX : 0;
+      if (!w && asTable) { let sum = 0; n.firstChild!.firstChild?.forEach((c) => { const cw = c.attrs.colwidth as number[] | null; (cw ?? [160]).forEach((x) => { sum += x * PX; }); }); w = sum; }
+      if (!w) w = 180;
+      const h = (n.attrs.height as number | null) ? (n.attrs.height as number) * PX : 0;
+      const fg = floatGraphic(ctx, fl ?? { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 0, 0] });
+      const nm = `Frame${++ctx.frameN}`;
+      const frame = `<draw:frame draw:name="${nm}" draw:style-name="${fg.style}" text:anchor-type="${fg.anchor}"${fg.xy} svg:width="${pt(w)}"${h ? ` svg:height="${pt(h)}"` : ''}><draw:text-box${h ? ` fo:min-height="${pt(h)}"` : ''}>${inner}</draw:text-box></draw:frame>`;
+      return `<text:p text:style-name="ENS_Frame_Anchor">${frame}</text:p>`;
     }
-    case 'section_break': return '';
+    case 'section_break': {
+      ctx.secIdx++;
+      ctx.pendingMaster = `MP${ctx.secIdx + 1}`;
+      return '';
+    }
     default: return '';
   }
 }
@@ -316,27 +364,28 @@ const HEADING_SIZES = [0, 18, 16, 14, 13, 12, 12];
 
 function stylesXml(ctx: Ctx, auto: string, masterAuto: string, header: string, footer: string, firstHeader: string, firstFooter: string): string {
   const { page, defaults, hf } = ctx.meta;
-  const cols = page.cols && page.cols > 1
-    ? `<style:columns fo:column-count="${page.cols}" fo:column-gap="${pt(page.colSpace ?? 36)}">${page.colSep ? '<style:column-sep style:width="0.5pt" style:color="#000000" style:height="100%"/>' : ''}${(page.colW && page.colW.length === page.cols) ? page.colW.map((w) => `<style:column style:rel-width="${Math.round(w * 100)}*" fo:start-indent="0pt" fo:end-indent="0pt"/>`).join('') : Array.from({ length: page.cols }, () => '<style:column style:rel-width="1*" fo:start-indent="0pt" fo:end-indent="0pt"/>').join('')}</style:columns>`
-    : '';
+  const colsOf = (pg: PageSetup): string => (pg.cols && pg.cols > 1
+    ? `<style:columns fo:column-count="${pg.cols}" fo:column-gap="${pt(pg.colSpace ?? 36)}">${pg.colSep ? '<style:column-sep style:width="0.5pt" style:color="#000000" style:height="100%"/>' : ''}${(pg.colW && pg.colW.length === pg.cols) ? pg.colW.map((w) => `<style:column style:rel-width="${Math.round(w * 100)}*" fo:start-indent="0pt" fo:end-indent="0pt"/>`).join('') : Array.from({ length: pg.cols }, () => '<style:column style:rel-width="1*" fo:start-indent="0pt" fo:end-indent="0pt"/>').join('')}</style:columns>`
+    : '');
   const hasH = !!header || !!firstHeader, hasF = !!footer || !!firstFooter;
   const hGap = Math.max(0, page.top - hf.headerDist);
   const fGap = Math.max(0, page.bottom - hf.footerDist);
-  const plProps = (first: boolean): string => `<style:page-layout-properties fo:page-width="${pt(page.w)}" fo:page-height="${pt(page.h)}" style:print-orientation="${page.w > page.h ? 'landscape' : 'portrait'}" fo:margin-top="${pt(hasH ? hf.headerDist : page.top)}" fo:margin-bottom="${pt(hasF ? hf.footerDist : page.bottom)}" fo:margin-left="${pt(page.left)}" fo:margin-right="${pt(page.right)}" style:writing-mode="lr-tb">${first ? '' : cols}</style:page-layout-properties>`;
-  void plProps;
   const headerStyle = hasH ? `<style:header-style><style:header-footer-properties fo:min-height="0pt" fo:margin-bottom="${pt(hGap)}"/></style:header-style>` : '';
   const footerStyle = hasF ? `<style:footer-style><style:header-footer-properties fo:min-height="0pt" fo:margin-top="${pt(fGap)}"/></style:footer-style>` : '';
-  const layout = `<style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="${pt(page.w)}" fo:page-height="${pt(page.h)}" style:print-orientation="${page.w > page.h ? 'landscape' : 'portrait'}" fo:margin-top="${pt(hasH ? hf.headerDist : page.top)}" fo:margin-bottom="${pt(hasF ? hf.footerDist : page.bottom)}" fo:margin-left="${pt(page.left)}" fo:margin-right="${pt(page.right)}" style:writing-mode="lr-tb">${cols}</style:page-layout-properties>${headerStyle}${footerStyle}</style:page-layout>`;
+  const layoutOf = (name: string, pg: PageSetup): string => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="${pt(pg.w)}" fo:page-height="${pt(pg.h)}" style:print-orientation="${pg.w > pg.h ? 'landscape' : 'portrait'}" fo:margin-top="${pt(hasH ? hf.headerDist : pg.top)}" fo:margin-bottom="${pt(hasF ? hf.footerDist : pg.bottom)}" fo:margin-left="${pt(pg.left)}" fo:margin-right="${pt(pg.right)}" style:writing-mode="lr-tb">${colsOf(pg)}</style:page-layout-properties>${headerStyle}${footerStyle}</style:page-layout>`;
+  const layout = layoutOf('pm1', page) + ctx.secs.slice(1).map((pg, k) => layoutOf(`pm${k + 2}`, pg)).join('');
   const heads = [1, 2, 3, 4, 5, 6].map((i) => `<style:style style:name="Heading_20_${i}" style:display-name="Heading ${i}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Text_20_body" style:default-outline-level="${i}"><style:paragraph-properties fo:margin-top="12pt" fo:margin-bottom="6pt" fo:keep-with-next="always"/><style:text-properties fo:font-size="${HEADING_SIZES[i]}pt" style:font-size-asian="${HEADING_SIZES[i]}pt" style:font-size-complex="${HEADING_SIZES[i]}pt" fo:font-weight="bold" style:font-weight-asian="bold" style:font-weight-complex="bold"/></style:style>`).join('');
   const masters = hf.differentFirst && (hasH || hasF)
     ? `<style:master-page style:name="First_20_Page" style:display-name="First Page" style:page-layout-name="pm1" style:next-style-name="Standard">${firstHeader ? `<style:header>${firstHeader}</style:header>` : ''}${firstFooter ? `<style:footer>${firstFooter}</style:footer>` : ''}</style:master-page>`
     : '';
-  const standard = `<style:master-page style:name="Standard" style:page-layout-name="pm1">${header ? `<style:header>${header}</style:header>` : ''}${footer ? `<style:footer>${footer}</style:footer>` : ''}</style:master-page>`;
+  const standard = `<style:master-page style:name="Standard" style:page-layout-name="pm1">${header ? `<style:header>${header}</style:header>` : ''}${footer ? `<style:footer>${footer}</style:footer>` : ''}</style:master-page>`
+    + ctx.secs.slice(1).map((_, k) => `<style:master-page style:name="MP${k + 2}" style:page-layout-name="pm${k + 2}">${header ? `<style:header>${header}</style:header>` : ''}${footer ? `<style:footer>${footer}</style:footer>` : ''}</style:master-page>`).join('');
   const font = esc(defaults.font);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-styles ${NS} office:version="1.3">`
     + `<office:font-face-decls><style:font-face style:name="${font}" svg:font-family="${font}"/></office:font-face-decls>`
     + `<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-top="${pt(defaults.before)}" fo:margin-bottom="${pt(defaults.after)}" fo:line-height="${Math.round((defaults.line || 1) * 100)}%"/><style:text-properties style:font-name="${font}" fo:font-family="${font}" fo:font-size="${pt(defaults.size)}" style:font-size-asian="${pt(defaults.size)}" style:font-size-complex="${pt(defaults.size)}" fo:language="ru" fo:country="RU"/></style:default-style>`
     + `<style:style style:name="Standard" style:family="paragraph" style:class="text"/>`
+    + `<style:style style:name="ENS_Frame_Anchor" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-top="0pt" fo:margin-bottom="0pt" fo:line-height="1pt"/><style:text-properties fo:font-size="1pt"/></style:style>`
     + `<style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard" style:class="text"/>`
     + `<style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Text_20_body" style:class="text"/>${heads}`
     + `<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0pt" svg:y="0pt" style:wrap="none" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>`
@@ -346,7 +395,7 @@ function stylesXml(ctx: Ctx, auto: string, masterAuto: string, header: string, f
 }
 
 function build(doc: PMNode, meta: DocMeta, name: string): Uint8Array {
-  const ctx: Ctx = { doc, meta, styles: new Map(), lists: new Map(), tableN: 0, pics: [], seq: new Map(), bib: numbering(doc), noteN: 0, inNote: false };
+  const ctx: Ctx = { doc, meta, styles: new Map(), lists: new Map(), tableN: 0, pics: [], seq: new Map(), bib: numbering(doc), noteN: 0, inNote: false, secs: sectionsOf(doc, meta.page).map((x) => x.page), secIdx: 0, pendingMaster: null, frameN: 0 };
   const body = blocks(ctx, doc, 0);
   const hf = meta.hf;
   // Колонтитулы собираем тем же контекстом: их стили попадают в общий список (в ODF автостили content.xml видны и из styles.xml только если лежат в styles.xml,
