@@ -6187,6 +6187,110 @@ await test('odt: все образцы из LibreOffice открываются �
   ok(by.sample.tables >= 1, `sample.odt: таблицы: ${by.sample.tables}`);
   await p.context().close();
 });
+// RTF (ADR-035, шаг 3): файлы, сохранённые LibreOffice из docx (tests/fixtures/rtf).
+await test('rtf: оформление, списки, таблица с объединением, колонтитулы, поля страницы из файла LibreOffice, круг через docx', async () => {
+  const p = await page();
+  const r = await p.evaluate((rich) => {
+    const E = window.ens;
+    const o = E.openAny(new Uint8Array(rich), 'rich.rtf');
+    const out = { format: o.format, converted: o.converted, notes: o.notes, page: o.meta.page };
+    const marks = new Map(); const blocks = [];
+    o.doc.forEach((n) => { blocks.push([n.type.name, n.attrs.level ?? '', n.attrs.align ?? '', n.attrs.after ?? '', n.attrs.indent ?? '', n.attrs.first ?? '', n.attrs.pageBreakBefore ? 'pb' : '', n.textContent.slice(0, 30)]); });
+    o.doc.descendants((n) => { if (n.isText) for (const m of n.marks) marks.set(m.type.name + (m.type.name === 'textStyle' ? JSON.stringify(m.attrs) : ''), n.text); });
+    out.blocks = blocks; out.marks = [...marks.keys()];
+    let table = null; o.doc.forEach((n) => { if (n.type.name === 'table') { const rows = []; n.forEach((r2) => { const cells = []; r2.forEach((c) => cells.push([c.attrs.colspan, c.attrs.rowspan, c.textContent])); rows.push(cells); }); table = { rows }; } });
+    out.table = table;
+    const lists = []; o.doc.forEach((n) => { if (n.type.name.endsWith('_list')) lists.push([n.type.name, n.childCount, n.attrs.fmt ?? '']); });
+    out.lists = lists;
+    out.header = JSON.stringify(o.meta.hf.header ?? null).includes('Колонтитул вверху');
+    out.footer = JSON.stringify(o.meta.hf.footer ?? null).includes('Колонтитул внизу');
+    const bytes = E.exportDocx(o.doc, o.meta, 'rich');
+    const back = E.importDocx(bytes);
+    out.round = [back.doc.textContent === o.doc.textContent, back.doc.childCount === o.doc.childCount];
+    return out;
+  }, fixture('rtf/rich.rtf'));
+  eq([r.format, r.converted], ['rtf', true], 'формат rtf распознан');
+  ok(r.blocks[0][0] === 'heading' && r.blocks[0][1] === 1 && r.blocks[0][7].startsWith('Заголовок первого'), `заголовок 1: ${JSON.stringify(r.blocks[0])}`);
+  ok(r.blocks.some((b) => b[0] === 'heading' && b[1] === 2), 'заголовок 2');
+  for (const m of ['strong', 'em', 'underline']) ok(r.marks.includes(m), `метка ${m}: ${r.marks}`);
+  ok(r.marks.some((m) => m.startsWith('textStyle') && m.includes('#c00000') && m.includes('"size":16') && m.includes('Arial')), `цвет, размер, шрифт: ${r.marks}`);
+  const center = r.blocks.find((b) => b[7].startsWith('Выровнено'));
+  eq([center[2], Math.round(center[3])], ['center', 12], 'выравнивание по центру и интервал после 12 pt');
+  const ind = r.blocks.find((b) => b[7].startsWith('Отступ слева'));
+  eq([Math.round(ind[4]), Math.round(ind[5])], [57, 28], 'отступ слева 2 см и красная строка 1 см');
+  ok(r.blocks.some((b) => b[6] === 'pb' && b[7].startsWith('Текст на второй')), 'разрыв страницы перед абзацем');
+  eq(r.lists, [['bullet_list', 3, ''], ['ordered_list', 3, 'decimal']], 'маркированный и нумерованный списки по три пункта');
+  eq([r.table.rows.length, r.table.rows[0][0][0], r.table.rows[0].length], [3, 2, 2], 'таблица 3 строки, первая ячейка на два столбца');
+  ok(r.table.rows[1][2][2] === 'Ячейка 2.3', 'ячейки читаются по строкам');
+  ok(Math.abs(r.page.left - 85) < 1 && Math.abs(r.page.right - 42.5) < 1, `поля страницы 3 и 1,5 см: ${r.page.left}, ${r.page.right}`);
+  ok(r.header && r.footer, 'верхний и нижний колонтитулы');
+  eq(r.round, [true, true], 'круг rtf → docx → открыть: текст и число блоков те же');
+  await p.context().close();
+});
+
+await test('rtf: все образцы из LibreOffice открываются целиком и обрезанные; картинки и потери', async () => {
+  const p = await page();
+  const names = ['rich', 'sample', 'header', 'floats', 'frames', 'sections'];
+  const res = await p.evaluate((files) => {
+    const E = window.ens;
+    return files.map(({ name, bytes }) => {
+      const b = new Uint8Array(bytes);
+      const one = (data) => { try { const o = E.openAny(data, name + '.rtf'); let imgs = 0, tables = 0; o.doc.descendants((n) => { if (n.type.name === 'image') imgs++; if (n.type.name === 'table') tables++; }); return { ok: true, len: o.doc.textContent.length, imgs, tables, note: o.notes[0] }; } catch (e) { return { ok: false, err: String(e.message) }; } };
+      return { name, whole: one(b), cut: one(b.subarray(0, Math.floor(b.length * 0.5))) };
+    });
+  }, names.map((n) => ({ name: n, bytes: fixture(`rtf/${n}.rtf`) })));
+  for (const r of res) {
+    ok(r.whole.ok && r.whole.len > 0, `${r.name}.rtf целиком: ${JSON.stringify(r.whole)}`);
+    ok(!r.whole.note.includes('повреждён'), `${r.name}.rtf: не принят за повреждённый: ${r.whole.note}`);
+    ok(r.cut.ok && r.cut.len > 0, `${r.name}.rtf обрезан: открыт с текстом: ${JSON.stringify(r.cut)}`);
+  }
+  const by = Object.fromEntries(res.map((r) => [r.name, r.whole]));
+  ok(by.floats.imgs >= 1, `floats.rtf: картинки встроены: ${by.floats.imgs}`);
+  ok(by.sample.tables >= 1, `sample.rtf: таблицы: ${by.sample.tables}`);
+  await p.context().close();
+});
+// RTF в стиле Word: \'hh по кодовой странице шрифта (\fcharset204), поля-ссылки, таблица, сноска, повреждённая концовка.
+await test('rtf: файл в стиле Word (кодовая страница, ссылка, таблица, сноска) и «грязные» варианты', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens;
+    const cp = (s) => [...s].map((c) => { const n = c.charCodeAt(0); return n >= 0x410 && n <= 0x44f ? `\\'${(n - 0x350).toString(16)}` : c; }).join('');
+    const rtf = (body) => new TextEncoder().encode(body);
+    const word = `{\\rtf1\\ansi\\ansicpg1251\\deff0{\\fonttbl{\\f0\\fnil\\fcharset204 Times New Roman;}}{\\colortbl;\\red255\\green0\\blue0;}{\\stylesheet{\\s0 Normal;}{\\s1\\sbasedon0 heading 1;}}\\paperw11906\\paperh16838\\margl1701\\margr850\\margt1134\\margb1134
+\\pard\\plain \\s1\\qc \\b\\f0\\fs32 ${cp('Заголовок')}\\par
+\\pard\\plain \\f0\\fs24 ${cp('Привет, ')}{\\field{\\*\\fldinst HYPERLINK "https://example.org"}{\\fldrslt {\\ul ${cp('ссылка')}}}}${cp(' и ')}{\\cf1 ${cp('красный')}}\\par
+\\trowd\\trgaph108\\cellx3000\\cellx6000\\pard\\intbl ${cp('А')}\\cell ${cp('Б')}\\cell\\row
+\\trowd\\trgaph108\\cellx3000\\cellx6000\\pard\\intbl ${cp('В')}\\cell ${cp('Г')}\\cell\\row
+\\pard\\plain ${cp('Текст со сноской')}{\\super\\chftn}{\\footnote \\pard\\plain {\\super\\chftn} ${cp('примечание')}}\\par
+}`;
+    const o = E.openAny(rtf(word), 'w.rtf');
+    const out = { fmt: o.format, notes: o.notes[0] };
+    const kinds = []; o.doc.forEach((n) => kinds.push(n.type.name + (n.attrs.level ?? '')));
+    out.kinds = kinds;
+    out.text = o.doc.textContent;
+    let link = null, red = false, fn = null;
+    o.doc.descendants((n) => { if (n.isText) for (const m of n.marks) { if (m.type.name === 'link') link = m.attrs.href; if (m.type.name === 'textStyle' && m.attrs.color === '#ff0000') red = true; } if (n.type.name === 'footnote') fn = JSON.stringify(n.attrs.content); });
+    out.link = link; out.red = red; out.fn = fn;
+    out.page = [Math.round(o.meta.page.w), Math.round(o.meta.page.left)];
+    out.align = o.doc.firstChild.attrs.align;
+    // грязные варианты: обрыв на середине, лишние закрывающие скобки, неизвестные группы
+    const cut = E.openAny(rtf(word.slice(0, Math.floor(word.length * 0.6))), 'c.rtf');
+    out.cut = cut.doc.textContent.includes('Привет');
+    const noisy = E.openAny(rtf('{\\rtf1\\ansi{\\*\\unknownthing {\\foo bar}} Просто текст }}} с лишними скобками \\par Второй абзац {\\*\\shapes}}'), 'n.rtf');
+    out.noisy = noisy.doc.textContent;
+    return out;
+  });
+  eq(r.fmt, 'rtf', 'формат rtf');
+  eq(r.kinds.slice(0, 3), ['heading1', 'paragraph', 'table'], 'заголовок (по названию стиля), абзац, таблица');
+  ok(r.text.includes('Заголовок') && r.text.includes('Привет, ссылка и красный'), `кириллица по кодовой странице шрифта: ${r.text}`);
+  eq([r.link, r.red], ['https://example.org', true], 'ссылка из поля и красный цвет');
+  ok(r.fn && r.fn.includes('примечание'), `сноска: ${r.fn}`);
+  eq(r.page, [595, 85], 'размер страницы A4 и левое поле 3 см');
+  eq(r.align, 'center', 'заголовок по центру');
+  ok(r.cut, 'обрезанный rtf открывается с текстом');
+  ok(r.noisy.includes('Просто текст') && r.noisy.includes('Второй абзац') && !r.noisy.includes('unknownthing') && !r.noisy.includes('bar'), `грязный rtf: ${r.noisy}`);
+  await p.context().close();
+});
 // Образец Р7 (бланк письма): число страниц как в PDF-эталоне Р7 — 2. Раньше было 4: стиль таблицы «Сетка» (w:tblStyle/w:pPr:
 // интервал после 0, одинарный) не читался, и 26 пустых абзацев шапки в ячейках получали 8 pt из docDefaults (ADR-023).
 await test('образец Р7: импорт и число страниц', async () => {
