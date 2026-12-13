@@ -1831,24 +1831,81 @@ await test('табуляция при показе скрытых символо
   ok(st.line === '1px', `линия в 1 px: ${JSON.stringify(st)}`);
 });
 
-await test('линейка: в нумерованном списке метки отступов видны и двигают отступ абзаца пункта', async () => {
+await test('линейка: в списке метки двигают отдельно номер и текст пункта, маркеры тоже', async () => {
   const p = await page();
-  await p.evaluate(() => {
+  const setup = (kind) => p.evaluate((kind) => {
     const E = window.ens, s = E.schema;
     const li = (t) => s.nodes.list_item.create(null, s.nodes.paragraph.create(null, s.text(t)));
-    E.loadDoc(s.nodes.doc.create(null, [s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null }, [li('Первый пункт списка'), li('Второй пункт')])]), E.getMeta(), 'ruler-list');
+    const list = kind === 'ol' ? s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null }, [li('Первый пункт списка'), li('Второй пункт')])
+      : s.nodes.bullet_list.create(null, [li('Первый маркер'), li('Второй маркер')]);
+    E.loadDoc(s.nodes.doc.create(null, [list]), E.getMeta(), 'ruler-list');
     E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 5)));
+  }, kind);
+  const drag = async (sel, dx) => {
+    const b = await (await p.$(sel)).boundingBox();
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 6 });
+    await p.mouse.up();
+    await p.waitForTimeout(250);
+  };
+  const lattrs = () => p.evaluate(() => { const a = window.ens.view.state.doc.firstChild.attrs; return { n: a.numIndent, h: a.hang }; });
+  const xs = () => p.evaluate(() => { const li = document.querySelector('.ProseMirror li'); const t = li.querySelector('p'); return { li: li.getBoundingClientRect().left, text: t.getBoundingClientRect().left }; });
+  for (const kind of ['ol', 'ul']) {
+    await setup(kind);
+    await p.waitForTimeout(400);
+    await p.waitForSelector('#hr-inner .ri-left:not([hidden])');
+    const x0 = await xs();
+    // номер (верхний треугольник) +1 см: текст на месте, расстояние сокращается
+    const a0 = await lattrs();
+    await drag('#hr-inner .ri-first', 38);
+    let a = await lattrs();
+    const x1 = await xs();
+    ok(a.n != null && a.h != null && a.n - (a0.n ?? 0) > 20, `${kind}: номер сдвинут: ${JSON.stringify(a)}`);
+    ok(Math.abs(x1.text - x0.text) < 1.5, `${kind}: текст не сдвинулся: ${x0.text} → ${x1.text}`);
+    // текст (нижний треугольник) +1 см: номер на месте, расстояние растёт
+    const n1 = a.n, h1 = a.h;
+    await drag('#hr-inner .ri-hang', 38);
+    a = await lattrs();
+    const x2 = await xs();
+    ok(a.n === n1 && a.h - h1 > 20, `${kind}: текст сдвинут, номер на месте: ${JSON.stringify(a)}`);
+    ok(x2.text - x1.text > 25, `${kind}: текст в вёрстке сдвинулся: ${x1.text} → ${x2.text}`);
+    // квадрат: оба вместе
+    const h2 = a.h;
+    await p.waitForTimeout(700); // история склеивает правки быстрее 500 мс
+    await drag('#hr-inner .ri-left', 19);
+    a = await lattrs();
+    ok(a.h === h2 && a.n - n1 > 10, `${kind}: квадрат сдвигает оба: ${JSON.stringify(a)}`);
+    // отмена одним шагом
+    await p.evaluate(() => window.ens.run('edit.undo'));
+    ok((await lattrs()).n === n1, `${kind}: отмена возвращает отступ`);
+  }
+});
+
+await test('списки: отступ номера и расстояние до текста сохраняются в docx (w:lvl/w:ind), умолчания остаются умолчаниями', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const li = (t, ...more) => s.nodes.list_item.create(null, [s.nodes.paragraph.create(null, s.text(t)), ...more]);
+    const inner = s.nodes.ordered_list.create({ order: 1, fmt: 'lowerLetter', scheme: null, numIndent: 10, hang: 24 }, [li('вложенный')]);
+    const doc = s.nodes.doc.create(null, [
+      s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null, numIndent: 28, hang: 20 }, [li('первый', inner), li('второй')]),
+      s.nodes.paragraph.create(null, s.text('между')),
+      s.nodes.bullet_list.create({ numIndent: 30, hang: 12 }, [li('маркер')]),
+      s.nodes.paragraph.create(null, s.text('между')),
+      s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null }, [li('обычный')]),
+      s.nodes.bullet_list.create(null, [li('обычный маркер')]),
+    ]);
+    const b = E.importDocx(E.exportDocx(doc, E.getMeta(), 'li'));
+    const a = (n) => ({ n: n.attrs.numIndent, h: n.attrs.hang });
+    const top = b.doc.child(0), nested = top.firstChild.child(1);
+    return { top: a(top), nested: a(nested), bullet: a(b.doc.child(2)), plain: a(b.doc.child(4)), plainBullet: a(b.doc.child(5)) };
   });
-  await p.waitForTimeout(400);
-  await p.waitForSelector('#hr-inner .ri-left:not([hidden])');
-  const b = await (await p.$('#hr-inner .ri-left')).boundingBox();
-  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await p.mouse.down();
-  await p.mouse.move(b.x + b.width / 2 + 38, b.y + b.height / 2, { steps: 6 });
-  await p.mouse.up();
-  await p.waitForTimeout(250);
-  const ind = await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.firstChild.attrs.indent);
-  ok(ind > 25 && ind < 32, `отступ абзаца в списке: ${ind}`);
+  eq(r.top, { n: 28, h: 20 }, 'номер и текст верхнего списка');
+  eq(r.nested, { n: 10, h: 24 }, 'вложенный уровень');
+  eq(r.bullet, { n: 30, h: 12 }, 'маркер');
+  eq(r.plain, { n: null, h: null }, 'обычный нумерованный остаётся без своих отступов');
+  eq(r.plainBullet, { n: null, h: null }, 'обычный маркированный остаётся без своих отступов');
 });
 
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {

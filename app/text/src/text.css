@@ -64,6 +64,12 @@
 .ProseMirror h5, .ProseMirror h6 { font-size: 12pt; font-weight: 700; margin-top: 10pt; margin-bottom: 6pt; }
 .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { font-weight: 700; break-after: avoid; }
 .ProseMirror ul { margin: 0; padding-left: 36pt; }
+/* Список с заданными отступами: маркер рисуем сами, чтобы двигать его отдельно от текста (--bh — расстояние маркер → текст). */
+.ProseMirror ul.bl-custom { list-style: none; }
+.ProseMirror ul.bl-custom > li { position: relative; }
+.ProseMirror ul.bl-custom > li::before { content: "•"; position: absolute; left: calc(-1 * var(--bh, 18pt)); }
+.ProseMirror ul ul.bl-custom > li::before { content: "◦"; }
+.ProseMirror ul ul ul.bl-custom > li::before { content: "▪"; }
 .ProseMirror ol { margin: 0; padding-left: 0; list-style: none; }
 .ProseMirror li > p { margin: 0 0 var(--doc-after); }
 /* Нумерованные списки: номер — виджет numbering.ts, текст пункта начинается через ширину номера (--hang). */
