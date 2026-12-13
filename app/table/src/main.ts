@@ -1503,6 +1503,17 @@ function cellMenu(x: number, y: number, header: 'row' | 'column' | 'corner' | nu
     items.push({ label: `Вставить ${n} слева`, separator: true, run: () => insertCutLines(s.c1) });
     items.push({ label: `Вставить ${n} справа`, run: () => insertCutLines(s.c2 + 1) });
   }
+  // Скопированные целые строки (столбцы): вставить между другими, раздвигая их («Вставить скопированные ячейки» в Excel).
+  const copied = clip && !clip.cut ? clip.lines : undefined;
+  if (copied?.kind === 'row' && header !== 'column' && !fullCols) {
+    const n = copied.count > 1 ? `скопированные строки (${copied.count})` : 'скопированную строку';
+    items.push({ label: `Вставить ${n} выше`, separator: true, run: () => insertCopiedLines(s.r1) });
+    items.push({ label: `Вставить ${n} ниже`, run: () => insertCopiedLines(s.r2 + 1) });
+  } else if (copied?.kind === 'column' && header !== 'row' && !fullRows) {
+    const n = copied.count > 1 ? `скопированные столбцы (${copied.count})` : 'скопированный столбец';
+    items.push({ label: `Вставить ${n} слева`, separator: true, run: () => insertCopiedLines(s.c1) });
+    items.push({ label: `Вставить ${n} справа`, run: () => insertCopiedLines(s.c2 + 1) });
+  }
   if (!header) {
     items.push({ label: 'Сортировка от А до Я', separator: true, run: () => sortBy(s.column, false) });
     items.push({ label: 'Сортировка от Я до А', run: () => sortBy(s.column, true) });
@@ -3376,7 +3387,7 @@ function syncDocTitle(): void {
 
 interface Clip {
   data: unknown; sheet: number; range: [number, number, number, number]; text: string; cut: boolean;
-  /** Вырезаны целые строки или столбцы: их можно вставить между другими. */
+  /** Вырезаны или скопированы целые строки или столбцы: их можно вставить между другими. */
   lines?: { kind: 'row' | 'column'; start: number; count: number };
 }
 let clip: Clip | null = null;
@@ -3389,7 +3400,7 @@ function takeClip(cut: boolean): string {
   const c = model.copyToClipboard();
   const text = toTsv();
   const fullRows = s.c1 === 1 && s.c2 === LAST_COLUMN, fullCols = s.r1 === 1 && s.r2 === LAST_ROW;
-  const lines = !cut || fullRows === fullCols ? undefined
+  const lines = fullRows === fullCols ? undefined
     : fullRows ? { kind: 'row' as const, start: s.r1, count: s.r2 - s.r1 + 1 }
     : { kind: 'column' as const, start: s.c1, count: s.c2 - s.c1 + 1 };
   clip = { data: c.data, sheet: grid.sheet, range: c.range, text, cut, lines };
@@ -3416,6 +3427,29 @@ function insertCutLines(before: number): void {
   });
   dropClip();
   if (ok) grid.selectLines(L.kind, L.start + delta, L.start + delta + L.count - 1);
+}
+
+/** Скопированные целые строки (столбцы) вставляются перед `before`, существующие раздвигаются. Буфер остаётся (можно вставить ещё раз).
+ *  Отмена идёт в два шага (вставка пустых, затем содержимое). Ссылки внутри скопированного считаются от места, откуда копировали. */
+function insertCopiedLines(before: number): void {
+  const L = clip?.lines;
+  if (!clip || !L || clip.cut) return;
+  const c = clip;
+  let ok = true;
+  structure(() => {
+    try {
+      if (L.kind === 'row') {
+        model.insertRows(grid.sheet, before, L.count);
+        model.setSelectedCell(before, 1);
+      } else {
+        model.insertColumns(grid.sheet, before, L.count);
+        model.setSelectedCell(1, before);
+      }
+      model.pasteFromClipboard(c.sheet, c.range, c.data, false);
+    } catch (e) { ok = false; throw e; }
+  });
+  if (ok) grid.selectLines(L.kind, before, before + L.count - 1);
+  grid.render();
 }
 
 /** Другое окно (другая книга) той же программы видит скопированное через общее хранилище. */
