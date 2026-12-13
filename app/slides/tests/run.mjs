@@ -299,6 +299,17 @@ await test('печать и PDF: каждый слайд — своя стран
   ok((await p.evaluate(() => document.getElementById('print-page').textContent)).includes('1280px 720px'), 'страница 1280×720');
 });
 
+await test('встроенные шаблоны: открываются как новая презентация, слайды и заметки на месте', async () => {
+  const p = await page();
+  for (const [id, n] of [['odna-mysl', 6], ['dannye', 5], ['istoriya', 5]]) {
+    await p.evaluate((id) => window.ens.run('file.tpl.' + id), id);
+    await p.waitForFunction((n) => window.ens.pres().slides.length === n, n);
+    const pr = await pres(p);
+    eq(pr.meta.source, 'new', `${id}: не «чужой файл», «Сохранить» не перезапишет шаблон`);
+    ok(pr.slides.every((s) => s.notes), `${id}: заметки докладчика у каждого слайда`);
+  }
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

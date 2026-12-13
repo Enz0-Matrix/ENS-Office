@@ -385,17 +385,19 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .context-menu.ctx-text > button.ctx-hint { font-size: 12px; }
 
 /* Скрытые символы (marks.ts): знаки не занимают места и не печатаются. */
-.ProseMirror.show-marks .hm-sp, .ProseMirror.show-marks .hm-nb, .ProseMirror.show-marks span.tab { position: relative; }
-.ProseMirror.show-marks .hm-sp::after, .ProseMirror.show-marks .hm-nb::after, .ProseMirror.show-marks span.tab::after {
+.ProseMirror.show-marks .hm-sp, .ProseMirror.show-marks .hm-nb, .ProseMirror.show-marks span.pm-tab { position: relative; }
+.ProseMirror.show-marks .hm-sp::after, .ProseMirror.show-marks .hm-nb::after, .ProseMirror.show-marks span.pm-tab::after {
   position: absolute; left: 0; right: 0; top: 0; text-align: center; color: #4a7bd0; pointer-events: none; font-weight: normal; font-style: normal; text-decoration: none; }
 .ProseMirror.show-marks .hm-sp::after { content: "·"; }
 .ProseMirror.show-marks .hm-nb::after { content: "°"; }
-.ProseMirror.show-marks span.tab::after { content: "→"; }
+.ProseMirror.show-marks span.pm-tab::after { content: ""; left: 2px; right: 3px; top: 0.6em; height: 0; border-top: 1px solid #4a7bd0; opacity: .75; }
+/* Табуляция: тонкая линия со стрелкой на конце вместо знака «→» (не путать с вкладками ленты, класс tab общий). */
+.ProseMirror.show-marks span.pm-tab::before { content: ""; position: absolute; right: 3px; top: calc(0.6em - 2.5px); width: 5px; height: 5px; border-top: 1px solid #4a7bd0; border-right: 1px solid #4a7bd0; transform: rotate(45deg) scale(.9); opacity: .75; pointer-events: none; }
 .ProseMirror .hm-w { position: relative; pointer-events: none; user-select: none; }
 .ProseMirror .hm-w::after { position: absolute; left: 0; top: 0; color: #4a7bd0; font-weight: normal; font-style: normal; text-decoration: none; white-space: nowrap; pointer-events: none; }
 .ProseMirror.show-marks .hm-para::after { content: "¶"; }
 .ProseMirror.show-marks .hm-br::after { content: "↵"; }
-@media print { .ProseMirror .hm-w, .ProseMirror.show-marks .hm-sp::after, .ProseMirror.show-marks .hm-nb::after, .ProseMirror.show-marks span.tab::after { display: none !important; content: none !important; } }
+@media print { .ProseMirror .hm-w, .ProseMirror.show-marks .hm-sp::after, .ProseMirror.show-marks .hm-nb::after, .ProseMirror.show-marks span.pm-tab::after, .ProseMirror.show-marks span.pm-tab::before { display: none !important; content: none !important; } }
 
 /* Окно «Словарь» (dict.ts). */
 .dict-list { max-height: 34vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; margin: 8px 0; min-height: 40px; }
