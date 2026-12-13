@@ -1,0 +1,128 @@
+{
+ "name": "Летняя",
+ "note": "солнце, облака, бабочки, тёплые тона",
+ "tone": "light",
+ "vars": {
+  "--accent": "#ef8a17",
+  "--accent-dark": "#b25e00",
+  "--accent2": "#ffd23f",
+  "--bg": "#fff8e6",
+  "--panel": "#fffdf5",
+  "--hover": "#ffefc2",
+  "--panel-alt": "#fff6dc",
+  "--border": "#f1dfae",
+  "--text": "#4a3a10",
+  "--muted": "#8a7230",
+  "--on-bg": "#ffe7a8",
+  "--sheet": "#ffffff",
+  "--scroll": "#f0b34a",
+  "--brand-bg": "radial-gradient(18px 10px at 40px 16px,rgba(255,255,255,.9) 0 70%,transparent),radial-gradient(26px 12px at 130px 26px,rgba(255,255,255,.8) 0 70%,transparent),radial-gradient(20px 10px at 230px 12px,rgba(255,255,255,.85) 0 70%,transparent),linear-gradient(180deg,#5bbcf4,#2d8fd8)"
+ },
+ "grid": {
+  "sheetBg": "#ffffff",
+  "gridLine": "#f4ead0",
+  "headerBg": "#fff1cf",
+  "headerLine": "#f1dfae",
+  "headerText": "#9a6b10",
+  "cornerBg": "#ffe7a8",
+  "cornerLine": "#f1dfae",
+  "headerActiveFill": "#f59e0b",
+  "headerActiveText": "#ffffff",
+  "activeBorder": "#ef8a17",
+  "activeBorderInactive": "#f1c98a",
+  "selectionFill": "rgba(239,138,23,0.14)"
+ },
+ "css": "\n[data-theme=\"{id}\"] .titlebar { position: relative; overflow: hidden; }\n[data-theme=\"{id}\"][data-opt-sun=\"on\"] .titlebar::after {\n  content: \"\"; position: absolute; right: 24px; top: -34px; width: 104px; height: 104px; pointer-events: none; z-index: 0;\n  background: radial-gradient(circle at 50% 50%, #fff7b8 0 24%, #ffd23f 27% 38%, rgba(255,210,63,0) 42%), repeating-conic-gradient(rgba(255,224,102,.65) 0 9deg, transparent 9deg 30deg); border-radius: 50%;\n  -webkit-mask: radial-gradient(circle, #000 0 46%, rgba(0,0,0,.55) 62%, transparent 72%); mask: radial-gradient(circle, #000 0 46%, rgba(0,0,0,.55) 62%, transparent 72%);\n}\n@keyframes ens-sun { to { transform: rotate(360deg); } }\n[data-theme=\"{id}\"][data-opt-sun=\"on\"]:not([data-theme-still]) .titlebar::after { animation: ens-sun 90s linear infinite; }\n@media (prefers-reduced-motion: reduce) { :root:not([data-theme-forced])[data-theme=\"{id}\"] .titlebar::after { animation: none; } }\n[data-theme=\"{id}\"] .app-mark { color: #fff; text-shadow: 0 1px 0 #1b6aa8, 0 0 8px #ffe680; letter-spacing: 2px; }\n[data-theme=\"{id}\"] .tab.active { color: #b25e00; border-bottom-color: #f59e0b; }\n[data-theme=\"{id}\"] .group-name { color: #b0791a; }\n[data-theme=\"{id}\"] .ribbon { border-color: #f1dfae; background: linear-gradient(180deg, #fffdf4, #fff3d4); }\n[data-theme=\"{id}\"] .statusbar::before { content: \"\\2600\"; color: #f5a000; }\n",
+ "options": [
+  {
+   "id": "sun",
+   "label": "Солнце в заголовке",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "clouds",
+   "label": "Облака",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "butterflies",
+   "label": "Бабочки",
+   "type": "bool",
+   "default": true
+  },
+  {
+   "id": "density",
+   "label": "Густота",
+   "type": "choice",
+   "default": "mid",
+   "choices": [
+    {
+     "value": "low",
+     "label": "Мало"
+    },
+    {
+     "value": "mid",
+     "label": "Средне"
+    },
+    {
+     "value": "high",
+     "label": "Много"
+    }
+   ]
+  }
+ ],
+ "particles": [
+  {
+   "id": "clouds",
+   "option": "clouds",
+   "densityOption": "density",
+   "count": {
+    "low": 2,
+    "mid": 4,
+    "high": 7
+   },
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5 18 Q1 18 1.5 14.5 Q2.5 11 6 11.5 Q7 7 12 7 Q16.5 7 17.5 11 Q22.5 10.5 23 15 Q23 18 19 18 Z\" fill=\"#fff\" stroke=\"#d8e9f6\" stroke-width=\".8\"/></svg>"
+   ],
+   "size": [
+    50,
+    100
+   ],
+   "speed": [
+    5,
+    12
+   ],
+   "sway": 2,
+   "kind": "right",
+   "opacity": 0.4
+  },
+  {
+   "id": "butterflies",
+   "option": "butterflies",
+   "densityOption": "density",
+   "count": {
+    "low": 2,
+    "mid": 4,
+    "high": 8
+   },
+   "svg": [
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><ellipse cx=\"12\" cy=\"12\" rx=\"1\" ry=\"6\" fill=\"#3a2a1a\"/><path d=\"M12 11 Q3 2 2 9 Q2 14 12 12Z\" fill=\"#ffb347\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 11 Q21 2 22 9 Q22 14 12 12Z\" fill=\"#ffb347\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q5 14 6 19 Q10 19 12 13Z\" fill=\"#ff7043\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q19 14 18 19 Q14 19 12 13Z\" fill=\"#ff7043\" stroke=\"#3a2a1a\" stroke-width=\".6\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><ellipse cx=\"12\" cy=\"12\" rx=\"1\" ry=\"6\" fill=\"#3a2a1a\"/><path d=\"M12 11 Q3 2 2 9 Q2 14 12 12Z\" fill=\"#7cc4ff\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 11 Q21 2 22 9 Q22 14 12 12Z\" fill=\"#7cc4ff\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q5 14 6 19 Q10 19 12 13Z\" fill=\"#4a90e2\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q19 14 18 19 Q14 19 12 13Z\" fill=\"#4a90e2\" stroke=\"#3a2a1a\" stroke-width=\".6\"/></svg>",
+    "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><ellipse cx=\"12\" cy=\"12\" rx=\"1\" ry=\"6\" fill=\"#3a2a1a\"/><path d=\"M12 11 Q3 2 2 9 Q2 14 12 12Z\" fill=\"#fff176\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 11 Q21 2 22 9 Q22 14 12 12Z\" fill=\"#fff176\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q5 14 6 19 Q10 19 12 13Z\" fill=\"#ffd54f\" stroke=\"#3a2a1a\" stroke-width=\".6\"/><path d=\"M12 12.5 Q19 14 18 19 Q14 19 12 13Z\" fill=\"#ffd54f\" stroke=\"#3a2a1a\" stroke-width=\".6\"/></svg>"
+   ],
+   "size": [
+    14,
+    20
+   ],
+   "speed": [
+    20,
+    38
+   ],
+   "sway": 30,
+   "kind": "right",
+   "opacity": 0.95
+  }
+ ]
+}

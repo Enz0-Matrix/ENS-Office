@@ -45,6 +45,9 @@ interface Ctx {
   fixed?: { box: PageBox; originX: number; originY: number };
 }
 
+/** Положение «по умолчанию» для нового рисунка или фигуры: плавающий, перед текстом, у начала абзаца с курсором (его можно сразу перетащить). */
+export const FLOAT_FRONT: Float = { mode: 'front', hRel: 'column', hOff: 0, hAlign: null, vRel: 'paragraph', vOff: 0, vAlign: null, dist: [0, 0, 8, 8] };
+
 const num = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 /** Расставить плавающие рисунки (за и перед текстом) внутри root по параметрам их страницы. */

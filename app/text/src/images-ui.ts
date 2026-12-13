@@ -8,7 +8,7 @@ import type { PageBox } from './pagination';
 import { PX } from './pagination';
 import type { Float } from './floats';
 import { applyCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
-import { saveImageAs } from '../../shared/src/save-image';
+import { parseImageSrc, saveImageAs } from '../../shared/src/save-image';
 import { schema } from './schema';
 import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
 import { dialog, el, toast } from './ui';
@@ -35,6 +35,8 @@ const CM = 96 / 2.54;
 let host: ImgHost;
 let overlay: HTMLElement;
 let cropMode = false;
+/** Позиция рисунка, для которого включена обрезка: другой рисунок или снятие выделения режим сбрасывают. */
+let cropPos = -1;
 
 export const isCropMode = (): boolean => cropMode;
 
@@ -79,9 +81,40 @@ function setAttrs(pos: number, node: PMNode, next: Record<string, unknown>): voi
 // ---------------------------------------------------------------- рамка с ручками
 
 /** Положение рамки: по прямоугольнику выделенного рисунка в координатах листа. */
+/** Скругление углов выделенного рисунка: ползунок и число (0–50 % от меньшей стороны), изменения видны сразу. */
+export function radiusDialog(): void {
+  const img = selectedImage();
+  if (!img || img.frame) { toast('Сначала выделите рисунок (щёлкните по нему).'); return; }
+  const { pos, node } = img;
+  const was = Number(node.attrs.radius) || 0;
+  const w = Number(node.attrs.width) || img.dom?.offsetWidth || 200, h = Number(node.attrs.height) || img.dom?.offsetHeight || 150;
+  const size = Math.min(w, h);
+  dialog((box, close) => {
+    const range = el('input', { type: 'range', min: '0', max: '50', step: '1', value: String(was), ariaLabel: 'Скругление углов, %' });
+    const num = el('input', { type: 'number', min: '0', max: '50', step: '1', value: String(was), ariaLabel: 'Скругление углов, %' });
+    const apply = (v: number) => {
+      const r = Math.max(0, Math.min(50, Math.round(v) || 0));
+      range.value = String(r);
+      num.value = String(r);
+      if (img.dom) img.dom.style.borderRadius = r ? `${(size * r / 100).toFixed(1)}px` : '';
+      return r;
+    };
+    range.addEventListener('input', () => apply(Number(range.value)));
+    num.addEventListener('input', () => apply(Number(num.value)));
+    box.append(el('h2', { textContent: 'Скругление углов' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Радиус, % от меньшей стороны' }), range, num),
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: () => { if (img.dom) img.dom.style.borderRadius = was ? `${(size * was / 100).toFixed(1)}px` : ''; close(); } }),
+        el('button', { textContent: 'Без скругления', onclick: () => { close(); setAttrs(pos, node, { radius: 0 }); host.relayout(); } }),
+        el('button', { class: 'primary', textContent: 'Применить', onclick: () => { const r = apply(Number(num.value)); close(); setAttrs(pos, node, { radius: r }); host.relayout(); } })));
+  }, false);
+}
+
 export function updateOverlay(): void {
   if (!overlay) return;
   const img = !host.locked() ? selectedImage() : null;
+  // Обрезка действует только для выделенного рисунка: при снятии выделения или выборе другого рисунка режим выключается.
+  if (cropMode && (!img || img.pos !== cropPos)) { cropMode = false; cropPos = -1; queueMicrotask(() => host.update()); }
   if (!img?.dom) { overlay.hidden = true; return; }
   const s = host.sheet.getBoundingClientRect();
   const r = img.dom.getBoundingClientRect();
@@ -415,9 +448,45 @@ function finishMove(d: Drag): void {
   if (!box) { host.relayout(); return; }
   const side = (box.left ?? 0) + (sheetW - box.W) / 2;
   const f = floatOf(d.node)!;
-  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(m.left - side), hAlign: null, vRel: 'page', vOff: Math.round(m.top - box.top), vAlign: null };
+  // Поворот: m и d.w/d.h описывают описанный прямоугольник повёрнутого объекта, а смещение хранится для неповёрнутой рамки
+  // с тем же центром. Переходим от описанного прямоугольника к рамке, иначе после отпускания объект съезжает.
+  const un = unrotatedSize(d.dom!, { width: d.w * k, height: d.h * k } as DOMRect, k, d.node, d.frame);
+  const frameLeft = m.left + (d.w - un.w) / 2, frameTop = m.top + (d.h - un.h) / 2;
+  const nf: Float = { ...f, hRel: 'page', hOff: Math.round(frameLeft - side), hAlign: null, vRel: 'page', vOff: Math.round(frameTop - box.top), vAlign: null };
   const v = host.view();
-  // Если рисунок перенесли на другую страницу, он «привязывается» к абзацу рядом с новым местом.
+  const sheetRect = host.sheet.getBoundingClientRect();
+  // Рисунок привязывается к ближайшему абзацу, как в Word (wp:anchor, relativeFrom paragraph): положение по вертикали
+  // считается от верха этого абзаца, поэтому при сдвиге текста рисунок едет вместе с ним.
+  const anchorAt = v.posAtCoords({ left: sheetRect.left + (side + box.page.left * PX + 20) * k, top: sheetRect.top + (frameTop + 4) * k });
+  const topBlock = (pos: number): { start: number; node: PMNode } | null => {
+    const $p = v.state.doc.resolve(pos);
+    if ($p.depth < 1) return null;
+    const node = $p.node(1);
+    return node.type === schema.nodes.paragraph || node.type === schema.nodes.heading ? { start: $p.before(1), node } : null;
+  };
+  const target = !d.frame && anchorAt ? topBlock(anchorAt.pos) : null;
+  const targetDom = target ? v.nodeDOM(target.start) : null;
+  if (target && targetDom instanceof HTMLElement) {
+    const paraTop = (targetDom.getBoundingClientRect().top - sheetRect.top) / k;
+    const na: Float = { ...nf, vRel: 'paragraph', vOff: Math.round(frameTop - paraTop) };
+    const cur = topBlock(d.pos);
+    let tr = v.state.tr;
+    if (!cur || cur.start !== target.start) {
+      // Другой абзац: рисунок переезжает в него (в конец, чтобы не сдвигать буквы).
+      const node = d.node.type.create({ ...d.node.attrs, float: na });
+      const end = target.start + target.node.nodeSize - 1;
+      tr = tr.delete(d.pos, d.pos + d.node.nodeSize);
+      const mapped = tr.mapping.map(end);
+      tr = tr.insert(mapped, node);
+      v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, mapped)));
+      host.relayout();
+      return;
+    }
+    setAttrs(d.pos, d.node, { float: na });
+    host.relayout();
+    return;
+  }
+  // Надпись и места вне абзацев: прежняя привязка к странице; при переносе на другую страницу — к абзацу рядом.
   const cur = (() => {
     const para = v.nodeDOM(d.pos)?.parentElement;
     const r = para?.getBoundingClientRect();
@@ -428,15 +497,14 @@ function finishMove(d: Drag): void {
   for (let i = 0; i < boxes.length; i++) if (boxes[i].top <= cur + 1) curIdx = i;
   let tr = v.state.tr;
   if (curIdx !== idx) {
-    const s = host.sheet.getBoundingClientRect();
-    const at = v.posAtCoords({ left: s.left + (side + box.page.left * PX + 20) * k, top: s.top + (m.top + 4) * k });
+    const at = v.posAtCoords({ left: sheetRect.left + (side + box.page.left * PX + 20) * k, top: sheetRect.top + (m.top + 4) * k });
     if (at) {
       // Рисунок встаёт в строку, надпись — между блоками верхнего уровня.
       const $at = v.state.doc.resolve(at.pos);
-      const target = d.frame ? ($at.depth ? $at.before(1) : at.pos) : at.pos;
+      const tgt = d.frame ? ($at.depth ? $at.before(1) : at.pos) : at.pos;
       const node = d.node.type.create({ ...d.node.attrs, float: nf });
       tr = tr.delete(d.pos, d.pos + d.node.nodeSize);
-      const mapped = tr.mapping.map(target);
+      const mapped = tr.mapping.map(tgt);
       tr = tr.insert(mapped, node);
       v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, mapped)));
       host.relayout();
@@ -449,15 +517,73 @@ function finishMove(d: Drag): void {
 
 // ---------------------------------------------------------------- события
 
-function build(): void {
-  overlay = document.createElement('div');
-  overlay.className = 'img-ov';
-  overlay.hidden = true;
-  const body = document.createElement('div');
-  body.className = 'img-ov-body';
-  body.addEventListener('mousedown', (e) => {
-    const img = selectedImage();
-    if (img && isAbs(floatOf(img.node)) && img.dom) {
+/**
+ * Перенос рисунка в строке текста своей мышью (вместо «родного» перетаскивания браузера, которое оставляло копию в исходном размере):
+ * полупрозрачный призрак в текущем размере, чёрточка на месте вставки, Esc отменяет. Рисунок переезжает на новое место в тексте.
+ */
+function beginInlineMove(e: MouseEvent, pos: number, node: PMNode, dom: HTMLElement): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const v = host.view();
+  const r = dom.getBoundingClientRect();
+  const sx = e.clientX, sy = e.clientY;
+  let ghost: HTMLElement | null = null;
+  let mark: HTMLElement | null = null;
+  let target: number | null = null;
+  const place = (ev: MouseEvent) => {
+    if (!ghost) {
+      ghost = dom.cloneNode(true) as HTMLElement;
+      ghost.removeAttribute('id');
+      Object.assign(ghost.style, { position: 'fixed', width: `${r.width}px`, height: `${r.height}px`, opacity: '.55', pointerEvents: 'none', zIndex: '9999', margin: '0', left: '0', top: '0' });
+      mark = document.createElement('div');
+      Object.assign(mark.style, { position: 'fixed', width: '2px', background: 'var(--accent, #2b579a)', pointerEvents: 'none', zIndex: '9999' });
+      document.body.append(ghost, mark);
+      setBodyCursor(moveCursor);
+    }
+    ghost.style.transform = `translate(${r.left + ev.clientX - sx}px, ${r.top + ev.clientY - sy}px)`;
+    const at = v.posAtCoords({ left: ev.clientX, top: ev.clientY });
+    target = null;
+    if (at) {
+      const $p = v.state.doc.resolve(at.pos);
+      if ($p.parent.inlineContent) target = at.pos;
+    }
+    if (target == null || (target >= pos && target <= pos + node.nodeSize)) { target = null; mark!.hidden = true; return; }
+    const c = v.coordsAtPos(target);
+    mark!.hidden = false;
+    Object.assign(mark!.style, { left: `${c.left - 1}px`, top: `${c.top}px`, height: `${c.bottom - c.top}px` });
+  };
+  const end = () => {
+    document.removeEventListener('mousemove', mv);
+    document.removeEventListener('keydown', key, true);
+    ghost?.remove();
+    mark?.remove();
+    if (ghost) setBodyCursor(null);
+  };
+  const mv = (ev: MouseEvent) => {
+    if (!ghost && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+    place(ev);
+  };
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { target = null; ev.preventDefault(); end(); document.removeEventListener('mouseup', up); } };
+  const up = () => {
+    const t = target;
+    end();
+    if (t == null) return;
+    let tr = v.state.tr.delete(pos, pos + node.nodeSize);
+    const at = tr.mapping.map(t);
+    tr = tr.insert(at, node);
+    v.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)));
+    v.focus();
+  };
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('keydown', key, true);
+  document.addEventListener('mouseup', up, { once: true });
+}
+
+/** Начать перетаскивание выделенного плавающего рисунка или надписи (рамка и сам объект двигаются «живьём»). */
+function beginMove(e: MouseEvent): void {
+  const img = selectedImage();
+  if (img && !img.frame && img.dom && !isAbs(floatOf(img.node))) { beginInlineMove(e, img.pos, img.node, img.dom); return; }
+  if (img && isAbs(floatOf(img.node)) && img.dom) {
       // Плавающий рисунок: перетаскиваем «живьём» — сдвигаем рисунок и рамку.
       e.preventDefault();
       e.stopPropagation();
@@ -505,8 +631,16 @@ function build(): void {
       };
       document.addEventListener('mousemove', mv);
       document.addEventListener('mouseup', up, { once: true });
-    }
-  });
+  }
+}
+
+function build(): void {
+  overlay = document.createElement('div');
+  overlay.className = 'img-ov';
+  overlay.hidden = true;
+  const body = document.createElement('div');
+  body.className = 'img-ov-body';
+  body.addEventListener('mousedown', beginMove);
   overlay.append(body);
   const knob = document.createElement('div');
   knob.className = 'img-rot';
@@ -529,6 +663,8 @@ export function initImageTools(h: ImgHost): void {
   // Alt+щелчок: выбрать рисунок под курсором, в том числе «за текстом».
   // Без Alt — рисунок или надпись «за текстом», если в точке щелчка нет букв: текст над ним по-прежнему
   // ставит курсор, а пустое место (поле, пустая строка, хвост строки) выбирает рисунок.
+  // «Родное» перетаскивание картинки браузером отключено: переносы рисунков делаем сами (beginMove, beginInlineMove).
+  host.sheet.addEventListener('dragstart', (e) => { if ((e.target as HTMLElement | null)?.closest?.('img')) e.preventDefault(); }, true);
   host.sheet.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || host.locked()) return;
     const v = host.view();
@@ -536,6 +672,30 @@ export function initImageTools(h: ImgHost): void {
       const r = i.getBoundingClientRect();
       return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     };
+    // Нажатие на плавающий рисунок или фигуру (не под текстом): выделяем его и сразу несём, а не запускаем «родное» перетаскивание
+    // картинки браузером (оно вставляло копию «в исходном размере» и тянуло выделенное).
+    const tgt = (e.target as HTMLElement | null)?.closest<HTMLElement>('img');
+    if (tgt && !e.altKey && v.dom.contains(tgt) && !tgt.closest('.frame-box, .img-ov')) {
+      let p0 = -1;
+      try { p0 = v.posAtDOM(tgt, 0); } catch { p0 = -1; }
+      const n0 = p0 >= 0 ? v.state.doc.nodeAt(p0) : null;
+      if (n0 && n0.type === schema.nodes.image && !isAbs(floatOf(n0))) {
+        // Рисунок в строке текста или с обтеканием: выделяем и несём своей мышью (без «родного» перетаскивания браузера).
+        v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p0)));
+        v.focus();
+        beginInlineMove(e, p0, n0, tgt);
+        return;
+      }
+      if (n0 && n0.type === schema.nodes.image && isAbs(floatOf(n0))) {
+        e.preventDefault();
+        e.stopPropagation();
+        v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p0)));
+        v.focus();
+        updateOverlay();
+        beginMove(e);
+        return;
+      }
+    }
     const imgs = e.altKey
       ? [...v.dom.querySelectorAll<HTMLElement>('img[src], .frame-box')].filter(hit)
       : (e.target as HTMLElement | null)?.closest('.img-ov, img, .frame-box') || overText(e.clientX, e.clientY)
@@ -561,14 +721,17 @@ export function initImageTools(h: ImgHost): void {
     v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos)));
     v.focus();
   }, true);
-  // Alt+стрелки сдвигают плавающий рисунок на 1 px (с Shift — на 10).
+  // Стрелки сдвигают выделенный плавающий рисунок или фигуру: 1 px, с Ctrl — 0,25 px, с Shift — 10 px (Alt работает как прежде).
+  // Текстовый курсор при этом не появляется. У рисунка в строке текста стрелки работают как обычно.
   host.sheet.addEventListener('keydown', (e) => {
-    if (!e.altKey || !e.key.startsWith('Arrow')) return;
+    if (!e.key.startsWith('Arrow') || e.metaKey || (e.ctrlKey && e.altKey)) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"] [contenteditable="true"]')) return;
     const img = selectedImage();
     const f = img ? floatOf(img.node) : null;
     if (!img || !f || !isAbs(f)) return;
     e.preventDefault();
-    const step = e.shiftKey ? 10 : 1;
+    e.stopPropagation();
+    const step = e.shiftKey ? 10 : e.ctrlKey ? 0.25 : 1;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
     setAttrs(img.pos, img.node, { float: { ...f, hAlign: null, vAlign: null, hOff: (f.hOff ?? 0) + dx, vOff: (f.vOff ?? 0) + dy } });
@@ -597,6 +760,7 @@ function overText(x: number, y: number): boolean {
 
 export function setCropMode(on: boolean): void {
   cropMode = on && !!selectedImage() && !selectedImage()!.frame;
+  cropPos = cropMode ? selectedImage()!.pos : -1;
   updateOverlay();
   host.update();
 }
@@ -896,11 +1060,82 @@ export function insertTextBox(): void {
   toast('Надпись вставлена. Esc или «Выделить надпись» — чтобы тянуть и менять размер.');
 }
 
-/** «Сохранить как рисунок»: выделенная картинка записывается отдельным файлом (общий код app/shared). */
+/** Адрес data: из Blob. */
+const blobToDataUrl = (b: Blob): Promise<string> => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+
+const loadImg = (src: string): Promise<HTMLImageElement> => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('image')); i.src = src; });
+
+/**
+ * Рисунок «в текущем виде» отрисовывается на холсте: обрезка, скругление углов, отражение и поворот; фон прозрачный (PNG)
+ * или белый (JPEG). Без изменений и без перекодирования отдаётся сам файл.
+ */
+async function renderPicture(node: PMNode, src: string, fmt: 'auto' | 'png' | 'jpeg', current: boolean): Promise<string> {
+  const crop = current ? (node.attrs.crop as number[] | null) : null;
+  const radius = current ? Math.max(0, Math.min(50, Number(node.attrs.radius) || 0)) : 0;
+  const rot = current ? (((Number(node.attrs.rot) || 0) % 360) + 360) % 360 : 0;
+  const flipH = current && !!node.attrs.flipH, flipV = current && !!node.attrs.flipV;
+  const altered = !!(crop && crop.some((x) => x > 0)) || radius > 0 || rot > 0 || flipH || flipV;
+  if (!altered && fmt === 'auto') return src;
+  const file = parseImageSrc(src);
+  if (!altered && file && ((fmt === 'png' && file.ext === 'png') || (fmt === 'jpeg' && file.ext === 'jpg'))) return src;
+  const img = await loadImg(src);
+  const nw = img.naturalWidth || Number(node.attrs.width) || 200, nh = img.naturalHeight || Number(node.attrs.height) || 150;
+  const [cl, ct, cr, cb] = crop && crop.some((x) => x > 0) ? crop : [0, 0, 0, 0];
+  const sx = nw * cl, sy = nh * ct, sw = Math.max(1, nw * (1 - cl - cr)), sh = Math.max(1, nh * (1 - ct - cb));
+  const a = rot * Math.PI / 180;
+  const W = Math.ceil(Math.abs(sw * Math.cos(a)) + Math.abs(sh * Math.sin(a))), H = Math.ceil(Math.abs(sw * Math.sin(a)) + Math.abs(sh * Math.cos(a)));
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d')!;
+  const jpeg = fmt === 'jpeg';
+  if (jpeg) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(a);
+  ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+  if (radius > 0) {
+    const r = Math.min(sw, sh) * radius / 100;
+    ctx.beginPath();
+    ctx.roundRect(-sw / 2, -sh / 2, sw, sh, r);
+    ctx.clip();
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+  const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', 0.92));
+  if (!blob) throw new Error('canvas');
+  return blobToDataUrl(blob);
+}
+
+/** «Сохранить как рисунок»: окно выбора вида (текущий или исходный) и формата (PNG с прозрачностью, JPEG с белым фоном, как в документе). */
 export async function saveImageFile(): Promise<void> {
   const img = selectedImage();
   if (!img || img.frame) { toast('Сначала выделите рисунок или фигуру (щёлкните по ним).'); return; }
-  const res = await saveImageAs(String(img.node.attrs.src ?? ''), { alt: String(img.node.attrs.alt ?? '') });
-  if (res === 'unsupported') toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.');
-  else if (res === 'saved') toast('Рисунок сохранён отдельным файлом.');
+  const node = img.node;
+  const cur = String(node.attrs.src ?? '');
+  const orig = typeof node.attrs.orig === 'string' && node.attrs.orig ? (node.attrs.orig as string) : '';
+  const alt = String(node.attrs.alt ?? '');
+  if (!parseImageSrc(cur)) { toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.'); return; }
+  dialog((box, close) => {
+    const view = el('select', { ariaLabel: 'Вид рисунка' }) as HTMLSelectElement;
+    view.add(new Option('В текущем виде (с обрезкой, скруглением, поворотом, эффектами)', 'current'));
+    if (orig) view.add(new Option('Исходный вид изображения (до эффектов)', 'orig'));
+    const fmt = el('select', { ariaLabel: 'Формат файла' }) as HTMLSelectElement;
+    fmt.add(new Option('Как в документе (PNG, если вид изменён)', 'auto'));
+    fmt.add(new Option('PNG (с прозрачностью)', 'png'));
+    fmt.add(new Option('JPEG с белым фоном', 'jpeg'));
+    box.append(el('h2', { textContent: 'Сохранить как рисунок' }),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), view),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Формат' }), fmt),
+      el('div', { class: 'dlg-actions' },
+        el('button', { textContent: 'Отмена', onclick: close }),
+        el('button', { class: 'primary', textContent: 'Сохранить', onclick: async () => {
+          const mode = view.value, f = fmt.value as 'auto' | 'png' | 'jpeg';
+          close();
+          try {
+            const src = mode === 'orig' ? orig : cur;
+            const data = await renderPicture(node, src, f, mode !== 'orig');
+            const res = await saveImageAs(data, { alt });
+            if (res === 'unsupported') toast('Этот рисунок нельзя сохранить отдельным файлом: он не встроен в документ.');
+            else if (res === 'saved') toast('Рисунок сохранён отдельным файлом.');
+          } catch { toast('Не удалось подготовить рисунок для сохранения.'); }
+        } })));
+  }, false);
 }

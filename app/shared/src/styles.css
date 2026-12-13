@@ -32,7 +32,7 @@ body { display: flex; flex-direction: column; }
 .window-buttons button.close:hover { background: #c42b1c; }
 .window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
 .app-mark { font-weight: 700; letter-spacing: .5px; }
-.doc-name { font-weight: 600; }
+.doc-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .search { margin: 0 auto; display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 4px; padding: 0 8px; width: min(460px, 50vw); height: 28px; color: var(--muted); }
 .search svg { width: 16px; height: 16px; fill: currentColor; }
 .search input { border: 0; outline: 0; flex: 1; font: 14px "Segoe UI", "Carlito", "Arimo", sans-serif; color: var(--text); background: transparent; }
@@ -57,7 +57,8 @@ body { display: flex; flex-direction: column; }
 ::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); }
 ::-webkit-scrollbar-corner { background: var(--sb-track); }
 .ribbon { display: flex; min-height: 92px; margin: 0 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; overflow-x: auto; }
-.group { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid var(--border); }
+/* Группа не сжимается: в узком окне лента прокручивается по горизонтали, а не обрезает значки и не налезает подписью на кнопки. */
+.group { display: flex; flex-direction: column; flex: 0 0 auto; padding: 0 8px; border-right: 1px solid var(--border); }
 .group .items { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 2px; flex: 1; max-width: 220px; }
 .group-name { text-align: center; color: var(--muted); font-size: 11px; padding-top: 2px; }
 .btn { border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; color: var(--text); display: inline-flex; align-items: center; justify-content: center; font: inherit; }
@@ -85,6 +86,14 @@ body { display: flex; flex-direction: column; }
 @media (prefers-reduced-motion: reduce) { .wink svg { animation: none; } }
 .btn.large { flex-direction: column; width: auto; min-width: 60px; max-width: 112px; padding: 0 6px; height: 58px; gap: 3px; font-size: 12px; line-height: 1.1; text-align: center; }
 .btn.large svg { width: 24px; height: 24px; }
+.ribbon-menu-btn span { white-space: nowrap; }
+.ribbon-menu-btn .chev { font-style: normal; font-size: 9px; margin-left: 3px; opacity: .7; }
+.ribbon-menu { position: fixed; z-index: 36; background: var(--panel, #fff); color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 4px; min-width: 190px; display: flex; flex-direction: column; }
+.ribbon-menu-item { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.ribbon-menu-item:hover { background: var(--hover, rgba(127,127,127,.18)); }
+.ribbon-menu-item svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.ribbon-menu-item .ph { width: 20px; flex: none; }
+.ribbon-menu-item small { margin-left: auto; padding-left: 16px; color: var(--muted); }
 .group .items.row { flex-wrap: nowrap; max-width: none; align-items: flex-start; }
 .group .items.row .ribbon-select { align-self: center; }
 .ribbon-select { height: 26px; font: inherit; margin-top: 2px; }

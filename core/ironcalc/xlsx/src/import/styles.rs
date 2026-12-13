@@ -2,7 +2,8 @@ use std::{collections::HashMap, io::Read};
 
 use ironcalc_base::types::{
     Alignment, Border, BorderItem, BorderStyle, CellStyleXfs, CellStyles, CellXfs, Color, Dxf,
-    DxfFont, Fill, Font, FontScheme, HorizontalAlignment, NumFmt, Protection, Styles, Theme, VerticalAlignment,
+    DxfFont, Fill, Font, FontScheme, HorizontalAlignment, NumFmt, Protection, Styles, Theme,
+    VerticalAlignment,
 };
 use std::io::BufReader;
 
@@ -331,7 +332,11 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
         .children()
         .filter(|n| n.has_tag_name("cellStyles"))
         .collect::<Vec<&XmlNode>>();
-    for cell_style in cell_style_nodes.first().into_iter().flat_map(|n| n.children()) {
+    for cell_style in cell_style_nodes
+        .first()
+        .into_iter()
+        .flat_map(|n| n.children())
+    {
         let name = get_attribute(cell_style, "name")?.to_string();
         let xf_id = get_number(cell_style, "xfId");
         let builtin_id = get_number(cell_style, "builtinId");
@@ -425,11 +430,17 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
         };
 
         // ENS-Office: `<protection locked hidden>`; absent — locked, not hidden.
-        let protection = xfs.children().find(|n| n.has_tag_name("protection")).and_then(|n| {
-            let flag = |a: &str, d: bool| n.attribute(a).map_or(d, |v| v == "1" || v == "true");
-            let p = Protection { locked: flag("locked", true), hidden: flag("hidden", false) };
-            (p.locked != true || p.hidden).then_some(p)
-        });
+        let protection = xfs
+            .children()
+            .find(|n| n.has_tag_name("protection"))
+            .and_then(|n| {
+                let flag = |a: &str, d: bool| n.attribute(a).map_or(d, |v| v == "1" || v == "true");
+                let p = Protection {
+                    locked: flag("locked", true),
+                    hidden: flag("hidden", false),
+                };
+                (p.locked != true || p.hidden).then_some(p)
+            });
         cell_xfs.push(CellXfs {
             xf_id,
             num_fmt_id,
@@ -759,7 +770,9 @@ mod ens_tests {
     #[test]
     #[ignore]
     fn ens_check_real_file_has_no_strike() {
-        let Ok(path) = std::env::var("ENS_CHECK_XLSX") else { return };
+        let Ok(path) = std::env::var("ENS_CHECK_XLSX") else {
+            return;
+        };
         let model = crate::import::load_from_xlsx(&path, "ru", "UTC", "ru").unwrap();
         for (i, ws) in model.workbook.worksheets.iter().enumerate() {
             for (row, column, _) in ws.sheet_data.cells() {

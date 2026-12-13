@@ -1,0 +1,31 @@
+{
+  "name": "Проверка расширений",
+  "note": "тестовая тема: параметры, снег, ёлка, часы",
+  "tone": "dark",
+  "vars": { "--accent": "#2b7a6b" },
+  "grid": {},
+  "css": "[data-theme=\"{id}\"][data-opt-garland=\"on\"] .titlebar { border-bottom: 3px solid #ff0; }",
+  "options": [
+    { "id": "garland", "label": "Гирлянда", "type": "bool", "default": true },
+    { "id": "snow", "label": "Снег", "type": "bool", "default": true },
+    { "id": "density", "label": "Густота снега", "type": "choice", "default": "mid", "choices": [
+      { "value": "low", "label": "Мало" }, { "value": "mid", "label": "Средне" }, { "value": "high", "label": "Много" } ] },
+    { "id": "tree", "label": "Ёлка", "type": "bool", "default": true },
+    { "id": "place", "label": "Расставлять игрушки щелчком", "type": "bool", "default": false },
+    { "id": "toy", "label": "Игрушка", "type": "choice", "default": "ball", "choices": [
+      { "value": "ball", "label": "Шар" }, { "value": "star", "label": "Звезда" } ] },
+    { "id": "count", "label": "Часы до Нового года", "type": "bool", "default": true }
+  ],
+  "particles": [
+    { "id": "snow", "option": "snow", "densityOption": "density", "count": { "low": 20, "mid": 60, "high": 140 },
+      "svg": ["<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"#fff\"/><script>window.__pwned=1</script></svg>"],
+      "size": [6, 12], "speed": [25, 60], "sway": 20 }
+  ],
+  "decor": [
+    { "id": "tree", "option": "tree", "where": "bottom-right", "width": 110, "height": 150,
+      "svg": "<svg viewBox=\"0 0 100 140\" onload=\"window.__pwned=2\"><image href=\"https://example.com/x.png\"/><polygon points=\"50,6 88,70 12,70\" fill=\"#1f7a3a\"/><polygon points=\"50,40 96,120 4,120\" fill=\"#2a9a4a\"/><rect x=\"44\" y=\"120\" width=\"12\" height=\"18\" fill=\"#6b4423\"/></svg>",
+      "placeable": { "modeOption": "place", "itemOption": "toy", "size": 14, "max": 5,
+        "items": { "ball": "<circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#e53935\"/>", "star": "<polygon points=\"12,2 15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9\" fill=\"#ffd54f\"/>" } } }
+  ],
+  "ticker": [ { "id": "ny", "option": "count", "date": "01-01", "text": "До Нового года: {n} дн." } ]
+}

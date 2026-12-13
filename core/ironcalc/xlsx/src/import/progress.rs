@@ -27,7 +27,9 @@ pub fn set_clock(clock: Option<fn() -> f64>) {
 
 /// Ends the stage `name`: the time since the previous `stage` call is added to it.
 pub fn stage(name: &'static str) {
-    let Some(clock) = CLOCK.with(Cell::get) else { return };
+    let Some(clock) = CLOCK.with(Cell::get) else {
+        return;
+    };
     let now = clock();
     let spent = now - LAST.with(|l| l.replace(now));
     STAGES.with(|s| {
@@ -74,7 +76,12 @@ pub(super) struct Counting<R> {
 
 impl<R> Counting<R> {
     pub(super) fn new(inner: R, total: u64) -> Self {
-        Counting { inner, total: total.max(1), read: 0, next: STEP }
+        Counting {
+            inner,
+            total: total.max(1),
+            read: 0,
+            next: STEP,
+        }
     }
 }
 

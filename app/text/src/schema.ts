@@ -156,7 +156,7 @@ const nodes: Record<string, NodeSpec> = {
     group: 'inline',
     draggable: true,
     /** `crop` — обрезка рисунка, доли от исходного размера: [слева, сверху, справа, снизу] (как a:srcRect в docx). */
-    attrs: { src: {}, alt: { default: '' }, width: { default: null }, height: { default: null }, crop: { default: null }, /** Плавающий рисунок (floats.ts); null — в строке. */ float: { default: null },
+    attrs: { src: {}, alt: { default: '' }, width: { default: null }, height: { default: null }, crop: { default: null }, /** Скругление углов, % от меньшей стороны (0–50, как roundRect adj в docx). */ radius: { default: 0 }, /** Плавающий рисунок (floats.ts); null — в строке. */ float: { default: null },
       /** Поворот по часовой стрелке, градусы (0–359), и отражения (как a:xfrm rot, flipH, flipV в docx). */ rot: { default: 0 }, flipH: { default: false }, flipV: { default: false },
       /** Свойства фигуры (graphics.ts, ShapeSpec): по ним картинка перерисовывается при смене заливки, контура и эффектов; null — обычный рисунок. */ shape: { default: null },
       /** Эффекты обычного рисунка (graphics.ts, ImageFx) и исходная картинка до них: src перерисовывается из orig. */ fx: { default: null }, orig: { default: null },
@@ -172,6 +172,7 @@ const nodes: Record<string, NodeSpec> = {
           float,
           src: el.getAttribute('src'), alt: el.getAttribute('alt') ?? '', width: parseFloat(el.getAttribute('width') ?? '') || null, height: parseFloat(el.getAttribute('height') ?? '') || null,
           crop: crop.length === 4 && crop.every((x) => Number.isFinite(x)) ? crop : null,
+          radius: Math.max(0, Math.min(50, parseFloat(el.getAttribute('data-radius') ?? '') || 0)),
           shape: (() => { try { return JSON.parse(el.getAttribute('data-shape') ?? 'null'); } catch { return null; } })(),
           diagram: (() => { try { return JSON.parse(el.getAttribute('data-diagram') ?? 'null'); } catch { return null; } })(),
           fx: (() => { try { return JSON.parse(el.getAttribute('data-fx') ?? 'null'); } catch { return null; } })(), orig: el.getAttribute('data-orig') || null,
@@ -192,6 +193,12 @@ const nodes: Record<string, NodeSpec> = {
         const pc = c.map((x) => `${(x * 100).toFixed(3)}%`);
         a['data-crop'] = c.map((x) => x.toFixed(5)).join(',');
         st.push(`object-view-box:inset(${pc[1]} ${pc[2]} ${pc[3]} ${pc[0]})`);
+      }
+      const rad = Math.max(0, Math.min(50, Number(n.attrs.radius) || 0));
+      if (rad) {
+        a['data-radius'] = String(rad);
+        // Скругление от меньшей стороны, как у roundRect в Word; без размера — в процентах.
+        st.push(n.attrs.width && n.attrs.height ? `border-radius:${(Math.min(n.attrs.width, n.attrs.height) * rad / 100).toFixed(1)}px` : `border-radius:${rad}%`);
       }
       if (n.attrs.shape) a['data-shape'] = JSON.stringify(n.attrs.shape);
       if (n.attrs.diagram) a['data-diagram'] = JSON.stringify(n.attrs.diagram);

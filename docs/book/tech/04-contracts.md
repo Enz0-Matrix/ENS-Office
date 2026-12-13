@@ -85,7 +85,7 @@
 
 | Группа | Методы |
 |---|---|
-| Создание и загрузка | `newWorkbook`, `fromXlsx`, `fromXlsxProgress`, `fromBytes`, `fromOtherFormat`, `fromCsv` |
+| Создание и загрузка | `newWorkbook`, `fromXlsx`, `fromXlsxProgress`, `fromBytes`, `fromOtherFormat` (xls и ods: свой разбор, при ошибке `calamine`), `fromCsv`; `lostFeatures` возвращает список того, что не перенесено |
 | Сохранение | `toBytes` (внутренний снимок), `toXlsx` |
 | Правки и отмена | `setUserInput`, `undo`, `redo`, `canUndo`, `canRedo`, `undoMark`, `mergeUndoSince`, `pauseEvaluation`, `resumeEvaluation`, `flushSendQueue`, `applyExternalDiffs` |
 | Чтение ячеек | `getFormattedCellValue`, `getCellStyle`, `getCellContent`, `getSheetDimension`, `getMergedCellsIn`, `getRowHeight`, `getColumnWidth`, `getRowLayout` |

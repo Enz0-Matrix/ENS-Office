@@ -489,9 +489,21 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
             let tokens = &p.tokens;
             let mut text = "".to_string();
             let time_fract = value.fract();
-            let hours = (time_fract * 24.0).floor();
-            let minutes = ((time_fract * 24.0 - hours) * 60.0).floor();
-            let seconds = ((((time_fract * 24.0 - hours) * 60.0) - minutes) * 60.0).round();
+            // ENS-Office: время считаем в целых миллисекундах: иначе 9:05 (0,378472…) из-за шума
+            // дробных чисел показывалось как 9:04
+            let (hours, minutes, seconds) = if time_fract >= 0.0 {
+                let ms = (time_fract * 86_400_000.0).round() as i64;
+                (
+                    (ms / 3_600_000) as f64,
+                    ((ms % 3_600_000) / 60_000) as f64,
+                    ((ms % 60_000) as f64 / 1000.0).round(),
+                )
+            } else {
+                let hours = (time_fract * 24.0).floor();
+                let minutes = ((time_fract * 24.0 - hours) * 60.0).floor();
+                let seconds = ((((time_fract * 24.0 - hours) * 60.0) - minutes) * 60.0).round();
+                (hours, minutes, seconds)
+            };
             let date = from_excel_date(value as i64).ok();
             // ENS-Office: in Russian a month after the day number is in the
             // genitive ("15 марта 2023"), alone it is the nominative ("Март 2023").

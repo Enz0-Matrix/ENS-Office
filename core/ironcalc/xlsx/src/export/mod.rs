@@ -41,7 +41,11 @@ pub(crate) fn real_sheets(workbook: &Workbook) -> &[ironcalc_base::types::Worksh
 
 /// ENS-Office: книги-источники, которые пишутся в xlsx, по порядку (`[1]` — первая).
 pub(crate) fn written_books(workbook: &Workbook) -> Vec<&ironcalc_base::types::ExternalBook> {
-    workbook.ens_external_books.iter().filter(|b| !b.file.is_empty()).collect()
+    workbook
+        .ens_external_books
+        .iter()
+        .filter(|b| !b.file.is_empty())
+        .collect()
 }
 
 std::thread_local! {
@@ -76,7 +80,12 @@ fn get_content_types_xml(workbook: &Workbook) -> String {
         },
     ];
     for part in &workbook.ens_vba_parts {
-        let file = part.path.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
+        let file = part
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let ct = match file.as_str() {
             "vbaproject.bin" => "application/vnd.ms-office.vbaProject",
             "vbaprojectsignature.bin" => "application/vnd.ms-office.vbaProjectSignature",
@@ -84,7 +93,10 @@ fn get_content_types_xml(workbook: &Workbook) -> String {
             "vbaprojectsignaturev3.bin" => "application/vnd.ms-office.vbaProjectSignatureV3",
             _ => continue, // связи (.rels) покрывает Default
         };
-        content.push(format!(r#"<Override PartName="/{}" ContentType="{ct}"/>"#, part.path));
+        content.push(format!(
+            r#"<Override PartName="/{}" ContentType="{ct}"/>"#,
+            part.path
+        ));
     }
     for worksheet in 0..real_sheets(workbook).len() {
         let sheet = format!(
@@ -106,8 +118,13 @@ fn get_content_types_xml(workbook: &Workbook) -> String {
         }
     }
     for ext in ["png", "jpeg", "gif"] {
-        if real_sheets(workbook).iter().any(|w| w.ens_images.iter().any(|i| i.ext == ext)) {
-            content.push(format!(r#"<Default Extension="{ext}" ContentType="image/{ext}"/>"#));
+        if real_sheets(workbook)
+            .iter()
+            .any(|w| w.ens_images.iter().any(|i| i.ext == ext))
+        {
+            content.push(format!(
+                r#"<Default Extension="{ext}" ContentType="image/{ext}"/>"#
+            ));
         }
     }
     for (i, w) in real_sheets(workbook).iter().enumerate() {
@@ -186,7 +203,12 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
             EXPORT_BOOKS.with(|b| b.borrow_mut().clear());
         }
     }
-    EXPORT_BOOKS.with(|b| *b.borrow_mut() = written_books(workbook).iter().map(|x| x.file.clone()).collect());
+    EXPORT_BOOKS.with(|b| {
+        *b.borrow_mut() = written_books(workbook)
+            .iter()
+            .map(|x| x.file.clone())
+            .collect()
+    });
     let _guard = BooksGuard;
     let mut zip = zip::ZipWriter::new(writer);
 
@@ -261,11 +283,16 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
     let mut table_counter = 1;
     for (sheet_index, worksheet) in real_sheets(workbook).iter().enumerate() {
         let comments_id = (!worksheet.comments.is_empty()).then_some(sheet_index + 1);
-        let drawing_id = (!worksheet.ens_images.is_empty() || !worksheet.ens_charts.is_empty() || !worksheet.ens_shapes.is_empty()).then_some(sheet_index + 1);
+        let drawing_id = (!worksheet.ens_images.is_empty()
+            || !worksheet.ens_charts.is_empty()
+            || !worksheet.ens_shapes.is_empty())
+        .then_some(sheet_index + 1);
         let table_count = tables::sheet_tables(workbook, &worksheet.name).len();
         let table_ids: Vec<usize> = (table_counter..table_counter + table_count).collect();
         table_counter += table_count;
-        if let Some(rels_xml) = worksheets::get_worksheet_xml_rels(worksheet, comments_id, drawing_id, &table_ids) {
+        if let Some(rels_xml) =
+            worksheets::get_worksheet_xml_rels(worksheet, comments_id, drawing_id, &table_ids)
+        {
             if !has_worksheet_rels {
                 zip.add_directory("xl/worksheets/_rels", options)?;
                 has_worksheet_rels = true;
@@ -318,9 +345,14 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
         zip.start_file(format!("xl/drawings/drawing{id}.xml"), options)?;
         zip.write_all(drawings::get_drawing_xml(images, charts, shapes).as_bytes())?;
         zip.start_file(format!("xl/drawings/_rels/drawing{id}.xml.rels"), options)?;
-        zip.write_all(drawings::get_drawing_rels(images, media_count, charts, chart_count).as_bytes())?;
+        zip.write_all(
+            drawings::get_drawing_rels(images, media_count, charts, chart_count).as_bytes(),
+        )?;
         for (i, img) in images.iter().enumerate() {
-            zip.start_file(format!("xl/media/{}", drawings::media_name(media_count, i, img)), options)?;
+            zip.start_file(
+                format!("xl/media/{}", drawings::media_name(media_count, i, img)),
+                options,
+            )?;
             zip.write_all(&img.data)?;
         }
         if !charts.is_empty() {
@@ -346,7 +378,10 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
         let n = i + 1;
         zip.start_file(format!("xl/externalLinks/externalLink{n}.xml"), options)?;
         zip.write_all(external_links::get_external_link_xml(model, book).as_bytes())?;
-        zip.start_file(format!("xl/externalLinks/_rels/externalLink{n}.xml.rels"), options)?;
+        zip.start_file(
+            format!("xl/externalLinks/_rels/externalLink{n}.xml.rels"),
+            options,
+        )?;
         zip.write_all(external_links::get_external_link_rels(book).as_bytes())?;
     }
     // ENS-Office: макросы — как были в исходном файле.
@@ -368,7 +403,8 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
                 has_tables_dir = true;
             }
             // sheet_tables оставляет только целые таблицы, так что XML есть всегда
-            let xml = tables::get_table_xml(model, sheet_index as u32, table, table_id).unwrap_or_default();
+            let xml = tables::get_table_xml(model, sheet_index as u32, table, table_id)
+                .unwrap_or_default();
             zip.start_file(format!("xl/tables/table{table_id}.xml"), options)?;
             zip.write_all(xml.as_bytes())?;
             table_id += 1;
@@ -392,7 +428,10 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
         let auto_filter = workbook
             .defined_names
             .iter()
-            .find(|d| d.sheet_id == Some(worksheet.sheet_id) && d.name.eq_ignore_ascii_case(ironcalc_base::FILTER_DATABASE))
+            .find(|d| {
+                d.sheet_id == Some(worksheet.sheet_id)
+                    && d.name.eq_ignore_ascii_case(ironcalc_base::FILTER_DATABASE)
+            })
             .and_then(|d| ironcalc_base::parse_filter_range(&d.formula))
             .map(|(r1, c1, r2, c2)| {
                 let range = format!(
@@ -436,10 +475,10 @@ pub fn save_to_icalc(model: &Model, file_name: &str) -> Result<(), XlsxError> {
     Ok(())
 }
 
-
 /// ENS-Office: the first filter's choices as Excel's `<filterColumn>` elements.
 fn filter_columns_xml(criteria: &str) -> String {
-    let Ok(serde_json::Value::Array(filters)) = serde_json::from_str::<serde_json::Value>(criteria) else {
+    let Ok(serde_json::Value::Array(filters)) = serde_json::from_str::<serde_json::Value>(criteria)
+    else {
         return String::new();
     };
     let Some(serde_json::Value::Array(columns)) = filters.first() else {
@@ -447,11 +486,17 @@ fn filter_columns_xml(criteria: &str) -> String {
     };
     let mut out = String::new();
     for c in columns {
-        let (Some(col), Some(serde_json::Value::Array(values))) = (c.get(0).and_then(|v| v.as_i64()), c.get(1)) else {
+        let (Some(col), Some(serde_json::Value::Array(values))) =
+            (c.get(0).and_then(|v| v.as_i64()), c.get(1))
+        else {
             continue;
         };
         // Отбор по цвету («fill:…», «font:…») Excel в таком виде не знает: не пишем.
-        if values.iter().filter_map(|v| v.as_str()).any(|v| v.starts_with("fill:") || v.starts_with("font:")) {
+        if values
+            .iter()
+            .filter_map(|v| v.as_str())
+            .any(|v| v.starts_with("fill:") || v.starts_with("font:"))
+        {
             continue;
         }
         let blank = values.iter().any(|v| v.as_str() == Some("(пустые)"));
@@ -462,7 +507,9 @@ fn filter_columns_xml(criteria: &str) -> String {
             .map(|v| format!("<filter val=\"{}\"/>", escape::escape_xml(v)))
             .collect();
         let blank_attr = if blank { " blank=\"1\"" } else { "" };
-        out.push_str(&format!("<filterColumn colId=\"{col}\"><filters{blank_attr}>{items}</filters></filterColumn>"));
+        out.push_str(&format!(
+            "<filterColumn colId=\"{col}\"><filters{blank_attr}>{items}</filters></filterColumn>"
+        ));
     }
     out
 }

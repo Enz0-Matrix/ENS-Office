@@ -4,6 +4,7 @@ import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
+import { openRestore } from './anonymize-restore-ui';
 import { Anonymizer } from './anonymize-engine';
 import { CHART_GALLERY, CHART_NAMES, CHART_TEMPLATES, chartIconSvg, isPieKind, parseRange, type ChartAxes, type ChartLook } from './chart';
 import { addRangePicker, initRangePicker } from './rangepick';
@@ -21,7 +22,9 @@ import { exampleFor, type FunctionExample } from './examples';
 import { askExpand, columnTitle, customSort, type SortRequest } from './sortdialog';
 import { conditionalMenu, editRule, initConditional, manageRules, rectRef } from './cfdialog';
 import { changeDecimals, formatCellsDialog, toggleGrouping } from './numfmt';
-import { THEMES, allThemes, applyTheme, setHiddenThemes, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
+import { startSeasonAuto, seasonManualPick, setSeasonAuto, seasonThemeFor, seasonCheck, SEASON_HINT } from '../../shared/src/themes-season';
+import { showThemeHelp } from '../../shared/src/themes-help';
+import { migrateRemovedTheme, THEMES, isBuiltinTheme, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
 import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
@@ -66,7 +69,7 @@ window.__ensDoc = () => doc;
 
 const grid = new Grid($('grid'), () => model);
 // Для проверок в режиме разработки (в сборку не попадает).
-if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, insertShape: (k: number) => insertShape(k), splash: { logoMarkup, showStartupSplash, tableLogo }, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
+if (import.meta.env.DEV) Object.assign(window, { __ens: { model: () => model, grid, insertShape: (k: number) => insertShape(k), splash: { logoMarkup, showStartupSplash, tableLogo }, season: { seasonThemeFor, seasonCheck, seasonManualPick, setSeasonAuto }, settings, run: (id: string) => run(id), mem: () => ({ wasmMB: wasmMemoryMB(), heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576) }), openStages: () => ({ stages: lastOpenStages, curve: lastOpenCurve }) } });
 const nameBox = $<HTMLInputElement>('name-box');
 const formula = $<HTMLTextAreaElement>('formula');
 const editor = $<HTMLTextAreaElement>('cell-editor');
@@ -4179,6 +4182,8 @@ register(
       engine: async () => new Anonymizer() as unknown as AnonEngineFull,
       save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid,
     }) },
+  { id: 'review.anonymizeRestore', label: 'Вернуть исходные данные…', keywords: ['restore', 'вернуть исходные данные', 'обратное обезличивание', 'деанонимизация', 'ensmap', 'файл соответствия', 'псевдонимы назад'],
+    run: () => openRestore({ model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''), save: (files) => desk.saveAnonymizedFiles(files), toast: showToast, focus: focusGrid }) },
   { id: 'view.ribbonCompact', label: 'Компактная лента (2 ряда)', keywords: ['ribbon', 'лента', 'компактная', 'высота ленты', 'два ряда'],
     checked: () => ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'пустошь', 'постапокалипсис', 'дизайн'],
@@ -4462,7 +4467,7 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const tableTabs = TABS.map((t) => t.id === 'review' ? {
   ...t,
-  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }] }],
+  groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
 } : t.id !== 'insert' ? t : {
   ...t,
   groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
@@ -4480,7 +4485,10 @@ onRibbonDrawn(() => { syncBordersButton(); attachFontPicker({ sample: 'R Ф 5', 
 setHiddenThemes(settings.hiddenThemes);
 const setTheme = () => applyTheme(settings.theme, grid, settings.themeMotion, settings.themeMotionForced);
 setCustomThemes(settings.customThemes);
+const themeMigrated = migrateRemovedTheme();
 setTheme();
+startSeasonAuto(setTheme);
+if (themeMigrated) setTimeout(() => showToast(themeMigrated), 1500);
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
 void showStartupSplash(tableLogo);
 
@@ -4506,7 +4514,7 @@ function loadThemeFile(): void {
 }
 
 /** «Вид → Тема»: выбор темы оформления (книга и печать не меняются). */
-const THEMES_BUILTIN = new Set(THEMES.map((t) => t.id));
+const THEMES_BUILTIN = { has: isBuiltinTheme };
 
 function themeMenu(): void {
   const b = document.querySelector<HTMLElement>('.btn[data-command="view.theme"]')?.getBoundingClientRect();
@@ -4516,14 +4524,17 @@ function themeMenu(): void {
   showMenu([
     ...allThemes().map((t) => ({
       label: `${t.name} — ${t.note}`, checked: t.id === settings.theme, icon: '',
-      run: () => { settings.theme = t.id; saveSettings(); setTheme(); },
+      run: () => { settings.theme = t.id; seasonManualPick(); saveSettings(); setTheme(); },
     })),
-    { label: 'Загрузить тему из файла…', separator: true, run: loadThemeFile },
+    { label: 'Менять тему автоматически по сезону', separator: true, checked: settings.seasonAuto, run: () => { setSeasonAuto(!settings.seasonAuto, setTheme); showToast(settings.seasonAuto ? `Тема будет меняться по сезону. ${SEASON_HINT}` : 'Автосмена темы по сезону выключена.'); } },
+    ...(themeHasOptions() ? [{ label: 'Настройки темы…', run: () => openThemeSettings(allThemes().find((t) => t.id === settings.theme)?.name ?? '') }] : []),
+    { label: 'Загрузить тему из файла…', separator: !themeHasOptions(), run: loadThemeFile },
+    { label: 'Где взять темы…', run: () => showThemeHelp(loadThemeFile, showToast) },
     {
-      label: 'Сохранить образец темы (в буфер обмена)',
+      label: 'Сохранить копию темы (в буфер обмена)',
       run: () => {
         void copyText(themeTemplate(settings.theme))
-          .then(() => showToast('Образец темы скопирован. Вставьте в Блокнот, поменяйте цвета и сохраните как файл .json.'))
+          .then(() => showToast('Копия темы скопирована (цвета, правила, частицы, декор). Вставьте в Блокнот, поправьте и сохраните как файл .json.'))
           .catch((e) => showToast(String(e)));
       },
     },

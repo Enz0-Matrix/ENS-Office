@@ -156,10 +156,14 @@ pub(crate) fn load_table<R: Read + std::io::Seek>(
         columns.push(TableColumn {
             id,
             name: column_name.to_string(),
-            totals_row_label: table_column.attribute("totalsRowLabel").map(|s| s.to_string()),
+            totals_row_label: table_column
+                .attribute("totalsRowLabel")
+                .map(|s| s.to_string()),
             header_row_dxf_id,
             data_dxf_id,
-            totals_row_function: table_column.attribute("totalsRowFunction").map(|s| s.to_string()),
+            totals_row_function: table_column
+                .attribute("totalsRowFunction")
+                .map(|s| s.to_string()),
             totals_row_dxf_id,
         });
     }

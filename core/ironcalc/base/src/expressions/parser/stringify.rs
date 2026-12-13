@@ -667,25 +667,23 @@ fn stringify(
             );
             format!("{s1}:{s2}")
         }
-        OpRangeKind { left, right } => format!(
-            "{}:{}",
-            stringify(
-                left,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            ),
-            stringify(
-                right,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            )
-        ),
+        // Оператор диапазона «:» старше арифметики, сравнения и склейки: операнд-выражение берём в скобки,
+        // иначе «=(A1+B1):C1» превращалось в «=A1+B1:C1» (другая формула, ENS-Office 8.12.2026).
+        OpRangeKind { left, right } => {
+            let side = |n: &Node| {
+                let s = stringify(n, context, displace_data, export_to_excel, locale, language);
+                match n {
+                    OpSumKind { .. }
+                    | OpProductKind { .. }
+                    | OpPowerKind { .. }
+                    | OpConcatenateKind { .. }
+                    | CompareKind { .. }
+                    | UnaryKind { .. } => format!("({s})"),
+                    _ => s,
+                }
+            };
+            format!("{}:{}", side(left), side(right))
+        }
         OpConcatenateKind { left, right } => format!(
             "{}&{}",
             stringify(

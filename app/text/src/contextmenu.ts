@@ -173,7 +173,10 @@ function placeSelection(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   if (t.closest('.img-ov')) return; // рамка выделенного рисунка: работаем с ним
   const img = t.closest('img, .frame-box');
-  if (img && v.dom.contains(img)) {
+  // Внутри плавающей таблицы или надписи щелчок по тексту или ячейке — это работа с содержимым: курсор встаёт в ячейку или абзац,
+  // меню берёт пункты таблицы (строки, столбцы, объединение). Рамка выделяется как объект только щелчком по её краю и по самой рамке.
+  const inContent = !!img && img.classList.contains('frame-box') && t !== img && !!t.closest('p, h1, h2, h3, h4, h5, h6, td, th, li');
+  if (img && !inContent && v.dom.contains(img)) {
     let pos = v.posAtDOM(img, 0);
     if (img.classList.contains('frame-box')) {
       const $p = v.state.doc.resolve(pos);
@@ -186,6 +189,16 @@ function placeSelection(e: MouseEvent): void {
   }
   const sel = v.state.selection;
   if (sel instanceof CellSelection && t.closest('.selectedCell')) return;
+  if (inContent) {
+    // Координаты плавающей рамки браузер переводит в позицию неточно: берём блок под щелчком и ставим курсор в его начало.
+    const blk = t.closest('p, h1, h2, h3, h4, h5, h6, li, td, th') as HTMLElement | null;
+    if (blk && v.dom.contains(blk)) {
+      const pos = v.posAtDOM(blk, 0);
+      if (!sel.empty && !(sel instanceof NodeSelection) && pos >= sel.from && pos <= sel.to) return;
+      v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(pos))));
+      return;
+    }
+  }
   const at = v.posAtCoords({ left: e.clientX, top: e.clientY });
   if (!at) return;
   if (!sel.empty && !(sel instanceof NodeSelection) && at.pos >= sel.from && at.pos <= sel.to) return;

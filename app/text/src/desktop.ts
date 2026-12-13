@@ -19,10 +19,16 @@ export interface Host {
   isPristine(): boolean;
   /** Собирает docx и проверяет его чтением; бросает ошибку, если файл не читается. */
   docxBytes(name: string): Uint8Array;
+  /** Окно «Сохранить как»: формат и список того, что он не сохраняет. null — отмена. */
+  chooseFormat(): Promise<{ format: 'docx' | 'odt' | 'rtf' | 'pdf' } | null>;
+  /** Файл другого формата (odt, rtf) из текущего документа. */
+  exportBytes(format: 'odt' | 'rtf', name: string): Uint8Array;
+  /** Системная печать (для «PDF»). */
+  print(): void;
   /** Снимок для восстановления: документ, страница, имя (JSON). */
   snapshotJson(): string;
   /** Открывает docx в окне; возвращает, что не перенесено. info — откуда (для журнала и вопроса «что изменилось»). */
-  openBytes(bytes: Uint8Array, name: string, info?: { key: string; mtime?: number }): string[];
+  openBytes(bytes: Uint8Array, name: string, info?: { key: string; mtime?: number }): { lossy: string[]; converted: boolean };
   /** Версия и запись журнала при сохранении; null-результата нет: бросает, если файл не читается. */
   rollbackSave(): void;
   /** Файл записан на диск. */
@@ -52,19 +58,15 @@ let host: Host;
 let tracked = false;
 let lastBackup = 0;
 
-const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.docx$/i, '');
+const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(docx|odt|doc|rtf|txt|md|markdown|html?)$/i, '');
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-const KIND_NAMES: Record<string, string> = {
-  xlsx: 'книга Excel', xlsm: 'книга Excel', pptx: 'презентация PowerPoint', odt: 'текстовый документ OpenDocument (.odt)',
-  ods: 'таблица OpenDocument', 'xls-or-doc': 'файл старого формата (.doc или .xls)', csv: 'текст с разделителями (CSV)',
-};
 
 export async function start(h: Host): Promise<void> {
   host = h;
   setDialogProfile({
     app: 'ENS-Text', open: 'Открыть документ',
-    filters: [{ name: 'Документы Word', extensions: ['docx'] }, { name: 'Все файлы', extensions: ['*'] }],
+    filters: [{ name: 'Документы', extensions: ['docx', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Документы Word', extensions: ['docx'] }, { name: 'Все файлы', extensions: ['*'] }],
   });
   setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
   if (isTauri) {
@@ -111,16 +113,20 @@ export async function openPath(path: string): Promise<void> {
   }
   try {
     const info = await inspectFile(path);
-    if (info.kind !== 'docx') {
-      const what = KIND_NAMES[info.kind] ?? 'файл неизвестного формата';
-      toast(`«${info.name}» — это ${what}, а не документ Word. ENS-Text открывает .docx` +
-        (info.kind === 'xlsx' || info.kind === 'xlsm' ? '; книги Excel открывает ENS-Table.' : '.'));
-      return;
-    }
+    // Формат определяется по содержимому (import/sniff.ts): docx, odt, doc, rtf, txt, md, html. Книги и презентации отклоняет разбор с подсказкой.
     const bytes = await readFile(path);
     await recovery.forget(file.id).catch(() => {});
     tracked = false;
-    const lossy = host.openBytes(bytes, baseName(path), { key: path, mtime: info.modified_ms });
+    const r = host.openBytes(bytes, baseName(path), { key: path, mtime: info.modified_ms });
+    if (r.converted) {
+      // Не .docx или спасённый файл: исходный не трогаем, с ним документ не связан, «Сохранить» откроет «Сохранить как .docx».
+      file.path = '';
+      file.modifiedMs = 0;
+      file.lossy = [];
+      file.lossySource = '';
+      return;
+    }
+    const lossy = r.lossy;
     file.path = path;
     file.modifiedMs = info.modified_ms;
     file.lossy = lossy;
@@ -161,11 +167,33 @@ export async function save(asNew = false): Promise<boolean> {
 }
 
 async function saveAs(): Promise<boolean> {
+  const choice = await host.chooseFormat();
+  if (!choice) return false;
+  if (choice.format === 'pdf') { host.print(); return false; }
+  if (choice.format !== 'docx') return exportAs(choice.format);
   const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
   const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
   const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
   return writeTo(/\.docx$/i.test(path) ? path : `${path}.docx`, true);
+}
+
+/** Экспорт в odt или rtf: отдельный файл по выбору пользователя; документ не привязывается к нему и остаётся несохранённым как .docx. */
+async function exportAs(format: 'odt' | 'rtf'): Promise<boolean> {
+  const base = host.name().replace(/ \(восстановлено\)$/, '');
+  const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${base}.${format}` : `${base}.${format}`);
+  if (!path) return false;
+  const target = new RegExp(`\\.${format}$`, 'i').test(path) ? path : `${path}.${format}`;
+  try {
+    const bytes = host.exportBytes(format, baseName(target));
+    await backupExisting(target);
+    await saveFile(target, bytes, 0, true);
+    toast(`Сохранено: ${target}. Документ в программе остался в .docx.`);
+  } catch (e) {
+    toast(`Не удалось сохранить: ${(e as Error)?.message ?? e}. Документ в программе не потерян.`);
+  }
+  return false;
 }
 
 async function writeTo(path: string, isNew: boolean): Promise<boolean> {

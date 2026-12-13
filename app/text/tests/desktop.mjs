@@ -107,6 +107,7 @@ copyFileSync(join(here, 'fixtures', 'sample.docx'), join(docs, 'sample.docx'));
 copyFileSync(join(here, 'fixtures', 'lossy.docx'), join(docs, 'lossy.docx'));
 writeFileSync(join(docs, 'книга.docx'), readFileSync(join(here, 'fixtures', 'sample.docx')));
 writeFileSync(join(docs, 'not.docx'), 'просто текст, а не архив');
+writeFileSync(join(docs, 'other.pdf'), '%PDF-1.4\n1 0 obj\n<<>>\nendobj\n');
 
 await test('открытие файла с диска и сохранение на место (атомарно, без временных файлов)', async () => {
   const path = join(docs, 'sample.docx');
@@ -145,12 +146,16 @@ await test('копии на диске: закрытое без сохранен
   ok(!bad.ok, 'чужой вид копии должен отклоняться');
 });
 
-await test('файл не docx: понятное объяснение, документ остаётся пустым', async () => {
+await test('файл не docx: текст открывается как новый документ (путь с ним не связан), формат другой программы отклоняется с объяснением', async () => {
   const p = await openApp(inst, `open=${encodeURIComponent(join(docs, 'not.docx'))}`);
-  await p.waitForSelector('#toast:not([hidden])');
-  ok((await p.textContent('#toast')).includes('а не документ Word'), await p.textContent('#toast'));
-  eq(await text(p), '', 'документ не тронут');
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('просто текст'));
+  eq(await p.evaluate(() => window.ens.info?.().path ?? ''), '', 'путь исходного файла не запомнен: «Сохранить» не перезапишет его');
   await p.context().close();
+  const q = await openApp(inst, `open=${encodeURIComponent(join(docs, 'other.pdf'))}`);
+  await q.waitForSelector('#toast:not([hidden])');
+  ok((await q.textContent('#toast')).includes('документ PDF'), await q.textContent('#toast'));
+  eq(await text(q), '', 'документ не тронут');
+  await q.context().close();
 });
 
 await test('документ с потерями: «Сохранить» поверх исходного не пишет, «Сохранить как» пишет копию', async () => {
@@ -166,6 +171,9 @@ await test('документ с потерями: «Сохранить» пов�
   eq(readFileSync(path).equals(before), true, 'исходный файл изменён!');
   const copy = join(docs, 'копия.docx');
   writeFileSync(pickFile, copy);
+  await p.click('#dialog button.primary');
+  // «Сохранить как…»: окно выбора формата (docx по умолчанию).
+  await p.waitForSelector('select[aria-label="Формат файла"]');
   await p.click('#dialog button.primary');
   await p.waitForFunction(() => !window.ens.isDirty());
   ok(existsSync(copy), 'копия создана');
@@ -219,6 +227,8 @@ await test('восстановление после аварийного зав�
   const saved = join(docs, 'восстановленный.docx');
   writeFileSync(pickFile, saved);
   await p2.keyboard.press('Control+KeyS');
+  await p2.waitForSelector('select[aria-label="Формат файла"]');
+  await p2.click('#dialog button.primary');
   await p2.waitForFunction(() => !window.ens.isDirty());
   ok((await readDocx(p2, saved)).includes('нельзя потерять'), 'сохранено в файл');
   await p2.context().close();

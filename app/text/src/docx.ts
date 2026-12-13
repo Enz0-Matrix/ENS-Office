@@ -531,6 +531,16 @@ function parseVmlTextBox(ctx: Ctx, pict: Element, acc: InlineAcc): boolean {
   return true;
 }
 
+/** Скругление углов рисунка: a:prstGeom roundRect с a:gd adj (тысячные доли процента меньшей стороны, максимум 50000). */
+function radiusOf(el: Element): number {
+  const g = descendants(el, 'prstGeom').find((x) => x.getAttribute('prst') === 'roundRect');
+  if (!g) return 0;
+  const gd = descendants(g, 'gd').find((x) => x.getAttribute('name') === 'adj');
+  const m = /val\s+(-?\d+)/.exec(gd?.getAttribute('fmla') ?? '');
+  const adj = m ? Number(m[1]) : 16667; // по умолчанию у roundRect 16667
+  return Math.max(0, Math.min(50, Math.round(adj / 100) / 10));
+}
+
 /** Прямая линия или стрелка из DrawingML (wps:wsp, prstGeom «straightConnector1»/«line»): рисунок-SVG с плавающим положением, как у фигур программы. */
 function parseConnector(el: Element, acc: InlineAcc, marks: readonly Mark[]): boolean {
   const geom = descendants(el, 'prstGeom')[0];
@@ -603,6 +613,7 @@ function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mar
     width: cx ? Math.round(cx / 9525) : null,
     height: cy ? Math.round(cy / 9525) : null,
     crop: crop && crop.some((x) => x > 0) && crop[0] + crop[2] < 1 && crop[1] + crop[3] < 1 ? crop : null,
+    radius: radiusOf(el),
     float,
     ...xfrmOf(el),
     shape: shapeOf(el),
@@ -890,6 +901,12 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   acc.chunks.forEach((chunk, k) => {
     // Абзац, состоящий только из разрыва страницы, не оставляет пустого абзаца до разрыва.
     if (!chunk.nodes.length && !chunk.breakBefore && !chunk.colBefore && k < acc.chunks.length - 1) return;
+    // Пустой абзац «в одну точку» (интервал ровно 1 pt), к которому прицеплена плавающая надпись, — носитель, который пишет сам ENS-Text:
+    // после чтения от него остаётся только рамка, иначе при каждом круге «открыть → сохранить» появлялся бы лишний абзац.
+    if (acc.blocks.length && !chunk.nodes.length && !chunk.breakBefore && !chunk.colBefore && k === acc.chunks.length - 1 && acc.chunks.length === 1) {
+      const sp = kid(pPr, 'spacing');
+      if (attr(sp, 'line') === '20' && attr(sp, 'lineRule') === 'exact') return;
+    }
     const attrs = {
       align: para.align && para.align !== 'left' ? para.align : null,
       indent: !info && para.left ? para.left : null,
@@ -1619,7 +1636,7 @@ function imageXml(ctx: ExportCtx, node: PMNode): string {
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
     `<pic:nvPicPr><pic:cNvPr id="${n}" name="${name}">${shapeExt(node)}</pic:cNvPr><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${id}"/>${cropXml(node.attrs.crop as number[] | null)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm${xfrmAttrs(node)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `<pic:spPr><a:xfrm${xfrmAttrs(node)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>${Number(node.attrs.radius) > 0 ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(Math.min(50, Number(node.attrs.radius)) * 1000)}"/></a:avLst></a:prstGeom>` : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'}</pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></${fl ? 'wp:anchor' : 'wp:inline'}></w:drawing></w:r>`;
 }
 

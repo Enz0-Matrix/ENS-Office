@@ -144,7 +144,11 @@ fn page_breaks_xml(worksheet: &Worksheet) -> String {
             .iter()
             .map(|id| format!("<brk id=\"{id}\" max=\"{max}\" man=\"1\"/>"))
             .collect();
-        format!("<{tag} count=\"{}\" manualBreakCount=\"{}\">{brks}</{tag}>", list.len(), list.len())
+        format!(
+            "<{tag} count=\"{}\" manualBreakCount=\"{}\">{brks}</{tag}>",
+            list.len(),
+            list.len()
+        )
     };
     format!(
         "{}{}",
@@ -171,7 +175,10 @@ pub(crate) fn get_comments_xml(worksheet: &Worksheet) -> String {
             escape_xml(&c.text)
         ));
     }
-    let authors: String = authors.iter().map(|a| format!("<author>{}</author>", escape_xml(a))).collect();
+    let authors: String = authors
+        .iter()
+        .map(|a| format!("<author>{}</author>", escape_xml(a)))
+        .collect();
     format!(
         "{XML_DECLARATION}\n<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><authors>{authors}</authors><commentList>{list}</commentList></comments>"
     )
@@ -181,7 +188,9 @@ pub(crate) fn get_comments_xml(worksheet: &Worksheet) -> String {
 pub(crate) fn get_comments_vml(worksheet: &Worksheet) -> String {
     let mut shapes = String::new();
     for (i, c) in worksheet.comments.iter().enumerate() {
-        let Some(r) = parse_reference_a1(&c.cell_ref) else { continue };
+        let Some(r) = parse_reference_a1(&c.cell_ref) else {
+            continue;
+        };
         let (row, col) = (r.row - 1, r.column - 1);
         shapes.push_str(&format!(
             "<v:shape id=\"_x0000_s{}\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:80pt;margin-top:5pt;width:140pt;height:60pt;z-index:{};visibility:hidden\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\">\
@@ -209,10 +218,19 @@ pub(crate) fn get_comments_vml(worksheet: &Worksheet) -> String {
 pub(crate) fn rels_before_tables(worksheet: &Worksheet) -> usize {
     external_link_count(worksheet)
         + if worksheet.comments.is_empty() { 0 } else { 2 }
-        + usize::from(!worksheet.ens_images.is_empty() || !worksheet.ens_charts.is_empty() || !worksheet.ens_shapes.is_empty())
+        + usize::from(
+            !worksheet.ens_images.is_empty()
+                || !worksheet.ens_charts.is_empty()
+                || !worksheet.ens_shapes.is_empty(),
+        )
 }
 
-pub(crate) fn get_worksheet_xml_rels(worksheet: &Worksheet, comments_id: Option<usize>, drawing_id: Option<usize>, table_ids: &[usize]) -> Option<String> {
+pub(crate) fn get_worksheet_xml_rels(
+    worksheet: &Worksheet,
+    comments_id: Option<usize>,
+    drawing_id: Option<usize>,
+    table_ids: &[usize],
+) -> Option<String> {
     let mut relationships_str: Vec<String> = vec![];
     let mut rel_id = 0;
     for (_, link) in get_sorted_links(worksheet) {
@@ -282,7 +300,8 @@ fn get_array_formula_attribute(
         row,
         column,
     };
-    let formula = &super::excel_external_refs(to_excel_array_formula_string(parsed_formula, &cell_ref));
+    let formula =
+        &super::excel_external_refs(to_excel_array_formula_string(parsed_formula, &cell_ref));
     escape_xml(formula).to_string()
 }
 
@@ -319,8 +338,16 @@ pub(crate) fn get_worksheet_xml(
         };
         let hidden = if col.hidden { " hidden=\"1\"" } else { "" };
         // ENS-Office: grouping (outline) of columns.
-        let outline = if col.outline_level > 0 { format!(" outlineLevel=\"{}\"", col.outline_level) } else { String::new() };
-        let collapsed = if col.collapsed { " collapsed=\"1\"" } else { "" };
+        let outline = if col.outline_level > 0 {
+            format!(" outlineLevel=\"{}\"", col.outline_level)
+        } else {
+            String::new()
+        };
+        let collapsed = if col.collapsed {
+            " collapsed=\"1\""
+        } else {
+            ""
+        };
         cols_str.push(format!(
             "<col min=\"{min}\" max=\"{max}\" width=\"{width}\" customWidth=\"{custom_width}\"{column_style}{hidden}{outline}{collapsed}/>"
         ));
@@ -502,12 +529,8 @@ pub(crate) fn get_worksheet_xml(
                         ));
                         continue;
                     }
-                    let formula = get_formula_attribute(
-                        worksheet.get_name(),
-                        row_index,
-                        column_index,
-                        node,
-                    );
+                    let formula =
+                        get_formula_attribute(worksheet.get_name(), row_index, column_index, node);
                     // ENS-Office: #ERROR! — формула не обработана (чаще всего неверное число
                     // аргументов, например ПСТР(...;...+1,255) вместо ПСТР(...;...+1;255)).
                     // Excel «восстанавливает» такой файл, поэтому текст формулы сохраняем строкой.
@@ -735,7 +758,11 @@ pub(crate) fn get_worksheet_xml(
                 } else {
                     String::new()
                 };
-                let collapsed_str = if row_style.collapsed { r#" collapsed="1""# } else { "" };
+                let collapsed_str = if row_style.collapsed {
+                    r#" collapsed="1""#
+                } else {
+                    ""
+                };
                 format!(
                     r#" s="{}" ht="{}" customHeight="{}" customFormat="{}"{}{}{}"#,
                     row_style.s,
@@ -821,13 +848,33 @@ pub(crate) fn get_worksheet_xml(
         Some(view) => (view.top_row.max(1), view.left_column.max(1)),
         None => (1, 1),
     };
-    let from_row = if worksheet.frozen_rows > 0 && from_row <= worksheet.frozen_rows { from_row } else { 1 };
-    let from_column = if worksheet.frozen_columns > 0 && from_column <= worksheet.frozen_columns { from_column } else { 1 };
+    let from_row = if worksheet.frozen_rows > 0 && from_row <= worksheet.frozen_rows {
+        from_row
+    } else {
+        1
+    };
+    let from_column = if worksheet.frozen_columns > 0 && from_column <= worksheet.frozen_columns {
+        from_column
+    } else {
+        1
+    };
     // The number of rows and columns in the frozen part, as Excel counts them.
-    let frozen_rows = if worksheet.frozen_rows > 0 { worksheet.frozen_rows - from_row + 1 } else { 0 };
-    let frozen_columns = if worksheet.frozen_columns > 0 { worksheet.frozen_columns - from_column + 1 } else { 0 };
+    let frozen_rows = if worksheet.frozen_rows > 0 {
+        worksheet.frozen_rows - from_row + 1
+    } else {
+        0
+    };
+    let frozen_columns = if worksheet.frozen_columns > 0 {
+        worksheet.frozen_columns - from_column + 1
+    } else {
+        0
+    };
     let view_top_left = if from_row > 1 || from_column > 1 {
-        format!(" topLeftCell=\"{}{}\"", number_to_column(from_column).unwrap_or("A".to_string()), from_row)
+        format!(
+            " topLeftCell=\"{}{}\"",
+            number_to_column(from_column).unwrap_or("A".to_string()),
+            from_row
+        )
     } else {
         String::new()
     };
@@ -835,7 +882,8 @@ pub(crate) fn get_worksheet_xml(
     let pane = if frozen_rows > 0 && frozen_columns > 0 {
         // There are both frozen rows and columns. There are four panes.
         // The first column is the first column after the last frozen column.
-        let first_column = number_to_column(worksheet.frozen_columns + 1).unwrap_or("A".to_string());
+        let first_column =
+            number_to_column(worksheet.frozen_columns + 1).unwrap_or("A".to_string());
         // This is the top left cell of the bottom right pane.
         let top_left_cell = format!("{}{}", first_column, worksheet.frozen_rows + 1);
         // The meaning of the next two is irrelevant for IronCalc.
@@ -874,15 +922,30 @@ pub(crate) fn get_worksheet_xml(
 
     let hyperlinks_section = get_hyperlinks_section(worksheet);
     // ENS-Office: the deepest outline levels, so Excel draws the group bar.
-    let level_row = worksheet.rows.iter().map(|r| r.outline_level).max().unwrap_or(0);
-    let level_col = worksheet.cols.iter().map(|c| c.outline_level).max().unwrap_or(0);
+    let level_row = worksheet
+        .rows
+        .iter()
+        .map(|r| r.outline_level)
+        .max()
+        .unwrap_or(0);
+    let level_col = worksheet
+        .cols
+        .iter()
+        .map(|c| c.outline_level)
+        .max()
+        .unwrap_or(0);
     let sheet_format = if level_row > 0 || level_col > 0 {
-        format!(r#"<sheetFormatPr defaultRowHeight="15" outlineLevelRow="{level_row}" outlineLevelCol="{level_col}"/>"#)
+        format!(
+            r#"<sheetFormatPr defaultRowHeight="15" outlineLevelRow="{level_row}" outlineLevelCol="{level_col}"/>"#
+        )
     } else {
         String::new()
     };
     let sheet_protection = if worksheet.ens_protected {
-        format!("<sheetProtection sheet=\"1\" objects=\"1\" scenarios=\"1\"{}/>", worksheet.ens_protect_attrs)
+        format!(
+            "<sheetProtection sheet=\"1\" objects=\"1\" scenarios=\"1\"{}/>",
+            worksheet.ens_protect_attrs
+        )
     } else {
         String::new()
     };
@@ -919,19 +982,29 @@ pub(crate) fn get_worksheet_xml(
                 )
             })
             .collect();
-        format!("<dataValidations count=\"{}\">{items}</dataValidations>", worksheet.ens_validations.len())
+        format!(
+            "<dataValidations count=\"{}\">{items}</dataValidations>",
+            worksheet.ens_validations.len()
+        )
     };
     let page_breaks = page_breaks_xml(worksheet);
-    let drawing = if worksheet.ens_images.is_empty() && worksheet.ens_charts.is_empty() && worksheet.ens_shapes.is_empty() {
+    let drawing = if worksheet.ens_images.is_empty()
+        && worksheet.ens_charts.is_empty()
+        && worksheet.ens_shapes.is_empty()
+    {
         String::new()
     } else {
-        let n = external_link_count(worksheet) + if worksheet.comments.is_empty() { 0 } else { 2 } + 1;
+        let n =
+            external_link_count(worksheet) + if worksheet.comments.is_empty() { 0 } else { 2 } + 1;
         format!("<drawing r:id=\"rId{n}\"/>")
     };
     let legacy_drawing = if worksheet.comments.is_empty() {
         String::new()
     } else {
-        format!("<legacyDrawing r:id=\"rId{}\"/>", external_link_count(worksheet) + 2)
+        format!(
+            "<legacyDrawing r:id=\"rId{}\"/>",
+            external_link_count(worksheet) + 2
+        )
     };
     let auto_filter_section = auto_filter;
     let (sheet_pr, page_setup) = page_setup_xml(&worksheet.ens_page_setup);
@@ -948,9 +1021,16 @@ pub(crate) fn get_worksheet_xml(
     // ENS-Office: цвет ярлыка (раньше терялся при сохранении) и codeName для макросов.
     // Порядок детей <sheetPr> по схеме: tabColor, outlinePr, pageSetUpPr.
     let tab_color = match &worksheet.color {
-        ironcalc_base::types::Color::Rgb(hex) => format!(r#"<tabColor rgb="FF{}"/>"#, hex.trim_start_matches('#').to_ascii_uppercase()),
-        ironcalc_base::types::Color::Theme(index, tint) if *tint == 0.0 => format!(r#"<tabColor theme="{index}"/>"#),
-        ironcalc_base::types::Color::Theme(index, tint) => format!(r#"<tabColor theme="{index}" tint="{tint}"/>"#),
+        ironcalc_base::types::Color::Rgb(hex) => format!(
+            r#"<tabColor rgb="FF{}"/>"#,
+            hex.trim_start_matches('#').to_ascii_uppercase()
+        ),
+        ironcalc_base::types::Color::Theme(index, tint) if *tint == 0.0 => {
+            format!(r#"<tabColor theme="{index}"/>"#)
+        }
+        ironcalc_base::types::Color::Theme(index, tint) => {
+            format!(r#"<tabColor theme="{index}" tint="{tint}"/>"#)
+        }
         ironcalc_base::types::Color::None => String::new(),
     };
     let page_pr = sheet_pr
@@ -1002,7 +1082,6 @@ pub(crate) fn get_worksheet_xml(
     )
 }
 
-
 /// ENS-Office: the sheet's page setup (JSON, see `Worksheet::ens_page_setup`) as Excel's
 /// `<sheetPr>` (fit to page) and `<printOptions>`, `<pageMargins>`, `<pageSetup>`.
 fn page_setup_xml(json: &str) -> (String, String) {
@@ -1032,7 +1111,11 @@ fn page_setup_xml(json: &str) -> (String, String) {
         .and_then(|x| x.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
         .unwrap_or_default();
-    let (top, right, bottom, left) = if m.len() == 4 { (m[0], m[1], m[2], m[3]) } else { (19.05, 17.78, 19.05, 17.78) };
+    let (top, right, bottom, left) = if m.len() == 4 {
+        (m[0], m[1], m[2], m[3])
+    } else {
+        (19.05, 17.78, 19.05, 17.78)
+    };
     let inch = |mm: f64| (mm / 25.4 * 1000.0).round() / 1000.0;
     out.push_str(&format!(
         r#"<pageMargins left="{}" right="{}" top="{}" bottom="{}" header="0.3" footer="0.3"/>"#,
@@ -1047,22 +1130,34 @@ fn page_setup_xml(json: &str) -> (String, String) {
         Some("A5") => 11,
         _ => 9,
     };
-    let orientation = if flag("landscape") { "landscape" } else { "portrait" };
+    let orientation = if flag("landscape") {
+        "landscape"
+    } else {
+        "portrait"
+    };
     let fit_attrs = match fit {
         "width" => r#" fitToWidth="1" fitToHeight="0""#,
         "page" => r#" fitToWidth="1" fitToHeight="1""#,
         _ => "",
     };
-    out.push_str(&format!(r#"<pageSetup paperSize="{paper}" orientation="{orientation}"{fit_attrs}/>"#));
+    out.push_str(&format!(
+        r#"<pageSetup paperSize="{paper}" orientation="{orientation}"{fit_attrs}/>"#
+    ));
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let (header, footer) = (text("header"), text("footer"));
     if !header.is_empty() || !footer.is_empty() {
         out.push_str("<headerFooter>");
         if !header.is_empty() {
-            out.push_str(&format!("<oddHeader>{}</oddHeader>", super::escape::escape_xml(&header)));
+            out.push_str(&format!(
+                "<oddHeader>{}</oddHeader>",
+                super::escape::escape_xml(&header)
+            ));
         }
         if !footer.is_empty() {
-            out.push_str(&format!("<oddFooter>{}</oddFooter>", super::escape::escape_xml(&footer)));
+            out.push_str(&format!(
+                "<oddFooter>{}</oddFooter>",
+                super::escape::escape_xml(&footer)
+            ));
         }
         out.push_str("</headerFooter>");
     }

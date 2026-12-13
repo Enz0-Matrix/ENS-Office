@@ -4,13 +4,16 @@
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import {
-  THEMES, allThemes, applyTheme, readThemeFiles, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
+  THEMES, migrateRemovedTheme, isBuiltinTheme, allThemes, applyTheme, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, setHiddenThemes, systemReducesMotion, themeById, themeTemplate,
 } from '../../shared/src/themes';
 import { copyText } from '../../shared/src/platform';
+import { showThemeHelp } from '../../shared/src/themes-help';
+import { startSeasonAuto, seasonManualPick, setSeasonAuto, SEASON_HINT } from '../../shared/src/themes-season';
 import { saveSettings, settings } from '../../shared/src/settings';
 import { dialog, el, toast } from './ui';
 
-const BUILTIN = new Set(THEMES.map((t) => t.id));
+const BUILTIN = { has: isBuiltinTheme };
+void THEMES;
 
 /** Включить тему из настроек: атрибуты для CSS, цвет листа. */
 export function setTheme(): void {
@@ -22,7 +25,10 @@ export function setTheme(): void {
 export function initThemes(): void {
   setHiddenThemes(settings.hiddenThemes);
   setCustomThemes(settings.customThemes);
+  const migrated = migrateRemovedTheme();
   setTheme();
+  startSeasonAuto(setTheme);
+  if (migrated) setTimeout(() => toast(migrated), 1500);
 }
 
 function loadThemeFile(done: () => void): void {
@@ -54,17 +60,20 @@ export function themeDialog(): void {
     const reopen = () => { close(); themeDialog(); };
     const list = el('div', { class: 'theme-list' }, ...allThemes().map((t) => el('button', {
       class: `theme-row${t.id === settings.theme ? ' on' : ''}`,
-      onclick: () => { settings.theme = t.id; saveSettings(); setTheme(); reopen(); },
+      onclick: () => { settings.theme = t.id; seasonManualPick(); saveSettings(); setTheme(); reopen(); },
     }, el('b', { textContent: `${t.id === settings.theme ? '✓ ' : ''}${t.name}` }), el('span', { textContent: ` — ${t.note}` }))));
     const extra = el('div', { class: 'theme-extra' },
       el('button', {
         textContent: moving ? 'Выключить анимацию темы' : reduce ? 'Включить анимацию темы (в системе она уменьшена)' : 'Включить анимацию темы',
         onclick: () => { settings.themeMotion = !moving; settings.themeMotionForced = !moving && reduce; saveSettings(); setTheme(); reopen(); },
       }),
+      el('button', { textContent: `${settings.seasonAuto ? '✓ ' : ''}Менять тему автоматически по сезону`, title: SEASON_HINT, onclick: () => { setSeasonAuto(!settings.seasonAuto, setTheme); toast(settings.seasonAuto ? `Тема будет меняться по сезону. ${SEASON_HINT}` : 'Автосмена темы по сезону выключена.'); reopen(); } }),
+      ...(themeHasOptions() ? [el('button', { textContent: 'Настройки темы…', onclick: () => { close(); openThemeSettings(themeById(settings.theme).name); } })] : []),
       el('button', { textContent: 'Загрузить тему из файла…', onclick: () => loadThemeFile(reopen) }),
+      el('button', { textContent: 'Где взять темы…', onclick: () => showThemeHelp(() => loadThemeFile(reopen), toast) }),
       el('button', {
-        textContent: 'Сохранить образец темы (в буфер обмена)',
-        onclick: () => { void copyText(themeTemplate(settings.theme)).then(() => toast('Образец темы скопирован. Вставьте в Блокнот, поменяйте цвета и сохраните как .json.')); },
+        textContent: 'Сохранить копию темы (в буфер обмена)',
+        onclick: () => { void copyText(themeTemplate(settings.theme)).then(() => toast('Копия темы скопирована (цвета, правила, частицы, декор). Вставьте в Блокнот, поправьте и сохраните как .json.')); },
       }),
       el('button', {
         textContent: 'Скрыть выбранную тему из списка', disabled: settings.theme === 'classic' || !BUILTIN.has(settings.theme),

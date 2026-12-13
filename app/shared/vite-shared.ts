@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { normalizePath, type Plugin } from 'vite';
 import { BASE_CSS, logoHtml, slug, type LogoSpec } from './src/splash-core';
 
-/** Каталог общего кода (для `server.fs.allow`). */
-export const SHARED_DIR = normalizePath(resolve(dirname(fileURLToPath(import.meta.url)), 'src'));
+/** Каталог общего кода: `src` и файлы тем `themes` (для `server.fs.allow`). */
+export const SHARED_DIR = normalizePath(resolve(dirname(fileURLToPath(import.meta.url))));
 
 /** appRoot — каталог редактора (где его package.json и node_modules). */
 export function sharedDeps(appRoot: string): Plugin {

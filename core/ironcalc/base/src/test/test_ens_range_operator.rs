@@ -99,3 +99,28 @@ fn ens_range_operator_five_formulas_of_the_user() {
     assert_eq!(text(&m, 5, 1), (234 + 306).to_string());
     assert_eq!(text(&m, 6, 1), (1800 + 54).to_string());
 }
+
+/// `:` старше арифметики: выражение как операнд диапазона при выводе формулы берётся в скобки (раньше скобки терялись, «=(A1+B1):C1» выводилось как «=A1+B1:C1»).
+#[test]
+fn ens_range_operand_expression_keeps_parentheses() {
+    let mut m = model();
+    for (input, want) in [
+        ("=(A1+B1):C1", "=(A1+B1):C1"),
+        ("=A1:(B1+C1)", "=A1:(B1+C1)"),
+        ("=(A1*2):(B1^2)", "=(A1*2):(B1^2)"),
+        ("=(A1&B1):C1", "=(A1&B1):C1"),
+        ("=(-A1):B1", "=(-A1):B1"),
+        // Без скобок формула не меняется, а запись «A1+B1:C1» остаётся суммой с диапазоном.
+        ("=A1+B1:C1", "=A1+B1:C1"),
+        ("=A1:B1", "=A1:B1"),
+        ("=СУММ(A1:B1)", "=СУММ(A1:B1)"),
+        ("=(A1:B1)", "=A1:B1"),
+    ] {
+        m.set_user_input(0, 5, 5, input).unwrap();
+        assert_eq!(m.get_cell_content(0, 5, 5).unwrap(), want, "ввод {input}");
+        // Повторный разбор записанной формулы даёт ту же запись (круг без потерь).
+        let again = m.get_cell_content(0, 5, 5).unwrap();
+        m.set_user_input(0, 6, 5, &again).unwrap();
+        assert_eq!(m.get_cell_content(0, 6, 5).unwrap(), want, "второй проход {input}");
+    }
+}

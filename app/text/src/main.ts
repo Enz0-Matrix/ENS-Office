@@ -72,6 +72,12 @@ import { PRESETS, presetOf, type Scheme } from './numbering';
 import { schemeDialog } from './lists-ui';
 import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
+import { openStylesGallery } from './styles-gallery';
+import { openAny } from './import';
+import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
+import { chooseSaveFormat } from './export/save-as-ui';
+import './export/odt';
+import './export/rtf';
 import { allCommands, matchScore } from '../../shared/src/commands';
 import { PX, geometry, layout, pageBoxes, pageCount, pagination, paginationControl, disablePagination, replan, stats as pagStats, type PageBox } from './pagination';
 import { sectionAt, sectionsOf, sectionsSig } from './sections';
@@ -94,7 +100,7 @@ import { builtInTemplates } from './templates';
 import { initRuler, rulerPreviewPlugin, rulerVisible, setRulerVisible, updateRuler } from './ruler';
 import { bordersDialog, clearFill, setCellsAttr, equalColumns, equalRows, fitTable, setTableWrap, setValign, tableAt, tableDialog as tablePropsDialog } from './tables-ui';
 import {
-  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, insertTextBox, isCropMode, replaceImage, resetImageSize,
+  addCaption, alignImage, arrangeImage, clearCrop, deleteImage, flipImage, rotateImage, saveImageFile, fitImageWidth, imageDialog, initImageTools, radiusDialog, insertTextBox, isCropMode, replaceImage, resetImageSize,
   scaleImage, selectFrame, selectNextImage, selectedImage as imgSelected, setCropMode, updateOverlay,
 } from './images-ui';
 import { hfFor, measureHf, openHfEditor, renderHf, setHf, type HfKind, type HfSession } from './hf';
@@ -597,13 +603,42 @@ setBiblioResize(() => replan(view));
 // Оглавление: номер страницы заголовка и перестройка страниц, если оглавление выросло или уменьшилось.
 setPageResolver((pos) => currentPage(pageCount(view), Math.min(pos + 1, view.state.doc.content.size)), () => replan(view), () => view.state.doc);
 
+let pendingCaretScroll = false;
+let docDirty = false;
+/** «Несколько страниц»: показать курсор, прокрутив окно минимально (поле 48 px). */
+function revealCaret(): void {
+  if (!pendingCaretScroll) return;
+  pendingCaretScroll = false;
+  const desk = $('desk');
+  const r = desk.getBoundingClientRect();
+  const c = view.coordsAtPos(view.state.selection.head);
+  const margin = 48;
+  if (c.top < r.top + margin) desk.scrollTop += c.top - (r.top + margin);
+  else if (c.bottom > r.bottom - margin) desk.scrollTop += c.bottom - (r.bottom - margin);
+  if (c.left < r.left + margin) desk.scrollLeft += c.left - (r.left + margin);
+  else if (c.left > r.right - margin) desk.scrollLeft += c.left - (r.right - margin);
+}
+paginationControl.onSettled = revealCaret;
+
 const view = new EditorView($('sheet'), {
   state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
+  // «Несколько страниц»: сразу после правки (Enter) вёрстка рядов ещё не пересчитана, и курсор стоит в «сыром» месте на тысячи
+  // пикселей ниже; стандартная прокрутка ProseMirror уносила туда окно (страницы прыгали). Откладываем прокрутку до конца
+  // пересчёта страниц и двигаем окно минимально, только если курсор вышел из поля зрения.
+  handleScrollToSelection() {
+    if (viewMode !== 'multi') return false;
+    pendingCaretScroll = true;
+    // Без правки текста вёрстка актуальна: прокручиваем сразу. После правки ждём конец пересчёта (запасной срок 600 мс).
+    if (!docDirty) revealCaret();
+    else window.setTimeout(revealCaret, 600);
+    return true;
+  },
   dispatchTransaction(tr) {
     const before = view.state;
+    docDirty = tr.docChanged;
     view.updateState(before.apply(tr));
     afterChange(tr.docChanged);
   },
@@ -991,12 +1026,14 @@ register(
   { id: 'format.caseTitle', label: 'Регистр: Начинать С Прописных', run: () => applyCase('title') },
   { id: 'format.caseToggle', label: 'Регистр: иЗМЕНИТЬ рЕГИСТР (после Caps Lock)', keywords: ['caps lock', 'инверсия'], run: () => applyCase('toggle') },
   { id: 'para.after', label: 'Интервал после абзаца', run: (v) => dispatchCmd(setParaAttrs({ after: v === '' || v === undefined ? null : parseFloat(v) })) },
+  { id: 'styles.gallery', label: 'Галерея стилей', keywords: ['стили', 'стиль', 'заголовок', 'название', 'цитата', 'оформление', 'создать стиль'], run: () => openStylesGallery(active(), document.querySelector<HTMLElement>('#ribbon [data-command="styles.gallery"]')) },
   { id: 'para.style', label: 'Стиль абзаца', run: (v) => dispatchCmd(setStyle(+(v ?? 0))) },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], run: () => openFind(false) },
   { id: 'edit.replace', label: 'Заменить', keys: ['Ctrl+KeyH'], run: () => openFind(true) },
   { id: 'insert.table', label: 'Таблица', run: () => tableDialog() },
   { id: 'insert.image', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'diagram.edit', label: 'Изменить диаграмму или схему…', keywords: ['диаграмма', 'схема', 'изменить', 'данные', 'правка', 'график', 'гистограмма'], run: () => editDiagram(view) },
+  { id: 'image.radius', label: 'Скругление углов рисунка…', keywords: ['рисунок', 'скругление', 'углы', 'радиус', 'скруглить'], run: () => radiusDialog() },
   { id: 'image.effects', label: 'Эффекты рисунка (яркость, обрезка по фигуре, рамка, тень)…', keywords: ['рисунок', 'эффекты', 'яркость', 'контраст', 'тень', 'отражение', 'свечение', 'рамка', 'обрезка по фигуре', 'сглаживание'], run: () => imageFxDialog(view) },
   { id: 'shape.format', label: 'Формат фигуры (заливка, контур, тень)…', keywords: ['фигура', 'заливка', 'контур', 'тень', 'свечение', 'эффекты', 'прозрачность'], run: () => shapeFormatDialog(view) },
   { id: 'insert.shape', label: 'Фигура…', keywords: ['фигура', 'прямоугольник', 'овал', 'стрелка', 'звезда', 'выноска'], run: () => shapeDialog(view) },
@@ -1119,6 +1156,13 @@ register(
   { id: 'image.flipH', label: 'Отразить рисунок слева направо', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('h') },
   { id: 'image.flipV', label: 'Отразить рисунок сверху вниз', keywords: ['рисунок', 'фигура', 'отразить', 'отражение', 'зеркало'], run: () => flipImage('v') },
   { id: 'image.align', label: 'Выровнять рисунок на странице', keywords: ['рисунок', 'выровнять'], run: (v) => { if (v) alignImage(v); setSelect('image.align', ''); } },
+  { id: 'image.alignLeft', label: 'Рисунок: по левому краю страницы', keywords: ['рисунок', 'выровнять', 'слева'], run: () => alignImage('left') },
+  { id: 'image.alignCenter', label: 'Рисунок: по центру страницы', keywords: ['рисунок', 'выровнять', 'центр'], run: () => alignImage('center') },
+  { id: 'image.alignRight', label: 'Рисунок: по правому краю страницы', keywords: ['рисунок', 'выровнять', 'справа'], run: () => alignImage('right') },
+  { id: 'image.alignWidth', label: 'Рисунок: по ширине текста', keywords: ['рисунок', 'выровнять', 'по ширине', 'растянуть'], run: () => fitImageWidth() },
+  { id: 'image.alignTop', label: 'Рисунок: вверху страницы', keywords: ['рисунок', 'выровнять', 'вверху'], run: () => alignImage('top') },
+  { id: 'image.alignMiddle', label: 'Рисунок: посередине страницы по высоте', keywords: ['рисунок', 'выровнять', 'посередине'], run: () => alignImage('middle') },
+  { id: 'image.alignBottom', label: 'Рисунок: внизу страницы', keywords: ['рисунок', 'выровнять', 'внизу'], run: () => alignImage('bottom') },
   { id: 'image.saveAs', label: 'Сохранить как рисунок…', keywords: ['рисунок', 'фигура', 'сохранить', 'файл', 'png', 'jpg', 'экспорт'], run: () => { void saveImageFile(); } },
   { id: 'image.replace', label: 'Заменить рисунок…', keywords: ['рисунок', 'заменить'], run: () => replaceImage() },
   { id: 'image.caption', label: 'Подпись к рисунку', keywords: ['рисунок', 'подпись', 'название'], run: () => addCaption() },
@@ -1452,7 +1496,7 @@ const TABS: RibbonTab[] = [
           { type: 'small', command: 'para.lineMenu', icon: 'line_spacing' },
         ],
       },
-      { name: 'Стили', items: [{ type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
+      { name: 'Стили', items: [{ type: 'large', command: 'styles.gallery', icon: 'text_font', label: 'Стили' }, { type: 'select', command: 'para.style', options: STYLES, width: 130 }] },
       {
         name: 'Нумерация',
         items: [
@@ -1480,42 +1524,32 @@ const TABS: RibbonTab[] = [
         items: [{ type: 'large', command: 'insert.pageBreak', icon: 'page_break', label: 'Разрыв страницы' }],
       },
       {
-        name: 'Таблицы и рисунки',
-        items: [
-          { type: 'large', command: 'insert.table', icon: 'table', label: 'Таблица' },
-          { type: 'large', command: 'insert.excel', icon: 'excel_table', label: 'Из Excel' },
-          { type: 'large', command: 'insert.image', icon: 'image', label: 'Рисунок' },
-          { type: 'large', command: 'insert.textbox', icon: 'text_box', label: 'Надпись' },
-        ],
+        name: 'Таблицы',
+        items: [{ type: 'menu', icon: 'table', label: 'Таблица', items: [{ command: 'insert.table', icon: 'table' }, { command: 'insert.excel', icon: 'excel_table' }] }],
       },
       {
         name: 'Иллюстрации',
         items: [
-          { type: 'large', command: 'insert.shape', icon: 'shapes', label: 'Фигуры' },
-          { type: 'large', command: 'insert.icon', icon: 'emoji', label: 'Значки' },
-          { type: 'large', command: 'insert.chart', icon: 'chart_bar', label: 'Диаграмма' },
-          { type: 'large', command: 'insert.scheme', icon: 'flowchart', label: 'Схема' },
-          { type: 'large', command: 'insert.video', icon: 'video', label: 'Видео' },
+          { type: 'large', command: 'insert.image', icon: 'image', label: 'Рисунок' },
+          { type: 'menu', icon: 'shapes', label: 'Фигуры', items: [{ command: 'insert.shape', icon: 'shapes' }, { command: 'insert.textbox', icon: 'text_box' }, { command: 'insert.scheme', icon: 'flowchart' }, { command: 'insert.chart', icon: 'chart_bar' }] },
+          { type: 'menu', icon: 'emoji', label: 'Ещё', items: [{ command: 'insert.icon', icon: 'emoji' }, { command: 'insert.video', icon: 'video' }] },
         ],
       },
-      { name: 'Ссылки', items: [{ type: 'large', command: 'insert.link', icon: 'link', label: 'Ссылка' }, { type: 'large', command: 'insert.caption', icon: 'image_text', label: 'Название' }, { type: 'large', command: 'insert.bookmark', icon: 'bookmark', label: 'Закладка' }, { type: 'large', command: 'insert.xref', icon: 'link_square', label: 'Перекрёстная ссылка' }, { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 }, { type: 'select', command: 'insert.figures', options: [{ value: '', label: 'Список иллюстраций…' }, { value: 'Рисунок', label: 'Перечень рисунков' }, { value: 'Таблица', label: 'Перечень таблиц' }, { value: 'Формула', label: 'Перечень формул' }], width: 150 }] },
       {
-        name: 'Сноски',
+        name: 'Ссылки и сноски',
         items: [
-          { type: 'large', command: 'insert.footnote', icon: 'note_add', label: 'Сноска' },
-          { type: 'medium', command: 'insert.endnote', icon: 'note_add', label: 'Концевая' },
-          { type: 'medium', command: 'note.next', icon: 'arrow_down', label: 'Следующая' },
+          { type: 'menu', icon: 'link', label: 'Ссылки', items: [{ command: 'insert.link', icon: 'link' }, { command: 'insert.bookmark', icon: 'bookmark' }, { command: 'insert.xref', icon: 'link_square' }, { command: 'insert.caption', icon: 'image_text' }] },
+          { type: 'menu', icon: 'note_add', label: 'Сноски', items: [{ command: 'insert.footnote', icon: 'note_add' }, { command: 'insert.endnote', icon: 'note_add' }, { command: 'note.next', icon: 'arrow_down' }] },
+          { type: 'select', command: 'insert.toc', options: TOC_OPTIONS, width: 130 },
+          { type: 'select', command: 'insert.figures', options: [{ value: '', label: 'Список иллюстраций…' }, { value: 'Рисунок', label: 'Перечень рисунков' }, { value: 'Таблица', label: 'Перечень таблиц' }, { value: 'Формула', label: 'Перечень формул' }], width: 150 },
         ],
       },
-      { name: 'Символы', items: [{ type: 'large', command: 'insert.equation', icon: 'math_formula', label: 'Формула' }, { type: 'large', command: 'insert.symbol', icon: 'symbols', label: 'Символ' }] },
-      { name: 'Литература', items: [{ type: 'large', command: 'biblio.sources', icon: 'book_open', label: 'Источники' }, { type: 'large', command: 'biblio.insert', icon: 'document_text', label: 'Список' }] },
       {
-        name: 'По-русски',
+        name: 'Текст',
         items: [
-          { type: 'medium', command: 'insert.sumWords', icon: 'calculator' },
-          { type: 'medium', command: 'insert.nameCases', icon: 'person' },
-          { type: 'medium', command: 'insert.dateRu', icon: 'calendar_ltr' },
-          { type: 'medium', command: 'insert.deadline', icon: 'calendar_ltr' },
+          { type: 'menu', icon: 'math_formula', label: 'Символы', items: [{ command: 'insert.equation', icon: 'math_formula' }, { command: 'insert.symbol', icon: 'symbols' }] },
+          { type: 'menu', icon: 'book_open', label: 'Литература', items: [{ command: 'biblio.sources', icon: 'book_open' }, { command: 'biblio.insert', icon: 'document_text' }] },
+          { type: 'menu', icon: 'calculator', label: 'По-русски', items: [{ command: 'insert.sumWords', icon: 'calculator' }, { command: 'insert.nameCases', icon: 'person' }, { command: 'insert.dateRu', icon: 'calendar_ltr' }, { command: 'insert.deadline', icon: 'calendar_ltr' }] },
         ],
       },
       {
@@ -1792,7 +1826,13 @@ const TABS: RibbonTab[] = [
         name: 'Положение',
         items: [
           { type: 'select', command: 'image.wrap', width: 170, options: [{ value: '', label: 'Обтекание: выделите рисунок' }, { value: 'inline', label: 'В тексте' }, { value: 'left', label: 'Слева, текст справа' }, { value: 'right', label: 'Справа, текст слева' }, { value: 'behind', label: 'За текстом' }, { value: 'front', label: 'Перед текстом' }] },
-          { type: 'select', command: 'image.align', width: 170, options: [{ value: '', label: 'Выровнять на странице…' }, { value: 'left', label: 'По левому краю' }, { value: 'center', label: 'По центру' }, { value: 'right', label: 'По правому краю' }, { value: 'top', label: 'Вверху' }, { value: 'middle', label: 'Посередине по высоте' }, { value: 'bottom', label: 'Внизу' }] },
+          { type: 'small', command: 'image.alignLeft', icon: 'text_align_left' },
+          { type: 'small', command: 'image.alignCenter', icon: 'text_align_center' },
+          { type: 'small', command: 'image.alignRight', icon: 'text_align_right' },
+          { type: 'small', command: 'image.alignWidth', icon: 'text_align_justify' },
+          { type: 'small', command: 'image.alignTop', icon: 'align_top' },
+          { type: 'small', command: 'image.alignMiddle', icon: 'align_middle' },
+          { type: 'small', command: 'image.alignBottom', icon: 'align_bottom' },
         ],
       },
       {
@@ -1817,6 +1857,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'image.replace', icon: 'image_edit', label: 'Заменить' },
           { type: 'large', command: 'diagram.edit', icon: 'flowchart', label: 'Изменить данные' },
           { type: 'large', command: 'image.effects', icon: 'shapes', label: 'Эффекты' },
+          { type: 'large', command: 'image.radius', icon: 'round_square', label: 'Скругление' },
           { type: 'large', command: 'image.saveAs', icon: 'save', label: 'Сохранить' },
           { type: 'large', command: 'image.caption', icon: 'text_font', label: 'Подпись' },
           { type: 'large', command: 'image.delete', icon: 'delete', label: 'Удалить' },
@@ -2504,7 +2545,7 @@ function startBusy(name: string): void {
   });
 }
 
-function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false, hinfo?: { raw: string; key: string; mtime?: number }): void {
+function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false, hinfo?: { raw: string; key: string; mtime?: number }, extraNotes: string[] = []): void {
   paginationControl.off = false;
   if (isBigDoc(doc)) startBusy(name); else { busy?.close(); busy = null; }
   if (hfSession) { hfSession.close(); hfSession = null; $('sheet').classList.remove('hf-mode'); }
@@ -2528,6 +2569,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
       : 'Оригинал не изменится: «Сохранить» скачивает новую копию, в ней этих элементов не будет.';
     notes.push(`В этой версии не перенесено: ${meta.lossy.join('; ')}. ${tail}`);
   }
+  notes.unshift(...extraNotes);
   if (hn) { notes.push(hn.text); buttons.unshift(...hn.buttons); }
   if (notes.length) showNotice(notes.join(' '), buttons);
   void warnMissingFonts(doc, meta);
@@ -2634,9 +2676,10 @@ $('file-input').addEventListener('change', async (e) => {
   input.value = '';
   if (!f) return;
   try {
-    const { doc, meta: m, history } = importDocx(new Uint8Array(await f.arrayBuffer()));
+    const r = openAny(new Uint8Array(await f.arrayBuffer()), f.name);
     void clearRecovery(docId);
-    loadDoc(doc, m, f.name.replace(/\.docx$/i, ''), false, { raw: history, key: f.name, mtime: f.lastModified });
+    // Файл не .docx (или спасён из повреждённого): документ новый и несохранённый, «Сохранить» предложит .docx.
+    loadDoc(r.doc, r.meta, f.name.replace(/\.[a-z0-9]{1,8}$/i, ''), r.converted, r.converted ? undefined : { raw: r.history ?? '', key: f.name, mtime: f.lastModified }, r.notes);
   } catch (err) {
     dialog((box, close) => {
       box.append(
@@ -2654,9 +2697,11 @@ async function save(asNew = false): Promise<void> {
   try {
     let name = docName;
     if (asNew || docName === 'Документ1') {
-      const entered = await askName(docName);
-      if (!entered) return;
-      name = entered;
+      const choice = await chooseSaveFormat(view.state.doc, meta, { name: docName, withName: true });
+      if (!choice) return;
+      if (choice.format === 'pdf') { await printDocument(); return; }
+      if (choice.format !== 'docx') { exportDownload(choice.format, choice.name); return; }
+      name = choice.name;
     }
     const bytes = buildDocx(name);
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
@@ -2686,20 +2731,23 @@ async function save(asNew = false): Promise<void> {
   }
 }
 
-function askName(current: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    dialog((box, close) => {
-      const name = el('input', { type: 'text', value: current });
-      const done = (v: string | null) => { close(); resolve(v); };
-      const ok = el('button', { class: 'primary', textContent: 'Сохранить', onclick: () => done(name.value.trim().replace(/[\\/:*?"<>|]/g, '_') || 'Документ') });
-      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') resolve(null); });
-      box.append(
-        el('h2', { textContent: 'Сохранить как' }),
-        el('div', { class: 'dlg-row' }, el('label', { textContent: 'Имя файла' }), name, el('span', { textContent: '.docx' })),
-        el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: () => done(null) }), ok),
-      );
-    });
-  });
+/** Экспорт в odt или rtf в браузере: файл скачивается, документ остаётся открытым как .docx и не считается сохранённым. */
+function exportDownload(format: ExportFormat, name: string): void {
+  const exp = exporterFor(format);
+  if (!exp) { toast('Этот формат пока недоступен.'); return; }
+  try {
+    const bytes = exp.build(view.state.doc, meta, name);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: FORMAT_INFO[format].mime }));
+    a.download = `${name}.${FORMAT_INFO[format].ext}`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(`Сохранено: ${name}.${FORMAT_INFO[format].ext}. Документ в программе остался в .docx.`);
+  } catch (err) {
+    toast(`Не удалось сохранить: ${(err as Error).message}. Документ в программе не потерян.`);
+  }
 }
 
 // ---------------------------------------------------------------- восстановление
@@ -2839,14 +2887,17 @@ if (desktop.isDesktop) {
     isDirty,
     isPristine: () => !isDirty() && view.state.doc.childCount === 1 && view.state.doc.firstChild!.content.size === 0,
     docxBytes: buildDocx,
+    chooseFormat: () => chooseSaveFormat(view.state.doc, meta, { name: docName, withName: false }).then((c) => (c ? { format: c.format } : null)),
+    exportBytes: (format, name) => { const exp = exporterFor(format); if (!exp) throw new Error('этот формат пока недоступен'); return exp.build(view.state.doc, meta, name); },
+    print: () => void printDocument(),
     rollbackSave,
     afterSaved: (key) => afterSaved(key),
     copyBytes: () => { snap('auto'); return exportDocx(view.state.doc, meta, docName, histText()); },
     snapshotJson: () => JSON.stringify({ doc: view.state.doc.toJSON(), meta, name: docName, history: histText() }),
     openBytes: (bytes, name, info) => {
-      const { doc, meta: m, history } = importDocx(bytes);
-      loadDoc(doc, m, name, false, info ? { raw: history, key: info.key, mtime: info.mtime } : undefined);
-      return m.lossy;
+      const r = openAny(bytes, info?.key ?? name);
+      loadDoc(r.doc, r.meta, name, r.converted, info && !r.converted ? { raw: r.history ?? '', key: info.key, mtime: info.mtime } : undefined, r.notes);
+      return { lossy: r.meta.lossy, converted: r.converted };
     },
     restoreJson: (json, title) => {
       const r = JSON.parse(json) as { doc: Record<string, unknown>; meta: DocMeta; history?: string };
@@ -2875,9 +2926,14 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 
 // Заставка при запуске (общий каркас app/shared/src/splash.ts, логотип ENS-Text: перо пишет «Е»). В автоматических проверках её нет, там её включает ?splash=1.
-if (!(navigator.webdriver && !location.search.includes('splash=1'))) void showStartupSplash(textLogo);
+if (!(navigator.webdriver && !location.search.includes('splash=1'))) {
+  // Заставка показана ещё до загрузки скриптов; время общее от начала загрузки (настройка «длительность», 3 с по умолчанию),
+  // но не короче, чем нужно перу, чтобы дописать «Е» (иначе на быстрой загрузке рисунок обрывался).
+  const total = Math.min(10, Math.max(1, Number(settings.startupSplashSeconds) || 3)) * 1000;
+  void showStartupSplash(textLogo, { durationMs: Math.max((textLogo.durationMs ?? 2400) + 300, total - performance.now()) });
+}
