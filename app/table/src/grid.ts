@@ -41,6 +41,8 @@ const HEADER_H = 22;
 const ROW_SCALE = ROW_H / 25;
 /** Насколько близко к границе заголовка курсор превращается в «⟷». */
 const GRIP = 4;
+/** Узкий или низкий столбец/строка (меньше этого размера, но не скрытые): заголовок для выбора расширяется до этого размера. */
+const MIN_HIT = 8;
 /** Ширина одного уровня групп в полосе структуры (слева и сверху). */
 const OUTLINE_STEP = 14;
 
@@ -885,11 +887,43 @@ export class Grid {
     }
   }
 
+  /** Узкий столбец (0 < ширина < MIN_HIT), чья расширенная до MIN_HIT область выбора содержит точку sx; иначе 0. */
+  private narrowCol(sx: number): number {
+    const c = this.columnAt(sx);
+    for (const k of [c, c - 1, c + 1]) {
+      if (k < 1) continue;
+      const w = this.width(k);
+      if (w > 0 && w < MIN_HIT && Math.abs(sx - (this.x(k) + w / 2)) <= MIN_HIT / 2) return k;
+    }
+    return 0;
+  }
+
+  private narrowRow(sy: number): number {
+    const r = this.rowAt(sy);
+    for (const k of [r, r - 1, r + 1]) {
+      if (k < 1) continue;
+      const h = this.height(k);
+      if (h > 0 && h < MIN_HIT && Math.abs(sy - (this.y(k) + h / 2)) <= MIN_HIT / 2) return k;
+    }
+    return 0;
+  }
+
+  /** Текст подсказки у заголовка: размер, «узкий» или «скрыт». */
+  private headerTip(kind: 'column' | 'row', index: number): string {
+    if (index < 1) return '';
+    const size = kind === 'column' ? this.width(index) : this.height(index);
+    const name = kind === 'column' ? `Столбец ${columnName(index)}` : `Строка ${index}`;
+    const dim = kind === 'column' ? 'ширина' : 'высота';
+    if (size === 0) return `${name}: скрыт${kind === 'column' ? '' : 'а'}`;
+    const v = Math.round(size * 10) / 10;
+    return size < MIN_HIT ? `${name}: ${dim} ${v} пикс. (${kind === 'column' ? 'узкий' : 'низкая'}), двойной щелчок по границе: автоподбор` : `${name}: ${dim} ${v} пикс.`;
+  }
+
   private hit(e: MouseEvent): { row: number; column: number; header: 'row' | 'column' | 'corner' | null } {
     const r = this.canvas.getBoundingClientRect();
     const px = (e.clientX - r.left) / this.zoom, py = (e.clientY - r.top) / this.zoom;
-    const row = py < this.headerH ? 0 : this.rowAt(this.sheetY(py));
-    const column = px < this.headerW ? 0 : this.columnAt(this.sheetX(px));
+    const row = py < this.headerH ? 0 : (px < this.headerW && this.narrowRow(this.sheetY(py))) || this.rowAt(this.sheetY(py));
+    const column = px < this.headerW ? 0 : (py < this.headerH && this.narrowCol(this.sheetX(px))) || this.columnAt(this.sheetX(px));
     // Полоса структуры — не заголовок (её щелчки обрабатывает outlineClick).
     const header = row === 0 && column === 0 ? 'corner' : row === 0 ? 'column' : column === 0 ? 'row' : null;
     return { row, column, header };
@@ -901,11 +935,13 @@ export class Grid {
     const px = (e.clientX - r.left) / this.zoom, py = (e.clientY - r.top) / this.zoom;
     if (py < this.headerH && px > this.headerW) {
       const sx = this.sheetX(px);
+      if (this.narrowCol(sx)) return null; // в области выбора узкого столбца ручки границы нет
       const c = this.columnAt(sx);
       if (this.x(c + 1) - sx <= GRIP) return { kind: 'column', index: c };
       if (sx - this.x(c) <= GRIP && c > 1) return { kind: 'column', index: c - 1 };
     } else if (px < this.headerW && py > this.headerH) {
       const sy = this.sheetY(py);
+      if (this.narrowRow(sy)) return null;
       const row = this.rowAt(sy);
       if (this.y(row + 1) - sy <= GRIP) return { kind: 'row', index: row };
       if (sy - this.y(row) <= GRIP && row > 1) return { kind: 'row', index: row - 1 };
@@ -1179,6 +1215,11 @@ export class Grid {
           if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.objCursor(o.onKnob ? 'rotate' : o.handle ? 'resize' : 'move', o.hit, o.handle ?? 'se');
         }
         if (!obj) { const h = this.hit(e); if (h.row >= 1 && h.column >= 1) obj = cellCursor; }
+      }
+      {
+        const hh = this.hit(e);
+        const gt = g ? (g.kind === 'column' ? this.headerTip('column', g.index) : this.headerTip('row', g.index)) : '';
+        this.canvas.title = hh.header === 'column' ? (gt || this.headerTip('column', hh.column)) : hh.header === 'row' ? (gt || this.headerTip('row', hh.row)) : '';
       }
       this.canvas.style.cursor = g ? (g.kind === 'column' ? 'col-resize' : 'row-resize') : onHandle ? 'crosshair'
         : frame ? (frame.mode === 'resize' ? 'nwse-resize' : 'move') : obj;
@@ -2168,6 +2209,8 @@ export class Grid {
       ctx.beginPath(); ctx.moveTo(Math.round(x + w) + 0.5, this.outlineH); ctx.lineTo(Math.round(x + w) + 0.5, this.headerH); ctx.stroke();
       // Перед этим столбцом скрытые — метка в заголовке (двойная черта, как в Excel).
       if (c > 1 && this.width(c - 1) === 0) this.hiddenMark(Math.round(x), this.outlineH, 3, HEADER_H);
+      // Узкий (не скрытый) столбец: тёмная метка внизу заголовка, чтобы не принять его за скрытый.
+      if (w > 0 && w < MIN_HIT) { ctx.save(); ctx.fillStyle = this.theme.activeBorder; ctx.fillRect(Math.round(x + w / 2) - 3, this.outlineH + HEADER_H - 4, 6, 4); ctx.restore(); }
     }
     ctx.restore();
     }
@@ -2195,6 +2238,7 @@ export class Grid {
       const mr = this.marksOf().rows.get(r);
       if (mr) this.drawMark(this.outlineW + 6, y + h / 2, mr);
       if (r > 1 && this.height(r - 1) === 0) this.hiddenMark(this.outlineW, Math.round(y) - 1, this.headerW - this.outlineW, 3);
+      if (h > 0 && h < MIN_HIT) { ctx.save(); ctx.fillStyle = this.theme.activeBorder; ctx.fillRect(this.headerW - 5, Math.round(y + h / 2) - 3, 4, 6); ctx.restore(); }
       ctx.beginPath(); ctx.moveTo(this.outlineW, Math.round(y + h) + 0.5); ctx.lineTo(this.headerW, Math.round(y + h) + 0.5); ctx.stroke();
     }
     ctx.restore();
