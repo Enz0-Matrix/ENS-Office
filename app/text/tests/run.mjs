@@ -2133,7 +2133,7 @@ await test('меню «Файл»: кнопка «Назад» видна, Esc �
   await p.context().close();
 });
 
-await test('меню открыто: правая кнопка и Ctrl+R/F5 не проходят; в полях ввода меню остаётся', async () => {
+await test('меню открыто: правая кнопка и Ctrl+R/F5 не проходят; в полях ввода своё меню', async () => {
   const p = await page();
   const outcome = () => p.evaluate(() => {
     const fire = (el, init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); el.dispatchEvent(e); return e.defaultPrevented; };
@@ -2157,7 +2157,7 @@ await test('меню открыто: правая кнопка и Ctrl+R/F5 не
   await p.keyboard.press('Escape');
   await p.waitForSelector('.text-backstage', { state: 'hidden', timeout: 3000 });
 
-  // В окне с полем ввода системное меню должно остаться, иначе пропадёт «Вставить».
+  // В окне с полем ввода вместо меню браузера своё (shared/input-menu.ts), иначе пропадёт «Вставить».
   await p.evaluate(() => window.ens.run('file.saveAs'));
   await p.waitForSelector('#dialog:not([hidden]) input[type=text]', { timeout: 3000 });
   const inField = await p.evaluate(() => {
@@ -2166,9 +2166,10 @@ await test('меню открыто: правая кнопка и Ctrl+R/F5 не
     input.dispatchEvent(e);
     const r = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     document.querySelector('#dialog h2').dispatchEvent(r);
-    return { input: e.defaultPrevented, heading: r.defaultPrevented };
+    const own = document.querySelector('.ctx-input');
+    return { input: e.defaultPrevented, ownMenu: !!own && !own.hidden, heading: r.defaultPrevented };
   });
-  eq(inField, { input: false, heading: true }, 'поле ввода — меню можно, остальное окно — нельзя');
+  eq(inField, { input: true, ownMenu: true, heading: true }, 'поле ввода: меню браузера подавлено, показано своё (вырезать, копировать, вставить); остальное окно без меню');
   await p.keyboard.press('Escape');
 
   eq(await outcome(), { ctx: true, ctrlR: false, f5: false }, 'после закрытия снова как обычно');
