@@ -34,6 +34,7 @@ import * as V from './versions';
 import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './history-ui';
 import { saveSettings, settings } from '../../shared/src/settings';
 import { osUserName } from '../../shared/src/platform';
+import { installInputMenu } from '../../shared/src/input-menu';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
@@ -2869,6 +2870,7 @@ initFileMenu({
   setLiveQuotes: (on) => { if (on !== liveQuotesOn) run('typo.live'); },
   applySettings: () => { updateUi(); refreshRibbon(); boltApply(); },
 });
+installInputMenu();
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
 // Лента перерисована (другая вкладка): заново выставить значения списков (шрифт, размер, стиль…) по курсору.
 onRibbonDrawn(() => { updateUi(); attachFontPicker(); });

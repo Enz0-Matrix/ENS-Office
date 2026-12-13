@@ -507,3 +507,7 @@ footer { display: flex; flex-direction: column; }
 .credits-small { color: var(--muted); font-size: 12px; }
 /* Группа выделенных ярлыков (Ctrl/Shift+щелчок), как в Excel: белые, без выделения цветом активного. */
 .sheet-tab.grouped { background: #fff; border-color: var(--border); border-top-color: #fff; }
+
+/* Меню полей ввода (shared/input-menu.ts): над окнами и лентой. */
+.context-menu.ctx-input { z-index: 2000; min-width: 190px; }
+.context-menu.ctx-input > button { display: flex; gap: 24px; align-items: baseline; justify-content: space-between; }

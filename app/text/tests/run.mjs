@@ -1802,6 +1802,35 @@ await test('линейки: поля клавиатурой меняются т�
   await p.context().close();
 });
 
+await test('ленточные палитры «Шрифта»: в узком окне палитра цветов целиком на экране', async () => {
+  const p = await page();
+  await p.setViewportSize({ width: 420, height: 380 });
+  await p.waitForTimeout(200);
+  for (const k of [0, 1]) {
+    const ar = (await p.$$('.split:has(.color-main) .split-arrow'))[k];
+    const bb = await ar.boundingBox();
+    await p.mouse.move(bb.x + 3, bb.y + 3);
+    await p.mouse.down(); await p.mouse.up();
+    await p.waitForTimeout(200);
+    const r = await p.$eval('.palette', (e) => { const q = e.getBoundingClientRect(); return { l: q.left, t: q.top, r: q.right, b: q.bottom, w: innerWidth, h: innerHeight, hidden: e.hidden }; });
+    ok(!r.hidden && r.l >= 0 && r.t >= 0 && r.r <= r.w && r.b <= r.h, `палитра ${k} в окне: ${JSON.stringify(r)}`);
+    await p.mouse.click(10, 370);
+  }
+});
+
+await test('табуляция при показе скрытых символов: без прямоугольника вкладки ленты, стрелка тонкой линией', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('до\tпосле'))]), E.getMeta(), 'tabmark');
+    E.view.dom.classList.add('show-marks');
+  });
+  await p.waitForSelector('.ProseMirror span.pm-tab');
+  const st = await p.$eval('.ProseMirror span.pm-tab', (e) => { const c = getComputedStyle(e); const a = getComputedStyle(e, '::after'); return { pad: c.paddingLeft, bb: c.borderBottomWidth, bg: c.backgroundColor, line: a.borderTopWidth, content: a.content }; });
+  ok(st.pad === '0px' && st.bb === '0px', `табуляция без отступов вкладки: ${JSON.stringify(st)}`);
+  ok(st.line === '1px', `линия в 1 px: ${JSON.stringify(st)}`);
+});
+
 await test('линейка: в нумерованном списке метки отступов видны и двигают отступ абзаца пункта', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -2133,7 +2162,7 @@ await test('меню «Файл»: кнопка «Назад» видна, Esc �
   await p.context().close();
 });
 
-await test('меню открыто: правая кнопка и Ctrl+R/F5 не проходят; в полях ввода меню остаётся', async () => {
+await test('меню открыто: правая кнопка и Ctrl+R/F5 не проходят; в полях ввода своё меню', async () => {
   const p = await page();
   const outcome = () => p.evaluate(() => {
     const fire = (el, init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); el.dispatchEvent(e); return e.defaultPrevented; };
@@ -2157,7 +2186,7 @@ await test('меню открыто: правая кнопка и Ctrl+R/F5 не
   await p.keyboard.press('Escape');
   await p.waitForSelector('.text-backstage', { state: 'hidden', timeout: 3000 });
 
-  // В окне с полем ввода системное меню должно остаться, иначе пропадёт «Вставить».
+  // В окне с полем ввода вместо меню браузера своё (shared/input-menu.ts), иначе пропадёт «Вставить».
   await p.evaluate(() => window.ens.run('file.saveAs'));
   await p.waitForSelector('#dialog:not([hidden]) input[type=text]', { timeout: 3000 });
   const inField = await p.evaluate(() => {
@@ -2166,9 +2195,10 @@ await test('меню открыто: правая кнопка и Ctrl+R/F5 не
     input.dispatchEvent(e);
     const r = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     document.querySelector('#dialog h2').dispatchEvent(r);
-    return { input: e.defaultPrevented, heading: r.defaultPrevented };
+    const own = document.querySelector('.ctx-input');
+    return { input: e.defaultPrevented, ownMenu: !!own && !own.hidden, heading: r.defaultPrevented };
   });
-  eq(inField, { input: false, heading: true }, 'поле ввода — меню можно, остальное окно — нельзя');
+  eq(inField, { input: true, ownMenu: true, heading: true }, 'поле ввода: меню браузера подавлено, показано своё (вырезать, копировать, вставить); остальное окно без меню');
   await p.keyboard.press('Escape');
 
   eq(await outcome(), { ctx: true, ctrlR: false, f5: false }, 'после закрытия снова как обычно');
@@ -2854,12 +2884,12 @@ await test('табуляция как в Word: стопы через 1,27 см �
     const ps = [...E.view.dom.querySelectorAll(':scope > p')];
     // Поле — левый край текста страницы: левый край абзаца без отступа.
     const margin = ps[0].getBoundingClientRect().left;
-    const ends = ps.map((el) => [...el.querySelectorAll('span.tab')].map((t) => {
+    const ends = ps.map((el) => [...el.querySelectorAll('span.pm-tab')].map((t) => {
       const b = t.getBoundingClientRect();
       return Math.round(((b.right + parseFloat(getComputedStyle(t).marginRight) - margin) * pt) * 10) / 10;
     }));
     // Конец первого слова образца — от него Word считает следующий стоп.
-    const t3 = ps[2].querySelector('span.tab').previousSibling ?? ps[2].firstChild;
+    const t3 = ps[2].querySelector('span.pm-tab').previousSibling ?? ps[2].firstChild;
     const rg = document.createRange(); rg.selectNodeContents(t3);
     const wordEnd = Math.round((rg.getBoundingClientRect().right - margin) * pt * 10) / 10;
     const json = JSON.stringify(E.view.state.doc.toJSON());
@@ -2890,7 +2920,7 @@ await test('версия: один номер — из package.json в «О пр
   ok((await p.$eval('.text-backstage .bs-about', (a) => a.textContent)).includes(`ENS-Text ${pkg}`), 'меню «Файл» показывает версию из package.json');
   await p.context().close();
 });
-await test('скрытые символы: Ctrl+* показывает ¶ · ° → ↵, вёрстка и документ не меняются, при печати не видны', async () => {
+await test('скрытые символы: Ctrl+* показывает ¶ · ° ↵, вёрстка и документ не меняются, при печати не видны', async () => {
   const p = await page();
   await p.evaluate(() => {
     const E = window.ens, s = E.schema;
@@ -2928,14 +2958,14 @@ await test('скрытые символы: Ctrl+* показывает ¶ · ° 
     const content = (sel) => [...d.querySelectorAll(sel)].map((e) => getComputedStyle(e, '::after').content);
     return {
       on: d.classList.contains('show-marks'),
-      para: content('.hm-para'), sp: content('.hm-sp'), nb: content('.hm-nb'), tab: content('span.tab'), br: content('.hm-br'),
+      para: content('.hm-para'), sp: content('.hm-sp'), nb: content('.hm-nb'), tab: content('span.pm-tab'), br: content('.hm-br'),
     };
   });
   ok(r.on, 'режим включён');
   eq(r.para, ['"¶"', '"¶"', '"¶"'], '¶ в конце каждого абзаца, и пустого тоже');
   ok(r.sp.length >= 10 && r.sp.every((c) => c === '"·"'), `· на пробелах: ${r.sp.length}`);
   eq(r.nb, ['"°"'], '° на неразрывном пробеле');
-  eq(r.tab, ['"→"'], '→ на табуляции');
+  eq(r.tab, ['""'], 'на табуляции линия со стрелкой (::after, ::before)');
   eq(r.br, ['"↵"'], '↵ на разрыве строки');
   const after = await geom();
   // Допуск 1 px: обёртки пробелов меняют субпиксельную расстановку, но не строки.
