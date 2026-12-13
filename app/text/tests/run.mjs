@@ -1802,6 +1802,26 @@ await test('линейки: поля клавиатурой меняются т�
   await p.context().close();
 });
 
+await test('линейка: в нумерованном списке метки отступов видны и двигают отступ абзаца пункта', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const li = (t) => s.nodes.list_item.create(null, s.nodes.paragraph.create(null, s.text(t)));
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null }, [li('Первый пункт списка'), li('Второй пункт')])]), E.getMeta(), 'ruler-list');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 5)));
+  });
+  await p.waitForTimeout(400);
+  await p.waitForSelector('#hr-inner .ri-left:not([hidden])');
+  const b = await (await p.$('#hr-inner .ri-left')).boundingBox();
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(b.x + b.width / 2 + 38, b.y + b.height / 2, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForTimeout(250);
+  const ind = await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.firstChild.attrs.indent);
+  ok(ind > 25 && ind < 32, `отступ абзаца в списке: ${ind}`);
+});
+
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
   const p = await page();
   await p.evaluate(() => {
