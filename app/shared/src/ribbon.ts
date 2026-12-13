@@ -141,9 +141,11 @@ function openPalette(anchor: HTMLElement, kind: 'fill' | 'font', pick: (color: s
   });
   palette.append(none, title('Цвета темы'), grid, title('Стандартные цвета'), std, custom);
   const r = anchor.getBoundingClientRect();
-  palette.style.left = `${r.left}px`;
-  palette.style.top = `${r.bottom + 2}px`;
   palette.hidden = false;
+  // Как у остальных меню: не выходить за край окна (в узком окне и при низкой ленте палитра раньше уезжала).
+  const pw = palette.offsetWidth, ph = palette.offsetHeight;
+  palette.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - pw - 4))}px`;
+  palette.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - ph - 4))}px`;
 }
 
 export const TABS: RibbonTab[] = [

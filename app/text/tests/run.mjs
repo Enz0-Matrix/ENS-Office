@@ -1802,6 +1802,22 @@ await test('линейки: поля клавиатурой меняются т�
   await p.context().close();
 });
 
+await test('ленточные палитры «Шрифта»: в узком окне палитра цветов целиком на экране', async () => {
+  const p = await page();
+  await p.setViewportSize({ width: 420, height: 380 });
+  await p.waitForTimeout(200);
+  for (const k of [0, 1]) {
+    const ar = (await p.$$('.split:has(.color-main) .split-arrow'))[k];
+    const bb = await ar.boundingBox();
+    await p.mouse.move(bb.x + 3, bb.y + 3);
+    await p.mouse.down(); await p.mouse.up();
+    await p.waitForTimeout(200);
+    const r = await p.$eval('.palette', (e) => { const q = e.getBoundingClientRect(); return { l: q.left, t: q.top, r: q.right, b: q.bottom, w: innerWidth, h: innerHeight, hidden: e.hidden }; });
+    ok(!r.hidden && r.l >= 0 && r.t >= 0 && r.r <= r.w && r.b <= r.h, `палитра ${k} в окне: ${JSON.stringify(r)}`);
+    await p.mouse.click(10, 370);
+  }
+});
+
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
   const p = await page();
   await p.evaluate(() => {

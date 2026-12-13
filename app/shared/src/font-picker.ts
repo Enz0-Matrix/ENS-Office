@@ -229,7 +229,7 @@ export async function openFontPicker(sel: HTMLSelectElement): Promise<void> {
   document.body.append(pop);
   const r = sel.getBoundingClientRect();
   pop.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4))}px`;
-  pop.style.top = `${r.bottom + 2}px`;
+  pop.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - pop.offsetHeight - 4))}px`;
   search.focus();
   list.querySelector<HTMLElement>('.fp-row.on')?.scrollIntoView({ block: 'nearest' });
 }
