@@ -735,6 +735,21 @@ async function newFile(): Promise<void> {
   load(newPres(), 'Презентация1.pptx');
 }
 
+/** Встроенный шаблон: свой .pptx из public/templates; открывается как новая презентация, «Сохранить» просит имя. */
+async function newFromTemplate(id: string, title: string): Promise<void> {
+  if (!(await confirmDiscard())) return;
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}templates/${id}.pptx`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const { pres: p } = importPptx(new Uint8Array(await r.arrayBuffer()), title);
+    p.meta.source = 'new';
+    p.meta.title = title;
+    load(p, `${title}.pptx`);
+  } catch (err) {
+    alertDialog('Не удалось создать из шаблона', `${err instanceof Error ? err.message : String(err)}. Открытая презентация не изменилась.`);
+  }
+}
+
 function printPdf(): void {
   finishEditing();
   const area = $('print-area');
@@ -867,7 +882,7 @@ function fileMenu(): void {
   if (old) { old.remove(); return; }
   const m = document.createElement('div');
   m.className = 'file-menu';
-  const items: [string, string][] = [['file.new', 'Создать'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.about', 'О программе']];
+  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.about', 'О программе']];
   for (const [id, label] of items) {
     if (!id) { m.append(document.createElement('hr')); continue; }
     const b = document.createElement('button');
@@ -885,6 +900,9 @@ const view = () => editing?.session.view;
 
 register(
   { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], run: () => void newFile() },
+  { id: 'file.tpl.odna-mysl', label: 'Создать из шаблона «Одна мысль»', keywords: ['шаблон'], run: () => void newFromTemplate('odna-mysl', 'Одна мысль') },
+  { id: 'file.tpl.dannye', label: 'Создать из шаблона «Данные говорят»', keywords: ['шаблон'], run: () => void newFromTemplate('dannye', 'Данные говорят') },
+  { id: 'file.tpl.istoriya', label: 'Создать из шаблона «История»', keywords: ['шаблон'], run: () => void newFromTemplate('istoriya', 'История') },
   { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], run: () => void openFile() },
   { id: 'file.save', label: 'Сохранить', keys: ['Ctrl+KeyS'], run: () => void save() },
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
