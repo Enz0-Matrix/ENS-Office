@@ -16,7 +16,7 @@
   "--on-bg": "#f4d9b4",
   "--sheet": "#ffffff",
   "--scroll": "#d99a5a",
-  "--brand-bg": "radial-gradient(7px 5px at 30px 14px,rgba(255,205,112,.9) 0 70%,transparent),radial-gradient(6px 4px at 100px 28px,rgba(214,90,40,.85) 0 70%,transparent),radial-gradient(7px 5px at 170px 12px,rgba(255,170,60,.9) 0 70%,transparent),linear-gradient(180deg,#e08a3a,#9c4310)"
+  "--brand-bg": "radial-gradient(7px 5px at 30px 14px,rgba(255,205,112,.9) 0 70%,transparent),radial-gradient(6px 4px at 100px 28px,rgba(214,90,40,.85) 0 70%,transparent),radial-gradient(7px 5px at 170px 12px,rgba(255,170,60,.9) 0 70%,transparent),linear-gradient(180deg,#b9631f,#8a3a0c)"
  },
  "grid": {
   "sheetBg": "#ffffff",
