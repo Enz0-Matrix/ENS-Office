@@ -390,7 +390,7 @@ jobs:
             gh release upload "$tag" release/* --clobber
             [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Text $ver" --notes-file "$notes"
           else
-            gh release create "$tag" release/* --title "ENS-Text $ver" --notes-file "$notes" $target --prerelease
+            gh release create "$tag" release/* --title "ENS-Text $ver" --notes-file "$notes" $target
           fi
 
   slides:
