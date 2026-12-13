@@ -5,7 +5,7 @@
 // в meta.lossy: программа говорит об этом при открытии и не пишет поверх исходного файла (ADR-005).
 
 import { unzipSync } from 'fflate';
-import type { Cell, Chart, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
+import type { Cell, Chart, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -26,6 +26,71 @@ interface Ctx {
   clrMap: Record<string, string>;
   lossy: Map<string, number>;
   media: Record<string, string>;
+}
+
+/** custGeom → контуры в долях 0..1. null — есть формулы (gdLst) или непонятные команды: фигуру рисуют прямоугольником. */
+export function readCustGeom(cg: Element, shapeW: number, shapeH: number): CustPath[] | null {
+  const out: CustPath[] = [];
+  for (const p of kids(kid(cg, 'pathLst'), 'path')) {
+    const pw = num(p.getAttribute('w')) || shapeW, ph = num(p.getAttribute('h')) || shapeH;
+    if (!pw || !ph) return null;
+    const cmds: CustCmd[] = [];
+    let cx = 0, cy = 0, sx = 0, sy = 0;
+    let bad = false;
+    const pts = (c: Element): [number, number][] => kids(c, 'pt').map((t) => {
+      const x = t.getAttribute('x') ?? '', y = t.getAttribute('y') ?? '';
+      if (x === '' || y === '' || isNaN(+x) || isNaN(+y)) bad = true;
+      return [+x, +y];
+    });
+    const nx = (v: number) => v / pw, ny = (v: number) => v / ph;
+    for (const c of kids(p)) {
+      switch (c.localName) {
+        case 'moveTo': { const [a] = pts(c); if (!a) return null; [cx, cy] = a; [sx, sy] = a; cmds.push(['M', nx(cx), ny(cy)]); break; }
+        case 'lnTo': { const [a] = pts(c); if (!a) return null; [cx, cy] = a; cmds.push(['L', nx(cx), ny(cy)]); break; }
+        case 'quadBezTo': { const [a, b] = pts(c); if (!b) return null; cmds.push(['Q', nx(a[0]), ny(a[1]), nx(b[0]), ny(b[1])]); [cx, cy] = b; break; }
+        case 'cubicBezTo': { const [a, b, d] = pts(c); if (!d) return null; cmds.push(['C', nx(a[0]), ny(a[1]), nx(b[0]), ny(b[1]), nx(d[0]), ny(d[1])]); [cx, cy] = d; break; }
+        case 'arcTo': {
+          const wR = c.getAttribute('wR') ?? '', hR = c.getAttribute('hR') ?? '', st = c.getAttribute('stAng') ?? '', sw = c.getAttribute('swAng') ?? '';
+          if ([wR, hR, st, sw].some((v) => v === '' || isNaN(+v))) return null;
+          const arc = arcToCubics(cx, cy, +wR, +hR, (+st / 60000) * Math.PI / 180, (+sw / 60000) * Math.PI / 180);
+          for (const s of arc.segs) cmds.push(['C', nx(s[0]), ny(s[1]), nx(s[2]), ny(s[3]), nx(s[4]), ny(s[5])]);
+          [cx, cy] = arc.end;
+          break;
+        }
+        case 'close': cmds.push(['Z']); cx = sx; cy = sy; break;
+        default: return null;
+      }
+      if (bad) return null;
+    }
+    out.push({ cmds, fill: p.getAttribute('fill') !== 'none', stroke: p.getAttribute('stroke') !== '0' && p.getAttribute('stroke') !== 'false' });
+  }
+  return out.length ? out : null;
+}
+
+/** Дуга DrawingML (arcTo: углы «видимые», от текущей точки) → кубические кривые Безье. */
+function arcToCubics(x0: number, y0: number, wR: number, hR: number, st: number, sw: number): { segs: number[][]; end: [number, number] } {
+  const par = (a: number) => Math.atan2(wR * Math.sin(a), hR * Math.cos(a));
+  const t1 = par(st);
+  let dt = par(st + sw) - t1;
+  if (Math.abs(sw) >= 2 * Math.PI - 1e-9) dt = sw;
+  else {
+    while (sw > 0 && dt < 0) dt += 2 * Math.PI;
+    while (sw < 0 && dt > 0) dt -= 2 * Math.PI;
+  }
+  const cx = x0 - wR * Math.cos(t1), cy = y0 - hR * Math.sin(t1);
+  const n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9));
+  const d = dt / n, k = (4 / 3) * Math.tan(d / 4);
+  const segs: number[][] = [];
+  let t = t1;
+  for (let i = 0; i < n; i++) {
+    const t2 = t + d;
+    const p = (a: number, dx: number, dy: number, f: number) => [cx + wR * (Math.cos(a) + f * dx), cy + hR * (Math.sin(a) + f * dy)];
+    const c1 = p(t, -Math.sin(t), Math.cos(t), k), c2 = p(t2, -Math.sin(t2), Math.cos(t2), -k), e = p(t2, 0, 0, 0);
+    segs.push([...c1, ...c2, ...e]);
+    t = t2;
+  }
+  const last = segs[segs.length - 1];
+  return { segs, end: [last[4], last[5]] };
 }
 
 const lose = (ctx: Ctx, what: string) => ctx.lossy.set(what, (ctx.lossy.get(what) ?? 0) + 1);
@@ -362,7 +427,12 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
   }
   if (!placeObj(o, xfrm(kid(spPr, 'xfrm')) ?? xfrm(phLayout?.xfrm) ?? xfrm(phMaster?.xfrm), map)) return null;
   const geom = kid(spPr, 'prstGeom')?.getAttribute('prst');
-  if (kid(spPr, 'custGeom')) { o.geom = 'rect'; lose(ctx, 'фигуры произвольной формы (показаны прямоугольником)'); }
+  const cg = kid(spPr, 'custGeom');
+  if (cg) {
+    const cust = readCustGeom(cg, o.w, o.h);
+    if (cust) o.custom = cust;
+    else { o.geom = 'rect'; lose(ctx, 'фигуры произвольной формы с формулами (показаны прямоугольником)'); }
+  }
   else if (geom) o.geom = geom;
   const style = kid(sp, 'style');
   const styleFill = color(ctx, kid(style, 'fillRef'));
@@ -382,7 +452,7 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
   if (o.text && fontRefColor && !o.text.defColor) o.text.defColor = fontRefColor;
   if (o.text && !o.text.defFont) o.text.defFont = o.ph === 'title' || o.ph === 'ctrTitle' ? ctx.theme.major : ctx.theme.minor;
   if (o.text && !o.text.defSize) o.text.defSize = 18;
-  if (isText || (o.ph && !geom) || (!geom && o.text && o.fill === undefined && o.line === undefined)) o.kind = 'text';
+  if (isText || (o.ph && !geom) || (!geom && !o.custom && o.text && o.fill === undefined && o.line === undefined)) o.kind = 'text';
   if (sp.localName === 'cxnSp') { o.kind = 'shape'; o.geom = geom ?? 'line'; delete o.text; }
   return o;
 }

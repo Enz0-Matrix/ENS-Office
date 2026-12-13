@@ -299,6 +299,27 @@ await test('печать и PDF: каждый слайд — своя стран
   ok((await p.evaluate(() => document.getElementById('print-page').textContent)).includes('1280px 720px'), 'страница 1280×720');
 });
 
+await test('произвольные фигуры (custGeom): ломаная, дуга, кривые, несколько контуров; формулы — прямоугольником с предупреждением; круг сохранения', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'custgeom.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 2);
+  const s = await pres(p);
+  const c = s.slides[0].objs.map((o) => o.custom);
+  ok(c.every(Boolean), 'у четырёх фигур слайда 1 есть контуры');
+  eq(c[0][0].cmds.length, 11, 'звезда: M, 9 L, Z');
+  eq(c[1][0].cmds.filter((x) => x[0] === 'C').length, 3, 'дуга 270° = три кривые');
+  const arcEnd = c[1][0].cmds.filter((x) => x[0] === 'C')[2];
+  ok(Math.abs(arcEnd[5] - 0.5) < 1e-6 && Math.abs(arcEnd[6]) < 1e-6, 'дуга 270° по часовой от «3 часов» кончается вверху (0,5; 0)');
+  eq(c[3].map((x) => [x.fill, x.stroke]), [[true, true], [false, true]], 'два контура: второй без заливки');
+  ok(!s.slides[1].objs[0].custom && s.slides[1].objs[0].geom === 'rect', 'формулы: прямоугольник');
+  ok(s.meta.lossy.some((x) => x.includes('с формулами')), 'предупреждение о формулах');
+  ok(!s.meta.lossy.some((x) => x.startsWith('фигуры произвольной формы (')), 'нет прежнего предупреждения');
+  const svgPaths = await p.evaluate(() => document.querySelectorAll('.canvas .slide svg.shape path').length);
+  ok(svgPaths >= 1, 'контур нарисован');
+  const back = await p.evaluate(() => { const b = window.ens.exportPptx(window.ens.pres()); const r = window.ens.importPptx(b, 'x').pres; return r.slides[0].objs.map((o) => o.custom?.length ?? 0); });
+  eq(back, [1, 1, 1, 2], 'после «сохранить → открыть» контуры на месте');
+});
+
 await test('встроенные шаблоны: открываются как новая презентация, слайды и заметки на месте', async () => {
   const p = await page();
   for (const [id, n] of [['odna-mysl', 6], ['dannye', 5], ['istoriya', 5]]) {
