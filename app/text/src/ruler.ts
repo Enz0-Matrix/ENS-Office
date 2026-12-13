@@ -87,13 +87,12 @@ const cmText = (pt: number) => `${(Math.round((pt / 28.3465) * 100) / 100).toStr
 
 interface ParaInfo { L: number; F: number; R: number }
 
-/** Абзац под курсором, если он обычный (не в списке и не в таблице): его отступы. */
+/** Абзац под курсором (в том числе в пункте списка): его отступы. */
 function paraAtCursor(): { info: ParaInfo; node: PMNode } | null {
   const v = H.view();
   const $f = v.state.selection.$from;
   const node = $f.parent;
   if (!node.isTextblock || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
-  for (let d = $f.depth; d > 0; d--) if ($f.node(d).type === schema.nodes.list_item) return null;
   return { node, info: { L: (node.attrs.indent as number | null) ?? 0, F: (node.attrs.first as number | null) ?? 0, R: (node.attrs.rindent as number | null) ?? 0 } };
 }
 
@@ -104,8 +103,6 @@ function applyIndents(next: ParaInfo): void {
   const tr = v.state.tr;
   v.state.doc.nodesBetween(from, to, (n, pos) => {
     if (n.type !== schema.nodes.paragraph && n.type !== schema.nodes.heading) return true;
-    const $p = v.state.doc.resolve(pos);
-    for (let d = $p.depth; d > 0; d--) if ($p.node(d).type === schema.nodes.list_item) return false;
     const r = (x: number) => Math.round(x * 10) / 10 || null;
     tr.setNodeMarkup(pos, undefined, { ...n.attrs, indent: r(next.L), first: r(next.F), rindent: r(next.R) });
     return false;
@@ -226,9 +223,14 @@ function doUpdate(): void {
   for (const m of [iFirst, iHang, iLeft, iRight]) m.hidden = !para;
   if (para) {
     const { L, F, R } = liveIndent ?? para.info;
-    iFirst.style.left = `${ml + (L + F) * PX_PT * z}px`;
-    iHang.style.left = `${ml + L * PX_PT * z}px`;
-    iLeft.style.left = `${ml + L * PX_PT * z}px`;
+    // В списке начало текста зависит от номера и вложенности: берём его из вёрстки, а не из полей.
+    let base = ml;
+    const dn = H.view().domAtPos(H.view().state.selection.from).node;
+    const pEl = (dn instanceof Element ? dn : dn.parentElement)?.closest('li > p, li > h1, li > h2, li > h3, li > h4, li > h5, li > h6');
+    if (pEl) base = pEl.getBoundingClientRect().left - pr.left - Math.max(L, 0) * PX_PT * z;
+    iFirst.style.left = `${base + (L + F) * PX_PT * z}px`;
+    iHang.style.left = `${base + L * PX_PT * z}px`;
+    iLeft.style.left = `${base + L * PX_PT * z}px`;
     iRight.style.left = `${W - mr - R * PX_PT * z}px`;
   }
   if (dragging) return; // метки столбцов и строк не пересоздаём под мышью
@@ -479,8 +481,6 @@ export function initRuler(host: RulerHost): void {
     const paras: { pos: number; end: number }[] = [];
     v.state.doc.nodesBetween(from, to, (n, pos) => {
       if (n.type !== schema.nodes.paragraph && n.type !== schema.nodes.heading) return true;
-      const $p = v.state.doc.resolve(pos);
-      for (let d = $p.depth; d > 0; d--) if ($p.node(d).type === schema.nodes.list_item) return false;
       paras.push({ pos, end: pos + n.nodeSize });
       return false;
     });
