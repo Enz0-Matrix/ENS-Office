@@ -128,6 +128,25 @@ fn find_browser() -> Option<String> {
         .map(|p| p.to_string())
 }
 
+/// Каталоги кэша профиля Chromium: пересоздаются браузером, данных пользователя в них нет
+/// (настройки страницы лежат в `Default/Local Storage`, `IndexedDB`, `Preferences`; восстановление и история — вне `browser/`).
+const CACHE_DIRS: &[&str] = &[
+    "Default/Cache", "Default/Code Cache", "Default/GPUCache", "Default/DawnGraphiteCache", "Default/DawnWebGPUCache",
+    "Default/Service Worker/CacheStorage", "Default/Service Worker/ScriptCache",
+    "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "component_crx_cache", "extensions_crx_cache", "BrowserMetrics", "Crashpad/reports",
+];
+
+/// Удалить кэш профиля. Только если профиль не занят окном (нет `SingletonLock`), чтобы не вырвать файлы у живого браузера.
+fn prune_browser_cache() {
+    let profile = data_dir().join("browser");
+    if profile.join("SingletonLock").symlink_metadata().is_ok() {
+        return;
+    }
+    for d in CACHE_DIRS {
+        let _ = fs::remove_dir_all(profile.join(d));
+    }
+}
+
 /// Окно программы: браузер в режиме приложения со своим профилем.
 fn open_app_window(browser: &str, url: &str) -> std::io::Result<Child> {
     let profile = data_dir().join("browser");
@@ -143,6 +162,11 @@ fn open_app_window(browser: &str, url: &str) -> std::io::Result<Child> {
             "--disable-extensions",
             "--disable-features=TranslateUI",
             "--password-store=basic",
+            // Кэш не нужен (страницы свои, на 127.0.0.1): ограничиваем, чтобы профиль не рос до сотен мегабайт.
+            "--disk-cache-size=16777216",
+            "--media-cache-size=1048576",
+            "--disable-component-update",
+            "--disable-background-networking",
             "--window-size=1280,820",
         ])
         .stdin(Stdio::null())
@@ -468,6 +492,7 @@ fn main() {
         }
     }
     let _ = fs::create_dir_all(data_dir());
+    prune_browser_cache();
     let server = match bind_server() {
         Ok(s) => s,
         Err(e) => {
@@ -495,6 +520,8 @@ fn main() {
             let done = browser_done.clone();
             std::thread::spawn(move || {
                 let _ = child.wait();
+                // Окно закрыто: профиль свободен, чистим кэш (если запущено второе окно того же профиля, SingletonLock его защитит).
+                prune_browser_cache();
                 done.store(true, Ordering::SeqCst);
             });
         }
