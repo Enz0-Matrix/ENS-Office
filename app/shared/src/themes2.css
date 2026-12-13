@@ -190,3 +190,33 @@
     repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 1px, transparent 1px 14px),
     linear-gradient(100deg, #0c2f5e, #164a8a);
 }
+
+/* Яркие светлые темы (Медицина, Детская, Весна, Лето, Осень): на светлом акценте текст заголовка, пункты «Правил отмены»
+   и вкладка «Файл» были белыми или цвета акцента (контраст 1,1-3,5:1). Теперь тёмно-серо-синий чернильный цвет (не чёрный)
+   и более тёмные вторичные тексты; проверка: app/table/tests/theme-contrast.mjs. Селекторы с :root, чтобы перебить css сезонных тем. */
+:root[data-theme="clinic"], :root[data-theme="bubbles"], :root[data-theme="spring"], :root[data-theme="summer"], :root[data-theme="autumn"] { --ink: #14212e; }
+:root[data-theme="clinic"] .titlebar, :root[data-theme="bubbles"] .titlebar, :root[data-theme="spring"] .titlebar,
+:root[data-theme="summer"] .titlebar,
+:root[data-theme="clinic"] .qa, :root[data-theme="bubbles"] .qa, :root[data-theme="spring"] .qa,
+:root[data-theme="summer"] .qa,
+:root[data-theme="clinic"] .window-buttons button, :root[data-theme="bubbles"] .window-buttons button, :root[data-theme="spring"] .window-buttons button,
+:root[data-theme="summer"] .window-buttons button { color: var(--ink); }
+:root[data-theme="clinic"] .us-stop.on, :root[data-theme="bubbles"] .us-stop.on, :root[data-theme="spring"] .us-stop.on,
+:root[data-theme="summer"] .us-stop.on, :root[data-theme="autumn"] .us-stop.on { color: var(--ink); }
+:root[data-theme="clinic"] .tab.file, :root[data-theme="bubbles"] .tab.file, :root[data-theme="spring"] .tab.file,
+:root[data-theme="summer"] .tab.file, :root[data-theme="autumn"] .tab.file { color: var(--ink); }
+:root[data-theme="clinic"] { --muted: #44655f !important; }
+:root[data-theme="clinic"] .group-name { color: #44655f; }
+:root[data-theme="bubbles"] { --muted: #6a4a86 !important; }
+:root[data-theme="bubbles"] .group-name { color: #6a4a86; }
+:root[data-theme="spring"] { --muted: #3b6a45 !important; }
+:root[data-theme="spring"] .group-name { color: #356a42; }
+:root[data-theme="summer"] { --muted: #6e5010 !important; }
+:root[data-theme="summer"] .group-name { color: #6e4c0c; }
+:root[data-theme="autumn"] { --muted: #744a28 !important; }
+:root[data-theme="autumn"] .group-name { color: #774a22; }
+
+/* Активная вкладка: тёмнее на светлых темах. «Осень»: заголовок остаётся белым, фон заголовка темнее (autumn.json). */
+:root[data-theme="bubbles"] .tab.active { color: #8f2c5c; }
+:root[data-theme="summer"] .tab.active { color: #7a3f00; }
+:root[data-theme="spring"] .tab.active { color: #245c36; }
