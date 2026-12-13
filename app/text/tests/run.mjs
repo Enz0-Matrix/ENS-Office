@@ -1802,6 +1802,19 @@ await test('линейки: поля клавиатурой меняются т�
   await p.context().close();
 });
 
+await test('табуляция при показе скрытых символов: без прямоугольника вкладки ленты, стрелка тонкой линией', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('до\tпосле'))]), E.getMeta(), 'tabmark');
+    E.view.dom.classList.add('show-marks');
+  });
+  await p.waitForSelector('.ProseMirror span.pm-tab');
+  const st = await p.$eval('.ProseMirror span.pm-tab', (e) => { const c = getComputedStyle(e); const a = getComputedStyle(e, '::after'); return { pad: c.paddingLeft, bb: c.borderBottomWidth, bg: c.backgroundColor, line: a.borderTopWidth, content: a.content }; });
+  ok(st.pad === '0px' && st.bb === '0px', `табуляция без отступов вкладки: ${JSON.stringify(st)}`);
+  ok(st.line === '1px', `линия в 1 px: ${JSON.stringify(st)}`);
+});
+
 await test('линейка: в нумерованном списке метки отступов видны и двигают отступ абзаца пункта', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -2855,12 +2868,12 @@ await test('табуляция как в Word: стопы через 1,27 см �
     const ps = [...E.view.dom.querySelectorAll(':scope > p')];
     // Поле — левый край текста страницы: левый край абзаца без отступа.
     const margin = ps[0].getBoundingClientRect().left;
-    const ends = ps.map((el) => [...el.querySelectorAll('span.tab')].map((t) => {
+    const ends = ps.map((el) => [...el.querySelectorAll('span.pm-tab')].map((t) => {
       const b = t.getBoundingClientRect();
       return Math.round(((b.right + parseFloat(getComputedStyle(t).marginRight) - margin) * pt) * 10) / 10;
     }));
     // Конец первого слова образца — от него Word считает следующий стоп.
-    const t3 = ps[2].querySelector('span.tab').previousSibling ?? ps[2].firstChild;
+    const t3 = ps[2].querySelector('span.pm-tab').previousSibling ?? ps[2].firstChild;
     const rg = document.createRange(); rg.selectNodeContents(t3);
     const wordEnd = Math.round((rg.getBoundingClientRect().right - margin) * pt * 10) / 10;
     const json = JSON.stringify(E.view.state.doc.toJSON());
@@ -2891,7 +2904,7 @@ await test('версия: один номер — из package.json в «О пр
   ok((await p.$eval('.text-backstage .bs-about', (a) => a.textContent)).includes(`ENS-Text ${pkg}`), 'меню «Файл» показывает версию из package.json');
   await p.context().close();
 });
-await test('скрытые символы: Ctrl+* показывает ¶ · ° → ↵, вёрстка и документ не меняются, при печати не видны', async () => {
+await test('скрытые символы: Ctrl+* показывает ¶ · ° ↵, вёрстка и документ не меняются, при печати не видны', async () => {
   const p = await page();
   await p.evaluate(() => {
     const E = window.ens, s = E.schema;
@@ -2929,14 +2942,14 @@ await test('скрытые символы: Ctrl+* показывает ¶ · ° 
     const content = (sel) => [...d.querySelectorAll(sel)].map((e) => getComputedStyle(e, '::after').content);
     return {
       on: d.classList.contains('show-marks'),
-      para: content('.hm-para'), sp: content('.hm-sp'), nb: content('.hm-nb'), tab: content('span.tab'), br: content('.hm-br'),
+      para: content('.hm-para'), sp: content('.hm-sp'), nb: content('.hm-nb'), tab: content('span.pm-tab'), br: content('.hm-br'),
     };
   });
   ok(r.on, 'режим включён');
   eq(r.para, ['"¶"', '"¶"', '"¶"'], '¶ в конце каждого абзаца, и пустого тоже');
   ok(r.sp.length >= 10 && r.sp.every((c) => c === '"·"'), `· на пробелах: ${r.sp.length}`);
   eq(r.nb, ['"°"'], '° на неразрывном пробеле');
-  eq(r.tab, ['"→"'], '→ на табуляции');
+  eq(r.tab, ['""'], 'на табуляции линия со стрелкой (::after, ::before)');
   eq(r.br, ['"↵"'], '↵ на разрыве строки');
   const after = await geom();
   // Допуск 1 px: обёртки пробелов меняют субпиксельную расстановку, но не строки.
