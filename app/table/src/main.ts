@@ -1567,6 +1567,9 @@ function cellMenu(x: number, y: number, header: 'row' | 'column' | 'corner' | nu
     items.push({ label: 'Показать скрытые строки', run: () => structure(() => model.setRowsHidden(grid.sheet, s.r1, Math.min(s.r2, LAST_ROW), false)) });
   }
   if (header !== 'column') items.push({ label: 'Высота строки…', separator: header === 'row', run: () => askSize('row') });
+  // Быстро вернуть размер по содержимому (то же, что двойной щелчок по границе заголовка).
+  if (header === 'column') items.push({ label: 'Автоподбор ширины столбца', run: () => grid.onResize('column', s.c1, null) });
+  if (header === 'row') items.push({ label: 'Автоподбор высоты строки', run: () => grid.onResize('row', s.r1, null) });
   if (!header) items.push({ label: 'Перейти к влияющим ячейкам', separator: true, keys: keysOf('nav.precedents'), run: () => run('nav.precedents') });
   showMenu(items, x, y);
 }
