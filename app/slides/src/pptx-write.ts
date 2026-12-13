@@ -4,6 +4,7 @@
 // исходного (ADR-005, docs/09-ens-slides-plan.md, раздел 2): «хирургия по исходнику» — в следующих версиях.
 
 import { strToU8, zipSync } from 'fflate';
+import { P14 } from './transitions';
 import type { Cell, Chart, Fill, Line, Obj, Para, Pres, Run, Slide, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -82,6 +83,21 @@ function lstXml(t: TextBody): string {
 const txBodyXml = (t: TextBody, ctx: SlideCtx, tag = 'p:txBody') => `<${tag}>${bodyPrXml(t)}${lstXml(t)}${t.paras.map((p) => paraXml(p, t, ctx)).join('')}</${tag}>`;
 
 const PH: Record<string, string> = { ctrTitle: 'ctrTitle', title: 'title', subTitle: 'subTitle', body: 'body' };
+
+/** Переход слайда. Переходы PowerPoint 2010+ (p14) пишутся как AlternateContent: Choice с p14 и запасной «Выцветание». */
+function transitionXml(s: Slide): string {
+  const base = s.transition && TRANSITIONS.has(s.transition) ? s.transition : null;
+  const p14 = s.transition && P14[s.transition] ? s.transition : null;
+  if (!base && !p14 && s.advTm == null && s.advClick !== false) return '';
+  const adv = `${s.advClick === false ? ' advClick="0"' : ''}${s.advTm != null ? ` advTm="${Math.round(s.advTm)}"` : ''}`;
+  const spd = s.trSpd ? ` spd="${esc(s.trSpd)}"` : base || p14 ? ' spd="med"' : '';
+  const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
+  if (p14) {
+    const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition${spd}${dur}${adv}><p14:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+  }
+  return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
+}
 
 function spXml(o: Obj, ctx: SlideCtx): string {
   const ph = o.ph && PH[o.ph] ? `<p:ph type="${PH[o.ph]}"${o.ph === 'body' || o.ph === 'subTitle' ? ` idx="${ctx.phIdx++}"` : ''}/>` : '';
@@ -305,7 +321,7 @@ export function exportPptx(pres: Pres): Uint8Array {
     };
     const body = slide.objs.map((o) => objXml(o, ctx)).join('');
     const bg = slide.bg ? `<p:bg><p:bgPr>${fillXml(slide.bg)}<a:effectLst/></p:bgPr></p:bg>` : '';
-    const tr = slide.transition && TRANSITIONS.has(slide.transition) ? `<p:transition spd="med"><p:${slide.transition}/></p:transition>` : '';
+    const tr = transitionXml(slide);
     if (slide.notes) {
       rel('notesSlide', `../notesSlides/notesSlide${n}.xml`);
       put(`ppt/notesSlides/notesSlide${n}.xml`, notesSlideXml(slide.notes));

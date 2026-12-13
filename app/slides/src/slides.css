@@ -73,6 +73,10 @@
 .fx-out { animation: ens-fade .5s ease-in reverse forwards; }
 @keyframes ens-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ens-push { from { margin-top: 720px; } to { margin-top: 0; } }
+/* Объёмные переходы (p14:prism, flip, switch): две грани куба или карточки. */
+.tr3d { position: absolute; inset: 0; overflow: hidden; }
+.tr3d-box { position: absolute; inset: 0; transform-style: preserve-3d; }
+.tr3d-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; background: #000; }
 @media (prefers-reduced-motion: reduce) { .tr-fade, .tr-push, .fx-in, .fx-out { animation: none; } }
 
 /* Окно докладчика. */
