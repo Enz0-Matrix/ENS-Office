@@ -41,6 +41,7 @@ import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
+import { installInputMenu } from '../../shared/src/input-menu';
 import { logoMarkup, showStartupSplash } from '../../shared/src/splash';
 import { tableLogo } from './logo';
 import { OpenCancelled, lastOpenCurve, lastOpenStages, openErrorText, openXlsxLarge } from './open-xlsx';
@@ -3287,8 +3288,8 @@ grid.onContextMenu = (x, y, header) => {
   cellMenu(x, y, header);
 };
 
-// Меню WebView («Копировать изображение», «Сохранить изображение») не нужно:
-// в полях ввода остаётся обычное меню с «Вырезать/Копировать/Вставить».
+// Меню WebView («Копировать изображение», «Сохранить изображение») не нужно.
+// В полях ввода своё меню «Вырезать/Копировать/Вставить/Выделить всё» (shared/input-menu.ts).
 document.addEventListener('contextmenu', (e) => {
   const t = e.target as HTMLElement;
   if (!t.closest('input, textarea')) e.preventDefault();
@@ -4493,6 +4494,7 @@ setTheme();
 startSeasonAuto(setTheme);
 if (themeMigrated) setTimeout(() => showToast(themeMigrated), 1500);
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
+installInputMenu();
 void showStartupSplash(tableLogo);
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */

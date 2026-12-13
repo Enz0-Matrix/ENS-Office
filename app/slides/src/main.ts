@@ -10,6 +10,7 @@ import { configureEggs, confetti, showCredits } from '../../shared/src/eggs';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { loadFonts } from '../../shared/src/fonts';
 import * as platform from '../../shared/src/platform';
+import { installInputMenu } from '../../shared/src/input-menu';
 import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
@@ -1034,6 +1035,7 @@ document.addEventListener('drop', (e) => {
 // ---------- запуск ----------
 
 await loadFonts();
+installInputMenu();
 renderAll();
 new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
 void offerRecovery();
