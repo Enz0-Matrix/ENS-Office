@@ -24,7 +24,7 @@ function build(doc: PMNode, shift: Map<number, number>): DecorationSet {
     for (let i = t.indexOf('\t'); i >= 0; i = t.indexOf('\t', i + 1)) {
       const p = pos + i;
       const m = shift.get(p);
-      out.push(Decoration.inline(p, p + 1, { class: 'tab', ...(m ? { style: `margin-right:${m.toFixed(2)}px` } : {}) }));
+      out.push(Decoration.inline(p, p + 1, { class: 'pm-tab', ...(m ? { style: `margin-right:${m.toFixed(2)}px` } : {}) }));
     }
     return false;
   });
@@ -52,7 +52,7 @@ function blockOf(view: EditorView, span: HTMLElement): { el: HTMLElement; node: 
 function measure(view: EditorView): Map<number, number> | null {
   const st = key.getState(view.state);
   if (!st) return null;
-  const spans = [...view.dom.querySelectorAll<HTMLElement>('span.tab')];
+  const spans = [...view.dom.querySelectorAll<HTMLElement>('span.pm-tab')];
   if (!spans.length) return null;
   const k = view.dom.getBoundingClientRect().width / (view.dom.offsetWidth || 1) || 1;
   const step = TAB_STEP_PT * PX_PT * k;

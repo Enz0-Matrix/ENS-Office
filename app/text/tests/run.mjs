@@ -1802,6 +1802,19 @@ await test('линейки: поля клавиатурой меняются т�
   await p.context().close();
 });
 
+await test('табуляция при показе скрытых символов: без прямоугольника вкладки ленты, стрелка тонкой линией', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('до\tпосле'))]), E.getMeta(), 'tabmark');
+    E.view.dom.classList.add('show-marks');
+  });
+  await p.waitForSelector('.ProseMirror span.pm-tab');
+  const st = await p.$eval('.ProseMirror span.pm-tab', (e) => { const c = getComputedStyle(e); const a = getComputedStyle(e, '::after'); return { pad: c.paddingLeft, bb: c.borderBottomWidth, bg: c.backgroundColor, line: a.borderTopWidth, content: a.content }; });
+  ok(st.pad === '0px' && st.bb === '0px', `табуляция без отступов вкладки: ${JSON.stringify(st)}`);
+  ok(st.line === '1px', `линия в 1 px: ${JSON.stringify(st)}`);
+});
+
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
   const p = await page();
   await p.evaluate(() => {
