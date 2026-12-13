@@ -83,16 +83,9 @@ npm run test:desktop   # tests/desktop.mjs: оболочка РЕД ОС 7 (не
 
 ### Кэш профиля Chromium (РЕД ОС 7)
 
-Окно помощника `redos7` работает на профиле `~/.local/share/ens-text/browser` (у ENS-Table `ens-table/browser`). Код общий: `app/table/redos7/src/main.rs`, Text подключает его директивой `#[path]`. Профиль разрастался до 600+ МБ: Chromium складывал в него дисковый кэш, кэш кода, шейдеров и скачанные компоненты.
+Профиль окна `~/.local/share/ens-text/browser` разрастался до 600+ МБ из-за кэшей Chromium. Помощник `redos7` у Text общий с ENS-Table (`#[path]` на `app/table/redos7/src/main.rs`), поэтому исправление общее (#263): лимиты кэша флагами и `profile_clean.rs`, который стирает только кэши по явному списку до открытия окна и после закрытия, если профиль свободен (`SingletonLock`). Подробности, список каталогов и тесты: `docs/tech/table.md`, пункт «Размер профиля окна (13.12.2026)». Не затрагиваются `Local Storage`, `IndexedDB`, `Preferences`, восстановление, версии и порт (лежат вне `browser/`).
 
-Что сделано:
-- флаги `--disk-cache-size=16777216` (16 МБ), `--media-cache-size=1048576`, `--disable-component-update`, `--disable-background-networking`: страницы свои, с `127.0.0.1`, кэш им не нужен;
-- `prune_browser_cache()` удаляет каталоги кэша (`Default/Cache`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`, `component_crx_cache` и другие, список `CACHE_DIRS`) при запуске и после закрытия окна;
-- чистка идёт только если профиль свободен (нет `SingletonLock`), чтобы не вырвать файлы у живого окна.
-
-Не затрагивается: `Default/Local Storage` и `IndexedDB` (тема, настройки, закреплённые и недавние файлы), `Preferences`, а также восстановление, история версий и порт: они лежат в `~/.local/share/ens-text/` вне `browser/`.
-
-Не проверено: на живой РЕД ОС 7 (собрано `cargo check` для Table); размер профиля после недели работы; при аварийном завершении окна устаревший `SingletonLock` откладывает чистку до следующего нормального запуска.
+Не проверено: на живой РЕД ОС 7 с настоящим профилем и Chromium 128.
 
 ## 6. Обезличивание (ADR-021, ADR-022)
 
