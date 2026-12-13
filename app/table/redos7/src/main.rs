@@ -39,6 +39,7 @@ mod files;
 #[path = "../../src-tauri/src/history.rs"]
 #[allow(dead_code)]
 mod history;
+mod profile_clean;
 #[path = "../../src-tauri/src/recovery.rs"]
 #[allow(dead_code)]
 mod recovery;
@@ -144,6 +145,10 @@ fn open_app_window(browser: &str, url: &str) -> std::io::Result<Child> {
             "--disable-features=TranslateUI",
             "--password-store=basic",
             "--window-size=1280,820",
+            // Дисковый кэш страницы ограничен: интерфейс грузится с локального помощника, большой кэш ни к чему.
+            "--disk-cache-size=33554432",
+            "--media-cache-size=1048576",
+            "--disable-gpu-shader-disk-cache",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -489,6 +494,8 @@ fn main() {
     let instance = json!({ "pid": std::process::id(), "port": port, "token": app.token });
     let _ = fs::write(data_dir().join("instance.json"), instance.to_string());
 
+    // Кэши прошлых запусков (до ограничения размера они разрастались до сотен МБ) стираем до открытия окна.
+    let _ = profile_clean::clean_cache(&data_dir().join("browser"));
     let browser_done = Arc::new(AtomicBool::new(false));
     match open_app_window(&browser, &app.app_url(&open_query)) {
         Ok(mut child) => {
@@ -504,6 +511,7 @@ fn main() {
         }
     }
     serve(app.clone(), server, browser_done);
+    let _ = profile_clean::clean_cache(&data_dir().join("browser")); // кэш при выходе, если окно закрыто
     let _ = app.recovery.end_session();
     let _ = fs::remove_file(data_dir().join("instance.json"));
 }
