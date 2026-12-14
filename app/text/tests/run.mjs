@@ -4724,21 +4724,12 @@ await test('таблица шире страницы выходит за кра�
   ok(g.tableRight > g.paperRight + 50, `таблица выходит за край листа: правый край ${Math.round(g.tableRight)}, лист ${Math.round(g.paperRight)}`);
 });
 
-await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
 await test('стили заголовков: оформление Заголовка 1–6 берётся из файла (Word), рисуется и пишется обратно; без стилей остаётся наше умолчание', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
   const r = await p.evaluate((arr) => {
     const E = window.ens;
     const a = E.importDocx(new Uint8Array(arr));
-    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
-    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
-    const b = E.importDocx(bytes);
-    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
-  }, arr);
-  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
-  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
-  eq(r.again, r.n, 'после круга docx их столько же');
     const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
     const pick = (h) => h && Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [v.size, v.bold, v.color, v.italic]]));
     E.loadDoc(a.doc, a.meta, 'demo');
@@ -4796,6 +4787,22 @@ await test('заголовки 7–9: уровни не обрезаются д�
   await p.waitForTimeout(800);
   const dom = await p.evaluate(() => [7, 8, 9].map((n) => { const e = document.querySelector(`.ProseMirror h6[data-lv="${n}"]`); return e ? getComputedStyle(e).color : null; }));
   ok(dom.every(Boolean), `h6[data-lv] 7, 8, 9 есть в разметке: ${JSON.stringify(dom)}`);
+});
+
+await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
+    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
+    const b = E.importDocx(bytes);
+    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
+  }, arr);
+  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
+  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
+  eq(r.again, r.n, 'после круга docx их столько же');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {
