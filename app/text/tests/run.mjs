@@ -1921,36 +1921,25 @@ await test('демо-документ Word: нумерация «с продол
   eq(r, { a: 5, b: 5 }, 'список с пятого пункта: после чтения и после круга docx');
 });
 
-await test('демо-документ Word: диаграммы c:chart (столбцы, график, круг) рисуются из кэша данных и открываются для правки', async () => {
+await test('демо-документ Word: рамка и заливка абзаца (w:pBdr, w:shd) читаются, видны и сохраняются в docx', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
   const r = await p.evaluate((arr) => {
     const E = window.ens;
     const a = E.importDocx(new Uint8Array(arr));
-    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) out.push({ kind: n.attrs.diagram.kind, title: n.attrs.diagram.title, rows: n.attrs.diagram.text.split('\n').length, svg: n.attrs.src.startsWith('data:image/svg+xml') }); }); return out; };
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.borders) out.push({ t: n.textContent.slice(0, 12), b: n.attrs.borders, shade: n.attrs.shade }); }); return out; };
     const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
-    return { first: list(a.doc), again: list(b.doc), lossy: a.meta.lossy };
+    E.loadDoc(a.doc, a.meta, 'demo');
+    const framed = list(a.doc).find((x) => x.t.startsWith('Рамка вокруг'));
+    return { first: list(a.doc), again: list(b.doc), framed };
   }, arr);
-  eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
-  ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
-  eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
-  ok(!r.lossy.some((x) => /диаграмм/.test(x)), `про диаграммы нет сообщений о потерях: ${JSON.stringify(r.lossy)}`);
-});
-
-await test('docx: диаграмма, которую не умеем (радар), даёт явное предупреждение, а не молчит', async () => {
-  const p = await page();
-  const arr = fixture('demo-msoffice.docx');
-  const r = await p.evaluate(async (arr) => {
-    const E = window.ens;
-    // подменяем тип первой диаграммы на «radarChart» прямо в архиве
-    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
-    const files = unzipSync(new Uint8Array(arr));
-    const x = strFromU8(files['word/charts/chart1.xml']).replace(/c:barChart/g, 'c:radarChart');
-    files['word/charts/chart1.xml'] = strToU8(x);
-    const a = E.importDocx(zipSync(files));
-    return a.meta.lossy;
-  }, arr);
-  ok(r.some((x) => /диаграммы типа «radar»/.test(x)), `явное предупреждение: ${JSON.stringify(r)}`);
+  ok(r.first.length >= 2, `абзацев с рамкой: ${r.first.length}`);
+  const f = r.framed;
+  ok(f && f.b.t && f.b.l && f.b.r && f.b.b && f.b.b.s === 'double' && f.b.t.c === '#C00000' && !!f.shade, `рамка красная, внизу двойная, есть заливка: ${JSON.stringify(f)}`);
+  eq(r.again.map((x) => [x.t, x.b, x.shade]), r.first.map((x) => [x.t, x.b, x.shade]), 'после круга docx рамки и заливки те же');
+  await p.waitForTimeout(500);
+  const css = await p.evaluate(() => { const e = [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith('Рамка вокруг')); if (!e) return null; const c = getComputedStyle(e); return { top: c.borderTopWidth, bottom: c.borderBottomStyle, bg: c.backgroundColor }; });
+  ok(css && css.top !== '0px' && css.bottom === 'double' && css.bg !== 'rgba(0, 0, 0, 0)', `в вёрстке рамка и заливка: ${JSON.stringify(css)}`);
 });
 
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
@@ -3008,6 +2997,38 @@ await test('табуляция как в Word: стопы через 1,27 см �
   ok(r.same, 'документ не изменился (табуляция — только вид)');
   await p.context().close();
 });
+await test('демо-документ Word: диаграммы c:chart (столбцы, график, круг) рисуются из кэша данных и открываются для правки', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) out.push({ kind: n.attrs.diagram.kind, title: n.attrs.diagram.title, rows: n.attrs.diagram.text.split('\n').length, svg: n.attrs.src.startsWith('data:image/svg+xml') }); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    return { first: list(a.doc), again: list(b.doc), lossy: a.meta.lossy };
+  }, arr);
+  eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
+  ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
+  eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
+  ok(!r.lossy.some((x) => /диаграмм/.test(x)), `про диаграммы нет сообщений о потерях: ${JSON.stringify(r.lossy)}`);
+});
+
+await test('docx: диаграмма, которую не умеем (радар), даёт явное предупреждение, а не молчит', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate(async (arr) => {
+    const E = window.ens;
+    // подменяем тип первой диаграммы на «radarChart» прямо в архиве
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
+    const files = unzipSync(new Uint8Array(arr));
+    const x = strFromU8(files['word/charts/chart1.xml']).replace(/c:barChart/g, 'c:radarChart');
+    files['word/charts/chart1.xml'] = strToU8(x);
+    const a = E.importDocx(zipSync(files));
+    return a.meta.lossy;
+  }, arr);
+  ok(r.some((x) => /диаграммы типа «radar»/.test(x)), `явное предупреждение: ${JSON.stringify(r)}`);
+});
+
 await test('версия: один номер — из package.json в «О программе», в tauri.conf.json и в Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).version;
