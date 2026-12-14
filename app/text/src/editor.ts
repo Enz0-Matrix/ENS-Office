@@ -17,6 +17,7 @@ import { columnResizing, goToNextCell, tableEditing, TableView } from 'prosemirr
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { schema } from './schema';
 import { numberingPlugin } from './numbering';
+import { floatReservePlugin } from './floats';
 
 // ---------------------------------------------------------------- поиск
 
@@ -611,6 +612,7 @@ export function createState(doc: PMNode, extra: Plugin[] = []): EditorState {
       gapCursor(),
       findPlugin,
       numberingPlugin,
+      floatReservePlugin,
       focusPlugin,
       biblioPlugin,
       footnotesPlugin,

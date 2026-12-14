@@ -483,6 +483,10 @@ function parseAnchor(a: Element, box = false): Float | null {
     hRel, hOff: h.off, hAlign, vRel, vOff: v.off, vAlign,
     dist: [dist('distT'), dist('distB'), dist('distL'), dist('distR')],
   };
+  // Рисунок шире полосы текста (типично «шапка» на всю ширину листа): обтекать нечем. Ставим по координатам, как «перед текстом»,
+  // а место под ним оставляет абзац-якорь (Float.reserve); иначе плавающий рисунок ложится поверх таблицы следом.
+  const extCx = num(kid(a, 'extent')?.getAttribute('cx') ?? null);
+  if (!box && f.mode === 'wrap' && extCx != null && extCx / EMU >= 560) { f.mode = 'front'; f.reserve = true; }
   if (f.mode === 'wrap') {
     // Текст слева от рисунка — рисунок справа; «с обеих сторон» — по выравниванию или положению.
     const wt = kid(a, wrap)?.getAttribute('wrapText');
@@ -1693,7 +1697,7 @@ function anchorOpen(fl: Float, cx: number, cy: number): string {
   return `<wp:anchor distT="${emuOf(fl.dist[0])}" distB="${emuOf(fl.dist[1])}" distL="${emuOf(fl.dist[2])}" distR="${emuOf(fl.dist[3])}" simplePos="0" relativeHeight="251658240" behindDoc="${fl.mode === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>` +
     posXml('positionH', fl.hRel, fl.hOff, fl.hAlign) + posXml('positionV', fl.vRel, fl.vOff, fl.vAlign) +
     `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : '<wp:wrapNone/>');
+    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : fl.reserve ? '<wp:wrapSquare wrapText="bothSides"/>' : '<wp:wrapNone/>');
 }
 
 /** Надпись: wps-фигура с текстом внутри; Word 2010+ и LibreOffice читают её как «Надпись». Рамка, заливка и поля сохраняются. */
