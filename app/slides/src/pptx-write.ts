@@ -99,7 +99,10 @@ function transitionXml(s: Slide): string {
   const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
   if (p14) {
     const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
-    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition${spd}${dur}${adv}><p14:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+    // «Трансформация» (Morph) — пространство p159 (PowerPoint 2016+); остальные — p14 (2010+). Запасной вариант у всех: выцветание.
+    const morph = p14 === 'morph';
+    const choice = morph ? 'xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p159"' : 'xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"';
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${choice}><p:transition${spd}${dur}${adv}><${morph ? 'p159' : 'p14'}:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
   }
   return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
 }

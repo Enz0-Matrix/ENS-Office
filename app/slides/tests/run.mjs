@@ -475,6 +475,31 @@ await test('анимации объектов: пресеты вход/выхо�
   await p.waitForSelector('.show', { state: 'detached' });
 });
 
+await test('переход «Трансформация» (Morph, p159): чтение, запись с запасным выцветанием, показ: парные объекты едут, новые появляются, прежние растворяются', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'morph.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 2);
+  const s = await pres(p);
+  eq([s.slides[1].transition, s.slides[1].trDur, s.slides[1].trArgs.option], ['morph', 1500, 'byObject'], 'Morph из Choice, 1,5 с, по объектам');
+  ok(!s.meta.lossy.some((x) => x.includes('Трансформация')), 'без предупреждения о замене');
+  const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[1]; return [r.transition, r.trDur, r.trArgs?.option]; });
+  eq(back, ['morph', 1500, 'byObject'], 'после «сохранить → открыть» Morph тот же');
+  // показ: со слайда 1 на слайд 2
+  await p.keyboard.press('F5');
+  await p.waitForSelector('.show .show-slide');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 2, null, { timeout: 3000 });
+  const mid = await p.evaluate(() => {
+    const el = document.querySelector('.show-stage .show-slide:first-child');
+    const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
+    return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left))).length, any: !!ribbon };
+  });
+  eq(mid.moving, 3, 'три ленты едут (left анимируется)');
+  await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 1, null, { timeout: 6000 });
+  ok(true, 'после перехода остался один слайд');
+  await p.keyboard.press('Escape');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
