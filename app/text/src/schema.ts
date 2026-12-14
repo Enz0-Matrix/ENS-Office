@@ -156,8 +156,17 @@ const nodes: Record<string, NodeSpec> = {
     group: 'block',
     defining: true,
     attrs: { ...paraAttrs, level: { default: 1 } },
-    parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, getAttrs: (d: HTMLElement | string) => ({ level, ...parseParaAttrs(d as HTMLElement) }) })),
-    toDOM: (n) => paraDom(`h${n.attrs.level}`, n),
+    // Уровни 7–9 (Заголовок 7–9 в Word) рисуются как h6 с data-lv: в HTML есть только h1–h6.
+    parseDOM: [
+      { tag: 'h6[data-lv]', priority: 60, getAttrs: (d: HTMLElement | string) => ({ level: Math.min(9, Math.max(7, +((d as HTMLElement).getAttribute('data-lv') ?? 7))), ...parseParaAttrs(d as HTMLElement) }) },
+      ...[1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, getAttrs: (d: HTMLElement | string) => ({ level, ...parseParaAttrs(d as HTMLElement) }) })),
+    ],
+    toDOM: (n) => {
+      const lv = n.attrs.level as number;
+      const spec = paraDom(`h${Math.min(6, lv)}`, n) as unknown as [string, Record<string, string>, 0];
+      if (lv > 6) spec[1] = { ...spec[1], 'data-lv': String(lv) };
+      return spec as unknown as DOMOutputSpec;
+    },
   },
   bullet_list: {
     content: 'list_item+',

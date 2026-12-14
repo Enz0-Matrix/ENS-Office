@@ -4682,6 +4682,71 @@ await test('таблица шире страницы выходит за кра�
   ok(g.tableRight > g.paperRight + 50, `таблица выходит за край листа: правый край ${Math.round(g.tableRight)}, лист ${Math.round(g.paperRight)}`);
 });
 
+await test('стили заголовков: оформление Заголовка 1–6 берётся из файла (Word), рисуется и пишется обратно; без стилей остаётся наше умолчание', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    const pick = (h) => h && Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [v.size, v.bold, v.color, v.italic]]));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: pick(a.meta.headingStyles), again: pick(b.meta.headingStyles) };
+  }, arr);
+  eq(r.first[1], [14, true, '#365F91', false], 'Заголовок 1: 14 pt, жирный, цвет 365F91');
+  eq(r.first[2], [13, true, '#4F81BD', false], 'Заголовок 2');
+  eq(r.first[5][1], false, 'Заголовок 5 не жирный (стиль Word без b)');
+  eq(r.again, r.first, 'после круга docx стили те же');
+  await p.waitForTimeout(800);
+  const css = await p.evaluate(() => {
+    const g = (sel) => { const e = [...document.querySelectorAll(`.ProseMirror ${sel}`)].find((q) => /Заголовок уровня/.test(q.textContent) || /Заголовки всех/.test(q.textContent)); if (!e) return null; const c = getComputedStyle(e); return { color: c.color, size: c.fontSize, weight: c.fontWeight }; };
+    return { h1: g('h1'), h2: g('h2'), h6: g('h6') };
+  });
+  ok(css.h1 && css.h1.color === 'rgb(54, 95, 145)' && css.h1.weight === '700' && css.h1.size === '18.6667px', `заголовок 1 в вёрстке: ${JSON.stringify(css.h1)}`);
+  ok(css.h2 && css.h2.color === 'rgb(79, 129, 189)', `заголовок 2 в вёрстке: ${JSON.stringify(css.h2)}`);
+  ok(css.h6 && css.h6.weight === '400', `заголовок 5/6 не жирный в вёрстке: ${JSON.stringify(css.h6)}`);
+  // без стилей: наше умолчание
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.loadDoc(s.nodes.doc.create(null, [s.nodes.heading.create({ level: 1 }, s.text('Свой заголовок'))]), { ...E.getMeta(), headingStyles: undefined }, 'own'); });
+  await p.waitForTimeout(500);
+  const own = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('.ProseMirror h1')); return { size: c.fontSize, weight: c.fontWeight }; });
+  eq(own, { size: '24px', weight: '700' }, 'без стилей: 18 pt жирный');
+});
+
+await test('стили заголовков: цвет по ссылке на тему (w:themeColor с themeShade) считается из theme1.xml', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const color = await p.evaluate(async (arr) => {
+    const E = window.ens;
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
+    const files = unzipSync(new Uint8Array(arr));
+    let x = strFromU8(files['word/styles.xml']);
+    x = x.replace(/(<w:style [^>]*w:styleId="Heading1".*?)<w:color w:val="365F91"[^>]*\/>/s, '$1<w:color w:themeColor="accent1" w:themeShade="BF"/>');
+    files['word/styles.xml'] = strToU8(x);
+    const a = E.importDocx(zipSync(files));
+    return a.meta.headingStyles[1].color;
+  }, arr);
+  eq(color, '#3B618E', 'акцент 1 темы 4F81BD, затемнён на BF');
+});
+
+await test('заголовки 7–9: уровни не обрезаются до 6, рисуются по своим стилям и сохраняются в docx', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const lv = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'heading') out.push(n.attrs.level); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: lv(a.doc), again: lv(b.doc), hs9: !!a.meta.headingStyles[9] };
+  }, arr);
+  ok(Math.max(...r.first) === 9 && r.first.includes(7) && r.first.includes(8), `уровни: ${[...new Set(r.first)].sort().join(',')}`);
+  eq(r.again, r.first, 'после круга docx уровни те же');
+  ok(r.hs9, 'стиль Заголовка 9 прочитан');
+  await p.waitForTimeout(800);
+  const dom = await p.evaluate(() => [7, 8, 9].map((n) => { const e = document.querySelector(`.ProseMirror h6[data-lv="${n}"]`); return e ? getComputedStyle(e).color : null; }));
+  ok(dom.every(Boolean), `h6[data-lv] 7, 8, 9 есть в разметке: ${JSON.stringify(dom)}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');

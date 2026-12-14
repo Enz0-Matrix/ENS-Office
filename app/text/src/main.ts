@@ -75,6 +75,7 @@ import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
+import { applyHeadingStyles } from './heading-styles';
 import { exporterFor, exportLosses, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
 import './export/odt';
@@ -380,6 +381,7 @@ function applyPage(): void {
   root.setProperty('--doc-line', d.line === 1 ? 'normal' : String((d.line * 1.15).toFixed(3)));
   root.setProperty('--doc-after', `${d.after}pt`);
   root.setProperty('--doc-before', `${d.before}pt`);
+  applyHeadingStyles(view.dom as HTMLElement, meta.headingStyles);
   // Печать идёт по нашей вёрстке: поля уже внутри страницы, поэтому у листа бумаги полей нет.
   let st = document.getElementById('print-page') as HTMLStyleElement | null;
   if (!st) { st = document.createElement('style'); st.id = 'print-page'; document.head.append(st); }
