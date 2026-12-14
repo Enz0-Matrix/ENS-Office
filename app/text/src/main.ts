@@ -75,7 +75,7 @@ import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
-import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
+import { exporterFor, exportLosses, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
 import './export/odt';
 import './export/rtf';
@@ -2889,7 +2889,7 @@ if (desktop.isDesktop) {
     isDirty,
     isPristine: () => !isDirty() && view.state.doc.childCount === 1 && view.state.doc.firstChild!.content.size === 0,
     docxBytes: buildDocx,
-    chooseFormat: () => chooseSaveFormat(view.state.doc, meta, { name: docName, withName: false }).then((c) => (c ? { format: c.format } : null)),
+    exportLosses: (format) => exportLosses(format, view.state.doc, meta),
     exportBytes: (format, name) => { const exp = exporterFor(format); if (!exp) throw new Error('этот формат пока недоступен'); return exp.build(view.state.doc, meta, name); },
     print: () => void printDocument(),
     rollbackSave,
