@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! ENS-Dialog: чтение почты по IMAP (только чтение) и разбор писем (ADR-037).
+//!
+//! Принципы (CLAUDE.md, «Данные пользователя»): сервер остаётся источником правды; программа ничего не меняет на сервере:
+//! папки открываются командой EXAMINE (только чтение), письма берутся через BODY.PEEK (флаг «прочитано» не ставится),
+//! удаления и перемещений нет. Пароль не попадает в журнал и в командную строку (вход SASL PLAIN, UTF-8 в пароле допустим).
+//! Шифрование: TLS на rustls с системным хранилищем сертификатов (корпоративные корневые сертификаты подхватываются),
+//! STARTTLS, либо явно без шифрования (для проверок на localhost).
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Security {
+    /// Неявный TLS (порт 993).
+    Tls,
+    /// Сначала обычное соединение, затем STARTTLS (порт 143).
+    Starttls,
+    /// Без шифрования: только для проверок на своём компьютере.
+    None,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Account {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    pub user: String,
+    pub pass: String,
+    /// Свой адрес: письма от него считаются отправленными («Вы»).
+    #[serde(default)]
+    pub me: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Address {
+    pub name: String,
+    pub addr: String,
+}
+
+/// Письмо в виде, который понимает интерфейс (`app/dialog/src/mail.ts`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mail {
+    pub id: String,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub from: Address,
+    pub to: Vec<Address>,
+    /// Миллисекунды (UTC).
+    pub date: i64,
+    pub subject: String,
+    pub text: String,
+    pub html: Option<String>,
+    pub mine: bool,
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Folder {
+    /// Читаемое имя (русские имена декодируются из IMAP UTF-7).
+    pub name: String,
+    /// Имя для команд IMAP.
+    pub path: String,
+    /// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive` или ничего.
+    pub special: Option<String>,
+}
+
+trait Stream: Read + Write + Send {}
+impl<T: Read + Write + Send> Stream for T {}
+
+/// Один логический ответ сервера: строка до первого литерала, сам литерал и остаток.
+#[derive(Debug, Default)]
+struct Line {
+    head: String,
+    literal: Option<Vec<u8>>,
+    tail: String,
+}
+
+pub struct Imap {
+    r: BufReader<Box<dyn Stream>>,
+    tag: u32,
+}
+
+fn tls(tcp: TcpStream, host: &str) -> Result<impl Stream, String> {
+    let mut roots = rustls::RootCertStore::empty();
+    let native = rustls_native_certs::load_native_certs();
+    for c in native.certs {
+        let _ = roots.add(c);
+    }
+    if roots.is_empty() {
+        return Err("в системе нет доверенных сертификатов: невозможно проверить сервер".into());
+    }
+    // Постквантовые наборы для IMAP не нужны; пометка «устарело» только про них.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| format!("имя сервера: {e}"))?;
+    let conn = rustls::ClientConnection::new(Arc::new(cfg), name).map_err(|e| e.to_string())?;
+    Ok(rustls::StreamOwned::new(conn, tcp))
+}
+
+pub fn connect(acc: &Account) -> Result<Imap, String> {
+    let tcp = TcpStream::connect((acc.host.as_str(), acc.port)).map_err(|e| format!("нет соединения с {}:{}: {e}", acc.host, acc.port))?;
+    tcp.set_read_timeout(Some(Duration::from_secs(60))).ok();
+    tcp.set_write_timeout(Some(Duration::from_secs(60))).ok();
+    let mut im = match acc.security {
+        Security::Tls => {
+            let mut im = Imap::new(Box::new(tls(tcp, &acc.host)?));
+            im.greeting()?;
+            im
+        }
+        Security::None => {
+            let mut im = Imap::new(Box::new(tcp));
+            im.greeting()?;
+            im
+        }
+        Security::Starttls => {
+            let mut plain = Imap::new(Box::new(tcp.try_clone().map_err(|e| e.to_string())?));
+            plain.greeting()?;
+            plain.command("STARTTLS")?;
+            Imap::new(Box::new(tls(tcp, &acc.host)?))
+        }
+    };
+    im.login(&acc.user, &acc.pass)?;
+    Ok(im)
+}
+
+impl Imap {
+    fn new(s: Box<dyn Stream>) -> Imap {
+        Imap { r: BufReader::new(s), tag: 0 }
+    }
+
+    fn greeting(&mut self) -> Result<(), String> {
+        let l = self.read_line()?;
+        if l.head.starts_with("* OK") || l.head.starts_with("* PREAUTH") { Ok(()) } else { Err(format!("сервер не принял соединение: {}", l.head)) }
+    }
+
+    fn write(&mut self, s: &str) -> Result<(), String> {
+        let w = self.r.get_mut();
+        w.write_all(s.as_bytes()).and_then(|_| w.flush()).map_err(|e| format!("ошибка записи: {e}"))
+    }
+
+    fn read_line(&mut self) -> Result<Line, String> {
+        let mut out = Line::default();
+        loop {
+            let mut buf = Vec::new();
+            let n = self.r.read_until(b'\n', &mut buf).map_err(|e| format!("ошибка чтения: {e}"))?;
+            if n == 0 {
+                return Err("сервер закрыл соединение".into());
+            }
+            let text = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
+            // Литерал: строка заканчивается на {число} или {число+}.
+            let lit = text.strip_suffix('}').and_then(|t| t.rfind('{').map(|i| (i, t[i + 1..].trim_end_matches('+').to_string())))
+                .and_then(|(i, num)| num.parse::<usize>().ok().map(|n| (i, n)));
+            let target = if out.literal.is_none() && lit.is_none() { &mut out.head } else if out.literal.is_none() { &mut out.head } else { &mut out.tail };
+            match lit {
+                Some((i, size)) => {
+                    target.push_str(&text[..i]);
+                    let mut data = vec![0u8; size];
+                    self.r.read_exact(&mut data).map_err(|e| format!("ошибка чтения письма: {e}"))?;
+                    if out.literal.is_none() {
+                        out.literal = Some(data);
+                    } else {
+                        out.tail.push_str(&String::from_utf8_lossy(&data));
+                    }
+                }
+                None => {
+                    target.push_str(&text);
+                    return Ok(out);
+                }
+            }
+        }
+    }
+
+    fn next_tag(&mut self) -> String {
+        self.tag += 1;
+        format!("E{}", self.tag)
+    }
+
+    /// Выполняет команду, возвращает непомеченные ответы. Ошибка, если сервер ответил NO или BAD.
+    fn command(&mut self, cmd: &str) -> Result<Vec<Line>, String> {
+        let tag = self.next_tag();
+        self.write(&format!("{tag} {cmd}\r\n"))?;
+        self.collect(&tag)
+    }
+
+    fn collect(&mut self, tag: &str) -> Result<Vec<Line>, String> {
+        let mut lines = Vec::new();
+        loop {
+            let l = self.read_line()?;
+            if let Some(rest) = l.head.strip_prefix(&format!("{tag} ")) {
+                return if rest.starts_with("OK") { Ok(lines) } else { Err(format!("сервер ответил отказом: {rest}")) };
+            }
+            lines.push(l);
+        }
+    }
+
+    fn login(&mut self, user: &str, pass: &str) -> Result<(), String> {
+        let tag = self.next_tag();
+        self.write(&format!("{tag} AUTHENTICATE PLAIN\r\n"))?;
+        let l = self.read_line()?;
+        if !l.head.starts_with('+') {
+            return Err(format!("сервер не поддерживает вход PLAIN: {}", l.head));
+        }
+        let blob = base64::engine::general_purpose::STANDARD.encode(format!("\0{user}\0{pass}"));
+        self.write(&format!("{blob}\r\n"))?;
+        self.collect(&tag).map(|_| ()).map_err(|_| "вход не выполнен: неверное имя или пароль, либо сервер запретил вход".to_string())
+    }
+
+    pub fn logout(mut self) {
+        let _ = self.command("LOGOUT");
+    }
+
+    pub fn folders(&mut self) -> Result<Vec<Folder>, String> {
+        let mut out = Vec::new();
+        for l in self.command("LIST \"\" \"*\"")? {
+            if let Some(f) = parse_list(&l.head) {
+                out.push(f);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Последние `limit` писем папки (только чтение: EXAMINE и BODY.PEEK, на сервере ничего не меняется).
+    pub fn fetch_latest(&mut self, folder: &Folder, limit: usize, me: &str) -> Result<Vec<Mail>, String> {
+        let sel = self.command(&format!("EXAMINE {}", quote(&folder.path)))?;
+        let exists = sel.iter().find_map(|l| l.head.strip_prefix("* ").and_then(|r| r.strip_suffix(" EXISTS")).and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
+        let validity = sel.iter().find_map(|l| l.head.split("[UIDVALIDITY ").nth(1).map(|r| r.split(']').next().unwrap_or("0").to_string())).unwrap_or_else(|| "0".into());
+        if exists == 0 {
+            return Ok(Vec::new());
+        }
+        let start = exists.saturating_sub(limit.max(1)) + 1;
+        let lines = self.command(&format!("FETCH {start}:{exists} (UID FLAGS BODY.PEEK[])"))?;
+        let mut out = Vec::new();
+        for l in lines {
+            let Some(raw) = &l.literal else { continue };
+            let meta = format!("{} {}", l.head, l.tail);
+            let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
+            let seen = meta.contains("\\Seen");
+            let mine_folder = folder.special.as_deref() == Some("sent");
+            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen));
+        }
+        Ok(out)
+    }
+}
+
+fn quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `* LIST (\HasNoChildren \Sent) "/" "INBOX.Sent"`.
+fn parse_list(head: &str) -> Option<Folder> {
+    let rest = head.strip_prefix("* LIST ")?;
+    let close = rest.find(')')?;
+    let flags = &rest[1..close];
+    if flags.to_ascii_lowercase().contains("\\noselect") || flags.to_ascii_lowercase().contains("\\nonexistent") {
+        return None;
+    }
+    let after = rest[close + 1..].trim_start();
+    // Разделитель: "/" или NIL, затем имя.
+    let (_delim, name_part) = if let Some(r) = after.strip_prefix('"') { let end = r.find('"')?; (&r[..end], r[end + 1..].trim_start()) } else { let sp = after.find(' ')?; (&after[..sp], after[sp + 1..].trim_start()) };
+    let path = if let Some(r) = name_part.strip_prefix('"') { unescape(&r[..r.rfind('"')?]) } else { name_part.to_string() };
+    let low = flags.to_ascii_lowercase();
+    let special = if path.eq_ignore_ascii_case("INBOX") { Some("inbox") }
+        else if low.contains("\\sent") { Some("sent") } else if low.contains("\\drafts") { Some("drafts") }
+        else if low.contains("\\trash") { Some("trash") } else if low.contains("\\junk") { Some("junk") }
+        else if low.contains("\\archive") { Some("archive") } else { None };
+    Some(Folder { name: decode_utf7(&path), path, special: special.map(String::from) })
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::new();
+    let mut esc = false;
+    for c in s.chars() {
+        if esc { out.push(c); esc = false; } else if c == '\\' { esc = true; } else { out.push(c); }
+    }
+    out
+}
+
+/// Имена папок IMAP: изменённый UTF-7 (RFC 3501, 5.1.3), например `&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-` это «Отправленные».
+pub fn decode_utf7(s: &str) -> String {
+    let mut out = String::new();
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c != '&' { out.push(c); continue; }
+        let mut b64 = String::new();
+        for d in it.by_ref() { if d == '-' { break; } b64.push(d); }
+        if b64.is_empty() { out.push('&'); continue; }
+        let std = b64.replace(',', "/");
+        let padded = format!("{std}{}", "=".repeat((4 - std.len() % 4) % 4));
+        match base64::engine::general_purpose::STANDARD.decode(padded) {
+            Ok(bytes) => {
+                let units: Vec<u16> = bytes.chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
+                out.push_str(&String::from_utf16_lossy(&units));
+            }
+            Err(_) => { out.push('&'); out.push_str(&b64); out.push('-'); }
+        }
+    }
+    out
+}
+
+fn addr(a: &mail_parser::Addr) -> Address {
+    Address { name: a.name().unwrap_or("").to_string(), addr: a.address().unwrap_or("").to_string() }
+}
+
+/// Разбор письма. Ничего не теряется: при пустом теле берётся пустая строка, при отсутствии Message-ID выдаётся свой.
+pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool) -> Mail {
+    let msg = mail_parser::MessageParser::default().parse(raw);
+    let Some(m) = msg else {
+        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread };
+    };
+    let from = m.from().and_then(|a| a.first()).map(addr).unwrap_or(Address { name: String::new(), addr: String::new() });
+    let to = m.to().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
+    let mine = sent_folder || (!me.is_empty() && from.addr.eq_ignore_ascii_case(me));
+    Mail {
+        id: m.message_id().map(String::from).unwrap_or_else(|| fallback_id.into()),
+        in_reply_to: m.in_reply_to().as_text_list().and_then(|l| l.first().map(|s| s.to_string())),
+        references: m.references().as_text_list().map(|l| l.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
+        from,
+        to,
+        date: m.date().map(|d| d.to_timestamp() * 1000).unwrap_or(0),
+        subject: m.subject().unwrap_or("").to_string(),
+        text: m.body_text(0).map(|t| t.into_owned()).unwrap_or_default(),
+        html: m.body_html(0).map(|t| t.into_owned()),
+        mine,
+        unread,
+    }
+}
+
+/// Папки и последние письма выбранной папки одним входом.
+pub fn fetch_folder(acc: &Account, folder_name: &str, limit: usize) -> Result<(Vec<Folder>, Vec<Mail>), String> {
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
+    let mails = im.fetch_latest(&f, limit, &acc.me)?;
+    im.logout();
+    Ok((folders, mails))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf7_decodes_russian_names() {
+        assert_eq!(decode_utf7("&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-"), "Отправленные");
+        assert_eq!(decode_utf7("INBOX.&BBIEQQQ1-"), "INBOX.Все");
+        assert_eq!(decode_utf7("A&-B"), "A&B");
+    }
+
+    #[test]
+    fn list_line_is_parsed() {
+        let f = parse_list("* LIST (\\HasNoChildren \\Sent) \"/\" \"INBOX.Sent\"").unwrap();
+        assert_eq!((f.path.as_str(), f.special.as_deref()), ("INBOX.Sent", Some("sent")));
+        assert!(parse_list("* LIST (\\Noselect) \"/\" \"X\"").is_none());
+        assert_eq!(parse_list("* LIST () \"/\" INBOX").unwrap().special.as_deref(), Some("inbox"));
+    }
+
+    #[test]
+    fn mail_headers_and_threading_fields() {
+        let raw = "Message-ID: <b1@example.test>\r\nIn-Reply-To: <a1@example.test>\r\nReferences: <a1@example.test>\r\nFrom: =?UTF-8?B?0JHQvtGA0LjRgSDQm9C10LHQtdC00LXQsg==?= <boris@example.test>\r\nTo: me@ens.test\r\nDate: Thu, 10 Dec 2026 10:40:00 +0300\r\nSubject: =?UTF-8?B?UmU6INCe0YLRh9GR0YI=?=\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nПривет\r\n";
+        let m = parse_mail(raw.as_bytes(), "x", false, "me@ens.test", true);
+        assert_eq!(m.id, "b1@example.test");
+        assert_eq!(m.in_reply_to.as_deref(), Some("a1@example.test"));
+        assert_eq!(m.references, vec!["a1@example.test".to_string()]);
+        assert_eq!(m.from.name, "Борис Лебедев");
+        assert_eq!(m.subject, "Re: Отчёт");
+        assert!(m.text.contains("Привет"));
+        assert_eq!(m.date, 1_796_888_400_000);
+        assert!(!m.mine && m.unread);
+    }
+
+    #[test]
+    fn broken_message_is_kept() {
+        let m = parse_mail(b"\xff\xfe not a mail", "fallback@local", false, "", false);
+        assert!(!m.id.is_empty());
+    }
+}
