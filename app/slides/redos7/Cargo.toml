@@ -17,6 +17,7 @@ default = ["slides"]
 slides = []
 # Объявлены только для общего main.rs и files.rs/recovery.rs; здесь всегда выключены.
 text = []
+dialog = []
 tauri-shell = []
 
 [dependencies]
