@@ -179,14 +179,14 @@ export function markActive(state: EditorState, type: MarkType): boolean {
   return state.selection.ranges.some((r) => state.doc.rangeHasMark(r.$from.pos, r.$to.pos, type)) && from !== to;
 }
 
-type TextStyle = { font: string | null; size: number | null; color: string | null; bg: string | null };
+type TextStyle = { font: string | null; size: number | null; color: string | null; bg: string | null; /** Эффекты символов через пробел (см. schema.fxCss). */ fx: string | null };
 
 /** Шрифт, кегль, цвет, заливка: меняет только указанное, остальное в знаке сохраняется. */
 export function setTextStyle(patch: Partial<TextStyle>): Command {
   return (state, dispatch) => {
     const type = schema.marks.textStyle;
-    const merge = (cur: TextStyle | undefined): TextStyle => ({ font: null, size: null, color: null, bg: null, ...cur, ...patch });
-    const isEmpty = (a: TextStyle) => !a.font && !a.size && !a.color && !a.bg;
+    const merge = (cur: TextStyle | undefined): TextStyle => ({ font: null, size: null, color: null, bg: null, fx: null, ...cur, ...patch });
+    const isEmpty = (a: TextStyle) => !a.font && !a.size && !a.color && !a.bg && !a.fx;
     if (!dispatch) return true;
     let tr = state.tr;
     if (state.selection.empty) {
@@ -206,6 +206,21 @@ export function setTextStyle(patch: Partial<TextStyle>): Command {
           return false;
         });
       }
+    }
+    dispatch(tr);
+    return true;
+  };
+}
+
+/** Включить или выключить знак на выделении (или на вводимом тексте), не переключая: нужно окну «Шрифт…», где состояние задано явно. */
+export function setMarkOn(type: MarkType, on: boolean): Command {
+  return (state, dispatch) => {
+    if (!dispatch) return true;
+    let tr = state.tr;
+    if (state.selection.empty) {
+      tr = on ? tr.addStoredMark(type.create()) : tr.removeStoredMark(type);
+    } else {
+      for (const r of state.selection.ranges) tr = on ? tr.addMark(r.$from.pos, r.$to.pos, type.create()) : tr.removeMark(r.$from.pos, r.$to.pos, type);
     }
     dispatch(tr);
     return true;

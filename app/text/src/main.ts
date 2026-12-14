@@ -77,6 +77,7 @@ import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
 import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
+import { fontDialog } from './font-dialog';
 import './export/odt';
 import './export/rtf';
 import { allCommands, matchScore } from '../../shared/src/commands';
@@ -989,6 +990,7 @@ register(
   },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },
   { id: 'clipboard.copy', label: 'Копировать (Ctrl+C)', run: () => { active().focus(); document.execCommand('copy'); } },
+  { id: 'format.fontDialog', label: 'Шрифт…', keys: ['Ctrl+KeyD'], keywords: ['шрифт', 'эффекты', 'тень', 'контур', 'прописные', 'малые прописные', 'рельеф', 'гравировка', 'видоизменение'], run: () => fontDialog(view) },
   { id: 'format.fontName', label: 'Шрифт', run: (v) => v && dispatchCmd(setTextStyle({ font: v })) },
   { id: 'format.fontSize', label: 'Размер шрифта', run: (v) => v && dispatchCmd(setTextStyle({ size: parseFloat(v) })) },
   { id: 'format.fontColor', label: 'Цвет текста', run: (v) => dispatchCmd(setTextStyle({ color: v || null })) },
@@ -1480,6 +1482,7 @@ const TABS: RibbonTab[] = [
           { type: 'color', command: 'format.highlight', icon: 'highlight', kind: 'fill' },
           { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' },
           { type: 'small', command: 'format.clear', icon: 'clear_format' },
+          { type: 'small', command: 'format.fontDialog', icon: 'text_font' },
         ],
       },
       {

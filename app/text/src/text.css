@@ -685,3 +685,8 @@ svg.ic-l, svg.ic-m { display: none; }
 .ProseMirror span.pm-lead[data-leader="dot"] { background-image: radial-gradient(circle, currentColor 0.7px, transparent 0.9px); background-size: 4px 3px; background-position: 0 78%; }
 .ProseMirror span.pm-lead[data-leader="hy"] { background-image: linear-gradient(to right, currentColor 4px, transparent 4px); background-size: 7px 1px; background-position: 0 72%; }
 .ProseMirror span.pm-lead[data-leader="us"] { background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-position: 0 88%; background-repeat: no-repeat; }
+
+/* Окно «Шрифт…» (font-dialog.ts) */
+.fd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 4px 0 8px; }
+.fd-chk { display: inline-flex; align-items: center; gap: 4px; }
+.fd-preview { margin-top: 8px; padding: 14px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #000; font-size: 16pt; text-align: center; min-height: 3em; overflow: hidden; }
