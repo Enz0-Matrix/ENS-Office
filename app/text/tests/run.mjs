@@ -2686,6 +2686,26 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('исходник Р7: картинка-шапка во всю ширину листа стоит от края листа, таблица «Служебная записка» под ней видна', async () => {
+  const p = await page();
+  const arr = fixture('red-os7/Шаблон-СЗ-Р7.docx');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'r7'); }, arr);
+  await p.waitForTimeout(1500);
+  const g = await p.evaluate(() => {
+    const img = document.querySelector('img.fl');
+    const paper = document.querySelector('#papers > *').getBoundingClientRect();
+    const t = [...document.querySelectorAll('.ProseMirror table')].find((q) => q.textContent.includes('СЛУЖЕБНАЯ'));
+    if (!img || !t) return null;
+    const a = img.getBoundingClientRect(), b = t.getBoundingClientRect();
+    return { left: a.left - paper.left, width: a.width, paper: paper.width, below: b.top - a.bottom };
+  });
+  ok(g && g.left < 3 && g.width > g.paper * 0.95, `картинка от левого края листа: ${JSON.stringify(g)}`);
+  ok(g.below >= -2, `таблица ниже картинки, не под ней: ${g.below}`);
+  // круг docx: картинка остаётся широкой с резервом места
+  const r = await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'r7')); let f = null; b.doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float && !f) f = n.attrs.float; }); return f; }, arr);
+  ok(r && r.reserve === true && r.hOff < -80, `после круга docx: ${JSON.stringify(r)}`);
+});
+
 await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
   const p = await page();
   await p.evaluate(() => {
