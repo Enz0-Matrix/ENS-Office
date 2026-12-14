@@ -54,7 +54,11 @@ export type CustCmd = ['M' | 'L', number, number] | ['Q', number, number, number
 export interface CustPath { cmds: CustCmd[]; fill: boolean; stroke: boolean }
 
 export interface Gradient { angle: number; stops: { pos: number; color: string }[] }
-export type Fill = string | Gradient | null;
+/** Заливка рисунком (blipFill): ключ картинки в Pres.media, растянута на фигуру. */
+export interface PicFill { pic: string }
+export type Fill = string | Gradient | PicFill | null;
+/** Правка рисунка: размытие (резкость от −100%), яркость и контраст, доли от −1 до 1. */
+export interface PicEffects { blur?: number; bright?: number; contrast?: number }
 
 /** Конец линии (стрелка): тип DrawingML (triangle, stealth, diamond, oval, arrow), ширина w и длина l (sm, med, lg). */
 export interface LineEnd { t: string; w?: string; l?: string }
@@ -96,6 +100,10 @@ export interface Obj {
   shadow?: boolean;
   /** Эффекты фигуры как в файле (effectLst, effectDag, scene3d, sp3d): не показываются, но пишутся обратно без изменений. */
   fx?: string;
+  /** Содержимое a:blip рисунка как в файле (яркость, резкость, художественные эффекты): пишется обратно без изменений. */
+  blipFx?: string;
+  /** Разобранные правки рисунка для показа. */
+  pfx?: PicEffects;
   text?: TextBody;
   /** Ключ картинки в Pres.media. */
   media?: string;
