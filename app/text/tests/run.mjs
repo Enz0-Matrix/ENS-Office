@@ -4637,6 +4637,23 @@ await test('демо-документ Word: эффекты символов (п�
   ok(css.emboss && css.emboss.sh !== 'none' && css.imprint && css.imprint.sh !== 'none' && css.emboss.sh !== css.imprint.sh, 'рельеф и гравировка разные');
 });
 
+await test('odt и rtf: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) пишутся и читаются', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const run = (t, fx) => s.text(t, [s.marks.textStyle.create({ fx })]);
+    const doc = s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [run('а', 'caps shadow'), run('б', 'smallcaps outline'), run('в', 'emboss'), run('г', 'imprint')])]);
+    E.loadDoc(doc, E.getMeta(), 'fx');
+    const fxs = (d) => { const out = []; d.descendants((n) => { if (n.isText) { const m = n.marks.find((x) => x.type.name === 'textStyle'); out.push(m?.attrs.fx ?? null); } }); return out; };
+    const res = {};
+    for (const [fmt, name] of [['odt', 'T.odt'], ['rtf', 'T.rtf']]) { const b = E.openAny(E.exportBytes(fmt, 'T'), name); res[fmt] = fxs(b.doc).map((x) => (x ? x.split(' ').sort().join(' ') : x)); }
+    return res;
+  });
+  const want = ['caps shadow', 'outline smallcaps', 'emboss', 'imprint'];
+  eq(r.odt, want, 'odt: эффекты после круга');
+  eq(r.rtf, want, 'rtf: эффекты после круга');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
