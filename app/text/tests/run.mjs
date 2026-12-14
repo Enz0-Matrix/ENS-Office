@@ -2686,6 +2686,24 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('печать и PDF: помощник, частицы темы и украшения не печатаются, документ на месте', async () => {
+  const p = await page();
+  await p.evaluate(() => localStorage.setItem('ens-table.settings', JSON.stringify({ startupSplash: false, themeMotion: true, helper: true, theme: 'newyear' })));
+  await p.reload();
+  await p.waitForSelector('.ProseMirror');
+  await p.waitForTimeout(2500);
+  await p.emulateMedia({ media: 'print' });
+  const r = await p.evaluate(() => {
+    const fixedVisible = [...document.querySelectorAll('body *')].filter((e) => { const c = getComputedStyle(e); const q = e.getBoundingClientRect(); return c.position === 'fixed' && c.display !== 'none' && c.visibility !== 'hidden' && q.width > 0; }).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}`);
+    const desk = document.querySelector('.deskgrid');
+    return { fixedVisible, desk: !!desk && getComputedStyle(desk).display !== 'none', bolt: !!document.querySelector('.bolt') };
+  });
+  ok(r.bolt, 'помощник на экране есть (иначе проверка бессмысленна)');
+  eq(r.fixedVisible, [], 'в печати нет плавающих элементов поверх листа');
+  ok(r.desk, 'область документа печатается');
+  await p.emulateMedia({ media: 'screen' });
+});
+
 await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
   const p = await page();
   await p.evaluate(() => {
