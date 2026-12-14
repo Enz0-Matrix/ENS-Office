@@ -137,6 +137,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 @media print {
   html, body { overflow: visible !important; height: auto !important; background: #fff !important; display: block !important; }
   .titlebar, .tabs, .ribbon, .notice, .findbar, footer, .toast, .overlay, .palette, .hf-edit { display: none !important; }
+  /* Всё, что программа кладёт в body поверх листа (помощник, частицы и украшения тем, меню, окна, заставка), в печать и PDF не идёт: печатается только документ. */
+  body > *:not(.deskgrid) { display: none !important; }
   .desk { overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; }
   .sheet-wrap { zoom: 1 !important; display: block !important; width: auto !important; min-width: 0 !important; }
   .sheet { min-height: 0 !important; height: calc(var(--sheet-h) - 1px) !important; overflow: hidden !important; }
