@@ -460,10 +460,9 @@ function addText(acc: InlineAcc, text: string, marks: readonly Mark[]): void {
 
 const EMU = 9525;
 
-/** wp:anchor → плавающий рисунок. null — «сверху и снизу» и прочее, что остаётся в строке. */
+/** wp:anchor → плавающий рисунок. «Сверху и снизу» и широкие рисунки с обтеканием: по координатам с резервом места под рисунком (Float.reserve). */
 function parseAnchor(a: Element, box = false): Float | null {
   const wrap = [...a.children].map((c) => c.localName).find((n) => /^wrap/.test(n ?? '')) ?? 'wrapNone';
-  if (wrap === 'wrapTopAndBottom' && !box) return null;
   const dist = (n: string) => (num(a.getAttribute(n)) ?? 0) / EMU;
   const pos = (tag: string) => {
     const e = kid(a, tag);
@@ -486,7 +485,7 @@ function parseAnchor(a: Element, box = false): Float | null {
   // Рисунок шире полосы текста (типично «шапка» на всю ширину листа): обтекать нечем. Ставим по координатам, как «перед текстом»,
   // а место под ним оставляет абзац-якорь (Float.reserve); иначе плавающий рисунок ложится поверх таблицы следом.
   const extCx = num(kid(a, 'extent')?.getAttribute('cx') ?? null);
-  if (!box && f.mode === 'wrap' && extCx != null && extCx / EMU >= 560) { f.mode = 'front'; f.reserve = true; }
+  if (!box && (wrap === 'wrapTopAndBottom' || (f.mode === 'wrap' && extCx != null && extCx / EMU >= 560))) { f.mode = 'front'; f.reserve = true; }
   if (f.mode === 'wrap') {
     // Текст слева от рисунка — рисунок справа; «с обеих сторон» — по выравниванию или положению.
     const wt = kid(a, wrap)?.getAttribute('wrapText');
@@ -1697,7 +1696,7 @@ function anchorOpen(fl: Float, cx: number, cy: number): string {
   return `<wp:anchor distT="${emuOf(fl.dist[0])}" distB="${emuOf(fl.dist[1])}" distL="${emuOf(fl.dist[2])}" distR="${emuOf(fl.dist[3])}" simplePos="0" relativeHeight="251658240" behindDoc="${fl.mode === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>` +
     posXml('positionH', fl.hRel, fl.hOff, fl.hAlign) + posXml('positionV', fl.vRel, fl.vOff, fl.vAlign) +
     `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : fl.reserve ? '<wp:wrapSquare wrapText="bothSides"/>' : '<wp:wrapNone/>');
+    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : fl.reserve ? '<wp:wrapTopAndBottom/>' : '<wp:wrapNone/>');
 }
 
 /** Надпись: wps-фигура с текстом внутри; Word 2010+ и LibreOffice читают её как «Надпись». Рамка, заливка и поля сохраняются. */

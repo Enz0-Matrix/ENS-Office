@@ -4682,6 +4682,22 @@ await test('таблица шире страницы выходит за кра�
   ok(g.tableRight > g.paperRight + 50, `таблица выходит за край листа: правый край ${Math.round(g.tableRight)}, лист ${Math.round(g.paperRight)}`);
 });
 
+await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
+    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
+    const b = E.importDocx(bytes);
+    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
+  }, arr);
+  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
+  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
+  eq(r.again, r.n, 'после круга docx их столько же');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
