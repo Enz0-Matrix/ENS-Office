@@ -1355,7 +1355,8 @@ export function importDocx(bytes: Uint8Array): Imported {
     page.bottom = mv('bottom', page.bottom);
     page.left = mv('left', page.left);
     page.right = mv('right', page.right);
-    const cols = kid(sect, 'cols');
+    // Элемент должен быть один; в файлах с дублями (так делают некоторые генераторы) действует последний, как у LibreOffice.
+    const cols = kids(sect, 'cols').pop();
     const n = num(attr(cols, 'num')) ?? 1;
     const own = kids(cols, 'col');
     const count = Math.max(n, attr(cols, 'equalWidth') === '0' || attr(cols, 'equalWidth') === 'false' ? own.length : 0);
