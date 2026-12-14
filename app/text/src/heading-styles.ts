@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Стили заголовков документа (Заголовок 1…6): оформление берётся из самого файла (Word, Р7), а если стилей нет, действует
+// Стили заголовков документа (Заголовок 1…9): оформление берётся из самого файла (Word, Р7), а если стилей нет, действует
 // наше умолчание из text.css. Хранятся в DocMeta.headingStyles, рисуются через CSS-переменные --hN-*, пишутся в styles.xml.
 
 export interface HeadingStyle {
@@ -17,7 +17,7 @@ export type HeadingStyles = Partial<Record<number, HeadingStyle>>;
 
 /** Выставить переменные заголовков на корне текста; уровни без стиля возвращаются к умолчанию. */
 export function applyHeadingStyles(dom: HTMLElement, hs: HeadingStyles | undefined): void {
-  for (let n = 1; n <= 6; n++) {
+  for (let n = 1; n <= 9; n++) {
     const s = hs?.[n];
     const set = (name: string, v: string | null) => { if (v == null) dom.style.removeProperty(`--h${n}-${name}`); else dom.style.setProperty(`--h${n}-${name}`, v); };
     set('size', s ? `${s.size}pt` : null);

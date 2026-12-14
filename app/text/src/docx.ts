@@ -112,6 +112,22 @@ const descendants = (el: Element, name: string): Element[] => [...el.getElements
 
 /** Шрифты темы документа (word/theme/theme1.xml): в docx шрифт часто задан не именем, а ссылкой на тему. */
 let themeFonts: { minor: string; major: string } = { minor: '', major: '' };
+/** Цвета темы (word/theme/theme1.xml, a:clrScheme): dk1, lt1, dk2, lt2, accent1…6, hlink, folHlink → #RRGGBB. */
+let themeColors: Record<string, string> = {};
+/** Алиасы цветов темы в документе (w:themeColor) и в теме. */
+const THEME_ALIAS: Record<string, string> = { text1: 'dk1', background1: 'lt1', text2: 'dk2', background2: 'lt2', dark1: 'dk1', light1: 'lt1', dark2: 'dk2', light2: 'lt2', hyperlink: 'hlink', followedHyperlink: 'folHlink' };
+
+/** Цвет по w:themeColor с учётом w:themeShade (темнее) и w:themeTint (светлее), как считает Word. */
+function themeColorOf(name: string | null, shade: string | null, tint: string | null): string | null {
+  if (!name) return null;
+  const base = themeColors[THEME_ALIAS[name] ?? name];
+  if (!base) return null;
+  const ch = [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16));
+  const sh = shade ? parseInt(shade, 16) / 255 : 1;
+  const tn = tint ? parseInt(tint, 16) / 255 : 1;
+  const out = ch.map((v) => Math.max(0, Math.min(255, Math.round(shade ? v * sh : tint ? 255 - (255 - v) * tn : v))));
+  return `#${out.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
 
 interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string }
 interface PFmt {
@@ -140,8 +156,14 @@ function parseRPr(rPr: Element | undefined): RFmt {
   if (font) f.font = font;
   const sz = num(attr(kid(rPr, 'sz'), 'val'));
   if (sz) f.size = sz / 2;
-  const color = attr(kid(rPr, 'color'), 'val');
+  const colorEl = kid(rPr, 'color');
+  const color = attr(colorEl, 'val');
   if (color && color !== 'auto' && /^[0-9a-f]{6}$/i.test(color)) f.color = `#${color.toUpperCase()}`;
+  else {
+    // Нет готового значения (или auto), но есть ссылка на цвет темы: считаем сами.
+    const tc = themeColorOf(attr(colorEl, 'themeColor'), attr(colorEl, 'themeShade'), attr(colorEl, 'themeTint'));
+    if (tc) f.color = tc;
+  }
   const hl = attr(kid(rPr, 'highlight'), 'val');
   if (hl && HIGHLIGHT[hl]) f.bg = HIGHLIGHT[hl];
   const fill = attr(kid(rPr, 'shd'), 'fill');
@@ -958,7 +980,7 @@ function headingLevel(ctx: Ctx, styleId: string | undefined): number | null {
   if (!styleId) return null;
   const s = ctx.styles.get(styleId);
   const m = HEADING_RE.exec(s?.name ?? styleId.replace(/(\d)$/, ' $1'));
-  return m ? Math.min(6, Math.max(1, +m[1])) : null;
+  return m ? Math.min(9, Math.max(1, +m[1])) : null;
 }
 
 /** Стили «Заголовок 1…6» файла: размер, шрифт, цвет, начертание и интервалы с учётом basedOn и умолчаний документа. Нет ни одного — undefined. */
@@ -968,7 +990,7 @@ function headingStylesOf(ctx: Ctx): HeadingStyles | undefined {
     if (s.type !== 'paragraph') continue;
     const m = HEADING_RE.exec(s.name ?? '');
     const n = m ? +m[1] : 0;
-    if (n < 1 || n > 6 || out[n]) continue;
+    if (n < 1 || n > 9 || out[n]) continue;
     const { p, r } = resolveStyle(ctx, s.id);
     const hs: HeadingStyle = {
       font: r.font && r.font !== ctx.defaults.font ? r.font : null,
@@ -1422,11 +1444,18 @@ export function importDocx(bytes: Uint8Array): Imported {
   const fn = notePart('footnotes'), en = notePart('endnotes');
   ctx.notes = { foot: fn.map, end: en.map, footRels: fn.rels, endRels: en.rels };
   themeFonts = { minor: '', major: '' };
+  themeColors = {};
   const themePath = [...ctx.rels.values()].find((r) => /\/theme$/.test(r.type))?.target;
   if (themePath && files[themePath]) {
     const th = parseXml(strFromU8(files[themePath])).documentElement;
     const face = (n: string) => descendants(th, n)[0] ? descendants(descendants(th, n)[0], 'latin')[0]?.getAttribute('typeface') ?? '' : '';
     themeFonts = { minor: face('minorFont'), major: face('majorFont') };
+    const scheme = descendants(th, 'clrScheme')[0];
+    if (scheme) for (const c of [...scheme.children]) {
+      const v = c.firstElementChild;
+      const hex = v?.getAttribute('val') === null || v?.localName === 'sysClr' ? v?.getAttribute('lastClr') : v?.getAttribute('val');
+      if (hex && /^[0-9a-f]{6}$/i.test(hex)) themeColors[c.localName] = `#${hex.toUpperCase()}`;
+    }
   }
   const stylesPath = [...ctx.rels.values()].find((r) => /\/styles$/.test(r.type))?.target ?? `${dir}styles.xml`;
   const numPath = [...ctx.rels.values()].find((r) => /\/numbering$/.test(r.type))?.target ?? `${dir}numbering.xml`;
@@ -2151,7 +2180,7 @@ function stylesXml(meta: DocMeta): string {
     '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>' +
     '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>' +
     '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
-    heading(1, 18) + heading(2, 16) + heading(3, 14) + heading(4, 13) + heading(5, 12) + heading(6, 12) +
+    heading(1, 18) + heading(2, 16) + heading(3, 14) + heading(4, 13) + heading(5, 12) + heading(6, 12) + heading(7, 12) + heading(8, 12) + heading(9, 12) +
     '</w:styles>';
 }
 

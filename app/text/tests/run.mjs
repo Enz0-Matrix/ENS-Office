@@ -4712,6 +4712,41 @@ await test('стили заголовков: оформление Заголов
   eq(own, { size: '24px', weight: '700' }, 'без стилей: 18 pt жирный');
 });
 
+await test('стили заголовков: цвет по ссылке на тему (w:themeColor с themeShade) считается из theme1.xml', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const color = await p.evaluate(async (arr) => {
+    const E = window.ens;
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
+    const files = unzipSync(new Uint8Array(arr));
+    let x = strFromU8(files['word/styles.xml']);
+    x = x.replace(/(<w:style [^>]*w:styleId="Heading1".*?)<w:color w:val="365F91"[^>]*\/>/s, '$1<w:color w:themeColor="accent1" w:themeShade="BF"/>');
+    files['word/styles.xml'] = strToU8(x);
+    const a = E.importDocx(zipSync(files));
+    return a.meta.headingStyles[1].color;
+  }, arr);
+  eq(color, '#3B618E', 'акцент 1 темы 4F81BD, затемнён на BF');
+});
+
+await test('заголовки 7–9: уровни не обрезаются до 6, рисуются по своим стилям и сохраняются в docx', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const lv = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'heading') out.push(n.attrs.level); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: lv(a.doc), again: lv(b.doc), hs9: !!a.meta.headingStyles[9] };
+  }, arr);
+  ok(Math.max(...r.first) === 9 && r.first.includes(7) && r.first.includes(8), `уровни: ${[...new Set(r.first)].sort().join(',')}`);
+  eq(r.again, r.first, 'после круга docx уровни те же');
+  ok(r.hs9, 'стиль Заголовка 9 прочитан');
+  await p.waitForTimeout(800);
+  const dom = await p.evaluate(() => [7, 8, 9].map((n) => { const e = document.querySelector(`.ProseMirror h6[data-lv="${n}"]`); return e ? getComputedStyle(e).color : null; }));
+  ok(dom.every(Boolean), `h6[data-lv] 7, 8, 9 есть в разметке: ${JSON.stringify(dom)}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
