@@ -1878,10 +1878,10 @@ await test('линейка: в списке метки двигают отдел
     const x0 = await xs();
     // номер (верхний треугольник) +1 см: текст на месте, расстояние сокращается
     const a0 = await lattrs();
-    await drag('#hr-inner .ri-first', 38);
+    await drag('#hr-inner .ri-first', 15);
     let a = await lattrs();
     const x1 = await xs();
-    ok(a.n != null && a.h != null && a.n - (a0.n ?? 0) > 20, `${kind}: номер сдвинут: ${JSON.stringify(a)}`);
+    ok(a.n != null && a.h != null && a.n - (a0.n ?? 0) > 8, `${kind}: номер сдвинут: ${JSON.stringify(a)}`);
     ok(Math.abs(x1.text - x0.text) < 1.5, `${kind}: текст не сдвинулся: ${x0.text} → ${x1.text}`);
     // текст (нижний треугольник) +1 см: номер на месте, расстояние растёт
     const n1 = a.n, h1 = a.h;
@@ -1900,6 +1900,35 @@ await test('линейка: в списке метки двигают отдел
     await p.evaluate(() => window.ens.run('edit.undo'));
     ok((await lattrs()).n === n1, `${kind}: отмена возвращает отступ`);
   }
+});
+
+await test('линейка: метка номера идёт за курсором, текст уступает дорогу; подсказка и линия на месте метки', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const li = (t) => s.nodes.list_item.create(null, s.nodes.paragraph.create(null, s.text(t)));
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.ordered_list.create({ order: 1, fmt: 'decimal', scheme: null }, [li('Первый пункт списка'), li('Второй пункт')])]), E.getMeta(), 'ruler-follow');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 5)));
+  });
+  await p.waitForTimeout(400);
+  await p.waitForSelector('#hr-inner .ri-first:not([hidden])');
+  const c = async (sel) => p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const [x, y] = await c('#hr-inner .ri-first');
+  await p.mouse.move(x, y); await p.mouse.down();
+  for (const dx of [20, 60, 120]) {
+    await p.mouse.move(x + dx, y, { steps: 4 });
+    await p.waitForTimeout(60);
+    const [mx] = await c('#hr-inner .ri-first');
+    const gx = await p.$eval('.ruler-guide', (e) => e.getBoundingClientRect().left);
+    const tip = await p.$eval('.ruler-tip, #ruler-tip, .rtip', (e) => e.textContent).catch(() => '');
+    ok(Math.abs(mx - (x + dx)) < 4, `метка номера идёт за курсором: курсор ${x + dx}, метка ${Math.round(mx)}`);
+    ok(Math.abs(gx - mx) < 4, `линия на месте метки: метка ${Math.round(mx)}, линия ${Math.round(gx)}`);
+    ok(/Номер/.test(tip), `подсказка называет, что двигаем: «${tip}»`);
+  }
+  await p.mouse.up();
+  await p.waitForTimeout(250);
+  const a = await p.evaluate(() => { const l = window.ens.view.state.doc.firstChild.attrs; const li = document.querySelector('.ProseMirror li'); const t = li.querySelector('p'); return { n: l.numIndent, h: l.hang, gap: t.getBoundingClientRect().left - li.getBoundingClientRect().left }; });
+  ok(a.n > 80 && a.gap > 8, `номер ушёл правее, текст следом: ${JSON.stringify(a)}`);
 });
 
 await test('списки: отступ номера и расстояние до текста сохраняются в docx (w:lvl/w:ind), умолчания остаются умолчаниями', async () => {
