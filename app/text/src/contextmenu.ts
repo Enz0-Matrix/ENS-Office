@@ -116,7 +116,7 @@ function items(kinds: CtxKind[]): Entry[] {
     return out;
   }
   if (kinds.includes('selection')) {
-    out.push('-', cmd('format.bold', 'Полужирный'), cmd('format.italic', 'Курсив'), cmd('format.underline', 'Подчёркнутый'), cmd('format.clear', 'Очистить форматирование'),
+    out.push('-', cmd('format.bold', 'Полужирный'), cmd('format.italic', 'Курсив'), cmd('format.underline', 'Подчёркнутый'), cmd('format.fontDialog', 'Шрифт…'), cmd('format.clear', 'Очистить форматирование'),
       '-', cmd('typo.apply', 'Типограф для выделенного'));
   }
   if (!kinds.includes('link')) out.push('-', cmd('insert.link', 'Ссылка…'));
