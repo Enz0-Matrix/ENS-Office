@@ -1,6 +1,7 @@
 // Лента в стиле Office 2021–2024. Описана данными (ADR-003): элемент ленты
 // ссылается на команду по command_id; поле module — для модульной установки.
 
+import { placePopup } from './place';
 import { command, keyLabel, run } from './commands';
 import { ICONS } from './icons';
 import { OFFICE_FONTS } from './fonts';
@@ -143,9 +144,7 @@ function openPalette(anchor: HTMLElement, kind: 'fill' | 'font', pick: (color: s
   const r = anchor.getBoundingClientRect();
   palette.hidden = false;
   // Как у остальных меню: не выходить за край окна (в узком окне и при низкой ленте палитра раньше уезжала).
-  const pw = palette.offsetWidth, ph = palette.offsetHeight;
-  palette.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - pw - 4))}px`;
-  palette.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - ph - 4))}px`;
+  placePopup(palette, r);
 }
 
 export const TABS: RibbonTab[] = [
@@ -534,9 +533,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       }
       document.body.append(pop);
       const r = b.getBoundingClientRect();
-      const { width, height } = pop.getBoundingClientRect();
-      pop.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - width - 4))}px`;
-      pop.style.top = `${r.bottom + 2 + height > window.innerHeight ? Math.max(4, r.top - height - 2) : r.bottom + 2}px`;
+      placePopup(pop, r);
       b.setAttribute('aria-expanded', 'true');
       const off = (e: Event): void => { if (!(e.target instanceof Node) || !pop.contains(e.target)) closeMenu?.(); };
       const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') closeMenu?.(); };

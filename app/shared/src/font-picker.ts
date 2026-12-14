@@ -6,6 +6,7 @@
 // Полный список (Local Font Access, Chromium 103+) — только по явной кнопке: браузер спросит разрешение.
 // Общий код ENS-Table и ENS-Text: образец текста и ключ «недавних» шрифтов задаёт приложение.
 
+import { placePopup } from './place';
 import { FALLBACK_FONT, fontStack, isBundled, OFFICE_FONTS } from './fonts';
 import { FONT_CATALOG } from './font-catalog';
 import './font-picker.css';
@@ -228,8 +229,7 @@ export async function openFontPicker(sel: HTMLSelectElement): Promise<void> {
   draw();
   document.body.append(pop);
   const r = sel.getBoundingClientRect();
-  pop.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4))}px`;
-  pop.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - pop.offsetHeight - 4))}px`;
+  placePopup(pop, r);
   search.focus();
   list.querySelector<HTMLElement>('.fp-row.on')?.scrollIntoView({ block: 'nearest' });
 }

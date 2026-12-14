@@ -4846,6 +4846,39 @@ await test('окно «Шрифт…»: шрифт, размер, начерта
   eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.size), 18, 'Esc ничего не меняет');
 });
 
+await test('лента: выпадающие окна группы «Шрифт» и абзаца стоят у своей кнопки (левый край совпадает, на кнопку не заезжают) при разных размерах окна', async () => {
+  const p = await page();
+  const openers = [
+    ['шрифты', 'select[title="Шрифт"]', async (el) => el.dispatchEvent('mousedown'), '.fp-search'],
+    ['цвет выделения', 'button[title="Цвет выделения: выбрать цвет"]', async (el) => el.dispatchEvent('mousedown'), '.palette:not([hidden])'],
+    ['цвет текста', 'button[title="Цвет текста: выбрать цвет"]', async (el) => el.dispatchEvent('mousedown'), '.palette:not([hidden])'],
+    ['регистр', '.ribbon [data-command="format.caseMenu"]', async (el) => el.click(), '.pop-menu'],
+  ];
+  const bad = [];
+  for (const [w, h] of [[1280, 800], [1280, 520], [1000, 420], [760, 600]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(200);
+    for (const [name, sel, open, popSel] of openers) {
+      const el = p.locator(sel).first();
+      const a = await el.evaluate((e) => { const q = (e.closest('.split') || e).getBoundingClientRect(); return { l: q.left, t: q.top, b: q.bottom }; });
+      await open(el);
+      await p.waitForTimeout(250);
+      const r = await p.evaluate((s) => { const n = document.querySelector(s); const o = n && (n.closest('body > *') || n); const c = o?.getBoundingClientRect(); return c && { l: c.left, t: c.top, b: c.bottom, r: c.right }; }, popSel);
+      if (!r) { bad.push(`${name} ${w}x${h}: не открылось`); } else {
+        const leftOk = Math.abs(r.l - a.l) <= 1.5 || r.r >= w - 3 || r.l <= 5; // иначе только упор в край окна
+        const overlap = r.t < a.b - 1 && r.b > a.t + 1;
+        if (!leftOk) bad.push(`${name} ${w}x${h}: левый край ${r.l} вместо ${a.l}`);
+        if (overlap) bad.push(`${name} ${w}x${h}: окно заезжает на кнопку (${r.t}..${r.b} против ${a.t}..${a.b})`);
+        if (r.b > h + 1) bad.push(`${name} ${w}x${h}: выходит за низ окна (${r.b})`);
+      }
+      await p.keyboard.press('Escape');
+      await p.mouse.click(5, h - 5);
+    }
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+  eq(bad, [], 'смещения меню');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
