@@ -1,4 +1,21 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Фирменный цвет ENS-Slides: «мандариновый» (светлее и жёлтее красно-оранжевого PowerPoint). Только в теме «Классическая»:
+   у остальных тем свои цвета. Контраст WCAG AA: тёмный текст #1a1a1a на #f28c28 даёт 7,1, на #d86f0e 5,1; цвет акцента как текста
+   на белом, #a04a00, даёт 6,0. Белый на мандарине не проходит (2,5 и 3,4), поэтому текст на акценте и заголовке тёмный. */
+:root:not([data-theme]) {
+  --accent: #f28c28;
+  --accent-dark: #d86f0e;
+  --accent-ink: #a04a00;
+  --on-accent: #1a1a1a;
+  --on-brand: #1a1a1a;
+  --hover: #fdebd3;
+  --brand-bg:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 1px, transparent 1px 14px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 42px),
+    linear-gradient(100deg, #e8801a 0%, #f28c28 45%, #f6a24e 100%);
+}
+
 /* ENS-Slides: рабочая область (миниатюры, слайд, заметки), слайд, показ, окно докладчика, печать. */
 
 .notice { margin: 6px 8px 0; padding: 6px 10px; background: #fff4ce; color: #3b3000; border: 1px solid #e6c200; border-radius: 4px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
@@ -12,10 +29,10 @@
 .thumb { display: flex; gap: 4px; margin-bottom: 10px; cursor: pointer; align-items: flex-start; }
 .thumb .num { width: 18px; text-align: right; font-size: 11px; color: var(--muted); padding-top: 2px; flex: none; }
 .thumb .frame { position: relative; overflow: hidden; border: 2px solid transparent; border-radius: 3px; box-shadow: 0 0 0 1px #c8c8c8; background: #fff; }
-.thumb.active .frame { border-color: #c43e1c; }
+.thumb.active .frame { border-color: var(--accent-dark); }
 .thumb .frame .slide { transform-origin: 0 0; pointer-events: none; }
 .thumb .frame .mark { position: absolute; right: 3px; bottom: 2px; font-size: 10px; color: var(--muted); }
-.thumb.drop-before .frame { box-shadow: 0 -3px 0 0 #c43e1c; }
+.thumb.drop-before .frame { box-shadow: 0 -3px 0 0 var(--accent-dark); }
 
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 6px; }
 .stage { flex: 1; overflow: auto; background: #e6e6e6; border: 1px solid var(--border); border-radius: 6px; position: relative; }
@@ -104,10 +121,10 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 }
 
 /* Меню «Файл». */
-.file-menu { position: fixed; inset: 36px auto 0 0; width: 260px; background: var(--brand-bg); color: #fff; z-index: 60; padding: 12px 0; display: flex; flex-direction: column; box-shadow: 4px 0 12px rgba(0,0,0,.25); }
+.file-menu { position: fixed; inset: 36px auto 0 0; width: 260px; background: var(--brand-bg); color: var(--on-brand); z-index: 60; padding: 12px 0; display: flex; flex-direction: column; box-shadow: 4px 0 12px rgba(0,0,0,.25); }
 .file-menu button { background: none; border: 0; color: inherit; text-align: left; padding: 10px 22px; font: 15px "Segoe UI", Carlito, sans-serif; cursor: pointer; }
-.file-menu button:hover { background: rgba(255,255,255,.15); }
-.file-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.3); margin: 6px 16px; }
+.file-menu button:hover { background: color-mix(in srgb, var(--on-brand) 15%, transparent); }
+.file-menu hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--on-brand) 30%, transparent); margin: 6px 16px; }
 .dlg-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
 .dlg-row label { min-width: 110px; }
 .dlg-row input { height: 26px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font: inherit; width: 80px; }
