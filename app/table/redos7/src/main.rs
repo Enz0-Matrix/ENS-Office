@@ -375,6 +375,16 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             }
             json_reply(json!(null))
         }
+        // ENS-Dialog: чтение почты по IMAP (только чтение). Пока запрос идёт, помощник занят только им.
+        #[cfg(feature = "dialog")]
+        "mail_fetch" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let folder = arg(&v, "folder").unwrap_or_else(|_| "INBOX".into());
+            let limit = v.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let (folders, mails) = ens_dialog_mail::fetch_folder(&account, &folder, limit)?;
+            json_reply(json!({ "folders": folders, "mails": mails }))
+        }
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }

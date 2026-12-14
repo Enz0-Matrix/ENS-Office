@@ -1,8 +1,25 @@
-//! ENS-Dialog: оболочка Tauri. Это та же оболочка, что у ENS-Table (app/table/src-tauri/src/lib.rs):
-//! окно, надёжная работа с файлами (files.rs, ADR-005) и восстановление после сбоя (recovery.rs).
-//! Различаются интерфейс (app/dialog) и tauri.conf.json: название, значок, типы файлов.
+//! ENS-Dialog: оболочка Tauri. Окно и команда чтения почты `mail_fetch` (ядро `app/dialog/mail-core`, IMAP только для чтения).
+//! Документов, как у Table, Text и Slides, у Dialog нет, поэтому общая оболочка файлов и восстановления не подключена.
 
-#[path = "../../../table/src-tauri/src/lib.rs"]
-mod shell;
+use ens_dialog_mail::{fetch_folder, Account};
 
-pub use shell::run;
+/// Папки и последние письма папки. Выполняется в отдельном потоке, окно не зависает.
+#[tauri::command]
+async fn mail_fetch(account: Account, folder: String, limit: usize) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (folders, mails) = fetch_folder(&account, &folder, limit)?;
+        Ok(serde_json::json!({ "folders": folders, "mails": mails }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .invoke_handler(tauri::generate_handler![mail_fetch])
+        .run(tauri::generate_context!())
+        .expect("не удалось запустить ENS-Dialog");
+}
