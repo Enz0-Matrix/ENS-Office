@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{connect, fetch_folder, Account, Security};
+use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, save_attachment_to, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into() }
@@ -13,7 +13,7 @@ fn reads_inbox_and_sent_read_only() {
     if !on() { return; }
     let (folders, mails) = fetch_folder(&acc("testpass"), "INBOX", 50).unwrap();
     assert!(folders.iter().any(|f| f.name == "Отправленные" && f.special.as_deref() == Some("sent")), "русская папка и её роль: {folders:?}");
-    assert_eq!(mails.len(), 3);
+    assert_eq!(mails.len(), 4);
     let b1 = mails.iter().find(|m| m.id == "b1@example.test").unwrap();
     assert_eq!(b1.in_reply_to.as_deref(), Some("a1@example.test"));
     assert_eq!(b1.from.name, "Борис Лебедев");
@@ -47,4 +47,36 @@ fn wrong_password_is_reported_in_russian() {
     let e = connect(&acc("wrong")).err().unwrap();
     assert!(e.contains("вход не выполнен"), "{e}");
     assert!(!e.contains("wrong"), "пароль не попадает в сообщение");
+}
+
+#[test]
+fn attachment_is_listed_fetched_and_saved_intact() {
+    if !on() { return; }
+    let (_, mails) = fetch_folder(&acc("testpass"), "INBOX", 50).unwrap();
+    let m = mails.iter().find(|m| m.id == "e1@example.test").unwrap();
+    assert_eq!(m.attachments.len(), 1);
+    assert_eq!(m.attachments[0].name, "Акт сверки №5.bin");
+    assert_eq!(m.attachments[0].size, 10240);
+    assert!(m.uid > 0);
+    let (name, data) = fetch_attachment(&acc("testpass"), "INBOX", m.uid, 0).unwrap();
+    assert_eq!(name, "Акт сверки №5.bin");
+    let want: Vec<u8> = (0..=255u8).cycle().take(10240).collect();
+    assert_eq!(data, want, "содержимое вложения совпало байт в байт");
+    let dir = std::env::temp_dir().join(format!("ens-att-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(&name);
+    save_attachment_to(&p, &data).unwrap();
+    assert_eq!(std::fs::read(&p).unwrap(), want);
+    assert!(save_attachment_to(&p, b"x").is_err(), "второй раз не перезаписывает");
+    std::fs::remove_dir_all(&dir).ok();
+    // письмо на сервере по-прежнему непрочитанное
+    let (_, again) = fetch_folder(&acc("testpass"), "INBOX", 50).unwrap();
+    assert!(again.iter().find(|x| x.id == m.id).unwrap().unread);
+}
+
+#[test]
+fn missing_attachment_is_reported() {
+    if !on() { return; }
+    let e = fetch_attachment(&acc("testpass"), "INBOX", 1, 5).err().unwrap();
+    assert!(e.contains("не найдено") || e.contains("не найден"), "{e}");
 }
