@@ -15,6 +15,8 @@ path = "src/main.rs"
 [features]
 # ENS-Text собирается из этого же main.rs (app/text/redos7): названия и фильтры файлов.
 text = []
+# ENS-Slides тоже собирается из этого main.rs (app/slides/redos7).
+slides = []
 # Объявлена только для общего кода files.rs/recovery.rs; здесь всегда выключена.
 tauri-shell = []
 

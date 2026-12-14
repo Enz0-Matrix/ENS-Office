@@ -388,8 +388,18 @@ function readNumbering(xml: string | undefined, ctx: Ctx): void {
     abstracts.set(num(attr(a, 'abstractNumId')) ?? 0, levels);
   }
   for (const n of kids(root, 'num')) {
-    const levels = abstracts.get(num(attr(kid(n, 'abstractNumId'), 'val')) ?? -1);
-    if (levels) ctx.nums.set(num(attr(n, 'numId')) ?? 0, levels);
+    let levels = abstracts.get(num(attr(kid(n, 'abstractNumId'), 'val')) ?? -1);
+    if (levels) {
+      // w:lvlOverride/w:startOverride: список начинается не с 1 (нумерация «с продолжением»), копия, чтобы не менять общий abstractNum.
+      for (const o of kids(n, 'lvlOverride')) {
+        const st = num(attr(kid(o, 'startOverride'), 'val'));
+        const i = num(attr(o, 'ilvl')) ?? 0;
+        if (st == null || !levels[i] || levels[i].kind !== 'ordered') continue;
+        levels = levels === abstracts.get(num(attr(kid(n, 'abstractNumId'), 'val')) ?? -1) ? [...levels] : levels;
+        levels[i] = { ...levels[i], start: st };
+      }
+      ctx.nums.set(num(attr(n, 'numId')) ?? 0, levels);
+    }
   }
 }
 
