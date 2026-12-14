@@ -3249,6 +3249,11 @@ function pasteSpecialItems(): MenuItem[] {
       model.onPasteStyles(styles());
     }, Math.max(r2 - r1 + 1, grid.sel.r2 - grid.sel.r1 + 1), Math.max(c2 - c1 + 1, grid.sel.c2 - grid.sel.c1 + 1)) },
     { label: 'Транспонировать (значения)', separator: true, run: () => run2(() => { at(); model.pasteValues(c.sheet, c.range, true); }, c2 - c1 + 1, r2 - r1 + 1) },
+    ...specialExtras({
+      h: r2 - r1 + 1, w: c2 - c1 + 1,
+      rows: () => model.valueTexts(c.sheet, c.range), styles, widths: () => { const o = []; for (let col = c1; col <= c2; col++) o.push(model.getColumnWidth(c.sheet, col)); return o; },
+      pasteAll: () => { at(); model.pasteFromClipboard(c.sheet, c.range, c.data, false); },
+    }),
     { label: 'Вставить связь', run: () => void pasteLink(c.range, null, c.sheet) },
   ];
 }
@@ -3313,7 +3318,101 @@ function foreignSpecialItems(o: SharedClip): MenuItem[] {
       model.onPasteStyles(styles());
     }, Math.max(h, grid.sel.r2 - grid.sel.r1 + 1), Math.max(w, grid.sel.c2 - grid.sel.c1 + 1)) },
     { label: 'Транспонировать (значения)', separator: true, run: () => run2(() => { at(); model.pasteValueTexts(rows, true); }, w, h) },
+    ...specialExtras({
+      h, w, rows: () => rows, styles, widths: () => o.widths ?? null,
+      pasteAll: () => { at(); model.pasteFromOtherBook(o.range, o.data); },
+    }),
     ...(o.link ? [{ label: 'Вставить связь', run: () => void pasteLink(o.range, o.link!) }] : []),
+  ];
+}
+
+/** Остальные пункты специальной вставки как в Excel: числовые форматы, без рамок, ширины столбцов, операции, пропуск пустых.
+ *  Источник описан общими функциями, поэтому работает и для ячеек этой книги, и для скопированных в другой. */
+interface SpecialSrc {
+  h: number; w: number;
+  rows: () => string[][];
+  styles: () => CellStyleT[][];
+  widths: () => number[] | null;
+  /** Вставить всё (формулы и оформление источника) в выбранную ячейку. */
+  pasteAll: () => void;
+}
+function specialExtras(src: SpecialSrc): MenuItem[] {
+  const { h, w } = src;
+  const origin = () => ({ r: grid.sel.r1, c: grid.sel.c1 });
+  const destStyles = () => {
+    const { r, c } = origin();
+    const out = [];
+    for (let i = 0; i < h; i++) { const row = []; for (let j = 0; j < w; j++) row.push(model.getCellStyle(grid.sheet, r + i, c + j).style); out.push(row); }
+    return out;
+  };
+  const applyStyles = (styles: CellStyleT[][]) => {
+    const { r, c } = origin();
+    model.setSelectedCell(r, c); model.setSelectedRange(r, c, r, c);
+    model.onPasteStyles(styles);
+  };
+  const run3 = (f: () => void) => {
+    const mark = model.undoMark();
+    const { r, c } = origin();
+    try { f(); } catch (e) { showToast(`Не удалось вставить: ${e}`); }
+    model.mergeUndoSince(mark);
+    grid.selectRange(r, c, r + h - 1, c + w - 1);
+    grid.render(); updateFormulaBar(); updateStatus(); focusGrid();
+  };
+  const withNumFmt = () => {
+    const kept = destStyles(), from = src.styles();
+    return kept.map((row, i) => row.map((st, j) => ({ ...st, num_fmt: from[i][j].num_fmt })));
+  };
+  const comma = settings.decimal === 'comma';
+  const num = (t: string): number | null => {
+    const x = t.trim();
+    if (x === '') return 0;
+    const n = Number(comma ? x.replace(/\s/g, '').replace(',', '.') : x.replace(/[\s,]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  };
+  const out = (n: number) => { const t = String(Math.round(n * 1e12) / 1e12); return comma ? t.replace('.', ',') : t; };
+  const operation = (f: (a: number, b: number) => number | null) => () => {
+    const { r, c } = origin();
+    const from = src.rows();
+    const to = model.valueTexts(grid.sheet, [r, c, r + h - 1, c + w - 1]);
+    let skipped = 0;
+    run3(() => {
+      for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) {
+        const a = num(to[i][j]), b = num(from[i][j]);
+        if (a === null || b === null) { if (from[i][j] !== '') skipped++; continue; }
+        const v = f(a, b);
+        if (v === null) { skipped++; continue; }
+        model.setUserInput(grid.sheet, r + i, c + j, out(v));
+      }
+    });
+    if (skipped) showToast(`Не изменено ячеек: ${skipped} (текст или деление на ноль).`);
+  };
+  return [
+    { label: 'Формулы и форматы чисел', separator: true, run: () => run3(() => { const nf = withNumFmt(); src.pasteAll(); applyStyles(nf); }) },
+    { label: 'Значения и форматы чисел', run: () => run3(() => { const nf = withNumFmt(); const { r, c } = origin(); model.setSelectedCell(r, c); model.pasteValueTexts(src.rows(), false); applyStyles(nf); }) },
+    { label: 'Значения, пропуская пустые', run: () => run3(() => {
+      const { r, c } = origin();
+      const to = model.valueTexts(grid.sheet, [r, c, r + h - 1, c + w - 1]);
+      const rows = src.rows().map((row, i) => row.map((t, j) => (t === '' ? to[i][j] : t)));
+      model.setSelectedCell(r, c); model.pasteValueTexts(rows, false);
+    }) },
+    { label: 'Без рамок', run: () => run3(() => {
+      const kept = destStyles();
+      src.pasteAll();
+      const { r, c } = origin();
+      const next = kept.map((row, i) => row.map((st, j) => ({ ...model.getCellStyle(grid.sheet, r + i, c + j).style, border: st.border })));
+      applyStyles(next as CellStyleT[][]);
+    }) },
+    { label: 'Ширины столбцов', run: () => run3(() => {
+      const widths = src.widths();
+      if (!widths) throw new Error('ширины столбцов недоступны (скопируйте ячейки заново)');
+      const { c } = origin();
+      widths.forEach((px, j) => model.setColumnsWidth(grid.sheet, c + j, c + j, px));
+      grid.invalidateLayout();
+    }) },
+    { label: 'Операция: сложить', separator: true, run: operation((a, b) => a + b) },
+    { label: 'Операция: вычесть', run: operation((a, b) => a - b) },
+    { label: 'Операция: умножить', run: operation((a, b) => a * b) },
+    { label: 'Операция: разделить', run: operation((a, b) => (b === 0 ? null : a / b)) },
   ];
 }
 
@@ -3531,13 +3630,15 @@ function shareClip(c: Clip): void {
     let values: string[][] | undefined;
     // Значения как тексты: другая книга вставит «Значения» и другие варианты специальной вставки без формул (ссылки в ней были бы чужие).
     try { if ((c.range[2] - c.range[0] + 1) * (c.range[3] - c.range[1] + 1) <= 100000) values = model.valueTexts(c.sheet, c.range); } catch { /* старый движок */ }
-    const json = JSON.stringify({ text: c.text, data: c.data, range: c.range, link, values }, (_k, v) => (v instanceof Map ? { __map: [...v] } : v));
+    let widths: number[] | undefined;
+    try { if (c.range[3] - c.range[1] < 500) { widths = []; for (let col = c.range[1]; col <= c.range[3]; col++) widths.push(model.getColumnWidth(c.sheet, col)); } } catch { widths = undefined; }
+    const json = JSON.stringify({ text: c.text, data: c.data, range: c.range, link, values, widths }, (_k, v) => (v instanceof Map ? { __map: [...v] } : v));
     if (json.length < 4_000_000) localStorage.setItem(SHARED_CLIP, json); else localStorage.removeItem(SHARED_CLIP);
   } catch { /* общий буфер недоступен: останется текст */ }
 }
 /** Откуда скопировано (для «Вставить связь» в другой книге). */
 interface ClipLink { book: string; title: string; path: string; sheet: string }
-type SharedClip = { text: string; data: unknown; range: [number, number, number, number]; link?: ClipLink; values?: string[][] };
+type SharedClip = { text: string; data: unknown; range: [number, number, number, number]; link?: ClipLink; values?: string[][]; widths?: number[] };
 function sharedClip(): SharedClip | null {
   try {
     const raw = localStorage.getItem(SHARED_CLIP);
