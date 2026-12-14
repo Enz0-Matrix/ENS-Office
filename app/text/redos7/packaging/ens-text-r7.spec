@@ -18,15 +18,18 @@ Chromium), сохраняет файлы на место и восстанавл
 Работает без интернета.
 
 %install
-mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/ens-text-r7 %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
-install -m 0755 %{_ensroot}/ens-text-r7 %{buildroot}/usr/bin/ens-text-r7
-cp -r %{_ensroot}/ui %{buildroot}/usr/share/ens-text-r7/ui
+mkdir -p %{buildroot}/usr/bin %{buildroot}/opt/ENS-Office/ENS-Text %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
+# Общая папка пакета ENS-Office, внутри своя папка приложения; интерфейс (ui) лежит рядом с программой.
+install -m 0755 %{_ensroot}/ens-text-r7 %{buildroot}/opt/ENS-Office/ENS-Text/ens-text-r7
+cp -r %{_ensroot}/ui %{buildroot}/opt/ENS-Office/ENS-Text/ui
+ln -s /opt/ENS-Office/ENS-Text/ens-text-r7 %{buildroot}/usr/bin/ens-text-r7
 install -m 0644 %{_ensroot}/ens-text-r7.desktop %{buildroot}/usr/share/applications/ens-text-r7.desktop
 install -m 0644 %{_ensroot}/ens-text-r7.png %{buildroot}/usr/share/icons/hicolor/128x128/apps/ens-text-r7.png
 
 %files
+%dir /opt/ENS-Office
+/opt/ENS-Office/ENS-Text
 /usr/bin/ens-text-r7
-/usr/share/ens-text-r7
 /usr/share/applications/ens-text-r7.desktop
 /usr/share/icons/hicolor/128x128/apps/ens-text-r7.png
 

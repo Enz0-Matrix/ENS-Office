@@ -1,11 +1,12 @@
-/* ENS-Text: синий акцент (как у текстовых редакторов), остальное — общее с ENS-Table. */
+/* ENS-Text: васильковый (кобальтовый) акцент, свой оттенок, не как у Microsoft Word; остальное — общее с ENS-Table. */
 :root {
-  --accent: #2b579a;
-  --accent-dark: #1f3f73;
-  --hover: #e3ecf8;
+  --accent: #3868da;
+  --accent-dark: #2a4fb0;
+  --accent-light: #dce6fa;
+  --hover: #dce6fa;
   --brand-bg:
     repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 1px, transparent 1px 14px),
-    linear-gradient(100deg, #1f4580 0%, #2b579a 45%, #3a6bb5 100%);
+    linear-gradient(100deg, #2a4fb0 0%, #2f5cc7 45%, #3868da 100%);
   --doc-font: "Times New Roman", "Tinos", serif;
   --doc-size: 12pt;
   --doc-line: normal;
@@ -94,7 +95,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 /* «Несколько страниц»: строки таблицы, ушедшие на соседний лист, сдвинуты вправо и вверх — обёртка не обрезает их, рамки у ячеек. */
 .ProseMirror.pg-grid .tableWrapper, .ProseMirror.pg-grid .tableWrapper > table { overflow: visible; }
 .ProseMirror.pg-grid table { border-collapse: separate; border-spacing: 0; }
-.ProseMirror .selectedCell::after { z-index: 2; position: absolute; content: ""; inset: 0; background: rgba(43, 87, 154, .22); pointer-events: none; }
+.ProseMirror .selectedCell::after { z-index: 2; position: absolute; content: ""; inset: 0; background: rgba(56, 104, 218, .22); pointer-events: none; }
 .ProseMirror .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; z-index: 20; }
 .ProseMirror.resize-cursor { cursor: col-resize; }
 .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
@@ -124,7 +125,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 
 /* Колонтитулы */
 .paper .hf { position: absolute; pointer-events: none; user-select: none; }
-.ProseMirror .fld { background: #e3ecf8; border-radius: 3px; padding: 0 3px; color: #2b579a; font-size: .9em; user-select: all; }
+.ProseMirror .fld { background: #dce6fa; border-radius: 3px; padding: 0 3px; color: #2a4fb0; font-size: .9em; user-select: all; }
 .sheet > .hf-edit { position: absolute; z-index: 5; background: rgba(255,255,255,.96); outline: 1px dashed var(--accent); outline-offset: 2px; min-height: 1.4em; }
 .hf-edit .ProseMirror { min-height: 1.4em; }
 .hf-label { position: absolute; left: 0; top: -22px; transform: none; background: var(--accent); color: #fff; font: 11px "Segoe UI", sans-serif; padding: 2px 8px; border-radius: 3px 3px 0 0; white-space: nowrap; }
@@ -251,7 +252,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .cmp-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
 .cmp-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
 .cmp-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; text-align: center; line-height: 20px; font-weight: 700; color: #fff; background: #b26a00; }
-.cmp-row.info .cmp-dot { background: #2b579a; }
+.cmp-row.info .cmp-dot { background: #3868da; }
 .cmp-text { flex: 1; }
 .cmp-title { font-weight: 600; }
 .cmp-detail { color: var(--muted); }
@@ -277,7 +278,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .rd-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: auto; }
 .rd-row { display: grid; grid-template-columns: 150px minmax(120px, 1fr) 2fr auto; gap: 10px; align-items: center; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
 .rd-kind { font-weight: 600; }
-.rd-kind.long { color: #b26a00; } .rd-kind.repeat { color: #2b579a; } .rd-kind.clerical { color: #8a2a6b; }
+.rd-kind.long { color: #b26a00; } .rd-kind.repeat { color: #3868da; } .rd-kind.clerical { color: #8a2a6b; }
 .rd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rd-note { color: var(--muted); }
 
@@ -306,18 +307,18 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .hf-edit img.fl { position: static !important; float: none !important; margin: 0 !important; }
 
 /* Рисунок выделен: рамка с ручками размера и обрезки (images-ui.ts) */
-.img-ov { position: absolute; z-index: 6; pointer-events: none; outline: 1px solid var(--accent, #2b579a); }
+.img-ov { position: absolute; z-index: 6; pointer-events: none; outline: 1px solid var(--accent, #3868da); }
 .img-ov[hidden] { display: none; }
 .img-ov.crop { outline: 2px dashed #e69500; }
 .crop-ghost { position: absolute; z-index: 0; opacity: .35; pointer-events: none; outline: 1px dashed #e69500; max-width: none; }
 @media print { .crop-ghost { display: none; } }
 .img-ov-body { position: absolute; inset: 0; pointer-events: none; }
 .img-ov.abs .img-ov-body { pointer-events: auto; cursor: move; }
-.img-h { position: absolute; width: 9px; height: 9px; background: #fff; border: 1px solid var(--accent, #2b579a); box-sizing: border-box; pointer-events: auto; }
+.img-h { position: absolute; width: 9px; height: 9px; background: #fff; border: 1px solid var(--accent, #3868da); box-sizing: border-box; pointer-events: auto; }
 .img-ov.crop .img-h { background: #222; border-color: #fff; }
 /* Ручка поворота над верхним краем: кружок на «ножке». */
-.img-rot { position: absolute; left: 50%; top: -28px; width: 11px; height: 11px; margin-left: -6px; border-radius: 50%; background: #fff; border: 1px solid var(--accent, #2b579a); box-sizing: border-box; cursor: grab; pointer-events: auto; }
-.img-rot::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 16px; margin-left: -0.5px; background: var(--accent, #2b579a); }
+.img-rot { position: absolute; left: 50%; top: -28px; width: 11px; height: 11px; margin-left: -6px; border-radius: 50%; background: #fff; border: 1px solid var(--accent, #3868da); box-sizing: border-box; cursor: grab; pointer-events: auto; }
+.img-rot::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 16px; margin-left: -0.5px; background: var(--accent, #3868da); }
 .img-rot:active { cursor: grabbing; }
 .img-ov.crop .img-rot { display: none; }
 .img-h-nw { left: -5px; top: -5px; cursor: nwse-resize; } .img-h-ne { right: -5px; top: -5px; cursor: nesw-resize; }
@@ -337,7 +338,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .rm { position: absolute; z-index: 2; }
 /* Граница поля берётся по всей высоте линейки (как в Word); маркеры отступов лежат поверх и не мешают. */
 .hr-inner .rm { top: 0; height: 100%; width: 8px; margin-left: -4px; cursor: col-resize; z-index: 2; }
-.hr-inner .rm:hover, .vr-inner .rm:hover { background: rgba(43, 87, 154, .18); }
+.hr-inner .rm:hover, .vr-inner .rm:hover { background: rgba(56, 104, 218, .18); }
 .vr-inner .rm { left: 0; width: 100%; height: 8px; margin-top: -4px; cursor: row-resize; z-index: 2; }
 .ri { position: absolute; z-index: 3; width: 10px; height: 10px; margin-left: -5px; cursor: ew-resize; }
 .ri::before { content: ''; position: absolute; inset: 0; background: #444; }
@@ -345,12 +346,12 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .ri-hang { top: 12px; height: 6px; } .ri-hang::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .ri-left { top: 18px; height: 4px; } .ri-left::before { background: #444; }
 .ri-right { top: 12px; height: 6px; } .ri-right::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.ri:hover::before { background: var(--accent, #2b579a); }
+.ri:hover::before { background: var(--accent, #3868da); }
 .rc { position: absolute; z-index: 3; top: 5px; height: 12px; width: 5px; margin-left: -2.5px; background: #666; border-radius: 1px; cursor: col-resize; }
 .rr { position: absolute; z-index: 3; left: 5px; width: 12px; height: 5px; margin-top: -2.5px; background: #666; border-radius: 1px; cursor: row-resize; }
-.rc:hover, .rr:hover { background: var(--accent, #2b579a); }
+.rc:hover, .rr:hover { background: var(--accent, #3868da); }
 .ruler-tip { position: fixed; z-index: 50; background: #222; color: #fff; font: 11px "Segoe UI", sans-serif; padding: 2px 6px; border-radius: 3px; pointer-events: none; }
-.ruler-guide { position: fixed; z-index: 49; pointer-events: none; border-left: 1px dashed var(--accent, #2b579a); border-top: 1px dashed var(--accent, #2b579a); }
+.ruler-guide { position: fixed; z-index: 49; pointer-events: none; border-left: 1px dashed var(--accent, #3868da); border-top: 1px dashed var(--accent, #3868da); }
 @media print { .deskgrid { display: block; } .rcorner, .hruler, .vruler, .ruler-tip, .ruler-guide { display: none !important; } }
 
 /* Надписи и плавающие таблицы (frame) */
@@ -378,9 +379,9 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 
 /* Ручка перемещения таблицы и линия места вставки (table-move.ts). */
 .tbl-move { position: absolute; z-index: 6; width: 16px; height: 16px; line-height: 14px; text-align: center; font: 13px/14px sans-serif;
-  color: var(--accent, #2b579a); background: #fff; border: 1px solid var(--accent, #2b579a); border-radius: 2px; cursor: move; user-select: none; }
+  color: var(--accent, #3868da); background: #fff; border: 1px solid var(--accent, #3868da); border-radius: 2px; cursor: move; user-select: none; }
 .tbl-move[hidden], .tbl-drop[hidden] { display: none; }
-.tbl-drop { position: absolute; z-index: 6; height: 0; border-top: 2px solid var(--accent, #2b579a); pointer-events: none; }
+.tbl-drop { position: absolute; z-index: 6; height: 0; border-top: 2px solid var(--accent, #3868da); pointer-events: none; }
 .sheet.tbl-moving, .sheet.tbl-moving * { cursor: move !important; }
 .ProseMirror.row-edge td, .ProseMirror.row-edge th, .sheet.tbl-rowsize, .sheet.tbl-rowsize * { cursor: row-resize !important; }
 @media print { .tbl-move, .tbl-drop { display: none !important; } }
@@ -487,13 +488,13 @@ svg.ic-l, svg.ic-m { display: none; }
 .symbols-dialog { width: min(620px, 96vw); }
 .symbols-dialog input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 .sym-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.sym-tabs button.on { background: var(--accent, #2b579a); color: #fff; }
+.sym-tabs button.on { background: var(--accent, #3868da); color: #fff; }
 .sym-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 3px; max-height: 240px; overflow: auto; }
 .sym-grid .sym, .sym-recent .sym { font-size: 18px; height: 36px; min-width: 36px; padding: 0; }
 .sym-recent { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-top: 8px; }
 .sym-info { min-height: 1.4em; color: var(--muted); }
 .ProseMirror span.math { display: inline-block; padding: 0 1px; cursor: pointer; }
-.ProseMirror span.math:hover { background: rgba(43, 87, 154, .1); border-radius: 2px; }
+.ProseMirror span.math:hover { background: rgba(56, 104, 218, .1); border-radius: 2px; }
 .ProseMirror span.math math { font-size: 1.05em; }
 .math-dialog { width: min(640px, 96vw); }
 .math-dialog textarea { width: 100%; box-sizing: border-box; font-family: monospace; }
@@ -513,9 +514,9 @@ svg.ic-l, svg.ic-m { display: none; }
 /* Ссылка на источник «[1, с. 25]» (текст из data-label) и список литературы. */
 .ProseMirror span.cite::after { content: attr(data-label); }
 .ProseMirror span.cite { border-radius: 2px; }
-.ProseMirror span.cite:hover { background: rgba(43, 87, 154, .12); }
+.ProseMirror span.cite:hover { background: rgba(56, 104, 218, .12); }
 .ProseMirror div.biblio { margin: 0 0 12pt; }
-.ProseMirror div.biblio.ProseMirror-selectednode { outline: 2px solid var(--accent, #2b579a); outline-offset: 2px; }
+.ProseMirror div.biblio.ProseMirror-selectednode { outline: 2px solid var(--accent, #3868da); outline-offset: 2px; }
 .ProseMirror .biblio-row { margin: 0 0 4pt; text-indent: 1.25cm; text-align: justify; }
 .ProseMirror .biblio-row.uncited { text-decoration: underline wavy #c77700; text-decoration-thickness: 1px; }
 .ProseMirror .biblio-empty { color: #777; font-style: italic; border: 1px dashed #aaa; padding: 6px 8px; }
@@ -524,7 +525,7 @@ svg.ic-l, svg.ic-m { display: none; }
 .src-body { display: grid; grid-template-columns: 260px 1fr; gap: 12px; max-height: 60vh; overflow: auto; }
 .src-list { display: flex; flex-direction: column; gap: 2px; }
 .src-item { text-align: left; background: none; border: 1px solid transparent; padding: 4px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.src-item.on { border-color: var(--accent, #2b579a); background: rgba(43, 87, 154, .1); }
+.src-item.on { border-color: var(--accent, #3868da); background: rgba(56, 104, 218, .1); }
 .src-add { text-align: left; margin-top: 6px; }
 .src-form textarea, .src-form input { width: 100%; box-sizing: border-box; }
 .src-preview { background: rgba(127,127,127,.08); padding: 6px 8px; border-radius: 4px; }
@@ -535,8 +536,8 @@ svg.ic-l, svg.ic-m { display: none; }
 .ol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .ol-row { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
 .ol-row:hover { background: rgba(127, 127, 127, .12); }
-.ol-row.current { background: rgba(43, 87, 154, .16); font-weight: 600; }
-.ol-row.drop { box-shadow: inset 0 2px 0 var(--accent, #2b579a); }
+.ol-row.current { background: rgba(56, 104, 218, .16); font-weight: 600; }
+.ol-row.drop { box-shadow: inset 0 2px 0 var(--accent, #3868da); }
 .ol-row.dragging { opacity: .5; }
 .ol-row[data-level="2"] { padding-left: 16px; } .ol-row[data-level="3"] { padding-left: 28px; } .ol-row[data-level="4"] { padding-left: 40px; }
 .ol-row[data-level="5"] { padding-left: 52px; } .ol-row[data-level="6"] { padding-left: 64px; }
@@ -556,7 +557,7 @@ svg.ic-l, svg.ic-m { display: none; }
   border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .cmt-pane-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -8px; background: var(--panel); padding: 4px 0; }
 .cmt-card { border: 1px solid var(--border); border-left: 4px solid #e0a800; border-radius: 6px; padding: 6px 8px; cursor: pointer; font-size: 13px; }
-.cmt-card.active { box-shadow: 0 0 0 2px var(--accent, #2b579a); }
+.cmt-card.active { box-shadow: 0 0 0 2px var(--accent, #3868da); }
 .cmt-card.done { border-left-color: #9a9a9a; opacity: .75; }
 .cmt-head { display: flex; justify-content: space-between; gap: 6px; }
 .cmt-date { color: var(--muted); font-size: 11px; }
@@ -570,7 +571,7 @@ svg.ic-l, svg.ic-m { display: none; }
 /* Сноска: номер надстрочным (из data-n), текст — подсказкой при наведении. */
 .ProseMirror sup.fn { position: relative; cursor: pointer; color: inherit; }
 .ProseMirror sup.fn::after { content: attr(data-n); }
-.ProseMirror sup.fn:hover { background: rgba(43, 87, 154, .12); border-radius: 2px; }
+.ProseMirror sup.fn:hover { background: rgba(56, 104, 218, .12); border-radius: 2px; }
 .ProseMirror sup.fn:hover::before {
   content: attr(data-tip); position: absolute; left: 0; bottom: 1.6em; z-index: 30; width: max-content; max-width: 320px;
   white-space: pre-wrap; font-size: 9pt; line-height: 1.35; font-weight: normal; font-style: normal; text-indent: 0; text-align: left;
@@ -582,7 +583,7 @@ svg.ic-l, svg.ic-m { display: none; }
 .note-dialog .note-editor .ProseMirror p { margin: 0 0 4px; }
 /* Оглавление: строки с точками до номера страницы, отступ по уровню. */
 .ProseMirror div.toc { margin: 0 0 12pt; cursor: default; user-select: none; }
-.ProseMirror div.toc.ProseMirror-selectednode { outline: 2px solid var(--accent, #2b579a); outline-offset: 2px; }
+.ProseMirror div.toc.ProseMirror-selectednode { outline: 2px solid var(--accent, #3868da); outline-offset: 2px; }
 .ProseMirror .toc-row { display: flex; align-items: baseline; gap: 4px; line-height: 1.5; cursor: pointer; }
 .ProseMirror .toc-row:hover .toc-text { text-decoration: underline; }
 .ProseMirror .toc-row[data-level="2"] { padding-left: 12pt; }
@@ -604,7 +605,7 @@ svg.ic-l, svg.ic-m { display: none; }
 /* Закладка: точка нулевой ширины; видна серой скобкой при «Отобразить все знаки» и вспышкой при переходе. */
 .ProseMirror span.bm { display: inline-block; width: 0; height: 1em; vertical-align: text-bottom; position: relative; }
 .ProseMirror.show-marks span.bm::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 3px; border: 1px solid #8a8a8a; border-right: 0; }
-.ProseMirror span.bm.bm-flash::before { content: ""; position: absolute; left: -2px; top: -2px; bottom: -2px; width: 4px; background: var(--accent, #2b579a); animation: bm-flash 1.2s ease-out forwards; }
+.ProseMirror span.bm.bm-flash::before { content: ""; position: absolute; left: -2px; top: -2px; bottom: -2px; width: 4px; background: var(--accent, #3868da); animation: bm-flash 1.2s ease-out forwards; }
 @keyframes bm-flash { from { opacity: 1; } to { opacity: 0; } }
 .bookmark-dialog .bm-list { width: 100%; min-height: 140px; margin: 6px 0; }
 .bookmark-dialog .bm-hidden { margin-left: 12px; }
@@ -630,7 +631,7 @@ svg.ic-l, svg.ic-m { display: none; }
 
 /* Перекрёстная ссылка: текст из data-text; без цели — красным. */
 .ProseMirror span.xref::after { content: attr(data-text); }
-.ProseMirror span.xref { border-bottom: 1px dotted rgba(43, 87, 154, .6); }
+.ProseMirror span.xref { border-bottom: 1px dotted rgba(56, 104, 218, .6); }
 .ProseMirror span.xref.xref-broken { color: #c0262d; background: rgba(192, 38, 45, .1); }
 @media print { .ProseMirror span.xref { border-bottom: 0; } }
 .xref-dialog { width: min(560px, 94vw); }
@@ -642,7 +643,7 @@ svg.ic-l, svg.ic-m { display: none; }
 .graphics-dialog textarea, .graphics-dialog input[type=search] { width: 100%; box-sizing: border-box; }
 .gfx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; margin: 6px 0; max-height: 220px; overflow: auto; }
 .gfx-grid button { height: 44px; padding: 2px; display: flex; align-items: center; justify-content: center; }
-.gfx-grid button.on { outline: 2px solid var(--accent, #2b579a); }
+.gfx-grid button.on { outline: 2px solid var(--accent, #3868da); }
 .gfx-grid button svg { max-width: 100%; max-height: 100%; }
 .gfx-preview { min-height: 60px; max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; padding: 6px; background: #fff; text-align: center; margin: 6px 0; }
 .gfx-preview svg { max-width: 100%; height: auto; }

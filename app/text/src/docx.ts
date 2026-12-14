@@ -22,7 +22,7 @@ import { citeLabel, formatSource, numbering, type Source } from './biblio';
 import { tocEntries, tocPage } from './toc';
 import type { Scheme } from './numbering';
 import type { Float } from './floats';
-import type { CellBorders, Edge, FrameLine } from './schema';
+import type { CellBorders, Edge, FrameLine, ParaBorders } from './schema';
 
 export interface PageSetup {
   w: number; h: number; top: number; bottom: number; left: number; right: number;
@@ -112,7 +112,7 @@ let themeFonts: { minor: string; major: string } = { minor: '', major: '' };
 interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string }
 interface PFmt {
   align?: 'left' | 'center' | 'right' | 'justify'; left?: number; right?: number; first?: number; before?: number; after?: number; line?: number;
-  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; tabs?: { p: number; k: string; l: string }[];
+  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; tabs?: { p: number; k: string; l: string }[]; borders?: ParaBorders; shade?: string;
 }
 /** Условное форматирование стиля таблицы (w:tblStylePr): заливка, знаки, абзац. */
 interface TblCond { fill: string | null; p: PFmt; r: RFmt }
@@ -173,6 +173,14 @@ function parsePPr(pPr: Element | undefined): PFmt {
     }
     if (stops.length) f.tabs = stops;
   }
+  const bd = kid(pPr, 'pBdr');
+  if (bd) {
+    const side = (tag: string): Edge | null => { const e = parseEdge(kid(bd, tag)); return e && e.s !== 'none' ? e : null; };
+    const b: ParaBorders = { t: side('top'), r: side('right'), b: side('bottom'), l: side('left') };
+    if (b.t || b.r || b.b || b.l) f.borders = b;
+  }
+  const fill = attr(kid(pPr, 'shd'), 'fill');
+  if (fill && fill !== 'auto' && /^[0-9a-f]{6}$/i.test(fill)) f.shade = `#${fill.toUpperCase()}`;
   const sp = kid(pPr, 'spacing');
   if (sp) {
     const before = num(attr(sp, 'before'));
@@ -942,6 +950,8 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       line: para.line && para.line !== d.line ? para.line : null,
       pageBreakBefore: !!(chunk.breakBefore || (k === 0 && para.pageBreakBefore)),
       tabs: para.tabs ?? null,
+      borders: para.borders ?? null,
+      shade: para.shade ?? null,
       rev: blockRev(chunk.nodes),
       colBreakBefore: !!chunk.colBefore && !chunk.breakBefore && !(k === 0 && para.pageBreakBefore),
       ...(level ? { level } : {}),
@@ -1808,6 +1818,12 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   if (node.type.name === 'heading') x += `<w:pStyle w:val="Heading${a.level}"/>`;
   if (a.pageBreakBefore) x += '<w:pageBreakBefore/>';
   if (extra.num) x += `<w:numPr><w:ilvl w:val="${extra.num.level}"/><w:numId w:val="${extra.num.id}"/></w:numPr>`;
+  const pb = a.borders as ParaBorders | null | undefined;
+  if (pb && (pb.t || pb.r || pb.b || pb.l)) {
+    const pe = (tag: string, e: Edge | null) => (e && e.s !== 'none' ? `<w:${tag} w:val="${e.s === 'solid' ? 'single' : e.s}" w:sz="${Math.max(2, Math.round(e.w * 8))}" w:space="${tag === 'top' || tag === 'bottom' ? 1 : 4}" w:color="${e.c.replace('#', '')}"/>` : '');
+    x += `<w:pBdr>${pe('top', pb.t)}${pe('left', pb.l)}${pe('bottom', pb.b)}${pe('right', pb.r)}</w:pBdr>`;
+  }
+  if (a.shade) x += `<w:shd w:val="clear" w:color="auto" w:fill="${(a.shade as string).replace('#', '')}"/>`;
   const ts = a.tabs as { p: number; k: string; l: string }[] | null | undefined;
   if (ts?.length) x += '<w:tabs>' + ts.map((t) => `<w:tab w:val="${t.k === 'c' ? 'center' : t.k === 'r' ? 'right' : 'left'}"${t.l !== 'none' ? ` w:leader="${t.l === 'dot' ? 'dot' : t.l === 'hy' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${tw(t.p)}"/>`).join('') + '</w:tabs>';
   if (a.before != null || a.after != null || a.line) {

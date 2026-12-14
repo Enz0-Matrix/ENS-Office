@@ -607,7 +607,7 @@ export function createState(doc: PMNode, extra: Plugin[] = []): EditorState {
       keymap(baseKeymap),
       columnResizing({ cellMinWidth: 30, View: BorderTableView }),
       tableEditing(),
-      dropCursor({ color: '#2b579a' }),
+      dropCursor({ color: '#3868da' }),
       gapCursor(),
       findPlugin,
       numberingPlugin,

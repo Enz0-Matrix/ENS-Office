@@ -47,6 +47,10 @@ export interface ParaAttrs {
   pageBreakBefore: boolean;
   /** Свои позиции табуляции (w:tabs): p — pt от поля, k — l, c, r, l — заполнитель none, dot, hy, us. */
   tabs?: { p: number; k: string; l: string }[] | null;
+  /** Рамка абзаца (w:pBdr): стороны top, right, bottom, left. */
+  borders?: ParaBorders | null;
+  /** Заливка абзаца (w:shd), #RRGGBB. */
+  shade?: string | null;
   /** Разрыв колонки перед абзацем (Ctrl+Shift+Enter): в разделе без колонок действует как разрыв страницы. */
   colBreakBefore?: boolean;
 }
@@ -62,6 +66,9 @@ const paraAttrs = {
   pageBreakBefore: { default: false },
   colBreakBefore: { default: false },
   tabs: { default: null },
+  /** Рамка абзаца { t, r, b, l: Edge | null } и заливка #RRGGBB (w:pBdr, w:shd). */
+  borders: { default: null },
+  shade: { default: null },
   /** Метка на полях: 'red' — проверить, 'green' — готово. Живёт в документе и версиях, в docx не сохраняется. */
   flag: { default: null },
   /** Исправление целого абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */
@@ -80,6 +87,14 @@ function paraStyle(a: ParaAttrs): string {
   if (a.after != null) s.push(`margin-bottom:${a.after}pt`);
   // Одинарный интервал Word — естественная высота строки шрифта; остальные кратны ей (~1,15 кегля).
   if (a.line) s.push(`line-height:${a.line === 1 ? 'normal' : (a.line * 1.15).toFixed(3)}`);
+  const bd = a.borders;
+  if (bd && (bd.t || bd.r || bd.b || bd.l)) {
+    for (const [k, side] of [['t', 'top'], ['r', 'right'], ['b', 'bottom'], ['l', 'left']] as const) {
+      const e = bd[k];
+      if (e && e.s !== 'none') s.push(`border-${side}:${e.w}pt ${e.s} ${e.c}`, `padding-${side}:${k === 't' || k === 'b' ? 1 : 4}pt`);
+    }
+  }
+  if (a.shade) s.push(`background-color:${a.shade}`);
   return s.join(';');
 }
 
@@ -436,6 +451,7 @@ const nodes: Record<string, NodeSpec> = {
 export const tableAlignCss = (a: string): string => (a === 'center' ? 'margin-left:auto;margin-right:auto' : a === 'right' ? 'margin-left:auto;margin-right:0' : 'margin-left:0;margin-right:auto');
 
 /** Граница одной стороны ячейки. */
+export interface ParaBorders { t: Edge | null; r: Edge | null; b: Edge | null; l: Edge | null }
 export interface Edge { w: number; c: string; s: 'solid' | 'dashed' | 'dotted' | 'double' | 'none' }
 export interface CellBorders { t: Edge | null; r: Edge | null; b: Edge | null; l: Edge | null }
 

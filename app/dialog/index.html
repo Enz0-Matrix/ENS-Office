@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <title>ENS-Dialog</title>
+  <!-- Цвет ENS-Dialog: малиновый (ягодный). В index.html, чтобы ранняя заставка уже была малиновой. Белый на акценте: 4,6:1 (WCAG AA). Двойной :root, чтобы общий styles.css не перебил. -->
+  <style>:root:root{--accent:#d6336c;--accent-dark:#a8234f;--hover:#fbe3ec;--brand-bg:linear-gradient(100deg,#a8234f 0%,#d6336c 55%,#e0507f 100%)}</style>
+</head>
+<body>
+  <header class="titlebar" data-tauri-drag-region>
+    <img class="app-icon" src="/icon.svg" alt="" width="20" height="20" data-tauri-drag-region>
+    <span class="doc-name" data-tauri-drag-region>ENS-Dialog</span>
+  </header>
+  <main class="dlg-empty">
+    <img src="/icon.svg" alt="" width="96" height="96">
+    <h1>ENS-Dialog</h1>
+    <p>Почта, где переписка выглядит как беседа. Версия <span id="ver"></span> (предварительная, каркас).</p>
+    <p><button id="think" class="dlg-btn">Показать «задумчивость»</button></p>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

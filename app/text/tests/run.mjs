@@ -1921,32 +1921,25 @@ await test('демо-документ Word: нумерация «с продол
   eq(r, { a: 5, b: 5 }, 'список с пятого пункта: после чтения и после круга docx');
 });
 
-await test('демо-документ Word: свои позиции табуляции и заполнители (w:tabs) читаются, рисуются и сохраняются', async () => {
+await test('демо-документ Word: рамка и заливка абзаца (w:pBdr, w:shd) читаются, видны и сохраняются в docx', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
   const r = await p.evaluate((arr) => {
     const E = window.ens;
     const a = E.importDocx(new Uint8Array(arr));
-    const tabsOf = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.tabs) out.push([n.textContent.slice(0, 14), n.attrs.tabs]); }); return out; };
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.borders) out.push({ t: n.textContent.slice(0, 12), b: n.attrs.borders, shade: n.attrs.shade }); }); return out; };
     const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
     E.loadDoc(a.doc, a.meta, 'demo');
-    return { first: tabsOf(a.doc), again: tabsOf(b.doc) };
+    const framed = list(a.doc).find((x) => x.t.startsWith('Рамка вокруг'));
+    return { first: list(a.doc), again: list(b.doc), framed };
   }, arr);
-  ok(r.first.length >= 2, `абзацев со своими позициями: ${r.first.length}`);
-  ok(r.first.some(([t, ts]) => t.startsWith('Табуляции') && ts.length === 3 && ts[0].l === 'dot' && ts[1].k === 'c' && ts[2].k === 'r'), 'три стопа: левый с точками, по центру, правый');
-  eq(r.again, r.first, 'после круга docx позиции те же');
-  await p.waitForTimeout(1200);
-  const g = await p.evaluate(() => {
-    const para = (pre) => [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith(pre));
-    const t = para('Табуляции');
-    const toc = para('Оглавление');
-    const leaders = t ? [...t.querySelectorAll('span.pm-lead')].map((e) => e.dataset.leader) : [];
-    const endOf = (el) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = [...rg.getClientRects()]; return Math.max(...rs.map((q) => q.right)); };
-    return { leaders, tocLead: toc ? toc.querySelectorAll('span.pm-lead[data-leader="dot"]').length : -1, tocRight: toc ? endOf(toc) - toc.getBoundingClientRect().left : 0, tocW: toc ? toc.getBoundingClientRect().width : 0 };
-  });
-  eq(g.leaders, ['dot', 'hy', 'us'], 'заполнители: точки, дефисы, подчёркивание');
-  ok(g.tocLead === 1, `в «оглавлении» точки до номера: ${g.tocLead}`);
-  ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
+  ok(r.first.length >= 2, `абзацев с рамкой: ${r.first.length}`);
+  const f = r.framed;
+  ok(f && f.b.t && f.b.l && f.b.r && f.b.b && f.b.b.s === 'double' && f.b.t.c === '#C00000' && !!f.shade, `рамка красная, внизу двойная, есть заливка: ${JSON.stringify(f)}`);
+  eq(r.again.map((x) => [x.t, x.b, x.shade]), r.first.map((x) => [x.t, x.b, x.shade]), 'после круга docx рамки и заливки те же');
+  await p.waitForTimeout(500);
+  const css = await p.evaluate(() => { const e = [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith('Рамка вокруг')); if (!e) return null; const c = getComputedStyle(e); return { top: c.borderTopWidth, bottom: c.borderBottomStyle, bg: c.backgroundColor }; });
+  ok(css && css.top !== '0px' && css.bottom === 'double' && css.bg !== 'rgba(0, 0, 0, 0)', `в вёрстке рамка и заливка: ${JSON.stringify(css)}`);
 });
 
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
@@ -3090,6 +3083,34 @@ await test('скрытые символы: Ctrl+* показывает ¶ · ° 
   ok(await p.evaluate(() => !window.ens.view.dom.classList.contains('show-marks') && !document.querySelector('.hm-para')), 'выключено');
   await p.context().close();
 });
+await test('демо-документ Word: свои позиции табуляции и заполнители (w:tabs) читаются, рисуются и сохраняются', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const tabsOf = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.tabs) out.push([n.textContent.slice(0, 14), n.attrs.tabs]); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: tabsOf(a.doc), again: tabsOf(b.doc) };
+  }, arr);
+  ok(r.first.length >= 2, `абзацев со своими позициями: ${r.first.length}`);
+  ok(r.first.some(([t, ts]) => t.startsWith('Табуляции') && ts.length === 3 && ts[0].l === 'dot' && ts[1].k === 'c' && ts[2].k === 'r'), 'три стопа: левый с точками, по центру, правый');
+  eq(r.again, r.first, 'после круга docx позиции те же');
+  await p.waitForTimeout(1200);
+  const g = await p.evaluate(() => {
+    const para = (pre) => [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith(pre));
+    const t = para('Табуляции');
+    const toc = para('Оглавление');
+    const leaders = t ? [...t.querySelectorAll('span.pm-lead')].map((e) => e.dataset.leader) : [];
+    const endOf = (el) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = [...rg.getClientRects()]; return Math.max(...rs.map((q) => q.right)); };
+    return { leaders, tocLead: toc ? toc.querySelectorAll('span.pm-lead[data-leader="dot"]').length : -1, tocRight: toc ? endOf(toc) - toc.getBoundingClientRect().left : 0, tocW: toc ? toc.getBoundingClientRect().width : 0 };
+  });
+  eq(g.leaders, ['dot', 'hy', 'us'], 'заполнители: точки, дефисы, подчёркивание');
+  ok(g.tocLead === 1, `в «оглавлении» точки до номера: ${g.tocLead}`);
+  ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
+});
+
 await test('словарь: фамилия Едренников во всех формах не проверяется; свои слова — окно и контекстное меню', async () => {
   const p = await page();
   await p.evaluate(() => {
