@@ -1921,32 +1921,25 @@ await test('демо-документ Word: нумерация «с продол
   eq(r, { a: 5, b: 5 }, 'список с пятого пункта: после чтения и после круга docx');
 });
 
-await test('демо-документ Word: плавающая картинка «от абзаца» стоит у верха своего абзаца, а не в конце текста', async () => {
+await test('демо-документ Word: рамка и заливка абзаца (w:pBdr, w:shd) читаются, видны и сохраняются в docx', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
   const r = await p.evaluate((arr) => {
     const E = window.ens;
     const a = E.importDocx(new Uint8Array(arr));
-    let total = 0, first = 0;
-    a.doc.descendants((n) => {
-      if (n.type.name !== 'paragraph' || n.childCount < 2) return;
-      const fl = []; n.forEach((c, o, i) => { if (c.type.name === 'image' && c.attrs.float && c.attrs.float.vRel === 'paragraph') fl.push(i); });
-      if (fl.length) { total++; if (fl[0] === 0) first++; }
-    });
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.borders) out.push({ t: n.textContent.slice(0, 12), b: n.attrs.borders, shade: n.attrs.shade }); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
     E.loadDoc(a.doc, a.meta, 'demo');
-    return { total, first };
+    const framed = list(a.doc).find((x) => x.t.startsWith('Рамка вокруг'));
+    return { first: list(a.doc), again: list(b.doc), framed };
   }, arr);
-  ok(r.total >= 4, `абзацев с плавающими картинками: ${r.total}`);
-  eq(r.first, r.total, 'во всех таких абзацах картинка первая');
-  await p.waitForTimeout(1500);
-  const g = await p.evaluate(() => {
-    const h = [...document.querySelectorAll('.ProseMirror h2, .ProseMirror h3, .ProseMirror p')].find((q) => q.textContent.startsWith('6.1.'));
-    const img = h && h.nextElementSibling && h.nextElementSibling.querySelector('img.fl');
-    if (!img) return null;
-    const a = img.getBoundingClientRect(), hb = h.getBoundingClientRect(), pm = document.querySelector('.ProseMirror').getBoundingClientRect();
-    return { dy: a.top - hb.bottom, inRight: (a.left - pm.left) / pm.width };
-  });
-  ok(g && g.dy > -10 && g.dy < 30 && g.inRight > 0.6, `картинка 6.1 у верха абзаца справа: ${JSON.stringify(g)}`);
+  ok(r.first.length >= 2, `абзацев с рамкой: ${r.first.length}`);
+  const f = r.framed;
+  ok(f && f.b.t && f.b.l && f.b.r && f.b.b && f.b.b.s === 'double' && f.b.t.c === '#C00000' && !!f.shade, `рамка красная, внизу двойная, есть заливка: ${JSON.stringify(f)}`);
+  eq(r.again.map((x) => [x.t, x.b, x.shade]), r.first.map((x) => [x.t, x.b, x.shade]), 'после круга docx рамки и заливки те же');
+  await p.waitForTimeout(500);
+  const css = await p.evaluate(() => { const e = [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith('Рамка вокруг')); if (!e) return null; const c = getComputedStyle(e); return { top: c.borderTopWidth, bottom: c.borderBottomStyle, bg: c.backgroundColor }; });
+  ok(css && css.top !== '0px' && css.bottom === 'double' && css.bg !== 'rgba(0, 0, 0, 0)', `в вёрстке рамка и заливка: ${JSON.stringify(css)}`);
 });
 
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
@@ -2693,6 +2686,34 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('демо-документ Word: плавающая картинка «от абзаца» стоит у верха своего абзаца, а не в конце текста', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    let total = 0, first = 0;
+    a.doc.descendants((n) => {
+      if (n.type.name !== 'paragraph' || n.childCount < 2) return;
+      const fl = []; n.forEach((c, o, i) => { if (c.type.name === 'image' && c.attrs.float && c.attrs.float.vRel === 'paragraph') fl.push(i); });
+      if (fl.length) { total++; if (fl[0] === 0) first++; }
+    });
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { total, first };
+  }, arr);
+  ok(r.total >= 4, `абзацев с плавающими картинками: ${r.total}`);
+  eq(r.first, r.total, 'во всех таких абзацах картинка первая');
+  await p.waitForTimeout(1500);
+  const g = await p.evaluate(() => {
+    const h = [...document.querySelectorAll('.ProseMirror h2, .ProseMirror h3, .ProseMirror p')].find((q) => q.textContent.startsWith('6.1.'));
+    const img = h && h.nextElementSibling && h.nextElementSibling.querySelector('img.fl');
+    if (!img) return null;
+    const a = img.getBoundingClientRect(), hb = h.getBoundingClientRect(), pm = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return { dy: a.top - hb.bottom, inRight: (a.left - pm.left) / pm.width };
+  });
+  ok(g && g.dy > -10 && g.dy < 30 && g.inRight > 0.6, `картинка 6.1 у верха абзаца справа: ${JSON.stringify(g)}`);
+});
+
 await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
   const p = await page();
   await p.evaluate(() => {
