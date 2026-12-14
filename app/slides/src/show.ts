@@ -5,6 +5,7 @@
 
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
+import { playEffect } from './anim';
 import { durationOf, P14, play3d } from './transitions';
 
 export const CHANNEL = 'ens-slides-show';
@@ -84,6 +85,8 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   let advTimer = 0;
   function armAdvance(): void {
     clearTimeout(advTimer);
+    // Первый шаг анимации стартует сам («после предыдущего» без щелчка).
+    if (!ended && !black && step === 0 && pres.slides[index].steps?.[0]?.auto) { step = 1; revealStep(); }
     if (ended || black || stopped) return;
     const s = pres.slides[index];
     if (s.advTm == null) return;
@@ -100,6 +103,15 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
     const s = slide.steps?.[step - 1];
     const el = stage.querySelector('.show-slide');
     if (!s || !el) { draw(); return; }
+    if (s.fx?.length) {
+      // Эффекты с настоящими временами (пресеты PowerPoint): каждый на своём объекте.
+      for (const f of s.fx) {
+        const o = el.querySelector<HTMLElement>(`:scope > .obj[data-id="${f.id}"]`);
+        if (o) playEffect(o, f, pres.w / 9525, pres.h / 9525);
+      }
+      chan?.postMessage({ t: 'state', index, step, ended } satisfies ShowMsg);
+      return;
+    }
     for (const id of s.show) {
       const o = el.querySelector<HTMLElement>(`:scope > .obj[data-id="${id}"]`);
       if (o) { o.style.visibility = ''; o.classList.add('fx-in'); }

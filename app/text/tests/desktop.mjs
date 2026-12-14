@@ -172,9 +172,7 @@ await test('документ с потерями: «Сохранить» пов�
   const copy = join(docs, 'копия.docx');
   writeFileSync(pickFile, copy);
   await p.click('#dialog button.primary');
-  // «Сохранить как…»: окно выбора формата (docx по умолчанию).
-  await p.waitForSelector('select[aria-label="Формат файла"]');
-  await p.click('#dialog button.primary');
+  // «Сохранить как…»: одно системное окно, второго окна с форматом и именем нет.
   await p.waitForFunction(() => !window.ens.isDirty());
   ok(existsSync(copy), 'копия создана');
   eq(readFileSync(path).equals(before), true, 'исходный файл после копии');
@@ -184,6 +182,30 @@ await test('документ с потерями: «Сохранить» пов�
   await p.keyboard.press('Control+KeyS');
   await p.waitForFunction(() => !window.ens.isDirty());
   ok((await readDocx(p, copy)).includes('ещё'), 'сохранение копии на место');
+  await p.context().close();
+});
+
+await test('«Сохранить»: имя вводится один раз (системное окно), формат по расширению: без расширения docx, .odt отдельным файлом', async () => {
+  const p = await openApp(inst, '');
+  await p.click('.ProseMirror p >> nth=0');
+  await p.keyboard.type('Имя один раз');
+  // без расширения: .docx дописывается, нашего окна с форматом и именем нет
+  const plain = join(docs, 'без-расширения');
+  writeFileSync(pickFile, plain);
+  await p.keyboard.press('Control+KeyS');
+  await p.waitForFunction(() => !window.ens.isDirty());
+  ok(existsSync(`${plain}.docx`), 'docx с дописанным расширением');
+  eq(await p.$$eval('select[aria-label="Формат файла"]', (e) => e.length), 0, 'окна выбора формата нет');
+  // .odt по расширению: отдельная копия, документ остаётся docx
+  const odt = join(docs, 'экспорт.odt');
+  writeFileSync(pickFile, odt);
+  await p.click('.ProseMirror p >> nth=0');
+  await p.keyboard.type(' ещё');
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  await p.waitForFunction(() => true);
+  for (let i = 0; i < 50 && !existsSync(odt); i++) await new Promise((r) => setTimeout(r, 100));
+  ok(existsSync(odt), 'odt создан');
+  eq(readFileSync(odt).subarray(0, 2).toString(), 'PK', 'odt это zip');
   await p.context().close();
 });
 
@@ -227,8 +249,6 @@ await test('восстановление после аварийного зав�
   const saved = join(docs, 'восстановленный.docx');
   writeFileSync(pickFile, saved);
   await p2.keyboard.press('Control+KeyS');
-  await p2.waitForSelector('select[aria-label="Формат файла"]');
-  await p2.click('#dialog button.primary');
   await p2.waitForFunction(() => !window.ens.isDirty());
   ok((await readDocx(p2, saved)).includes('нельзя потерять'), 'сохранено в файл');
   await p2.context().close();
