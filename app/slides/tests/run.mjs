@@ -198,7 +198,8 @@ await test('PPTX туда и обратно: текст, фигуры, рису�
   eq([tb.rows[0].cells[0].gridSpan, tb.rows[0].cells[1].hMerge, tb.rows[1].cells[0].fill, tb.cols], [2, true, '#FFC000', [3000000, 3000000]], 'таблица');
   const ch = a.objs.find((o) => o.id === 13).chart;
   eq([ch.kind, ch.cats, ch.series[0].values], ['doughnut', ['а', 'б'], [3, 7]], 'диаграмма');
-  eq(a.steps, b.steps, 'шаги показа');
+  const shw = (st) => st.map(({ show, hide }) => ({ show, hide }));
+  eq(shw(a.steps), shw(b.steps), 'шаги показа');
   eq(a.transition, 'fade', 'переход');
 });
 
@@ -434,6 +435,44 @@ await test('заставка: логотип собирается из 7 час�
   eq(await q.evaluate(() => document.querySelectorAll('.ens-splash .ens-logo .p').length), 7, 'частей логотипа');
   await q.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 6000 });
   eq(await q.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'заставка закрылась');
+});
+
+await test('анимации объектов: пресеты вход/выход/выделение/путь с временем, автостарт, показ по шагам, запись без потерь', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 3);
+  const s = await pres(p);
+  const st = s.slides[0].steps;
+  eq(st.length, 3, 'три щелчка');
+  eq(st[0].fx.map((f) => [f.cls, f.preset, f.sub, f.start, f.delay, f.dur]), [['entr', 10, 0, 'click', 0, 500], ['entr', 2, 8, 'with', 300, 600], ['entr', 22, 8, 'after', 900, 400]], 'щелчок 1: выцветание, вылет слева с задержкой, развёртка после (900 мс)');
+  eq(st[1].fx.map((f) => [f.cls, f.preset, f.start]), [['exit', 10, 'click'], ['emph', 26, 'with']], 'щелчок 2: выход и пульсация');
+  eq([st[2].fx[0].cls, st[2].fx[0].path], ['path', 'M 0 0 L 0.25 0.1 E'], 'щелчок 3: путь');
+  ok(s.slides[1].steps[0].auto === true && !s.slides[0].steps[0].auto, 'автостарт первого шага на слайде 2');
+  ok(s.meta.lossy.some((x) => x.includes('входа №17')), 'предупреждение о непоказываемом пресете №17');
+  ok(!s.meta.lossy.some((x) => x.includes('входа №10') || x.includes('№22') || x.includes('№26')), 'поддержанные пресеты без предупреждений');
+  // круг «сохранить → открыть»: исходные анимации пишутся как были
+  const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres; return r.slides.map((sl) => (sl.steps ?? []).map((t) => (t.fx ?? []).map((f) => [f.cls, f.preset, f.sub, f.start, f.delay, f.dur, f.path ?? null, !!t.auto]))); });
+  const orig = await p.evaluate(() => window.ens.pres().slides.map((sl) => (sl.steps ?? []).map((t) => (t.fx ?? []).map((f) => [f.cls, f.preset, f.sub, f.start, f.delay, f.dur, f.path ?? null, !!t.auto]))));
+  eq(back, orig, 'анимации после круга те же');
+  // показ: щелчок запускает анимации Web Animations на объектах (без жёстких пауз: ждём состояние)
+  const animCount = () => document.querySelectorAll('.show-slide > .obj').length && [...document.querySelectorAll('.show-slide > .obj')].reduce((n, o) => n + o.getAnimations().length, 0);
+  await p.keyboard.press('F5');
+  await p.waitForSelector('.show .show-slide');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForFunction((src) => new Function(`return (${src})()`)() === 3, animCount.toString(), { timeout: 5000 });
+  ok(true, 'после щелчка 1 идут 3 эффекта');
+  await p.waitForFunction(() => [...document.querySelectorAll('.show-slide > .obj')].slice(0, 3).every((o) => o.style.visibility === ''), null, { timeout: 5000 });
+  ok(true, 'A, B, C видны после щелчка 1');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.show', { state: 'detached' });
+  // автостарт на слайде 2: без щелчка объект уже появляется
+  await p.evaluate(() => window.ens.goSlide(1));
+  await p.keyboard.press('Shift+F5');
+  await p.waitForSelector('.show .show-slide');
+  await p.waitForFunction((src) => new Function(`return (${src})()`)() >= 1, animCount.toString(), { timeout: 5000 });
+  ok(true, 'на слайде 2 эффект идёт сам');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.show', { state: 'detached' });
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
