@@ -36,6 +36,9 @@
     ${EndIf}
   ${EndIf}
   done_Table:
+  ; Шаблон Tauri уже вызвал SetOutPath со старым $INSTDIR до этого хука: без этой строки файлы
+  ; ложатся в прежнюю папку, а ярлык, запись об удалении и uninstall.exe идут в новую.
+  SetOutPath "$INSTDIR"
   Pop $R9
   Pop $R8
 !macroend

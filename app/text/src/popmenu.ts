@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Выпадающее меню у кнопки ленты (регистр, межстрочный интервал): тот же вид, что у контекстного меню.
 
+import { placePopup } from '../../shared/src/place';
+
 export interface PopItem { label: string; run: () => void; checked?: boolean; keys?: string; sample?: string }
 
 let box: HTMLDivElement | null = null;
@@ -34,10 +36,8 @@ export function popMenu(anchor: HTMLElement | { x: number; y: number }, items: (
     box.append(b);
   }
   document.body.append(box);
-  const r = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, bottom: anchor.y };
-  const { width, height } = box.getBoundingClientRect();
-  box.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - width - 4))}px`;
-  box.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - height - 4))}px`;
+  const r = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, top: anchor.y - 2, bottom: anchor.y };
+  placePopup(box, r);
   box.addEventListener('keydown', (e) => {
     const bs = [...box!.querySelectorAll<HTMLButtonElement>('button')];
     const i = bs.indexOf(document.activeElement as HTMLButtonElement);
