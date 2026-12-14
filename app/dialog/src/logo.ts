@@ -15,8 +15,8 @@ export const dialogLogo: LogoSpec = {
   svg:
     '<rect class="ens-dlg-body" x="9" y="24" width="40" height="28" rx="4" pathLength="100" fill="none" stroke="#fff" stroke-width="3"/>'
     + '<path class="ens-dlg-flap" d="M10 27 L29 42 L48 27" pathLength="100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '<g class="ens-dlg-bubble"><path d="M34 8h20a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-6 5v-5h-5a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4z" fill="#ffc857"/>'
-    + '<circle class="ens-dlg-dot d1" cx="38" cy="17" r="1.9" fill="#1f6f8b"/><circle class="ens-dlg-dot d2" cx="44" cy="17" r="1.9" fill="#1f6f8b"/><circle class="ens-dlg-dot d3" cx="50" cy="17" r="1.9" fill="#1f6f8b"/></g>',
+    + '<g class="ens-dlg-bubble"><path d="M34 8h20a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-6 5v-5h-5a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4z" fill="#ffe3ec"/>'
+    + '<circle class="ens-dlg-dot d1" cx="38" cy="17" r="1.9" fill="#d6336c"/><circle class="ens-dlg-dot d2" cx="44" cy="17" r="1.9" fill="#d6336c"/><circle class="ens-dlg-dot d3" cx="50" cy="17" r="1.9" fill="#d6336c"/></g>',
   css: `
 .ens-logo .ens-dlg-bubble{transform-box:fill-box;transform-origin:20% 100%}
 @keyframes ens-logo-dlg-draw{0%{stroke-dashoffset:100}45%,100%{stroke-dashoffset:0}}
