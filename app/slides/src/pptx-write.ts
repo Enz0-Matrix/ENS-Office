@@ -4,7 +4,7 @@
 // исходного (ADR-005, docs/09-ens-slides-plan.md, раздел 2): «хирургия по исходнику» — в следующих версиях.
 
 import { strToU8, zipSync } from 'fflate';
-import type { Cell, Chart, Fill, Line, Obj, Para, Pres, Run, Slide, TextBody } from './model';
+import type { Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -83,6 +83,23 @@ const txBodyXml = (t: TextBody, ctx: SlideCtx, tag = 'p:txBody') => `<${tag}>${b
 
 const PH: Record<string, string> = { ctrTitle: 'ctrTitle', title: 'title', subTitle: 'subTitle', body: 'body' };
 
+const CUST = 100000;
+/** Произвольная форма: контуры в долях 0..1 пишутся в системе 100000 × 100000, размер задаёт xfrm. */
+function custGeomXml(paths: CustPath[]): string {
+  const pt = (x: number, y: number) => `<a:pt x="${Math.round(x * CUST)}" y="${Math.round(y * CUST)}"/>`;
+  const body = (p: CustPath) => p.cmds.map((c) => {
+    switch (c[0]) {
+      case 'M': return `<a:moveTo>${pt(c[1], c[2])}</a:moveTo>`;
+      case 'L': return `<a:lnTo>${pt(c[1], c[2])}</a:lnTo>`;
+      case 'Q': return `<a:quadBezTo>${pt(c[1], c[2])}${pt(c[3], c[4])}</a:quadBezTo>`;
+      case 'C': return `<a:cubicBezTo>${pt(c[1], c[2])}${pt(c[3], c[4])}${pt(c[5], c[6])}</a:cubicBezTo>`;
+      default: return '<a:close/>';
+    }
+  }).join('');
+  const list = paths.map((p) => `<a:path w="${CUST}" h="${CUST}"${p.fill ? '' : ' fill="none"'}${p.stroke ? '' : ' stroke="0"'}>${body(p)}</a:path>`).join('');
+  return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst>${list}</a:pathLst></a:custGeom>`;
+}
+
 function spXml(o: Obj, ctx: SlideCtx): string {
   const ph = o.ph && PH[o.ph] ? `<p:ph type="${PH[o.ph]}"${o.ph === 'body' || o.ph === 'subTitle' ? ` idx="${ctx.phIdx++}"` : ''}/>` : '';
   const txBox = o.kind === 'text' && !ph ? ' txBox="1"' : '';
@@ -95,7 +112,8 @@ function spXml(o: Obj, ctx: SlideCtx): string {
   const effect = o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '';
   const defaultFill = o.kind === 'shape' && o.fill === undefined && !isLine ? '#4472C4' : undefined;
   const defaultLine = o.kind === 'shape' && o.line === undefined ? { color: isLine ? '#4472C4' : '#2F528F', width: 12700 } : undefined;
-  const spPr = `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>${fillXml(o.fill ?? (defaultFill ?? (o.kind === 'text' ? undefined : undefined)))}${lineXml(o.line ?? defaultLine)}${effect}</p:spPr>`;
+  const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>`;
+  const spPr = `<p:spPr>${xfrmXml(o)}${geomXml}${fillXml(o.fill ?? (defaultFill ?? (o.kind === 'text' ? undefined : undefined)))}${lineXml(o.line ?? defaultLine)}${effect}</p:spPr>`;
   const txt = o.text && !isLine ? txBodyXml(o.text, ctx) : '';
   return `<${tag}>${nv}${spPr}${txt}</${tag}>`;
 }

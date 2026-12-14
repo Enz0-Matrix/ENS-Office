@@ -5,7 +5,7 @@
 
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart } from './charts';
-import { shapePath } from './geometry';
+import { customPaths, shapePath } from './geometry';
 import { EMU_PER_PT, EMU_PER_PX, isEmptyText, placeholderHint, type Fill, type Obj, type Para, type Pres, type Run, type Slide, type TextBody } from './model';
 
 const px = (emu: number) => emu / EMU_PER_PX;
@@ -101,17 +101,19 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
 
 function shapeSvg(o: Obj): SVGSVGElement {
   const w = Math.max(px(o.w), 0.5), h = Math.max(px(o.h), 0.5);
-  const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h);
   const root = svg('svg', { class: 'shape', width: w, height: h, viewBox: `0 0 ${w} ${h}`, overflow: 'visible' });
   const defs = svg('defs');
   root.append(defs);
-  const path = svg('path', { d, fill: open ? 'none' : svgFill(o.fill, defs) });
-  if (o.line) {
-    path.setAttribute('stroke', o.line.color);
-    path.setAttribute('stroke-width', String(Math.max(px(o.line.width), 0.75)));
-    if (o.line.dash && DASH[o.line.dash]) path.setAttribute('stroke-dasharray', DASH[o.line.dash]);
+  const parts = o.custom && o.kind !== 'text' ? customPaths(o.custom, w, h) : (() => { const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h); return [{ d, fill: !open, stroke: true }]; })();
+  for (const part of parts) {
+    const path = svg('path', { d: part.d, fill: part.fill ? svgFill(o.fill, defs) : 'none' });
+    if (o.line && part.stroke) {
+      path.setAttribute('stroke', o.line.color);
+      path.setAttribute('stroke-width', String(Math.max(px(o.line.width), 0.75)));
+      if (o.line.dash && DASH[o.line.dash]) path.setAttribute('stroke-dasharray', DASH[o.line.dash]);
+    }
+    root.append(path);
   }
-  root.append(path);
   return root;
 }
 
