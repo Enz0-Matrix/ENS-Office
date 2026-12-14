@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Анимации объектов в показе: пресеты PowerPoint (вход, выход, выделение, путь) через Web Animations API (Chromium 84+).
+// Что не распознано, показывается выцветанием (вход и выход) или пульсацией (выделение): предупреждение даёт чтение файла.
+
+import type { AnimEffect } from './model';
+import { reducedMotion } from './transitions';
+
+/** Смещение «Вылета» и «Волны» по битовой маске сторон presetSubtype (1 сверху, 2 справа, 4 снизу, 8 слева). */
+function fromSide(sub: number, w: number, h: number): [number, number] {
+  if (sub & 1) return [0, -h];
+  if (sub & 2) return [w, 0];
+  if (sub & 8) return [-w, 0];
+  return [0, h];
+}
+
+/** Точки пути движения PowerPoint «M x y L x y C … E» (доли размера слайда): конечные точки отрезков и кривых. */
+export function pathPoints(path: string): [number, number][] {
+  const out: [number, number][] = [];
+  const t = path.replace(/[A-Za-z]/g, (c) => ` ${c} `).trim().split(/\s+/);
+  let cmd = '';
+  let nums: number[] = [];
+  const flush = () => {
+    if (cmd === 'M' || cmd === 'L') for (let i = 0; i + 1 < nums.length; i += 2) out.push([nums[i], nums[i + 1]]);
+    else if (cmd === 'C') for (let i = 0; i + 5 < nums.length; i += 6) out.push([nums[i + 4], nums[i + 5]]);
+    else if (cmd === 'Q') for (let i = 0; i + 3 < nums.length; i += 4) out.push([nums[i + 2], nums[i + 3]]);
+    nums = [];
+  };
+  for (const tok of t) {
+    if (/^[A-Za-z]$/.test(tok)) { flush(); cmd = tok.toUpperCase(); } else if (!isNaN(+tok)) nums.push(+tok);
+  }
+  flush();
+  return out;
+}
+
+/**
+ * Запускает эффект на объекте. Вход: объект заранее скрыт (visibility), здесь показывается и проигрывается;
+ * выход: проигрывается и объект скрывается; выделение и путь не меняют видимость.
+ * w, h — размер слайда в пикселях (для вылета и пути).
+ */
+export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number): void {
+  const dur = Math.max(fx.dur, 1);
+  const noMove = reducedMotion();
+  const opts: KeyframeAnimationOptions = { duration: dur, delay: fx.delay, fill: 'both', easing: 'ease-in-out' };
+  const hide = () => { el.style.visibility = 'hidden'; };
+  if (fx.cls === 'entr') {
+    el.style.visibility = '';
+    let k: Keyframe[];
+    if (fx.preset === 2 && !noMove) { const [dx, dy] = fromSide(fx.sub, w, h); k = [{ transform: `translate(${dx}px,${dy}px)`, opacity: 1 }, { transform: 'none', opacity: 1 }]; }
+    else if (fx.preset === 22 && !noMove) k = [{ clipPath: wipeFrom(fx.sub, false), opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }];
+    else if (fx.preset === 53 && !noMove) k = [{ transform: 'scale(.01)', opacity: 0 }, { transform: 'none', opacity: 1 }];
+    else if (fx.preset === 1) k = [{ opacity: 0 }, { opacity: 1 }];
+    else k = [{ opacity: 0 }, { opacity: 1 }];
+    const a = el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts);
+    a.onfinish = () => a.commitStyles?.();
+    return;
+  }
+  if (fx.cls === 'exit') {
+    let k: Keyframe[];
+    if (fx.preset === 2 && !noMove) { const [dx, dy] = fromSide(fx.sub, w, h); k = [{ transform: 'none' }, { transform: `translate(${dx}px,${dy}px)` }]; }
+    else if (fx.preset === 22 && !noMove) k = [{ clipPath: 'inset(0 0 0 0)' }, { clipPath: wipeFrom(fx.sub, true) }];
+    else if (fx.preset === 53 && !noMove) k = [{ transform: 'none', opacity: 1 }, { transform: 'scale(.01)', opacity: 0 }];
+    else k = [{ opacity: 1 }, { opacity: 0 }];
+    const a = el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts);
+    a.onfinish = hide;
+    return;
+  }
+  if (fx.cls === 'emph') {
+    if (noMove) return;
+    const k: Keyframe[] = fx.preset === 8 ? [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }]
+      : fx.preset === 6 ? [{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }]
+      : [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }];
+    el.animate(k, { ...opts, fill: fx.preset === 8 || fx.preset === 26 ? 'none' : 'both' });
+    return;
+  }
+  // путь движения
+  if (!fx.path || noMove) return;
+  const pts = pathPoints(fx.path);
+  if (!pts.length) return;
+  const k: Keyframe[] = [{ transform: 'translate(0,0)' }, ...pts.map(([x, y]) => ({ transform: `translate(${x * w}px,${y * h}px)` }))];
+  el.animate(k, { ...opts, easing: 'linear' });
+}
+
+/** Начало «Развертки»: с какой стороны открывается объект (маска сторон как у вылета; по умолчанию слева). */
+function wipeFrom(sub: number, out: boolean): string {
+  const full = 'inset(0 0 0 0)';
+  const hid = sub & 1 ? 'inset(0 0 100% 0)' : sub & 2 ? 'inset(0 0 0 100%)' : sub & 4 ? 'inset(100% 0 0 0)' : 'inset(0 100% 0 0)';
+  return out ? hid : hid || full;
+}

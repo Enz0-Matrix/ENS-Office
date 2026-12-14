@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Модель письма ENS-Dialog (ADR-037). Поля как в заголовках RFC 5322; разбор настоящих писем появится вместе с IMAP.
+
+export interface Address { name: string; addr: string }
+
+export interface Mail {
+  /** Message-ID без угловых скобок. */
+  id: string;
+  inReplyTo?: string;
+  references: string[];
+  from: Address;
+  to: Address[];
+  /** Время в миллисекундах (UTC). */
+  date: number;
+  subject: string;
+  text: string;
+  html?: string;
+  /** Письмо отправлено пользователем (папка «Отправленные»). */
+  mine: boolean;
+  unread?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  subject: string;
+  /** По времени, старые первыми. */
+  mails: Mail[];
+  /** id письма → id письма, на которое оно отвечает (только внутри беседы). */
+  parent: Map<string, string>;
+  /** Часть писем склеена по теме и участникам, а не по заголовкам. */
+  bySubject: boolean;
+  last: number;
+  unread: number;
+  participants: Address[];
+}
