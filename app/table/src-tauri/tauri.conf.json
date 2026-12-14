@@ -53,7 +53,7 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "perMachine",
+        "installMode": "both",
         "languages": [
           "Russian"
         ],
