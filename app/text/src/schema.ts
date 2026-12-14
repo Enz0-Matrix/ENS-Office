@@ -45,6 +45,8 @@ export interface ParaAttrs {
   /** Межстрочный интервал: множитель (1, 1.15, 1.5, 2). */
   line: number | null;
   pageBreakBefore: boolean;
+  /** Свои позиции табуляции (w:tabs): p — pt от поля, k — l, c, r, l — заполнитель none, dot, hy, us. */
+  tabs?: { p: number; k: string; l: string }[] | null;
   /** Разрыв колонки перед абзацем (Ctrl+Shift+Enter): в разделе без колонок действует как разрыв страницы. */
   colBreakBefore?: boolean;
 }
@@ -59,6 +61,7 @@ const paraAttrs = {
   line: { default: null },
   pageBreakBefore: { default: false },
   colBreakBefore: { default: false },
+  tabs: { default: null },
   /** Метка на полях: 'red' — проверить, 'green' — готово. Живёт в документе и версиях, в docx не сохраняется. */
   flag: { default: null },
   /** Исправление целого абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */

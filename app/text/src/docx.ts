@@ -112,7 +112,7 @@ let themeFonts: { minor: string; major: string } = { minor: '', major: '' };
 interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string }
 interface PFmt {
   align?: 'left' | 'center' | 'right' | 'justify'; left?: number; right?: number; first?: number; before?: number; after?: number; line?: number;
-  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string;
+  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; tabs?: { p: number; k: string; l: string }[];
 }
 /** Условное форматирование стиля таблицы (w:tblStylePr): заливка, знаки, абзац. */
 interface TblCond { fill: string | null; p: PFmt; r: RFmt }
@@ -160,6 +160,18 @@ function parsePPr(pPr: Element | undefined): PFmt {
     const hang = num(attr(ind, 'hanging'));
     if (hang) f.first = -hang / 20;
     else if (first != null) f.first = first / 20;
+  }
+  const tb = kid(pPr, 'tabs');
+  if (tb) {
+    const stops: { p: number; k: string; l: string }[] = [];
+    for (const t of kids(tb, 'tab')) {
+      const v = attr(t, 'val') ?? 'left';
+      const pos = num(attr(t, 'pos'));
+      if (pos == null || !['left', 'start', 'center', 'right', 'end'].includes(v)) continue; // clear, bar, decimal пока не разбираем
+      const ld = attr(t, 'leader') ?? 'none';
+      stops.push({ p: pos / 20, k: v === 'center' ? 'c' : v === 'right' || v === 'end' ? 'r' : 'l', l: ld === 'dot' || ld === 'middleDot' ? 'dot' : ld === 'hyphen' ? 'hy' : ld === 'underscore' || ld === 'heavy' ? 'us' : 'none' });
+    }
+    if (stops.length) f.tabs = stops;
   }
   const sp = kid(pPr, 'spacing');
   if (sp) {
@@ -919,6 +931,7 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       after: para.after != null && para.after !== d.after ? para.after : null,
       line: para.line && para.line !== d.line ? para.line : null,
       pageBreakBefore: !!(chunk.breakBefore || (k === 0 && para.pageBreakBefore)),
+      tabs: para.tabs ?? null,
       rev: blockRev(chunk.nodes),
       colBreakBefore: !!chunk.colBefore && !chunk.breakBefore && !(k === 0 && para.pageBreakBefore),
       ...(level ? { level } : {}),
@@ -1785,6 +1798,8 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   if (node.type.name === 'heading') x += `<w:pStyle w:val="Heading${a.level}"/>`;
   if (a.pageBreakBefore) x += '<w:pageBreakBefore/>';
   if (extra.num) x += `<w:numPr><w:ilvl w:val="${extra.num.level}"/><w:numId w:val="${extra.num.id}"/></w:numPr>`;
+  const ts = a.tabs as { p: number; k: string; l: string }[] | null | undefined;
+  if (ts?.length) x += '<w:tabs>' + ts.map((t) => `<w:tab w:val="${t.k === 'c' ? 'center' : t.k === 'r' ? 'right' : 'left'}"${t.l !== 'none' ? ` w:leader="${t.l === 'dot' ? 'dot' : t.l === 'hy' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${tw(t.p)}"/>`).join('') + '</w:tabs>';
   if (a.before != null || a.after != null || a.line) {
     x += '<w:spacing' + (a.before != null ? ` w:before="${tw(a.before)}"` : '') + (a.after != null ? ` w:after="${tw(a.after)}"` : '') +
       (a.line ? ` w:line="${Math.round(a.line * 240)}" w:lineRule="auto"` : '') + '/>';
