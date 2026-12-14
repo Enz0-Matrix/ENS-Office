@@ -488,9 +488,9 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.keyboard.press('F5');
   await p.waitForSelector('.show .show-slide');
   await p.keyboard.press('ArrowRight');
-  await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 2, null, { timeout: 3000 });
+  await p.waitForFunction(() => document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])').length === 2, null, { timeout: 3000 });
   const mid = await p.evaluate(() => {
-    const el = document.querySelector('.show-stage .show-slide:first-child');
+    const el = document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])')[0];
     const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
     return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left))).length, any: !!ribbon };
   });

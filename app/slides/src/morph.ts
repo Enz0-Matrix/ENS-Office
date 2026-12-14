@@ -36,6 +36,8 @@ export function playMorph(stage: HTMLElement, prevEl: HTMLElement, nextEl: HTMLE
   // Фоны разнесены, чтобы белый фон прежнего слайда не закрывал едущие объекты «дымкой».
   const bgNext = nextEl.cloneNode(false) as HTMLElement;
   const bgPrev = prevEl.cloneNode(false) as HTMLElement;
+  bgNext.dataset.morphBg = '1';
+  bgPrev.dataset.morphBg = '1';
   const nextBg = nextEl.style.background;
   nextEl.style.background = 'transparent';
   prevEl.style.background = 'transparent';
