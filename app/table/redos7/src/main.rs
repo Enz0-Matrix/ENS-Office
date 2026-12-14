@@ -1,4 +1,4 @@
-//! ENS-Table (и ENS-Text, ENS-Slides) для РЕД ОС 7 («Муром», glibc 2.28).
+//! ENS-Table (и ENS-Text, ENS-Slides, ENS-Dialog) для РЕД ОС 7 («Муром», glibc 2.28).
 //!
 //! Настольная версия (Tauri) там не запускается: её окну нужен WebKitGTK 4.1.
 //! Здесь окно рисует установленный Chromium (или Яндекс.Браузер) в режиме
@@ -11,7 +11,7 @@
 
 /// Названия и типы файлов приложения. Этот же файл собирает помощник ENS-Text
 /// (app/text/redos7, функция `text`): отличаются только названия и фильтры.
-#[cfg(not(any(feature = "text", feature = "slides")))]
+#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
 mod ident {
     pub const NAME: &str = "ENS-Table";
     /// Папка данных (~/.local/share/<DIR>) и значение, которое возвращает `ping`.
@@ -33,7 +33,17 @@ mod ident {
     pub const KDE_SAVE: &str = "*.pptx|Презентация PowerPoint";
     pub const EXT: &str = ".pptx";
 }
-#[cfg(all(feature = "text", not(feature = "slides")))]
+#[cfg(feature = "dialog")]
+mod ident {
+    pub const NAME: &str = "ENS-Dialog";
+    pub const DIR: &str = "ens-dialog";
+    pub const PKG: &str = "ens-dialog-r7";
+    pub const ZENITY_FILTER: &str = "--file-filter=Письма | *.eml *.EML";
+    pub const KDE_OPEN: &str = "*.eml|Письма";
+    pub const KDE_SAVE: &str = "*.eml|Письмо";
+    pub const EXT: &str = ".eml";
+}
+#[cfg(all(feature = "text", not(any(feature = "slides", feature = "dialog"))))]
 mod ident {
     pub const NAME: &str = "ENS-Text";
     pub const DIR: &str = "ens-text";

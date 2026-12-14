@@ -119,7 +119,26 @@ export interface Obj {
 }
 
 /** Шаг показа (щелчок): какие объекты появляются и какие исчезают. */
-export interface Step { show: number[]; hide: number[] }
+/** Класс эффекта анимации PowerPoint: вход, выход, выделение, путь. */
+export type AnimClass = 'entr' | 'exit' | 'emph' | 'path';
+/** Эффект анимации объекта: пресет PowerPoint (presetID, presetSubtype), время от начала щелчка и длительность, мс. */
+export interface AnimEffect {
+  /** Объект (spid). */
+  id: number;
+  cls: AnimClass;
+  preset: number;
+  /** presetSubtype: для «Вылета», «Появления по направлению» и т. п. — битовая маска сторон (1 сверху, 2 справа, 4 снизу, 8 слева). */
+  sub: number;
+  /** Как запускается: по щелчку, вместе с предыдущим, после предыдущего. */
+  start: 'click' | 'with' | 'after';
+  /** Задержка от начала шага (с учётом «после предыдущего»), мс. */
+  delay: number;
+  dur: number;
+  /** Путь движения (animMotion): строка PowerPoint «M 0 0 L 0.2 0.1 E» в долях размера слайда. */
+  path?: string;
+}
+/** Один щелчок: кого показать и скрыть (для начального вида) и сами эффекты с временем. */
+export interface Step { show: number[]; hide: number[]; fx?: AnimEffect[]; /** Шаг стартует сам при показе слайда (первый эффект «после/вместе с предыдущим»). */ auto?: boolean }
 
 export interface Slide {
   id: string;
@@ -135,6 +154,8 @@ export interface Slide {
   advClick?: boolean;
   advTm?: number;
   steps?: Step[];
+  /** Анимации как в файле (p:timing, XML-текст): пишутся обратно без изменений, пока их не правили и все объекты на месте. */
+  timingRaw?: string;
 }
 
 export interface Pres {

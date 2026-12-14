@@ -8,9 +8,11 @@
     "dev": "vite --port 5178 --strictPort",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "tauri": "tauri"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.12.1",
     "typescript": "7.0.2",
     "vite": "8.3.2"
   },

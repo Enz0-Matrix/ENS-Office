@@ -13,12 +13,13 @@
     <img class="app-icon" src="/icon.svg" alt="" width="20" height="20" data-tauri-drag-region>
     <span class="doc-name" data-tauri-drag-region>ENS-Dialog</span>
   </header>
-  <main class="dlg-empty">
-    <img src="/icon.svg" alt="" width="96" height="96">
-    <h1>ENS-Dialog</h1>
-    <p>Почта, где переписка выглядит как беседа. Версия <span id="ver"></span> (предварительная, каркас).</p>
-    <p><button id="think" class="dlg-btn">Показать «задумчивость»</button></p>
-  </main>
+  <div class="dlg-work">
+    <aside id="list" class="dlg-list" aria-label="Беседы"></aside>
+    <main id="chat" class="dlg-chat" aria-label="Переписка"></main>
+  </div>
+  <div id="cards" class="dlg-cards"></div>
+  <footer id="dock" class="dlg-dock" aria-label="Открытые письма" hidden></footer>
+  <div class="dlg-foot"><span>Версия <span id="ver"></span> (предварительная): письма пока из тестового набора</span><button id="think" class="dlg-btn">Показать «задумчивость»</button></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

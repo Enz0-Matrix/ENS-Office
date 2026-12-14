@@ -24,7 +24,7 @@ const NS = {
 
 interface Props {
   align?: string; ml?: number; mt?: number; mb?: number; indent?: number; line?: number; breakBefore?: boolean;
-  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string; bg?: string; font?: string; size?: number; pos?: 'sup' | 'sub';
+  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; fx?: string; color?: string; bg?: string; font?: string; size?: number; pos?: 'sup' | 'sub';
   cellBg?: string; border?: boolean; colW?: number; valign?: string; tableAlign?: string;
   /** Рамка (draw:frame): от чего отсчитывается положение, обтекание, поверх или под текстом. */
   hrel?: string; vrel?: string; hpos?: string; vpos?: string; wrap?: string; behind?: boolean;
@@ -108,6 +108,16 @@ class Importer {
       if (u) p.underline = u !== 'none';
       const s = tp.getAttributeNS(NS.style, 'text-line-through-style');
       if (s) p.strike = s !== 'none';
+      const fxs: string[] = [];
+      if (tp.getAttributeNS(NS.fo, 'text-transform') === 'uppercase') fxs.push('caps');
+      if (tp.getAttributeNS(NS.fo, 'font-variant') === 'small-caps') fxs.push('smallcaps');
+      const tsh = tp.getAttributeNS(NS.fo, 'text-shadow');
+      if (tsh && tsh !== 'none') fxs.push('shadow');
+      if (tp.getAttributeNS(NS.style, 'text-outline') === 'true') fxs.push('outline');
+      const rel = tp.getAttributeNS(NS.style, 'font-relief');
+      if (rel === 'embossed') fxs.push('emboss');
+      else if (rel === 'engraved') fxs.push('imprint');
+      if (fxs.length) p.fx = fxs.join(' ');
       p.color = color(tp.getAttributeNS(NS.fo, 'color'));
       const bg = tp.getAttributeNS(NS.fo, 'background-color');
       if (bg && bg !== 'transparent') p.bg = color(bg);
@@ -181,8 +191,9 @@ class Importer {
       size: size && Math.abs(size - (d.size ?? 12)) > 0.01 ? Math.round(size * 2) / 2 : null,
       color: col && col !== '#000000' && col !== d.color ? col : null,
       bg: bg ?? null,
+      fx: own.fx ?? base.fx ?? null,
     };
-    if (attrs.font || attrs.size || attrs.color || attrs.bg) m.push(schema.marks.textStyle.create(attrs));
+    if (attrs.font || attrs.size || attrs.color || attrs.bg || attrs.fx) m.push(schema.marks.textStyle.create(attrs));
     return m;
   }
 

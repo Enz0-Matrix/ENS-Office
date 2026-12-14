@@ -156,8 +156,17 @@ const nodes: Record<string, NodeSpec> = {
     group: 'block',
     defining: true,
     attrs: { ...paraAttrs, level: { default: 1 } },
-    parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, getAttrs: (d: HTMLElement | string) => ({ level, ...parseParaAttrs(d as HTMLElement) }) })),
-    toDOM: (n) => paraDom(`h${n.attrs.level}`, n),
+    // Уровни 7–9 (Заголовок 7–9 в Word) рисуются как h6 с data-lv: в HTML есть только h1–h6.
+    parseDOM: [
+      { tag: 'h6[data-lv]', priority: 60, getAttrs: (d: HTMLElement | string) => ({ level: Math.min(9, Math.max(7, +((d as HTMLElement).getAttribute('data-lv') ?? 7))), ...parseParaAttrs(d as HTMLElement) }) },
+      ...[1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, getAttrs: (d: HTMLElement | string) => ({ level, ...parseParaAttrs(d as HTMLElement) }) })),
+    ],
+    toDOM: (n) => {
+      const lv = n.attrs.level as number;
+      const spec = paraDom(`h${Math.min(6, lv)}`, n) as unknown as [string, Record<string, string>, 0];
+      if (lv > 6) spec[1] = { ...spec[1], 'data-lv': String(lv) };
+      return spec as unknown as DOMOutputSpec;
+    },
   },
   bullet_list: {
     content: 'list_item+',
@@ -520,7 +529,8 @@ const marks: Record<string, MarkSpec> = {
   del: revMark('del'),
   /** Шрифт, кегль (pt), цвет текста и заливка (#RRGGBB) — одним слоем. */
   textStyle: {
-    attrs: { font: { default: null }, size: { default: null }, color: { default: null }, bg: { default: null } },
+    // fx — эффекты символов через пробел: caps, smallcaps, shadow, outline, emboss, imprint (docx: w:caps, w:smallCaps, w:shadow, w:outline, w:emboss, w:imprint).
+    attrs: { font: { default: null }, size: { default: null }, color: { default: null }, bg: { default: null }, fx: { default: null } },
     parseDOM: [{
       tag: 'span[style]',
       getAttrs: (d) => {
@@ -531,7 +541,8 @@ const marks: Record<string, MarkSpec> = {
         const size = pt ? parseFloat(pt[1]) : px ? Math.round(parseFloat(px[1]) * 0.75 * 2) / 2 : null;
         const color = st.color || null;
         const bg = st.backgroundColor || null;
-        return font || size || color || bg ? { font, size, color, bg } : false;
+        const fx = (d as HTMLElement).getAttribute('data-fx') || null;
+        return font || size || color || bg || fx ? { font, size, color, bg, fx } : false;
       },
     }],
     toDOM: (m) => {
@@ -540,10 +551,27 @@ const marks: Record<string, MarkSpec> = {
       if (m.attrs.size) s.push(`font-size:${m.attrs.size}pt`);
       if (m.attrs.color) s.push(`color:${m.attrs.color}`);
       if (m.attrs.bg) s.push(`background-color:${m.attrs.bg}`);
-      return ['span', { style: s.join(';') }, 0];
+      const fx = (m.attrs.fx as string | null) ?? '';
+      if (fx) s.push(...fxCss(fx));
+      return ['span', { style: s.join(';'), ...(fx ? { 'data-fx': fx } : {}) }, 0];
     },
   },
 };
+
+/** CSS эффектов символов. Тень, рельеф и гравировка — text-shadow (рельеф и гравировка зеркальны), контур — обводка без заливки. */
+export function fxCss(fx: string): string[] {
+  const f = new Set(fx.split(' '));
+  const out: string[] = [];
+  if (f.has('caps')) out.push('text-transform:uppercase');
+  if (f.has('smallcaps')) out.push('font-variant:small-caps');
+  if (f.has('outline')) out.push('-webkit-text-stroke:0.7px currentColor', '-webkit-text-fill-color:transparent');
+  const sh: string[] = [];
+  if (f.has('shadow')) sh.push('1px 1px 1.5px rgba(0,0,0,.5)');
+  if (f.has('emboss')) sh.push('1px 1px 0 rgba(255,255,255,.9)', '-1px -1px 0 rgba(0,0,0,.35)');
+  if (f.has('imprint')) sh.push('-1px -1px 0 rgba(255,255,255,.9)', '1px 1px 0 rgba(0,0,0,.35)');
+  if (sh.length) out.push(`text-shadow:${sh.join(',')}`);
+  return out;
+}
 
 export const schema = new Schema({ nodes, marks });
 

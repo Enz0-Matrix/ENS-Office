@@ -108,3 +108,17 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | zlib-rs | 0.6.8 | распаковка (зависимость zip) | Zlib | Trifecta Tech Foundation и участники |
 | zopfli | 0.8.3 | сжатие (зависимость zip) | Apache-2.0 | Google и участники |
 | codepage, atoi_simd, fast-float2, simdutf8, typed-path, indexmap, hashbrown, bumpalo, log, zeroize и др. (см. `core/ironcalc/Cargo.lock`) | — | служебные зависимости calamine и zip | MIT и/или Apache-2.0 (constant_time_eq: CC0-1.0, MIT-0 или Apache-2.0) | их авторы |
+
+## Компоненты ENS-Dialog: чтение почты (добавлено 14.12.2026, app/dialog/mail-core)
+
+Лицензии проверены по метаданным пакетов (`cargo metadata`, 14.12.2026); все разрешающие, совместимы с AGPL-3.0-or-later.
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| mail-parser | 0.11.9 | разбор писем (MIME, заголовки, кодировки) | Apache-2.0 или MIT | Stalwart Labs и участники |
+| rustls | 0.23.49 | TLS для IMAP | Apache-2.0 или ISC или MIT | участники проекта rustls |
+| rustls-native-certs | 0.8.5 | системное хранилище сертификатов (корпоративные корневые) | Apache-2.0 или ISC или MIT | участники проекта rustls |
+| rustls-webpki, untrusted | 0.103.17, 0.9.0 | проверка сертификатов (зависимости rustls) | ISC | Brian Smith и участники |
+| ring | 0.17.14 | криптография для rustls (в составе есть код с лицензиями ISC и в духе OpenSSL) | Apache-2.0 и ISC | Brian Smith и участники |
+| base64 | 0.22.1 | вход SASL PLAIN, декодирование имён папок | MIT или Apache-2.0 | участники проекта base64 |
+| serde, serde_json и служебные (zeroize, subtle, memchr и др.; см. `app/dialog/mail-core/Cargo.lock`) | — | обмен данными, служебное | MIT или Apache-2.0, BSD-3-Clause (subtle), Unlicense или MIT (memchr) | участники проектов |

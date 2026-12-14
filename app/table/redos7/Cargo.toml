@@ -17,6 +17,8 @@ path = "src/main.rs"
 text = []
 # ENS-Slides тоже собирается из этого main.rs (app/slides/redos7).
 slides = []
+# ENS-Dialog тоже (app/dialog/redos7).
+dialog = []
 # Объявлена только для общего кода files.rs/recovery.rs; здесь всегда выключена.
 tauri-shell = []
 

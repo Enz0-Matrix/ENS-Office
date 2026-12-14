@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Вид «беседа»: список бесед слева, переписка пузырями справа (свои справа, чужие слева), «в ответ на», свёрнутые цитаты,
+// кнопка «Как письмо» открывает карточку (вариант A, ADR-037): плавающее окно поверх списка с доком внизу.
+import type { Conversation, Mail } from './mail';
+import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+};
+const initials = (n: string) => n.replace(/[«»"]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+const fmtTime = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+
+/** Тело письма: цитаты («>» в начале строки) сворачиваются в «показать цитату»; текст не теряется. */
+export function renderBody(text: string): HTMLElement {
+  const box = el('div', 'dlg-body');
+  const lines = text.split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].startsWith('>')) {
+      const q: string[] = [];
+      while (i < lines.length && lines[i].startsWith('>')) q.push(lines[i++].replace(/^>\s?/, ''));
+      const d = el('details', 'dlg-quote');
+      d.append(el('summary', '', 'показать цитату'), el('div', '', q.join('\n')));
+      box.append(d);
+    } else {
+      const p: string[] = [];
+      while (i < lines.length && !lines[i].startsWith('>')) p.push(lines[i++]);
+      const t = p.join('\n').replace(/^\n+|\n+$/g, '');
+      if (t) box.append(el('div', 'dlg-text', t));
+    }
+  }
+  return box;
+}
+
+export class DialogView {
+  private cur: Conversation | null = null;
+  private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
+  constructor(private list: HTMLElement, private chat: HTMLElement, private dock: HTMLElement, private layer: HTMLElement, private convs: Conversation[]) {
+    this.drawList();
+    if (convs[0]) this.open(convs[0]);
+  }
+
+  private drawList(): void {
+    this.list.replaceChildren(...this.convs.map((c) => {
+      const row = el('button', 'dlg-row');
+      row.dataset.id = c.id;
+      const others = c.participants.filter((p) => p.addr !== 'me@ens.test').map((p) => p.name).join(', ');
+      const last = c.mails[c.mails.length - 1];
+      row.append(el('span', 'dlg-ava', initials(c.participants.find((p) => p.addr !== 'me@ens.test')?.name ?? 'Я')));
+      const mid = el('span', 'dlg-mid');
+      mid.append(el('b', '', c.subject), el('span', 'dlg-who', others), el('span', 'dlg-snip', `${last.mine ? 'Вы: ' : ''}${last.text.split('\n')[0].slice(0, 80)}`));
+      const right = el('span', 'dlg-meta', fmtTime(c.last));
+      if (c.unread) { const u = el('i', 'dlg-unread', String(c.unread)); right.append(u); }
+      row.append(mid, right);
+      row.onclick = () => this.open(c);
+      return row;
+    }));
+  }
+
+  open(c: Conversation): void {
+    this.cur = c;
+    for (const r of this.list.querySelectorAll<HTMLElement>('.dlg-row')) r.classList.toggle('on', r.dataset.id === c.id);
+    this.chat.replaceChildren();
+    const head = el('div', 'dlg-chat-head');
+    head.append(el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
+    const feed = el('div', 'dlg-feed');
+    for (const m of c.mails) {
+      const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
+      b.dataset.id = m.id;
+      const hd = el('div', 'dlg-msg-head');
+      hd.append(el('b', '', m.mine ? 'Вы' : m.from.name), el('span', '', fmtTime(m.date)));
+      b.append(hd);
+      const par = c.parent.get(m.id);
+      const pm = par ? c.mails.find((x) => x.id === par) : undefined;
+      if (pm) {
+        const r = el('button', 'dlg-reply', `в ответ на ${pm.mine ? 'Вас' : pm.from.name}`);
+        r.onclick = () => { const t = feed.querySelector<HTMLElement>(`[data-id="${CSS.escape(pm.id)}"]`); t?.scrollIntoView({ block: 'center' }); t?.classList.add('flash'); setTimeout(() => t?.classList.remove('flash'), 900); };
+        b.append(r);
+      }
+      b.append(renderBody(m.text));
+      const as = el('button', 'dlg-asmail', 'Как письмо');
+      as.onclick = () => this.openCard(m);
+      b.append(as);
+      feed.append(b);
+    }
+    this.chat.append(head, feed);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  /** Карточка письма (вариант A): до 3 карточек плавают, остальные сворачиваются в чипы дока. */
+  openCard(m: Mail): void {
+    const ex = this.cards.find((c) => c.mail.id === m.id);
+    if (ex) { ex.min = false; this.sync(); return; }
+    const card = el('section', 'dlg-card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', `Письмо: ${m.subject}`);
+    const hd = el('header');
+    hd.append(el('b', '', m.subject), el('span', '', `${m.mine ? 'Вы' : m.from.name}, ${fmtTime(m.date)}`));
+    const min = el('button', 'dlg-x', '–'); min.title = 'Свернуть в док'; min.setAttribute('aria-label', 'Свернуть');
+    const cls = el('button', 'dlg-x', '×'); cls.title = 'Закрыть (Esc)'; cls.setAttribute('aria-label', 'Закрыть');
+    hd.append(min, cls);
+    const info = el('div', 'dlg-card-info');
+    const frame = el('iframe', 'dlg-frame');
+    // Пустой sandbox: без скриптов, без своего источника, без форм и окон; CSP внутри документа запрещает сеть.
+    frame.setAttribute('sandbox', '');
+    frame.title = 'Текст письма';
+    if (m.html) {
+      const safe = sanitizeHtml(m.html);
+      frame.srcdoc = frameDoc(safe);
+      info.textContent = safe.blockedImages + safe.blockedOther ? `Заблокировано: картинок ${safe.blockedImages}, прочего ${safe.blockedOther}` : '';
+    } else {
+      frame.srcdoc = frameDoc({ html: `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(m.text)}</pre>`, blockedImages: 0, blockedOther: 0 });
+    }
+    card.append(hd, info, frame);
+    const chip = el('button', 'dlg-chip', m.subject);
+    const rec = { mail: m, card, chip, min: false };
+    min.onclick = () => { rec.min = true; this.sync(); };
+    chip.onclick = () => { rec.min = false; this.sync(); };
+    const close = () => { this.cards = this.cards.filter((c) => c !== rec); card.remove(); chip.remove(); this.sync(); };
+    cls.onclick = close;
+    card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    this.cards.push(rec);
+    this.layer.append(card);
+    this.dock.append(chip);
+    this.sync();
+    card.tabIndex = -1;
+    card.focus();
+  }
+
+  /** Авто-режим: показываем не больше трёх последних развёрнутых карточек, остальные уходят в чипы. */
+  private sync(): void {
+    const open = this.cards.filter((c) => !c.min);
+    const shown = new Set(open.slice(-3));
+    this.cards.forEach((c, i) => {
+      const on = shown.has(c);
+      c.card.hidden = !on;
+      c.chip.classList.toggle('on', on);
+      if (on) { const k = [...shown].indexOf(c); c.card.style.left = `${Math.min(360 + k * 36, Math.max(0, window.innerWidth - 580))}px`; c.card.style.top = `${70 + k * 36}px`; c.card.style.zIndex = String(10 + i); }
+    });
+    this.dock.hidden = this.cards.length === 0;
+  }
+}
+
+const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'письмо' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'письма' : 'писем');

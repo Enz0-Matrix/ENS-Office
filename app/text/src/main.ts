@@ -75,7 +75,8 @@ import { describe as describeTypo, liveQuotes, typograph } from './typograph';
 import { focusKey, jumpFlag, listFlags, toggleFlag } from './editor';
 import { openStylesGallery } from './styles-gallery';
 import { openAny } from './import';
-import { exporterFor, FORMAT_INFO, type ExportFormat } from './export';
+import { applyHeadingStyles } from './heading-styles';
+import { exporterFor, exportLosses, FORMAT_INFO, type ExportFormat } from './export';
 import { chooseSaveFormat } from './export/save-as-ui';
 import './export/odt';
 import './export/rtf';
@@ -380,6 +381,7 @@ function applyPage(): void {
   root.setProperty('--doc-line', d.line === 1 ? 'normal' : String((d.line * 1.15).toFixed(3)));
   root.setProperty('--doc-after', `${d.after}pt`);
   root.setProperty('--doc-before', `${d.before}pt`);
+  applyHeadingStyles(view.dom as HTMLElement, meta.headingStyles);
   // Печать идёт по нашей вёрстке: поля уже внутри страницы, поэтому у листа бумаги полей нет.
   let st = document.getElementById('print-page') as HTMLStyleElement | null;
   if (!st) { st = document.createElement('style'); st.id = 'print-page'; document.head.append(st); }
@@ -2889,7 +2891,7 @@ if (desktop.isDesktop) {
     isDirty,
     isPristine: () => !isDirty() && view.state.doc.childCount === 1 && view.state.doc.firstChild!.content.size === 0,
     docxBytes: buildDocx,
-    chooseFormat: () => chooseSaveFormat(view.state.doc, meta, { name: docName, withName: false }).then((c) => (c ? { format: c.format } : null)),
+    exportLosses: (format) => exportLosses(format, view.state.doc, meta),
     exportBytes: (format, name) => { const exp = exporterFor(format); if (!exp) throw new Error('этот формат пока недоступен'); return exp.build(view.state.doc, meta, name); },
     print: () => void printDocument(),
     rollbackSave,
