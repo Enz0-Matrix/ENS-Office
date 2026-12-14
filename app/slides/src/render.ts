@@ -6,7 +6,7 @@
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart } from './charts';
 import { customPaths, shapePath } from './geometry';
-import { EMU_PER_PT, EMU_PER_PX, isEmptyText, placeholderHint, type Fill, type Obj, type Para, type Pres, type Run, type Slide, type TextBody } from './model';
+import { EMU_PER_PT, EMU_PER_PX, isEmptyText, placeholderHint, type Fill, type LineEnd, type Obj, type Para, type Pres, type Run, type Slide, type TextBody } from './model';
 
 const px = (emu: number) => emu / EMU_PER_PX;
 const ptPx = (pt: number) => (pt * 96) / 72;
@@ -99,6 +99,24 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
   return el;
 }
 
+const ARROW_SIZE: Record<string, number> = { sm: 2, med: 3, lg: 5 };
+let markSeq = 0;
+/** Маркер-стрелка (SVG) цвета линии: стрелка, «стелс», ромб, овал; размер в толщинах линии, как в PowerPoint (sm 2, med 3, lg 5). */
+function arrowMarker(defs: SVGDefsElement, e: LineEnd, color: string, start: boolean): string {
+  const id = `m${++markSeq}`;
+  const w = ARROW_SIZE[e.w ?? 'med'] ?? 3, l = ARROW_SIZE[e.l ?? 'med'] ?? 3;
+  const m = svg('marker', { id, markerUnits: 'strokeWidth', markerWidth: w, markerHeight: l, refX: e.t === 'oval' || e.t === 'diamond' ? w / 2 : w, refY: l / 2, orient: start ? 'auto-start-reverse' : 'auto', overflow: 'visible' });
+  // Рисуем стрелкой вправо в рамке w×l (концом линии): вершина справа.
+  const p = (d: string, extra: Record<string, string | number> = {}) => svg('path', { d, fill: color, ...extra });
+  if (e.t === 'oval') m.append(svg('ellipse', { cx: w / 2, cy: l / 2, rx: w / 2, ry: l / 2, fill: color }));
+  else if (e.t === 'diamond') m.append(p(`M0,${l / 2}L${w / 2},0L${w},${l / 2}L${w / 2},${l}Z`));
+  else if (e.t === 'stealth') m.append(p(`M0,0L${w},${l / 2}L0,${l}L${w * 0.3},${l / 2}Z`));
+  else if (e.t === 'arrow') m.append(p(`M0,0L${w},${l / 2}L0,${l}`, { fill: 'none', stroke: color, 'stroke-width': 0.4, 'stroke-linejoin': 'miter' }));
+  else m.append(p(`M0,0L${w},${l / 2}L0,${l}Z`));
+  defs.append(m);
+  return `url(#${id})`;
+}
+
 function shapeSvg(o: Obj): SVGSVGElement {
   const w = Math.max(px(o.w), 0.5), h = Math.max(px(o.h), 0.5);
   const root = svg('svg', { class: 'shape', width: w, height: h, viewBox: `0 0 ${w} ${h}`, overflow: 'visible' });
@@ -111,6 +129,10 @@ function shapeSvg(o: Obj): SVGSVGElement {
       path.setAttribute('stroke', o.line.color);
       path.setAttribute('stroke-width', String(Math.max(px(o.line.width), 0.75)));
       if (o.line.dash && DASH[o.line.dash]) path.setAttribute('stroke-dasharray', DASH[o.line.dash]);
+      if (!part.d.includes('Z')) {
+        if (o.line.head) path.setAttribute('marker-start', arrowMarker(defs, o.line.head, o.line.color, true));
+        if (o.line.tail) path.setAttribute('marker-end', arrowMarker(defs, o.line.tail, o.line.color, false));
+      }
     }
     root.append(path);
   }
