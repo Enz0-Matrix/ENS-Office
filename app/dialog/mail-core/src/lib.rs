@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
+use mail_parser::MimeHeaders;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -44,6 +45,17 @@ pub struct Address {
     pub addr: String,
 }
 
+/// Вложение: сведения о нём (содержимое берётся отдельно, по требованию).
+#[derive(Debug, Clone, Serialize)]
+pub struct Attachment {
+    /// Имя файла; если у вложения нет имени, выдаётся «вложение-N».
+    pub name: String,
+    pub mime: String,
+    pub size: usize,
+    /// Номер вложения в письме (с нуля).
+    pub index: usize,
+}
+
 /// Письмо в виде, который понимает интерфейс (`app/dialog/src/mail.ts`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +72,9 @@ pub struct Mail {
     pub html: Option<String>,
     pub mine: bool,
     pub unread: bool,
+    /// UID письма в папке (нужен, чтобы позже взять вложение). 0, если неизвестен.
+    pub uid: u32,
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -249,7 +264,7 @@ impl Imap {
             let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
             let seen = meta.contains("\\Seen");
             let mine_folder = folder.special.as_deref() == Some("sent");
-            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen));
+            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0)));
         }
         Ok(out)
     }
@@ -315,10 +330,10 @@ fn addr(a: &mail_parser::Addr) -> Address {
 }
 
 /// Разбор письма. Ничего не теряется: при пустом теле берётся пустая строка, при отсутствии Message-ID выдаётся свой.
-pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool) -> Mail {
+pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool, uid: u32) -> Mail {
     let msg = mail_parser::MessageParser::default().parse(raw);
     let Some(m) = msg else {
-        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread };
+        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![] };
     };
     let from = m.from().and_then(|a| a.first()).map(addr).unwrap_or(Address { name: String::new(), addr: String::new() });
     let to = m.to().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
@@ -335,7 +350,50 @@ pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, un
         html: m.body_html(0).map(|t| t.into_owned()),
         mine,
         unread,
+        uid,
+        attachments: m.attachments().enumerate().map(|(i, a)| Attachment {
+            name: a.attachment_name().map(String::from).unwrap_or_else(|| format!("вложение-{}", i + 1)),
+            mime: a.content_type().map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream"))).unwrap_or_else(|| "application/octet-stream".into()),
+            size: a.len(),
+            index: i,
+        }).collect(),
     }
+}
+
+/// Безопасное имя файла: без путей и служебных знаков, не пустое.
+pub fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = base.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim().trim_matches('.').to_string();
+    if clean.is_empty() { "вложение".into() } else { clean }
+}
+
+/// Содержимое вложения. Письмо берётся с сервера заново по UID (BODY.PEEK, только чтение).
+pub fn fetch_attachment(acc: &Account, folder_name: &str, uid: u32, index: usize) -> Result<(String, Vec<u8>), String> {
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
+    im.command(&format!("EXAMINE {}", quote(&f.path)))?;
+    let lines = im.command(&format!("UID FETCH {uid} (UID BODY.PEEK[])"))?;
+    im.logout();
+    let raw = lines.iter().find_map(|l| l.literal.as_ref()).ok_or("письмо не найдено на сервере (возможно, удалено)")?;
+    let msg = mail_parser::MessageParser::default().parse(raw.as_slice()).ok_or("письмо не удалось разобрать")?;
+    let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
+    let name = part.attachment_name().map(String::from).unwrap_or_else(|| format!("вложение-{}", index + 1));
+    Ok((safe_file_name(&name), part.contents().to_vec()))
+}
+
+/// Записывает вложение в файл. Существующий файл не перезаписывается (сохранить в новый файл или выбрать другое имя).
+/// Запись через временный файл и переименование: при сбое не остаётся половины файла.
+pub fn save_attachment_to(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    if path.exists() {
+        return Err(format!("файл «{}» уже есть, выберите другое имя", path.display()));
+    }
+    let tmp = path.with_extension("ens-part");
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("не удалось создать файл: {e}"))?;
+    f.write_all(data).and_then(|_| f.sync_all()).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("не удалось записать файл: {e}") })?;
+    std::fs::rename(&tmp, path).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("не удалось сохранить файл: {e}") })
 }
 
 /// Папки и последние письма выбранной папки одним входом.
@@ -370,7 +428,7 @@ mod tests {
     #[test]
     fn mail_headers_and_threading_fields() {
         let raw = "Message-ID: <b1@example.test>\r\nIn-Reply-To: <a1@example.test>\r\nReferences: <a1@example.test>\r\nFrom: =?UTF-8?B?0JHQvtGA0LjRgSDQm9C10LHQtdC00LXQsg==?= <boris@example.test>\r\nTo: me@ens.test\r\nDate: Thu, 10 Dec 2026 10:40:00 +0300\r\nSubject: =?UTF-8?B?UmU6INCe0YLRh9GR0YI=?=\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nПривет\r\n";
-        let m = parse_mail(raw.as_bytes(), "x", false, "me@ens.test", true);
+        let m = parse_mail(raw.as_bytes(), "x", false, "me@ens.test", true, 7);
         assert_eq!(m.id, "b1@example.test");
         assert_eq!(m.in_reply_to.as_deref(), Some("a1@example.test"));
         assert_eq!(m.references, vec!["a1@example.test".to_string()]);
@@ -382,8 +440,33 @@ mod tests {
     }
 
     #[test]
+    fn attachments_are_listed_and_names_are_safe() {
+        let raw = "Message-ID: <z@x.test>\r\nFrom: a@x.test\r\nTo: b@x.test\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nтекст\r\n--B\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename*=UTF-8''%D0%9E%D1%82%D1%87%D1%91%D1%82.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--B--\r\n";
+        let m = parse_mail(raw.as_bytes(), "x", false, "", false, 3);
+        assert_eq!(m.uid, 3);
+        assert_eq!(m.attachments.len(), 1);
+        assert_eq!((m.attachments[0].name.as_str(), m.attachments[0].mime.as_str(), m.attachments[0].size), ("Отчёт.pdf", "application/pdf", 5));
+        assert_eq!(safe_file_name("../../etc/pass:wd"), "pass_wd");
+        assert_eq!(safe_file_name("..."), "вложение");
+        assert_eq!(safe_file_name("C:\\x\\a.txt"), "a.txt");
+    }
+
+    #[test]
+    fn save_does_not_overwrite() {
+        let dir = std::env::temp_dir().join(format!("ens-dlg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.bin");
+        save_attachment_to(&f, b"123").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"123");
+        assert!(save_attachment_to(&f, b"456").is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"123", "существующий файл не тронут");
+        assert!(!dir.join("a.ens-part").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn broken_message_is_kept() {
-        let m = parse_mail(b"\xff\xfe not a mail", "fallback@local", false, "", false);
+        let m = parse_mail(b"\xff\xfe not a mail", "fallback@local", false, "", false, 0);
         assert!(!m.id.is_empty());
     }
 }

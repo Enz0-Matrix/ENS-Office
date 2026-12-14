@@ -6,6 +6,7 @@
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
 import { playEffect } from './anim';
+import { playMorph } from './morph';
 import { durationOf, P14, play3d } from './transitions';
 
 export const CHANNEL = 'ens-slides-show';
@@ -50,6 +51,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
     el.style.transform = `translate(-50%, -50%) scale(${k})`;
   };
 
+  let lastIndex = -1;
   function draw(transition = false): void {
     clearTimeout(advTimer);
     const prev = stage.querySelector<HTMLElement>('.show-slide');
@@ -64,9 +66,12 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step) });
       el.classList.add('show-slide');
       fit(el);
-      const how: 'cube' | 'flip' | 'slide' | 'fade' | null = slide.transition ? (P14[slide.transition]?.how ?? (slide.transition === 'push' ? 'slide' : 'fade')) : null;
+      const how: 'cube' | 'flip' | 'slide' | 'fade' | 'morph' | null = slide.transition ? (P14[slide.transition]?.how ?? (slide.transition === 'push' ? 'slide' : 'fade')) : null;
       const ms = durationOf(slide.trDur, slide.trSpd);
-      if (transition && prev && how && slide.transition !== 'cut' && (how === 'cube' || how === 'flip') && play3d(stage, prev, el, how, slide.trArgs?.dir, ms, armAdvance)) {
+      const before = lastIndex >= 0 && lastIndex < index ? pres.slides[lastIndex] : null;
+      if (transition && prev && how === 'morph' && before && playMorph(stage, prev, el, before, slide, durationOf(slide.trDur, slide.trSpd) === 750 ? 2000 : ms, armAdvance)) {
+        // трансформация запущена
+      } else if (transition && prev && how && slide.transition !== 'cut' && (how === 'cube' || how === 'flip') && play3d(stage, prev, el, how, slide.trArgs?.dir, ms, armAdvance)) {
         // объёмный переход запущен; автопереход отсчитывается после него (armAdvance)
       } else {
         if (transition && prev && how && slide.transition !== 'cut') {
@@ -77,6 +82,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
         armAdvance();
       }
     }
+    lastIndex = ended ? -1 : index;
     root.dataset.cover = black ?? '';
     chan?.postMessage({ t: 'state', index, step, ended } satisfies ShowMsg);
   }

@@ -21,10 +21,11 @@ const clr = (c: string) => {
 };
 const lineEndXml = (tag: string, e?: { t: string; w?: string; l?: string }) => (e ? `<a:${tag} type="${esc(e.t)}"${e.w ? ` w="${esc(e.w)}"` : ''}${e.l ? ` len="${esc(e.l)}"` : ''}/>` : '');
 
-function fillXml(f: Fill | undefined): string {
+function fillXml(f: Fill | undefined, ctx?: SlideCtx): string {
   if (f === undefined) return '';
   if (f === null) return '<a:noFill/>';
   if (typeof f === 'string') return `<a:solidFill>${clr(f)}</a:solidFill>`;
+  if ('pic' in f) return ctx ? `<a:blipFill><a:blip r:embed="${ctx.media(f.pic)}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>` : '';
   return `<a:gradFill rotWithShape="1"><a:gsLst>${f.stops.map((s) => `<a:gs pos="${int(s.pos * 100000)}">${clr(s.color)}</a:gs>`).join('')}</a:gsLst><a:lin ang="${int(f.angle * 60000)}" scaled="0"/></a:gradFill>`;
 }
 
@@ -99,7 +100,10 @@ function transitionXml(s: Slide): string {
   const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
   if (p14) {
     const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
-    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition${spd}${dur}${adv}><p14:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+    // «Трансформация» (Morph) — пространство p159 (PowerPoint 2016+); остальные — p14 (2010+). Запасной вариант у всех: выцветание.
+    const morph = p14 === 'morph';
+    const choice = morph ? 'xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p159"' : 'xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"';
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${choice}><p:transition${spd}${dur}${adv}><${morph ? 'p159' : 'p14'}:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
   }
   return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
 }
@@ -134,7 +138,7 @@ function spXml(o: Obj, ctx: SlideCtx): string {
   const defaultFill = o.kind === 'shape' && o.fill === undefined && !isLine ? '#4472C4' : undefined;
   const defaultLine = o.kind === 'shape' && o.line === undefined ? { color: isLine ? '#4472C4' : '#2F528F', width: 12700 } : undefined;
   const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>`;
-  const spPr = `<p:spPr>${xfrmXml(o)}${geomXml}${fillXml(o.fill ?? (defaultFill ?? (o.kind === 'text' ? undefined : undefined)))}${lineXml(o.line ?? defaultLine)}${effect}</p:spPr>`;
+  const spPr = `<p:spPr>${xfrmXml(o)}${geomXml}${fillXml(o.fill ?? (defaultFill ?? (o.kind === 'text' ? undefined : undefined)), ctx)}${lineXml(o.line ?? defaultLine)}${effect}</p:spPr>`;
   const txt = o.text && !isLine ? txBodyXml(o.text, ctx) : '';
   return `<${tag}>${nv}${spPr}${txt}</${tag}>`;
 }
@@ -145,8 +149,8 @@ function picXml(o: Obj, ctx: SlideCtx): string {
   const src = c && c.some((v) => v) ? `<a:srcRect l="${int(c[0] * 100000)}" t="${int(c[1] * 100000)}" r="${int(c[2] * 100000)}" b="${int(c[3] * 100000)}"/>` : '';
   const effect = o.fx ?? (o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '');
   return `<p:pic><p:nvPicPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Рисунок ${o.id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
-    + `<p:blipFill><a:blip r:embed="${rid}"/>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`
-    + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
+    + `<p:blipFill><a:blip r:embed="${rid}">${o.blipFx ?? ''}</a:blip>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`
+    + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="${esc(o.geom ?? 'rect')}"><a:avLst/></a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
 }
 
 function cellXml(c: Cell, ctx: SlideCtx): string {
@@ -154,7 +158,7 @@ function cellXml(c: Cell, ctx: SlideCtx): string {
   const t = c.text;
   const ins = t.insets ? ` marL="${int(t.insets[0])}" marR="${int(t.insets[2])}" marT="${int(t.insets[1])}" marB="${int(t.insets[3])}"` : '';
   const anchor = t.anchor && t.anchor !== 't' ? ` anchor="${t.anchor}"` : '';
-  return `<a:tc${a ? ` ${a}` : ''}>${txBodyXml(t, ctx, 'a:txBody')}<a:tcPr${ins}${anchor}>${fillXml(c.fill)}</a:tcPr></a:tc>`;
+  return `<a:tc${a ? ` ${a}` : ''}>${txBodyXml(t, ctx, 'a:txBody')}<a:tcPr${ins}${anchor}>${fillXml(c.fill, ctx)}</a:tcPr></a:tc>`;
 }
 
 function tableXml(o: Obj, ctx: SlideCtx): string {
@@ -180,7 +184,7 @@ function objXml(o: Obj, ctx: SlideCtx): string {
     case 'chart': return o.chart ? chartFrameXml(o, ctx) : '';
     case 'group': {
       const kids = (o.children ?? []).map((c) => objXml(c, ctx)).join('');
-      const x = `<a:xfrm><a:off x="${int(o.x)}" y="${int(o.y)}"/><a:ext cx="${int(o.w)}" cy="${int(o.h)}"/><a:chOff x="${int(o.x)}" y="${int(o.y)}"/><a:chExt cx="${int(o.w)}" cy="${int(o.h)}"/></a:xfrm>`;
+      const x = `<a:xfrm${o.rot ? ` rot="${int(o.rot * 60000)}"` : ''}><a:off x="${int(o.x)}" y="${int(o.y)}"/><a:ext cx="${int(o.w)}" cy="${int(o.h)}"/><a:chOff x="${int(o.x)}" y="${int(o.y)}"/><a:chExt cx="${int(o.w)}" cy="${int(o.h)}"/></a:xfrm>`;
       return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Группа ${o.id}`)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${x}</p:grpSpPr>${kids}</p:grpSp>`;
     }
     case 'other': return spXml({ ...o, kind: 'shape', geom: 'rect', fill: '#F2F2F2', line: { color: '#A6A6A6', width: 9525, dash: 'dash' }, text: { paras: [{ runs: [{ text: o.note ?? 'Объект' }], align: 'ctr' }], anchor: 'ctr', defSize: 14 } }, ctx);
@@ -351,7 +355,7 @@ export function exportPptx(pres: Pres): Uint8Array {
       phIdx: 1,
     };
     const body = slide.objs.map((o) => objXml(o, ctx)).join('');
-    const bg = slide.bg ? `<p:bg><p:bgPr>${fillXml(slide.bg)}<a:effectLst/></p:bgPr></p:bg>` : '';
+    const bg = slide.bg ? `<p:bg><p:bgPr>${fillXml(slide.bg, ctx)}<a:effectLst/></p:bgPr></p:bg>` : '';
     const tr = transitionXml(slide);
     if (slide.notes) {
       rel('notesSlide', `../notesSlides/notesSlide${n}.xml`);

@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <title>ENS-Dialog</title>
-  <!-- Цвет ENS-Dialog: малиновый (ягодный). В index.html, чтобы ранняя заставка уже была малиновой. Белый на акценте: 4,6:1 (WCAG AA). Двойной :root, чтобы общий styles.css не перебил. -->
-  <style>:root:root{--accent:#d6336c;--accent-dark:#a8234f;--hover:#fbe3ec;--brand-bg:linear-gradient(100deg,#a8234f 0%,#d6336c 55%,#e0507f 100%)}</style>
+  <!-- Цвет ENS-Dialog: малиновый (ягодный). В index.html, чтобы ранняя заставка уже была малиновой. Приглушённый ягодный: тёмный градиент в заголовке, спокойный акцент; белый на акценте 6,5:1 (WCAG AA). Двойной :root, чтобы общий styles.css не перебил. -->
+  <style>:root:root{--accent:#a82d5f;--accent-dark:#7a1f47;--hover:#f8eaf0;--brand-bg:linear-gradient(100deg,#4a1230 0%,#6e1c42 55%,#8c2755 100%)}</style>
 </head>
 <body>
   <header class="titlebar" data-tauri-drag-region>
     <img class="app-icon" src="/icon.svg" alt="" width="20" height="20" data-tauri-drag-region>
     <span class="doc-name" data-tauri-drag-region>ENS-Dialog</span>
+    <span class="dlg-src" id="src"></span>
+    <button id="acc" class="dlg-hbtn" title="Подключить почтовый ящик">Учётная запись…</button>
+    <button id="demo" class="dlg-hbtn" title="Вернуться к тестовым письмам" hidden>Тестовый набор</button>
   </header>
   <div class="dlg-work">
     <aside id="list" class="dlg-list" aria-label="Беседы"></aside>
@@ -19,7 +22,7 @@
   </div>
   <div id="cards" class="dlg-cards"></div>
   <footer id="dock" class="dlg-dock" aria-label="Открытые письма" hidden></footer>
-  <div class="dlg-foot"><span>Версия <span id="ver"></span> (предварительная): письма пока из тестового набора</span><button id="think" class="dlg-btn">Показать «задумчивость»</button></div>
+  <div class="dlg-foot"><span>Версия <span id="ver"></span> (предварительная): только чтение, письма не изменяются</span><button id="think" class="dlg-btn">Показать «задумчивость»</button></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -4,7 +4,8 @@
 // выцветанием, и об этом предупреждает чтение файла (`p14Loss`). Запись переходов обратно — в pptx-write.ts.
 
 /** Переходы PowerPoint 2010 (пространство p14): имя элемента → название в PowerPoint и как показываем. */
-export const P14: Record<string, { ru: string; how: 'cube' | 'flip' | 'slide' | 'fade' }> = {
+export const P14: Record<string, { ru: string; how: 'cube' | 'flip' | 'slide' | 'fade' | 'morph' }> = {
+  morph: { ru: 'Трансформация', how: 'morph' },
   prism: { ru: 'Призма', how: 'cube' },
   flip: { ru: 'Переворот', how: 'flip' },
   switch: { ru: 'Переключение', how: 'flip' },
@@ -26,7 +27,7 @@ export const P14: Record<string, { ru: string; how: 'cube' | 'flip' | 'slide' | 
 /** Текст предупреждения при открытии; null — переход показывается как в PowerPoint (с точностью до вида). */
 export function p14Loss(kind: string): string | null {
   const t = P14[kind];
-  if (!t || t.how === 'cube') return null;
+  if (!t || t.how === 'cube' || t.how === 'morph') return null;
   const how = t.how === 'flip' ? 'переворотом слайда' : t.how === 'slide' ? 'сдвигом' : 'плавной сменой';
   return `переход «${t.ru}» (в показе заменён ${how})`;
 }

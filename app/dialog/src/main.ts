@@ -9,6 +9,8 @@ import { APP_VERSION } from './version';
 import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
+import { accountDialog } from './accounts-ui';
+import { fetchMail, mailAvailable, saveAccount, type Account } from './backend';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
@@ -28,3 +30,34 @@ document.getElementById('think')!.addEventListener('click', () => {
   }, 150);
   void busy.cancelled.then(() => { window.clearInterval(timer); busy.close(); });
 });
+
+// Подключение к почте: читаем входящие и «Отправленные» (только чтение), строим беседы.
+const srcEl = document.getElementById('src')!;
+const demoBtn = document.getElementById('demo')!;
+const accBtn = document.getElementById('acc')!;
+srcEl.textContent = 'Тестовые письма';
+
+async function connectAccount(a: Account): Promise<void> {
+  const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
+  try {
+    busy.update('Подключаюсь к серверу…', null);
+    const inbox = await fetchMail(a, 'INBOX', 100);
+    let mails = inbox.mails;
+    const sent = inbox.folders.find((f) => f.special === 'sent');
+    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); mails = [...mails, ...(await fetchMail(a, sent.path, 100)).mails]; }
+    busy.update('Собираю беседы…', 0.95);
+    const list = buildConversations(mails);
+    view.setConversations(list, a.me);
+    (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
+    saveAccount(a);
+    srcEl.textContent = `${a.user} · писем: ${mails.length} · только чтение`;
+    demoBtn.hidden = false;
+  } finally {
+    busy.close();
+  }
+}
+accBtn.onclick = () => {
+  if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }
+  accountDialog(connectAccount);
+};
+demoBtn.onclick = () => { view.setConversations(buildConversations(FIXTURES), 'me@ens.test'); srcEl.textContent = 'Тестовые письма'; demoBtn.hidden = true; };

@@ -1678,6 +1678,22 @@ await test('плавающие рисунки: логотип в колонти�
   ok(back.f && back.f.mode === 'wrap' && back.f.side === 'left' && back.hdr, `после записи и чтения: ${JSON.stringify(back)}`);
 });
 
+await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
+    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
+    const b = E.importDocx(bytes);
+    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
+  }, arr);
+  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
+  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
+  eq(r.again, r.n, 'после круга docx их столько же');
+});
+
 await test('обтекание рисунка из ленты: в тексте, за текстом, слева; запись в docx', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -4789,20 +4805,45 @@ await test('заголовки 7–9: уровни не обрезаются д�
   ok(dom.every(Boolean), `h6[data-lv] 7, 8, 9 есть в разметке: ${JSON.stringify(dom)}`);
 });
 
-await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
+await test('окно «Шрифт…»: шрифт, размер, начертание, подчёркивание и эффекты применяются к выделению, неизменённое не трогается', async () => {
   const p = await page();
-  const arr = fixture('demo-msoffice.docx');
-  const r = await p.evaluate((arr) => {
-    const E = window.ens;
-    const a = E.importDocx(new Uint8Array(arr));
-    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
-    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
-    const b = E.importDocx(bytes);
-    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
-  }, arr);
-  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
-  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
-  eq(r.again, r.n, 'после круга docx их столько же');
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), s.text('жирный', [s.marks.strong.create()]), s.text(' конец')])]), E.getMeta(), 'fd');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 6)));
+    E.run('format.fontDialog');
+  });
+  await p.waitForSelector('.fd-preview');
+  await p.fill('input[aria-label="Шрифт"]', 'Arial');
+  await p.fill('input[aria-label="Размер, pt"]', '18');
+  await p.selectOption('select[aria-label="Начертание"]', 'em');
+  await p.check('input[aria-label="Тень"]');
+  await p.check('input[aria-label="Все прописные"]');
+  await p.check('input[aria-label="Подчёркнутый"]');
+  await p.fill('input[aria-label="Заливка текста"]', '#00ff00');
+  ok(/uppercase/.test(await p.$eval('.fd-preview', (e) => e.getAttribute('style'))), 'образец показывает прописные');
+  await p.click('.dlg-actions button.primary');
+  await p.waitForSelector('.fd-preview', { state: 'detached' });
+  const r = await p.evaluate(() => {
+    const out = {};
+    const n = window.ens.view.state.doc.firstChild.firstChild; // «Текст »: выделено 1..6, то есть «Текст»
+    const names = n.marks.map((m) => m.type.name);
+    const ts = n.marks.find((m) => m.type.name === 'textStyle');
+    return { names, font: ts?.attrs.font, size: ts?.attrs.size, fx: ts?.attrs.fx };
+  });
+  ok(r.names.includes('em') && r.names.includes('underline'), `курсив и подчёркивание: ${JSON.stringify(r.names)}`);
+  eq([r.font, r.size, r.fx], ['Arial', 18, 'caps shadow'], 'шрифт, размер и эффекты');
+  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.bg), '#00ff00', 'заливка текста');
+  // Невыделенное и неизменённое осталось: «жирный» без новых знаков
+  const rest = await p.evaluate(() => { let r = null; window.ens.view.state.doc.firstChild.forEach((c) => { if (c.text === 'жирный') r = c.marks.map((m) => m.type.name); }); return r; });
+  eq(rest, ['strong'], 'соседний текст не тронут');
+  // Esc отменяет
+  await p.evaluate(() => window.ens.run('format.fontDialog'));
+  await p.waitForSelector('.fd-preview');
+  await p.fill('input[aria-label="Размер, pt"]', '40');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.fd-preview', { state: 'detached' });
+  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.size), 18, 'Esc ничего не меняет');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {

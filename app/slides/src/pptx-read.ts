@@ -5,7 +5,7 @@
 // в meta.lossy: программа говорит об этом при открытии и не пишет поверх исходного файла (ADR-005).
 
 import { unzipSync } from 'fflate';
-import type { AnimClass, AnimEffect, Cell, Chart, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
+import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { p14Loss } from './transitions';
 
@@ -209,6 +209,13 @@ function fill(ctx: Ctx, spPr: Element | undefined, phClr?: string): Fill | undef
     const stops = kids(kid(grad, 'gsLst'), 'gs').map((gs) => ({ pos: num(gs.getAttribute('pos')) / 100000, color: color(ctx, gs, phClr, true) ?? '#FFFFFF' }));
     const ang = num(kid(grad, 'lin')?.getAttribute('ang')) / 60000;
     return stops.length ? ({ angle: ang, stops } as Gradient) : undefined;
+  }
+  const bf = kid(spPr, 'blipFill');
+  if (bf) {
+    const blip = kid(bf, 'blip');
+    const id = blip ? rid(blip, 'embed') : null;
+    const target = id ? (ctx as Partial<SlideCtx>).rels?.[id]?.target : undefined;
+    if (target && ctx.files[target]) return { pic: addMedia(ctx, target) };
   }
   if (kid(spPr, 'blipFill') || kid(spPr, 'pattFill')) { lose(ctx, 'заливка рисунком или узором (показана серым)'); return '#D9D9D9'; }
   return undefined;
@@ -498,6 +505,21 @@ function readPic(ctx: SlideCtx, pic: Element, map: Map2): Obj | null {
     const c = ['l', 't', 'r', 'b'].map((k) => num(sr.getAttribute(k)) / 100000) as [number, number, number, number];
     if (c.some((v) => v)) o.crop = c;
   }
+  const geom = path(pic, 'spPr', 'prstGeom')?.getAttribute('prst');
+  if (geom && geom !== 'rect') o.geom = geom;
+  if (blip && kids(blip).length) {
+    o.blipFx = kids(blip).map((e) => new XMLSerializer().serializeToString(e)).join('');
+    const eff: PicEffects = {};
+    const all = [...blip.getElementsByTagName('*')];
+    const attr = (e: Element | undefined, n: string) => num(e?.getAttribute(n), 0) / 100000;
+    const sharp = all.find((e) => e.localName === 'sharpenSoften');
+    if (sharp && attr(sharp, 'amount') < 0) eff.blur = -attr(sharp, 'amount');
+    const bc = all.find((e) => e.localName === 'brightnessContrast') ?? all.find((e) => e.localName === 'lum');
+    if (bc) { if (attr(bc, 'bright')) eff.bright = attr(bc, 'bright'); if (attr(bc, 'contrast')) eff.contrast = attr(bc, 'contrast'); }
+    if (Object.keys(eff).length) o.pfx = eff;
+    const art = all.filter((e) => e.localName === 'imgEffect' || e.localName === 'artisticEffect').flatMap((e) => kids(e).map((k) => k.localName)).filter((n) => !['sharpenSoften', 'brightnessContrast'].includes(n));
+    if (art.length) lose(ctx, `эффекты рисунков (${[...new Set(art)].join(', ')}): сохраняются в файле, но не показываются`);
+  }
   const ln = line(ctx, path(pic, 'spPr', 'ln'));
   if (ln) o.line = ln;
   if (kid(path(pic, 'spPr', 'effectLst'), 'outerShdw')) o.shadow = true;
@@ -636,8 +658,6 @@ function readTree(ctx: SlideCtx, tree: Element | undefined, map: Map2, out: Obj[
         readTree(ctx, el, inner, children);
         const g: Obj = { id: num(cNvPr?.getAttribute('id'), ctx.nextId++), kind: 'group', name: cNvPr?.getAttribute('name') ?? undefined, x: 0, y: 0, w: 0, h: 0, children };
         placeObj(g, x, map);
-        if (x.rot) lose(ctx, 'поворот групп (показаны без поворота)');
-        delete g.rot;
         out.push(g);
         break;
       }
