@@ -1,0 +1,32 @@
+[package]
+name = "ens-dialog-redos7"
+version = "0.0.1"
+description = "ENS-Dialog для РЕД ОС 7: окно Chromium в режиме приложения и помощник для файлов и восстановления"
+edition = "2021"
+publish = false
+
+# Тот же помощник, что у ENS-Table и ENS-Text (app/table/redos7/src/main.rs), с названиями и фильтрами файлов
+# ENS-Dialog (возможность `dialog`). Файлы и восстановление — общий код app/table/src-tauri/src/files.rs и recovery.rs.
+
+[[bin]]
+name = "ens-dialog-r7"
+path = "../../table/redos7/src/main.rs"
+
+[features]
+default = ["dialog"]
+dialog = []
+# Объявлены только для общего main.rs и files.rs/recovery.rs; здесь всегда выключены.
+text = []
+slides = []
+tauri-shell = []
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true
