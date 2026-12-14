@@ -4571,6 +4571,19 @@ await test('сравнение: окно «Сравнить» с двумя фа
   eq(await p.evaluate(() => window.ens.listRevisions().length), 3, 'кнопка «Принять»');
   await p.context().close();
 });
+await test('демо-документ Word: две колонки раздела читаются, даже если w:cols в sectPr продублирован (действует последний)', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const cols = []; a.doc.forEach((n) => { if (n.type.name === 'section_break') cols.push(n.attrs.page.cols ?? 1); });
+    return { cols, last: a.meta.page.cols ?? 1 };
+  }, arr);
+  ok(r.cols.includes(2), `раздел с двумя колонками есть: ${JSON.stringify(r)}`);
+  eq(r.last, 1, 'последний раздел (w:cols num=1 после num=2) одноколоночный');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
