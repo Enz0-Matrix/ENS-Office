@@ -679,3 +679,9 @@ svg.ic-l, svg.ic-m { display: none; }
 .anon-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 0.6fr) auto; gap: 8px; align-items: center; padding: 2px 0; }
 .anon-orig, .anon-alias, .anon-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anon-where { color: var(--text-dim, #666); font-size: 12px; }
+
+/* Табуляция с заполнителем (tabs.ts): ширина задана замером, заполнитель рисуем фоном. */
+.ProseMirror span.pm-lead { display: inline-block; overflow: hidden; white-space: pre; vertical-align: baseline; background-repeat: repeat-x; }
+.ProseMirror span.pm-lead[data-leader="dot"] { background-image: radial-gradient(circle, currentColor 0.7px, transparent 0.9px); background-size: 4px 3px; background-position: 0 78%; }
+.ProseMirror span.pm-lead[data-leader="hy"] { background-image: linear-gradient(to right, currentColor 4px, transparent 4px); background-size: 7px 1px; background-position: 0 72%; }
+.ProseMirror span.pm-lead[data-leader="us"] { background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-position: 0 88%; background-repeat: no-repeat; }

@@ -56,7 +56,10 @@ export interface CustPath { cmds: CustCmd[]; fill: boolean; stroke: boolean }
 export interface Gradient { angle: number; stops: { pos: number; color: string }[] }
 export type Fill = string | Gradient | null;
 
-export interface Line { color: string; width: number; dash?: string }
+/** Конец линии (стрелка): тип DrawingML (triangle, stealth, diamond, oval, arrow), ширина w и длина l (sm, med, lg). */
+export interface LineEnd { t: string; w?: string; l?: string }
+/** Цвета заливок и линий: #RRGGBB, при прозрачности #RRGGBBAA. */
+export interface Line { color: string; width: number; dash?: string; head?: LineEnd; tail?: LineEnd }
 
 export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
 export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean }
