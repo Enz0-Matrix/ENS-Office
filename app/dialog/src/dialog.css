@@ -1,7 +1,48 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 .titlebar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--brand-bg); color: #fff; }
 .titlebar .doc-name { font-weight: 600; }
-.dlg-empty { display: grid; justify-items: center; align-content: center; gap: 4px; height: calc(100% - 40px); text-align: center; padding: 0 16px; }
-.dlg-empty h1 { margin: 8px 0 0; font-size: 28px; }
-.dlg-btn { padding: 6px 16px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; font: inherit; }
+.dlg-btn { padding: 4px 12px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; font: inherit; }
 .dlg-btn:hover { background: var(--accent); color: #fff; }
+.dlg-work { display: flex; height: calc(100% - 40px - 30px); }
+.dlg-list { width: 330px; min-width: 240px; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); }
+.dlg-row { display: flex; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.dlg-row:hover { background: var(--hover); }
+.dlg-row.on { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+.dlg-ava { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 600; }
+.dlg-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dlg-mid b, .dlg-who, .dlg-snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-who { color: var(--muted); font-size: 12px; }
+.dlg-snip { color: var(--muted); }
+.dlg-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.dlg-unread { font-style: normal; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; text-align: center; font-size: 11px; line-height: 18px; }
+.dlg-chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.dlg-chat-head { padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.dlg-chat-head h2 { margin: 0; font-size: 16px; }
+.dlg-sub { color: var(--muted); font-size: 12px; }
+.dlg-feed { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.dlg-msg { max-width: min(640px, 82%); align-self: flex-start; background: var(--panel); border: 1px solid var(--border); border-radius: 12px 12px 12px 3px; padding: 8px 12px; }
+.dlg-msg.mine { align-self: flex-end; background: var(--hover); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 12px 12px 3px 12px; }
+.dlg-msg.flash { outline: 2px solid var(--accent); }
+.dlg-msg-head { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--muted); }
+.dlg-msg.mine .dlg-msg-head b { color: var(--accent-dark); }
+.dlg-reply { display: block; margin: 4px 0 2px; padding: 0 0 0 8px; border: 0; border-left: 3px solid var(--accent); background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.dlg-text, .dlg-quote div { white-space: pre-wrap; }
+.dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
+.dlg-quote summary { cursor: pointer; font-size: 12px; }
+.dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-cards { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+.dlg-card { position: fixed; width: min(560px, calc(100vw - 40px)); height: min(420px, calc(100vh - 140px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,.28); pointer-events: auto; overflow: hidden; }
+.dlg-card[hidden] { display: none; }
+.dlg-card header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: var(--brand-bg); color: #fff; }
+.dlg-card header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-card header span { font-size: 11px; opacity: .85; white-space: nowrap; }
+.dlg-x { width: 24px; height: 24px; border: 0; border-radius: 4px; background: rgba(255,255,255,.18); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.dlg-x:hover { background: rgba(255,255,255,.35); }
+.dlg-card-info { padding: 0 12px; font-size: 12px; color: var(--muted); }
+.dlg-card-info:not(:empty) { padding: 4px 12px; background: #fff7e0; }
+.dlg-frame { flex: 1; border: 0; background: #fff; }
+.dlg-dock { position: fixed; left: 0; right: 0; bottom: 30px; z-index: 21; display: flex; gap: 6px; padding: 6px 10px; background: var(--panel); border-top: 1px solid var(--border); overflow-x: auto; }
+.dlg-dock[hidden] { display: none; }
+.dlg-chip { max-width: 220px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-alt); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.dlg-chip.on { border-color: var(--accent); background: var(--hover); }
+.dlg-foot { position: fixed; left: 0; right: 0; bottom: 0; height: 30px; z-index: 22; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--bg); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
