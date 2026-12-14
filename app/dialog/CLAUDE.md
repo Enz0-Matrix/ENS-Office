@@ -10,3 +10,8 @@
 - `mail-core`: библиотека `ens-dialog-mail` и проверочная программа `dialog-imap` (JSON на стандартном входе, пароль не в командной строке). IMAP только для чтения: EXAMINE, BODY.PEEK, ничего не меняется на сервере; вход SASL PLAIN; TLS на rustls и системных сертификатах, STARTTLS, либо без шифрования (только localhost).
 - Проверки на настоящем сервере: `sh mail-core/tests/dovecot/start.sh /var/tmp/ens-dv` (нужны root и `dovecot-imapd`), затем `ENS_IMAP_TEST=1 cargo test --test imap` в `mail-core`; остановка: `sh mail-core/tests/dovecot/stop.sh /var/tmp/ens-dv`. Без переменной проверки с сервером пропускаются.
 - Сборка под РЕД ОС 7: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.17` (проверено, нужна glibc не новее 2.17).
+
+## Подключение к почте
+- `src/backend.ts`: `fetchMail` (Tauri: команда `mail_fetch`, РЕД ОС 7: запрос `/api/mail_fetch` к помощнику с ключом окна), учётная запись в памяти окна (пароль на диск не пишется, сохраняются сервер и имя), `src/accounts-ui.ts`: окно учётной записи. Читаются «Входящие» и «Отправленные».
+- `src-tauri/src/lib.rs`: своя оболочка Dialog (окно и `mail_fetch`); помощник РЕД ОС 7: команда `mail_fetch` в общем `app/table/redos7/src/main.rs` (только с возможностью `dialog`).
+- Тест `tests/run.mjs` подменяет ответ помощника; с `ENS_IMAP_TEST=1` и собранным `mail-core` (`cargo build`) идёт настоящий Dovecot через `dialog-imap`.

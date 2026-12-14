@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка каркаса ENS-Dialog в Chromium (Playwright): страница открывается, версия, заставка с ?splash=1,
 // окно «задумчивость». ENS_CHROMIUM=путь — свой Chromium (например, 128 для РЕД ОС 7).
-import { spawn, execSync } from 'node:child_process';
+import { spawn, spawnSync, execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ let pw;
 try { pw = createRequire(import.meta.url)('playwright'); }
 catch { pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright'); }
 const PORT = 5179;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
@@ -27,7 +28,7 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   const external = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (!['localhost', '127.0.0.1'].includes(u.hostname) && u.protocol.startsWith('http')) external.push(r.url()); });
-  await page.goto(`http://localhost:${PORT}/`);
+  await page.goto(`http://127.0.0.1:${PORT}/`);
   ok((await page.textContent('#ver')) === '0.0.1', 'версия 0.0.1 на странице');
   ok(errors.length === 0, `без ошибок страницы ${errors.join('; ')}`);
   // Беседы из писем (на тестовом наборе)
@@ -63,6 +64,56 @@ try {
   ok((await page.locator('.dlg-chip').count()) === 5, 'в доке пять чипов');
   await page.locator('.dlg-chip:not(.on)').first().click();
   ok((await page.locator('.dlg-card:not([hidden])').count()) === 3, 'чип разворачивает карточку (остаётся три)');
+  // Без помощника почты нет: понятное сообщение вместо ошибки
+  await page.click('#acc');
+  ok(/только в установленной программе/.test(await page.textContent('#src')), 'в обычном браузере подключение к почте объясняет, что нужна программа');
+
+  // Подключение к почте через помощника (ответы помощника подменены; при ENS_IMAP_TEST=1 идёт настоящий Dovecot через dialog-imap)
+  const CLI = join(root, 'mail-core/target/debug/dialog-imap');
+  const real = process.env.ENS_IMAP_TEST && existsSync(CLI);
+  const mk = (id, name, addr, subj, date, extra = {}) => ({ id, inReplyTo: null, references: [], from: { name, addr }, to: [{ name: 'Вы', addr: 'me@ens.test' }], date, subject: subj, text: 'Текст ' + id, html: null, mine: false, unread: true, ...extra });
+  const canned = {
+    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox' }, { name: 'Отправленные', path: 'Sent', special: 'sent' }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
+    Sent: { folders: [], mails: [mk('m1@ens.test', 'Вы', 'me@ens.test', 'Re: Отчёт', 3000, { mine: true, inReplyTo: 'b1@x.test', references: ['a1@x.test', 'b1@x.test'], unread: false })] },
+  };
+  let reqs = 0;
+  const conn = await browser.newPage();
+  await conn.route('**/api/mail_fetch', async (route) => {
+    reqs++;
+    const body = JSON.parse(route.request().postData());
+    if (body.account.pass === 'wrong') return route.fulfill({ status: 500, body: 'вход не выполнен: неверное имя или пароль' });
+    if (real) {
+      const r = spawnSync(CLI, { input: JSON.stringify({ ...body.account, folder: body.folder === 'Sent' ? 'Отправленные' : body.folder, limit: body.limit }) });
+      return r.status === 0 ? route.fulfill({ status: 200, contentType: 'application/json', body: r.stdout.toString() }) : route.fulfill({ status: 500, body: r.stderr.toString() });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(canned[body.folder] ?? canned.INBOX) });
+  });
+  await conn.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await conn.click('#acc');
+  await conn.waitForSelector('.dlg-form');
+  await conn.fill('[name=host]', real ? '127.0.0.1' : 'imap.example.test');
+  await conn.selectOption('[name=security]', 'none');
+  await conn.fill('[name=port]', real ? '10143' : '143');
+  await conn.fill('[name=user]', 'me@ens.test');
+  await conn.fill('[name=pass]', 'wrong');
+  await conn.click('button[type=submit]');
+  await conn.waitForSelector('.dlg-err:not([hidden])');
+  ok(/вход не выполнен/.test(await conn.textContent('.dlg-err')), 'ошибка входа показана в окне, окно остаётся открытым');
+  ok((await conn.locator('.dlg-form').count()) === 1, 'окно учётной записи не закрылось после ошибки');
+  await conn.fill('[name=pass]', 'testpass');
+  await conn.click('button[type=submit]');
+  await conn.waitForSelector('.dlg-form', { state: 'detached', timeout: 15000 });
+  const rows = await conn.locator('.dlg-row').count();
+  ok(real ? rows >= 1 : rows === 1, `после подключения беседы построены из писем сервера (строк: ${rows})`);
+  ok(/только чтение/.test(await conn.textContent('#src')), 'в заголовке указано, что почта только для чтения');
+  ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
+  ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
+  const saved = await conn.evaluate(() => localStorage.getItem('ens-dialog.account'));
+  ok(saved && !saved.includes('testpass') && !/"pass"/.test(saved), 'пароль не сохранён на диск (сохранены только сервер и имя)');
+  await conn.click('#demo');
+  ok((await conn.locator('.dlg-row').count()) === 4, '«Тестовый набор» возвращает тестовые письма');
+  ok(reqs >= 3, `запросы к помощнику шли (${reqs})`);
+  await conn.close();
   await page.click('#think');
   await page.waitForSelector('.ens-busy .ens-logo', { timeout: 3000 });
   ok(true, 'окно «задумчивость» с логотипом открывается');
@@ -70,7 +121,7 @@ try {
   await page.waitForSelector('.ens-busy', { state: 'detached', timeout: 3000 });
   ok(true, 'окно «задумчивость» закрывается по «Отмена»');
   const splash = await browser.newPage();
-  await splash.goto(`http://localhost:${PORT}/?splash=1`);
+  await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
   ok(true, 'заставка с логотипом ENS-Dialog показывается (?splash=1)');
   await splash.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 8000 });
