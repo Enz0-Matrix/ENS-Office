@@ -8,6 +8,7 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import type { HeadingStyle, HeadingStyles } from './heading-styles';
 import { chartAlt, chartSvg, chartToText, type ChartData } from './chart-svg';
 import { ommlToTex, parseTex, toOMML } from './math';
 import { xrefText } from './xref';
@@ -56,6 +57,8 @@ export interface DocMeta {
   hyphenate?: boolean;
   /** Подложка — надпись по диагонали на каждой странице (в DOCX: WordArt в колонтитуле, как у Word). */
   watermark?: string | null;
+  /** Стили заголовков 1–6 из файла (Word, Р7); без них действует наше умолчание (heading-styles.ts). */
+  headingStyles?: HeadingStyles;
 }
 
 /** A4, поля 2 / 2 / 3 / 1,5 см — привычные для российских документов. */
@@ -958,6 +961,29 @@ function headingLevel(ctx: Ctx, styleId: string | undefined): number | null {
   return m ? Math.min(6, Math.max(1, +m[1])) : null;
 }
 
+/** Стили «Заголовок 1…6» файла: размер, шрифт, цвет, начертание и интервалы с учётом basedOn и умолчаний документа. Нет ни одного — undefined. */
+function headingStylesOf(ctx: Ctx): HeadingStyles | undefined {
+  const out: HeadingStyles = {};
+  for (const s of ctx.styles.values()) {
+    if (s.type !== 'paragraph') continue;
+    const m = HEADING_RE.exec(s.name ?? '');
+    const n = m ? +m[1] : 0;
+    if (n < 1 || n > 6 || out[n]) continue;
+    const { p, r } = resolveStyle(ctx, s.id);
+    const hs: HeadingStyle = {
+      font: r.font && r.font !== ctx.defaults.font ? r.font : null,
+      size: r.size ?? ctx.defaults.size,
+      color: r.color ?? null,
+      bold: r.b === true,
+      italic: r.i === true,
+      before: p.before ?? ctx.defaults.before,
+      after: p.after ?? ctx.defaults.after,
+    };
+    out[n] = hs;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function paraEntries(ctx: Ctx, p: Element): Entry[] {
   const pPr = kid(p, 'pPr');
   const direct = parsePPr(pPr);
@@ -1512,7 +1538,8 @@ export function importDocx(bytes: Uint8Array): Imported {
   const settingsXml = files['word/settings.xml'] ? strFromU8(files['word/settings.xml']) : '';
   const hy = /<w:autoHyphenation\b([^>]*)\/?>/.exec(settingsXml);
   const hyphenate = !!hy && !/w:val="(false|0|off)"/.test(hy[1]);
-  const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy };
+  const headingStyles = headingStylesOf(ctx);
+  const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy, ...(headingStyles ? { headingStyles } : {}) };
   if (hyphenate) meta.hyphenate = true;
   if (watermark) meta.watermark = watermark;
   return { doc: schema.nodes.doc.create({ sources: readSourcesPart(files) }, blocks), meta, history: readHistoryPart(files) };
@@ -2104,9 +2131,18 @@ function tocXml(ctx: ExportCtx, node: PMNode): string {
 function stylesXml(meta: DocMeta): string {
   const d = meta.defaults;
   const f = esc(d.font);
-  const heading = (n: number, size: number, extra = '') =>
-    `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
-    `<w:pPr><w:keepNext/><w:spacing w:before="${n === 1 ? 240 : 200}" w:after="120"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:bCs/>${extra}<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr></w:style>`;
+  // Стили заголовков: свои из документа (читались из Word или Р7), иначе наше умолчание.
+  const heading = (n: number, size: number) => {
+    const h = meta.headingStyles?.[n];
+    const fnt = h?.font ? `<w:rFonts w:ascii="${esc(h.font)}" w:hAnsi="${esc(h.font)}" w:cs="${esc(h.font)}"/>` : '';
+    const bold = h ? h.bold : true;
+    const sz = h ? h.size : size;
+    const before = h ? h.before : n === 1 ? 12 : 10;
+    const after = h ? h.after : 6;
+    return `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
+      `<w:pPr><w:keepNext/><w:spacing w:before="${tw(before)}" w:after="${tw(after)}"/><w:outlineLvl w:val="${n - 1}"/></w:pPr>` +
+      `<w:rPr>${fnt}${bold ? '<w:b/><w:bCs/>' : ''}${h?.italic ? '<w:i/><w:iCs/>' : ''}${h?.color ? `<w:color w:val="${h.color.replace('#', '').toUpperCase()}"/>` : ''}<w:sz w:val="${Math.round(sz * 2)}"/><w:szCs w:val="${Math.round(sz * 2)}"/></w:rPr></w:style>`;
+  };
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:styles xmlns:w="${NS.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/>` +
     `<w:sz w:val="${Math.round(d.size * 2)}"/><w:szCs w:val="${Math.round(d.size * 2)}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault>` +
