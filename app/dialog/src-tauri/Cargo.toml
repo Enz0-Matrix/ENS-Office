@@ -19,6 +19,7 @@ tauri-shell = []
 tauri-build = { version = "2.7.1", features = [] }
 
 [dependencies]
+ens-dialog-mail = { path = "../mail-core" }
 tauri = { version = "=2.12.1", features = [] }
 tauri-plugin-dialog = "=2.8.1"
 tauri-plugin-clipboard-manager = "=2.4.1"

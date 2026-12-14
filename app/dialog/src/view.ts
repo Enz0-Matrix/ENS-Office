@@ -38,18 +38,31 @@ export function renderBody(text: string): HTMLElement {
 export class DialogView {
   private cur: Conversation | null = null;
   private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
+  private me = 'me@ens.test';
   constructor(private list: HTMLElement, private chat: HTMLElement, private dock: HTMLElement, private layer: HTMLElement, private convs: Conversation[]) {
+    this.setConversations(convs, this.me);
+  }
+
+  /** Новый набор бесед (после подключения к почте). Открытые карточки закрываются. `me` — свой адрес. */
+  setConversations(convs: Conversation[], me: string): void {
+    this.convs = convs;
+    this.me = me.toLowerCase();
+    for (const c of this.cards) { c.card.remove(); c.chip.remove(); }
+    this.cards = [];
+    this.dock.hidden = true;
     this.drawList();
+    this.chat.replaceChildren();
     if (convs[0]) this.open(convs[0]);
+    else this.chat.append(el('div', 'dlg-none', 'Писем нет'));
   }
 
   private drawList(): void {
     this.list.replaceChildren(...this.convs.map((c) => {
       const row = el('button', 'dlg-row');
       row.dataset.id = c.id;
-      const others = c.participants.filter((p) => p.addr !== 'me@ens.test').map((p) => p.name).join(', ');
+      const others = c.participants.filter((p) => p.addr.toLowerCase() !== this.me).map((p) => p.name).join(', ');
       const last = c.mails[c.mails.length - 1];
-      row.append(el('span', 'dlg-ava', initials(c.participants.find((p) => p.addr !== 'me@ens.test')?.name ?? 'Я')));
+      row.append(el('span', 'dlg-ava', initials(c.participants.find((p) => p.addr.toLowerCase() !== this.me)?.name ?? 'Я')));
       const mid = el('span', 'dlg-mid');
       mid.append(el('b', '', c.subject), el('span', 'dlg-who', others), el('span', 'dlg-snip', `${last.mine ? 'Вы: ' : ''}${last.text.split('\n')[0].slice(0, 80)}`));
       const right = el('span', 'dlg-meta', fmtTime(c.last));

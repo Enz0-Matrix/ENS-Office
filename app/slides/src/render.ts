@@ -22,9 +22,19 @@ const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 
 let gradSeq = 0;
 /** Заливка для SVG (цвет или ссылка на градиент, который добавляется в defs). */
-function svgFill(fill: Fill | undefined, defs: SVGDefsElement): string {
+/** Картинки презентации на время отрисовки (заливка фигур рисунком). */
+let MEDIA: Record<string, string> = {};
+
+function svgFill(fill: Fill | undefined, defs: SVGDefsElement, w = 0, h = 0): string {
   if (!fill) return 'none';
   if (typeof fill === 'string') return fill;
+  if ('pic' in fill) {
+    const id = `p${++gradSeq}`;
+    const pat = svg('pattern', { id, patternUnits: 'userSpaceOnUse', width: w, height: h });
+    pat.append(svg('image', { href: MEDIA[fill.pic] ?? '', width: w, height: h, preserveAspectRatio: 'none' }));
+    defs.append(pat);
+    return `url(#${id})`;
+  }
   const id = `g${++gradSeq}`;
   const rad = (fill.angle * Math.PI) / 180;
   const g = svg('linearGradient', { id, x1: n(0.5 - Math.cos(rad) / 2), y1: n(0.5 - Math.sin(rad) / 2), x2: n(0.5 + Math.cos(rad) / 2), y2: n(0.5 + Math.sin(rad) / 2) });
@@ -38,6 +48,7 @@ const n = (v: number) => Math.round(v * 1000) / 1000;
 export function cssFill(fill: Fill | undefined): string {
   if (!fill) return 'transparent';
   if (typeof fill === 'string') return fill;
+  if ('pic' in fill) return `url("${MEDIA[fill.pic] ?? ''}") center / 100% 100% no-repeat`;
   return `linear-gradient(${fill.angle + 90}deg, ${fill.stops.map((s) => `${s.color} ${Math.round(s.pos * 100)}%`).join(', ')})`;
 }
 
@@ -53,6 +64,7 @@ export interface RenderOpts {
 }
 
 export function renderSlide(pres: Pres, slide: Slide, opts: RenderOpts = {}): HTMLElement {
+  MEDIA = pres.media;
   const root = document.createElement('div');
   root.className = 'slide';
   root.style.width = `${px(pres.w)}px`;
@@ -63,6 +75,7 @@ export function renderSlide(pres: Pres, slide: Slide, opts: RenderOpts = {}): HT
 }
 
 export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElement {
+  MEDIA = pres.media;
   const el = document.createElement('div');
   el.className = `obj obj-${o.kind}`;
   el.dataset.id = String(o.id);
@@ -124,7 +137,7 @@ function shapeSvg(o: Obj): SVGSVGElement {
   root.append(defs);
   const parts = o.custom && o.kind !== 'text' ? customPaths(o.custom, w, h) : (() => { const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h); return [{ d, fill: !open, stroke: true }]; })();
   for (const part of parts) {
-    const path = svg('path', { d: part.d, fill: part.fill ? svgFill(o.fill, defs) : 'none' });
+    const path = svg('path', { d: part.d, fill: part.fill ? svgFill(o.fill, defs, w, h) : 'none' });
     if (o.line && part.stroke) {
       path.setAttribute('stroke', o.line.color);
       path.setAttribute('stroke-width', String(Math.max(px(o.line.width), 0.75)));
@@ -153,6 +166,20 @@ function picture(pres: Pres, o: Obj): HTMLElement {
   img.style.height = `${100 / fh}%`;
   img.style.left = `${(-l / fw) * 100}%`;
   img.style.top = `${(-t / fh) * 100}%`;
+  const f = o.pfx;
+  if (f) {
+    const parts: string[] = [];
+    // Резкость −100% = сильное размытие: радиус от размера рисунка (не сверено с PowerPoint).
+    if (f.blur) parts.push(`blur(${(f.blur * 0.02 * Math.max(px(o.w), px(o.h))).toFixed(1)}px)`);
+    if (f.bright) parts.push(`brightness(${(1 + f.bright).toFixed(3)})`);
+    if (f.contrast) parts.push(`contrast(${(1 + f.contrast).toFixed(3)})`);
+    if (parts.length) img.style.filter = parts.join(' ');
+  }
+  // Обрезка рисунка по фигуре (скруглённый прямоугольник, овал…).
+  if (o.geom && o.geom !== 'rect') {
+    const sp = shapePath(o.geom, px(o.w), px(o.h));
+    if (sp.known && !sp.open) box.style.clipPath = `path("${sp.d}")`;
+  }
   box.append(img);
   return box;
 }
