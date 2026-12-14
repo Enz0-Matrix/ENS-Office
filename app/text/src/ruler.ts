@@ -146,7 +146,8 @@ function listDrag(e: MouseEvent, kind: 'first' | 'hang' | 'left', lst: ListAt): 
   const minN = lst.n - g.numX / k; // номер не левее края листа
   const calc = (dx: number): { n: number; h: number } => {
     const d = dx / k;
-    if (kind === 'first') { const n = Math.max(minN, Math.min(lst.n + lst.h - g.minH, lst.n + d)); return { n: snap(n), h: snap(lst.n + lst.h - snap(n)) }; }
+    // Номер идёт за курсором свободно; текст остаётся на месте, пока не упрётся в номер, дальше его уносит номер (как в Word).
+    if (kind === 'first') { const n = snap(Math.max(minN, lst.n + d)); return { n, h: snap(Math.max(g.minH, lst.n + lst.h - n)) }; }
     if (kind === 'hang') return { n: lst.n, h: snap(Math.max(g.minH, Math.min(400, lst.h + d))) };
     return { n: snap(Math.max(minN, lst.n + d)), h: lst.h };
   };
@@ -156,7 +157,9 @@ function listDrag(e: MouseEvent, kind: 'first' | 'hang' | 'left', lst: ListAt): 
     doUpdate();
     const x = pr.left + (kind === 'first' ? g.numX + (r.n - lst.n) * k : g.textX + (r.n + r.h - lst.n - lst.h) * k);
     showGuide(pr, x, null);
-    showTip(ev.clientX, ev.clientY, cmText(kind === 'hang' ? r.h : r.n));
+    // Подпись: расстояние от левого поля листа (так же отсчитывает линейка), а не от родительского списка.
+    const numAbs = g.numX / k - H.page().left + (r.n - lst.n);
+    showTip(ev.clientX, ev.clientY, `${kind === 'hang' ? 'Текст' : kind === 'first' ? 'Номер' : 'Список'}: ${cmText(kind === 'hang' ? numAbs + r.h : numAbs)}`);
   }, (dx) => {
     if (Math.abs(dx) < 1) return;
     const r = calc(dx);
@@ -304,8 +307,13 @@ function doUpdate(): void {
       iFirst.style.left = `${nx}px`;
       iHang.style.left = `${tx}px`;
       iLeft.style.left = `${tx}px`;
-      iFirst.title = 'Отступ номера списка';
+      iFirst.title = 'Номер пункта: тяните, текст останется на месте (пока не упрётся в номер)';
+      iHang.title = 'Начало текста пункта и перенос строк: тяните, номер останется на месте';
+      iLeft.title = 'Весь пункт (номер и текст вместе): тяните';
     } else {
+      iFirst.title = 'Отступ первой строки — тяните; можно увести в поле';
+      iHang.title = 'Выступ (остальные строки) — тяните';
+      iLeft.title = 'Отступ слева (весь абзац) — тяните; можно увести в поле';
       iFirst.style.left = `${ml + (L + F) * k}px`;
       iHang.style.left = `${ml + L * k}px`;
       iLeft.style.left = `${ml + L * k}px`;

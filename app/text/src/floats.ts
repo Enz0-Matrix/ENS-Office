@@ -1,6 +1,9 @@
 // Плавающие рисунки: «за текстом», «перед текстом» (положение от страницы, поля или абзаца) и с обтеканием справа или слева.
 // Они не занимают места в строке, поэтому колонтитулы с логотипом не раздуваются. Положение считается после вёрстки страниц.
 
+import type { Node as PMNode } from 'prosemirror-model';
+import { Plugin } from 'prosemirror-state';
+import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { PageBox } from './pagination';
 import { PX } from './pagination';
 
@@ -18,6 +21,8 @@ export interface Float {
   vAlign: 'top' | 'center' | 'bottom' | null;
   /** Отступы текста от рисунка: сверху, снизу, слева, справа, px. */
   dist: [number, number, number, number];
+  /** Рисунок шире полосы текста (обтекание некуда): стоит по координатам, а абзац-якорь отодвигает следующий текст и таблицы под себя (в docx «сверху и снизу»). */
+  reserve?: boolean;
 }
 
 const isFrameBox = (e: HTMLElement) => e.classList.contains('frame-box');
@@ -133,4 +138,32 @@ export function placeFloats(ctx: Ctx): boolean {
     img.style.top = `${oy + y - cy}px`;
   }
   return flow;
+}
+
+/** Место под широким плавающим рисунком (Float.reserve): абзац-якорь получает верхний отступ, текст и таблицы дальше встают под рисунком.
+ *  Считается из документа (без замеров), поэтому не зацикливает вёрстку. */
+export const floatReservePlugin: Plugin<DecorationSet> = new Plugin<DecorationSet>({
+  state: {
+    init: (_c, s) => reserveDecos(s.doc),
+    apply: (tr, prev, _o, s) => (tr.docChanged ? reserveDecos(s.doc) : prev),
+  },
+  props: { decorations(s): DecorationSet | undefined { return floatReservePlugin.getState(s); } },
+});
+
+function reserveDecos(doc: PMNode): DecorationSet {
+  const out: Decoration[] = [];
+  doc.descendants((n, pos) => {
+    if (!n.isTextblock) return true;
+    let need = 0;
+    n.forEach((c) => {
+      const f = c.type.name === 'image' ? (c.attrs.float as Float | null) : null;
+      if (f?.reserve && !f.vAlign && (f.vRel === 'paragraph' || f.vRel === 'line')) {
+        const h = (c.attrs.height as number | null) ?? 0;
+        need = Math.max(need, Math.round((f.vOff ?? 0) + h + f.dist[1]));
+      }
+    });
+    if (need > 0) out.push(Decoration.node(pos, pos + n.nodeSize, { style: `padding-top:${need}px` }));
+    return false;
+  });
+  return DecorationSet.create(doc, out);
 }

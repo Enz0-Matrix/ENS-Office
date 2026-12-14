@@ -17,6 +17,7 @@ import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
 import { exportPptx } from './pptx-write';
 import { importPptx } from './pptx-read';
+import * as desktop from './desktop';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
@@ -360,7 +361,7 @@ function beginEditing(id: number, selectAll: boolean, typed?: string): void {
   sel.clear();
   sel.add(id);
   const host = document.createElement('div');
-  const session = startEditing(host, o.text, { selectAll, onChange: () => { if (!dirty) { dirty = true; renderStatus(); } } });
+  const session = startEditing(host, o.text, { selectAll, onChange: () => { desktop.touch(); if (!dirty) { dirty = true; renderStatus(); } } });
   editing = { id, session, slide: cur };
   renderCanvas();
   session.view.focus();
@@ -628,6 +629,7 @@ function load(next: Pres, name: string, path?: string, modified?: number): void 
   finishEditing();
   if (show) { show.stop(); show = null; }
   void clearRecovery(docId);
+  void desktop.forget(docId);
   docId = `d${Date.now().toString(36)}`;
   pres = next;
   cur = 0;
@@ -728,6 +730,7 @@ async function save(as = false): Promise<void> {
   }
   dirty = false;
   void clearRecovery(docId);
+  void desktop.forget(docId);
   renderStatus();
   toast(`Сохранено: ${file.name}`);
   if (!localStorage.getItem('ens-slides.firstSave')) { try { localStorage.setItem('ens-slides.firstSave', '1'); } catch { /* без хранилища */ } confetti(); }
@@ -771,7 +774,11 @@ function printPdf(): void {
 let recoveryTimer = 0;
 function scheduleRecovery(): void {
   clearTimeout(recoveryTimer);
-  recoveryTimer = window.setTimeout(() => { if (dirty) void saveRecovery({ id: docId, name: file.name, savedAt: Date.now(), pres }); }, 1500);
+  desktop.touch();
+  recoveryTimer = window.setTimeout(() => {
+    if (desktop.isLocal) void desktop.persist();
+    else if (dirty) void saveRecovery({ id: docId, name: file.name, savedAt: Date.now(), pres });
+  }, 1500);
 }
 
 async function offerRecovery(): Promise<void> {
@@ -1042,7 +1049,18 @@ renderAll();
 new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
 // Заставка с логотипом: не мешает работе (закрывается сама или по нажатию). В автотестах (WebDriver) только с ?splash=1.
 if (!navigator.webdriver || new URLSearchParams(location.search).has('splash')) void showStartupSplash(slidesLogo);
-void offerRecovery();
+if (desktop.isLocal) {
+  void desktop.start({
+    id: () => docId, name: () => file.name.replace(/\.pptx$/i, ''), path: () => file.path, modified: () => file.modified, dirty: () => dirty,
+    bytes: () => exportPptx(pres),
+    openPath: async (path) => {
+      try { const info = await platform.inspectFile(path); openBytes(await platform.readFile(path), info.name, path, info.modified_ms); }
+      catch (err) { alertDialog('Не удалось открыть файл', `${String(err)}`); }
+    },
+    restored: (bytes, title) => { const { pres: p } = importPptx(bytes, title); load(p, `${title}.pptx`); dirty = true; desktop.touch(); renderStatus(); },
+    notice: (text, actions) => showNotice(text, actions.map((a) => ({ label: a.label, run: () => { hideNotice(); a.run(); } }))),
+  });
+} else void offerRecovery();
 if (platform.isTauri) {
   void platform.startupFile().then(async (path) => {
     if (!path) return;

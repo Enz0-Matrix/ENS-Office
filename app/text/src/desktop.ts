@@ -20,7 +20,8 @@ export interface Host {
   /** Собирает docx и проверяет его чтением; бросает ошибку, если файл не читается. */
   docxBytes(name: string): Uint8Array;
   /** Окно «Сохранить как»: формат и список того, что он не сохраняет. null — отмена. */
-  chooseFormat(): Promise<{ format: 'docx' | 'odt' | 'rtf' | 'pdf' } | null>;
+  /** Чего не сохранит формат (odt, rtf): список для предупреждения перед записью. */
+  exportLosses(format: 'odt' | 'rtf'): string[];
   /** Файл другого формата (odt, rtf) из текущего документа. */
   exportBytes(format: 'odt' | 'rtf', name: string): Uint8Array;
   /** Системная печать (для «PDF»). */
@@ -167,24 +168,27 @@ export async function save(asNew = false): Promise<boolean> {
 }
 
 async function saveAs(): Promise<boolean> {
-  const choice = await host.chooseFormat();
-  if (!choice) return false;
-  if (choice.format === 'pdf') { host.print(); return false; }
-  if (choice.format !== 'docx') return exportAs(choice.format);
+  // Одно окно: системный выбор места и имени. Формат по расширению имени (docx по умолчанию, odt, rtf, pdf), отдельного окна с именем нет.
   const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
   const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
   const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
-  return writeTo(/\.docx$/i.test(path) ? path : `${path}.docx`, true);
+  const ext = /\.(docx|odt|rtf|pdf)$/i.exec(path)?.[1].toLowerCase();
+  if (ext === 'pdf') { host.print(); return false; }
+  if (ext === 'odt' || ext === 'rtf') return exportAs(ext, path);
+  return writeTo(ext === 'docx' ? path : `${path}.docx`, true);
 }
 
-/** Экспорт в odt или rtf: отдельный файл по выбору пользователя; документ не привязывается к нему и остаётся несохранённым как .docx. */
-async function exportAs(format: 'odt' | 'rtf'): Promise<boolean> {
-  const base = host.name().replace(/ \(восстановлено\)$/, '');
-  const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
-  const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${base}.${format}` : `${base}.${format}`);
-  if (!path) return false;
-  const target = new RegExp(`\\.${format}$`, 'i').test(path) ? path : `${path}.${format}`;
+/** Экспорт в odt или rtf в уже выбранный файл; документ не привязывается к нему и остаётся .docx. Что формат не сохранит, говорим до записи. */
+async function exportAs(format: 'odt' | 'rtf', path: string): Promise<boolean> {
+  const losses = host.exportLosses(format);
+  if (losses.length) {
+    const c = await choose(`Что не сохранится в .${format}`,
+      `${losses.join('; ')}. Документ в программе останется в .docx, ничего не пропадёт.`,
+      [{ id: 'save', label: 'Сохранить', primary: true }, { id: 'no', label: 'Отмена' }]);
+    if (c !== 'save') return false;
+  }
+  const target = path;
   try {
     const bytes = host.exportBytes(format, baseName(target));
     await backupExisting(target);
