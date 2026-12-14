@@ -5,7 +5,7 @@
 // в meta.lossy: программа говорит об этом при открытии и не пишет поверх исходного файла (ADR-005).
 
 import { unzipSync } from 'fflate';
-import type { Cell, Chart, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
+import type { AnimClass, AnimEffect, Cell, Chart, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { p14Loss } from './transitions';
 
@@ -645,25 +645,48 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 }
 
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
-function readSteps(slide: Element): Step[] | undefined {
+/** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
+const KNOWN_PRESETS: Record<string, number[]> = { entr: [1, 2, 10, 22, 53], exit: [1, 2, 10, 22, 53], emph: [6, 8, 26], path: [0] };
+
+function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
   const timing = kid(slide, 'timing');
-  if (!timing) return undefined;
+  if (!timing) return {};
   const main = [...timing.getElementsByTagName('*')].find((e) => e.localName === 'cTn' && e.getAttribute('nodeType') === 'mainSeq');
-  if (!main) return undefined;
+  if (!main) return {};
+  const attrNum = (e: Element | undefined, n: string) => num(e?.getAttribute(n), 0);
+  const condDelay = (ctn: Element | undefined) => num(kid(kid(ctn, 'stCondLst'), 'cond')?.getAttribute('delay'), 0);
   const steps: Step[] = [];
+  const unknown = new Set<string>();
   for (const par of kids(kid(main, 'childTnLst'), 'par')) {
-    const step: Step = { show: [], hide: [] };
+    const step: Step = { show: [], hide: [], fx: [] };
+    const outer = kid(par, 'cTn');
+    const conds = kids(kid(outer, 'stCondLst'), 'cond');
+    if (conds.length && !conds.some((c) => c.getAttribute('delay') === 'indefinite')) step.auto = true;
     for (const ctn of [...par.getElementsByTagName('*')].filter((e) => e.localName === 'cTn' && e.getAttribute('presetClass'))) {
-      const cls = ctn.getAttribute('presetClass');
+      const cls = ctn.getAttribute('presetClass') as AnimClass;
+      if (!['entr', 'exit', 'emph', 'path'].includes(cls)) continue;
       const tgt = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'spTgt');
       const id = num(tgt?.getAttribute('spid'), NaN);
       if (isNaN(id)) continue;
+      const preset = attrNum(ctn, 'presetID');
+      // Группа «после предыдущего»: её задержка прибавляется к задержке эффекта.
+      const group = ctn.parentElement?.parentElement?.parentElement;
+      const groupDelay = group && group !== outer && group.localName === 'cTn' ? condDelay(group) : 0;
+      const durs = [...ctn.getElementsByTagName('*')].filter((e) => e.localName === 'cTn' && e !== ctn).map((e) => num(e.getAttribute('dur'), 0));
+      const dur = Math.max(0, ...durs);
+      const node = ctn.getAttribute('nodeType');
+      const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
+      const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
+      if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      step.fx!.push(fx);
       if (cls === 'entr' && !step.show.includes(id)) step.show.push(id);
       if (cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
+      if (!(KNOWN_PRESETS[cls] ?? []).includes(preset)) unknown.add(`${cls === 'entr' ? 'входа' : cls === 'exit' ? 'выхода' : cls === 'emph' ? 'выделения' : 'пути'} №${preset}`);
     }
-    if (step.show.length || step.hide.length) steps.push(step);
+    if (step.fx!.length) steps.push(step);
   }
-  return steps.length ? steps : undefined;
+  if (unknown.size) lose(ctx, `анимации (${[...unknown].join(', ')}): в показе заменены простым выцветанием или пульсацией`);
+  return { steps: steps.length ? steps : undefined, raw: steps.length ? new XMLSerializer().serializeToString(timing) : undefined };
 }
 
 export interface Imported { pres: Pres }
@@ -772,8 +795,9 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
       if (adv && !isNaN(+adv)) slide.advTm = +adv;
       if (bare?.getAttribute('advClick') === '0') slide.advClick = false;
     }
-    slide.steps = readSteps(d);
-    if (slide.steps) lose(sctx, 'анимации (в показе — по шагам, как в PowerPoint; эффекты упрощены)');
+    const anim = readSteps(d, sctx);
+    slide.steps = anim.steps;
+    slide.timingRaw = anim.raw;
     const notesPart = relOfType(sr, 'notesSlide')?.target;
     const nx = notesPart && readText(files, notesPart);
     if (nx) {

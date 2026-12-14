@@ -218,6 +218,14 @@ const TRANSITIONS = new Set(['fade', 'push', 'wipe', 'cut', 'cover', 'pull', 'sp
 
 function timingXml(slide: Slide): string {
   if (!slide.steps?.length) return '';
+  // Исходные анимации пишем как были, если все объекты, на которые они ссылаются, на месте (иначе PowerPoint «восстанавливает» файл).
+  if (slide.timingRaw) {
+    const have = new Set<number>();
+    const w = (list: Obj[]) => list.forEach((o) => { have.add(o.id); if (o.children) w(o.children); });
+    w(slide.objs);
+    const used = [...slide.timingRaw.matchAll(/spid="(\d+)"/g)].map((m) => +m[1]);
+    if (used.every((id) => have.has(id))) return slide.timingRaw;
+  }
   let id = 2;
   const nid = () => ++id;
   const ids = new Set<number>();
