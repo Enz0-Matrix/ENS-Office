@@ -8,6 +8,7 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import { chartAlt, chartSvg, chartToText, type ChartData } from './chart-svg';
 import { ommlToTex, parseTex, toOMML } from './math';
 import { xrefText } from './xref';
 
@@ -615,7 +616,56 @@ function parseConnector(el: Element, acc: InlineAcc, marks: readonly Mark[]): bo
   return true;
 }
 
+/** Диаграмма Word (c:chart): данные из кэша значений рисуются нашей диаграммой (столбцы, график, круг) и открываются в «Изменить диаграмму». */
+function parseChart(ctx: Ctx, el: Element, ref: Element, acc: InlineAcc, marks: readonly Mark[]): void {
+  const rid = relAttr(ref, 'id');
+  const rel = rid ? ctx.rels.get(rid) : undefined;
+  const bytes = rel ? ctx.files[rel.target] : undefined;
+  if (!bytes) { lose(ctx, 'диаграммы (файл диаграммы не найден), не показаны'); return; }
+  let root: Element;
+  try { root = parseXml(new TextDecoder().decode(bytes)).documentElement; } catch { lose(ctx, 'диаграммы (файл повреждён), не показаны'); return; }
+  const plot = descendants(root, 'plotArea')[0];
+  const types = plot ? [...plot.children].filter((c) => /Chart$/.test(c.localName)) : [];
+  const ct = types[0];
+  const name = ct?.localName.replace(/^(.*)Chart$/, '$1') ?? '';
+  const kind = /^(bar|bar3D)$/.test(name) ? 'bar' : /^(line|line3D|area|area3D)$/.test(name) ? 'line' : /^(pie|pie3D|doughnut|ofPie)$/.test(name) ? 'pie' : null;
+  if (!ct || !kind) { lose(ctx, `диаграммы типа «${name || 'неизвестный'}», не показаны`); return; }
+  if (/^area/.test(name)) lose(ctx, 'диаграммы-области показаны графиком');
+  if (types.length > 1) lose(ctx, 'комбинированные диаграммы показаны первым типом');
+  const vals = (e: Element | undefined): string[] => {
+    if (!e) return [];
+    const out: string[] = [];
+    for (const pt of descendants(e, 'pt')) out[num(pt.getAttribute('idx')) ?? out.length] = descendants(pt, 'v')[0]?.textContent ?? '';
+    return Array.from(out, (x) => x ?? '');
+  };
+  const sers = kids(ct, 'ser');
+  const series = sers.map((s, i) => ({
+    name: vals(kids(s, 'tx')[0])[0] || `Ряд ${i + 1}`,
+    values: vals(kids(s, 'val')[0]).map((x) => { const v = Number(x); return Number.isFinite(v) ? v : 0; }),
+  })).filter((s) => s.values.length);
+  if (!series.length) { lose(ctx, 'диаграммы без данных в кэше, не показаны'); return; }
+  const n = Math.max(...series.map((s) => s.values.length));
+  const cats = vals(kids(sers[0], 'cat')[0]);
+  const labels = Array.from({ length: n }, (_, i) => cats[i] || String(i + 1));
+  const data: ChartData = { labels, series: series.map((s) => ({ ...s, values: Array.from({ length: n }, (_, i) => s.values[i] ?? 0) })) };
+  const chart = kids(root, 'chart')[0];
+  const title = chart ? descendants(kids(chart, 'title')[0] ?? chart.ownerDocument.createElement('x'), 't').map((t) => t.textContent ?? '').join('').trim() : '';
+  const extent = descendants(el, 'extent')[0];
+  const W = Math.max(120, Math.round((num(extent?.getAttribute('cx') ?? null) ?? 4800000) / 9525));
+  const H = Math.max(90, Math.round((num(extent?.getAttribute('cy') ?? null) ?? 2700000) / 9525));
+  const svg = chartSvg(kind, data, title, W, H);
+  const anchor = descendants(el, 'anchor')[0];
+  const float = anchor ? parseAnchor(anchor) : null;
+  acc.nodes.push(schema.nodes.image.create({
+    src: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`,
+    alt: chartAlt(kind, title, data), width: W, height: H, float,
+    diagram: { type: 'chart', kind, title, text: chartToText(data) },
+  }, null, marks));
+}
+
 function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mark[]): void {
+  const chartRef = descendants(el, 'chart').find((e) => e.namespaceURI === 'http://schemas.openxmlformats.org/drawingml/2006/chart');
+  if (chartRef) { parseChart(ctx, el, chartRef, acc, marks); return; }
   if (parseTextBox(ctx, el, acc)) return;
   if (parseConnector(el, acc, marks)) return;
   const blip = descendants(el, 'blip')[0];
