@@ -118,7 +118,7 @@ export function computeMarkers(doc: PMNode): Marker[] {
         const sch = scheme ?? [{ fmt: list.attrs.fmt as string, text: '%1.', start: 1, hang: 36 }];
         // Без схемы номер уровня — один («1.») в формате самого списка.
         const label = scheme ? labelFor(scheme, level, cs) : `${formatNumber(n, sch[0].fmt)}.`;
-        out.push({ pos: itemPos, label, hang: scheme ? scheme[Math.min(level, scheme.length - 1)].hang : 36, level });
+        out.push({ pos: itemPos, label, hang: (list.attrs.hang as number | null) ?? (scheme ? scheme[Math.min(level, scheme.length - 1)].hang : 36), level });
         n++;
         item.forEach((child, coff) => {
           if (child.type.name === 'ordered_list' || child.type.name === 'bullet_list') walkList(child, itemPos + 1 + coff, level + 1, cs, scheme);

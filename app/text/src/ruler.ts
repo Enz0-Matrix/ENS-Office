@@ -54,6 +54,7 @@ function preview(decos: Decoration[] | null): void {
 /** Временные значения для самой линейки во время перетаскивания. */
 let livePage: Partial<PageSetup> | null = null;
 let liveIndent: ParaInfo | null = null
+let liveList: { n: number; h: number } | null = null
 
 const PX_CM = 96 / 2.54;
 const PX_PT = 4 / 3;
@@ -94,6 +95,74 @@ function paraAtCursor(): { info: ParaInfo; node: PMNode } | null {
   const node = $f.parent;
   if (!node.isTextblock || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
   return { node, info: { L: (node.attrs.indent as number | null) ?? 0, F: (node.attrs.first as number | null) ?? 0, R: (node.attrs.rindent as number | null) ?? 0 } };
+}
+
+/** Список под курсором (самый внутренний): отступ номера n от начала текста родителя и расстояние номер → текст h, pt. */
+interface ListAt { pos: number; node: PMNode; bullet: boolean; n: number; h: number }
+function listAtCursor(): ListAt | null {
+  const v = H.view();
+  const $f = v.state.selection.$from;
+  for (let d = $f.depth; d > 0; d--) {
+    if ($f.node(d).type !== schema.nodes.list_item) continue;
+    const list = $f.node(d - 1);
+    const bullet = list.type === schema.nodes.bullet_list;
+    const dn = v.domAtPos($f.pos).node;
+    const li = (dn instanceof Element ? dn : dn.parentElement)?.closest('li') as HTMLElement | null | undefined;
+    let h = list.attrs.hang as number | null;
+    if (h == null) h = bullet ? 18 : parseFloat(li ? getComputedStyle(li).getPropertyValue('--hang') : '') || 36;
+    const n = (list.attrs.numIndent as number | null) ?? (bullet ? 18 : 0);
+    return { pos: $f.before(d - 1), node: list, bullet, n, h };
+  }
+  return null;
+}
+
+/** Где сейчас номер и текст первого пункта под курсором, px от левого края листа. */
+function listGeom(lst: ListAt, pr: DOMRect): { numX: number; textX: number; minH: number } | null {
+  const v = H.view();
+  const dn = v.domAtPos(v.state.selection.from).node;
+  const li = (dn instanceof Element ? dn : dn.parentElement)?.closest('li') as HTMLElement | null | undefined;
+  if (!li) return null;
+  const k = PX_PT * H.zoom();
+  const left = li.getBoundingClientRect().left - pr.left;
+  if (lst.bullet) return { numX: left - lst.h * k, textX: left, minH: 6 };
+  const p = li.querySelector(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6') as HTMLElement | null;
+  const textX = p ? p.getBoundingClientRect().left - pr.left : left + lst.h * k;
+  // Текст не может встать ближе, чем кончается номер: иначе колонку номера расширит браузер.
+  const numEl = li.querySelector(':scope > .num') as HTMLElement | null;
+  let numW = 0;
+  if (numEl) { const r = document.createRange(); r.selectNodeContents(numEl); numW = r.getBoundingClientRect().width / k + 6; } // 6 pt — отступ справа у номера (text.css)
+  return { numX: left, textX, minH: Math.max(6, numW) };
+}
+
+/** Отступы списка тянутся за метки: номер (first), текст (hang), оба сразу (left). Итог пишется в узел списка одной транзакцией. */
+function listDrag(e: MouseEvent, kind: 'first' | 'hang' | 'left', lst: ListAt): void {
+  const z = H.zoom();
+  const k = PX_PT * z;
+  const paper = H.papers().children[H.pageIndex()] as HTMLElement;
+  const pr = paper.getBoundingClientRect();
+  const g = listGeom(lst, pr);
+  if (!g) return;
+  const snap = (x: number) => Math.round(x * 2) / 2;
+  const minN = lst.n - g.numX / k; // номер не левее края листа
+  const calc = (dx: number): { n: number; h: number } => {
+    const d = dx / k;
+    if (kind === 'first') { const n = Math.max(minN, Math.min(lst.n + lst.h - g.minH, lst.n + d)); return { n: snap(n), h: snap(lst.n + lst.h - snap(n)) }; }
+    if (kind === 'hang') return { n: lst.n, h: snap(Math.max(g.minH, Math.min(400, lst.h + d))) };
+    return { n: snap(Math.max(minN, lst.n + d)), h: lst.h };
+  };
+  track(e, (dx, _dy, ev) => {
+    const r = calc(dx);
+    liveList = r;
+    doUpdate();
+    const x = pr.left + (kind === 'first' ? g.numX + (r.n - lst.n) * k : g.textX + (r.n + r.h - lst.n - lst.h) * k);
+    showGuide(pr, x, null);
+    showTip(ev.clientX, ev.clientY, cmText(kind === 'hang' ? r.h : r.n));
+  }, (dx) => {
+    if (Math.abs(dx) < 1) return;
+    const r = calc(dx);
+    const v = H.view();
+    v.dispatch(v.state.tr.setNodeMarkup(lst.pos, undefined, { ...lst.node.attrs, numIndent: r.n, hang: r.h }));
+  });
 }
 
 /** Применить отступы ко всем абзацам выделения. */
@@ -140,6 +209,7 @@ function track(e: MouseEvent, move: (dx: number, dy: number, ev: MouseEvent) => 
     hideTip();
     livePage = null;
     liveIndent = null;
+    liveList = null;
     // Сначала снять предпросмотр, затем записать итог одной транзакцией.
     preview(null);
     up(dx, dy);
@@ -219,19 +289,28 @@ function doUpdate(): void {
   // Метки отступов абзаца или границы столбцов таблицы.
   const tbl = !H.locked() ? tableAt(H.view().state) : null;
   // В таблице вместо отступов абзаца — границы столбцов и строк.
+  const lst = !H.locked() && !tbl ? listAtCursor() : null;
   const para = !H.locked() && !tbl ? paraAtCursor() : null;
   for (const m of [iFirst, iHang, iLeft, iRight]) m.hidden = !para;
   if (para) {
     const { L, F, R } = liveIndent ?? para.info;
-    // В списке начало текста зависит от номера и вложенности: берём его из вёрстки, а не из полей.
-    let base = ml;
-    const dn = H.view().domAtPos(H.view().state.selection.from).node;
-    const pEl = (dn instanceof Element ? dn : dn.parentElement)?.closest('li > p, li > h1, li > h2, li > h3, li > h4, li > h5, li > h6');
-    if (pEl) base = pEl.getBoundingClientRect().left - pr.left - Math.max(L, 0) * PX_PT * z;
-    iFirst.style.left = `${base + (L + F) * PX_PT * z}px`;
-    iHang.style.left = `${base + L * PX_PT * z}px`;
-    iLeft.style.left = `${base + L * PX_PT * z}px`;
-    iRight.style.left = `${W - mr - R * PX_PT * z}px`;
+    const k = PX_PT * z;
+    const g = lst ? listGeom(lst, pr) : null;
+    if (lst && g) {
+      // Список: верхний треугольник — номер, нижний и квадрат — начало текста (как в Word).
+      const ln = liveList ?? { n: lst.n, h: lst.h };
+      const nx = g.numX + (ln.n - lst.n) * k;
+      const tx = g.textX + (ln.n + ln.h - lst.n - lst.h) * k;
+      iFirst.style.left = `${nx}px`;
+      iHang.style.left = `${tx}px`;
+      iLeft.style.left = `${tx}px`;
+      iFirst.title = 'Отступ номера списка';
+    } else {
+      iFirst.style.left = `${ml + (L + F) * k}px`;
+      iHang.style.left = `${ml + L * k}px`;
+      iLeft.style.left = `${ml + L * k}px`;
+    }
+    iRight.style.left = `${W - mr - R * k}px`;
   }
   if (dragging) return; // метки столбцов и строк не пересоздаём под мышью
   for (const m of colMarks) m.remove();
@@ -458,6 +537,8 @@ export function initRuler(host: RulerHost): void {
 
   // Отступы абзаца.
   const indentDrag = (m: HTMLElement, kind: 'first' | 'hang' | 'left' | 'right') => m.addEventListener('mousedown', (e) => {
+    const lst = kind === 'right' ? null : listAtCursor();
+    if (lst) { listDrag(e, kind as 'first' | 'hang' | 'left', lst); return; }
     const p = paraAtCursor();
     if (!p) return;
     const z = H.zoom();
