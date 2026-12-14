@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
     # Тег vX.Y.Z (или поле release_table в «Run workflow») — выпуск ENS-Table, text-vX.Y.Z — ENS-Text, slides-vX.Y.Z — ENS-Slides (задания release, release-text, release-slides).
-    tags: ['v*', 'text-v*', 'slides-v*']
+    tags: ['v*', 'text-v*', 'slides-v*', 'dialog-v*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -21,6 +21,10 @@ on:
         default: ''
       release_slides:
         description: 'Выпустить ENS-Slides: тег, например slides-v0.0.1 (создастся сам на выбранной ветке; пусто — обычная проверка)'
+        required: false
+        default: ''
+      release_dialog:
+        description: 'Выпустить ENS-Dialog: тег, например dialog-v0.0.1 (создастся сам на выбранной ветке; пусто: не выпускать)'
         required: false
         default: ''
       release_table:
@@ -56,7 +60,7 @@ jobs:
     name: Сборка ${{ matrix.name }}
     needs: engine
     # Теги text-v* и slides-v* — выпуски ENS-Text и ENS-Slides: сборки ENS-Table для них не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_text == '' && inputs.release_slides == '' }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_text == '' && inputs.release_slides == '' && inputs.release_dialog == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +176,7 @@ jobs:
   text:
     name: ENS-Text (типы, сборка, тесты)
     # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Slides проверки ENS-Text не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_table == '' && inputs.release_slides == '' }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_table == '' && inputs.release_slides == '' && inputs.release_dialog == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -408,7 +412,7 @@ jobs:
   slides:
     name: ENS-Slides (типы, сборка, тесты)
     # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Text проверки ENS-Slides не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_table == '' && inputs.release_text == '' }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_table == '' && inputs.release_text == '' && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_dialog == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -534,4 +538,191 @@ jobs:
             [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Slides $ver" --notes-file "$notes"
           else
             gh release create "$tag" release/* --title "ENS-Slides $ver" --notes-file "$notes" $target --prerelease
+          fi
+
+  dialog:
+    name: ENS-Dialog (типы, сборка, тесты)
+    # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Text проверки ENS-Dialog не нужны.
+    # Теги v*, text-v*, slides-v* и поля release_table, release_text, release_slides: проверки ENS-Dialog не нужны.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_table == '' && inputs.release_text == '' && inputs.release_slides == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/dialog/package-lock.json
+      - name: Зависимости (общий код — app/shared, ADR-016)
+        working-directory: app/dialog
+        run: npm ci
+      - name: Проверка типов
+        working-directory: app/dialog
+        run: npm run check
+      - name: Сборка
+        working-directory: app/dialog
+        run: npm run build
+      - name: Chromium для проверок
+        working-directory: app/dialog
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Проверки в браузере
+        working-directory: app/dialog
+        run: npm test
+
+  dialog-mail:
+    name: 'ENS-Dialog (чтение почты: Rust, проверки на Dovecot)'
+    needs: dialog
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/dialog/mail-core -> target
+      - name: Тестовый IMAP-сервер (Dovecot) с выдуманными письмами
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dovecot-imapd
+          sudo systemctl stop dovecot || true
+          sudo sh app/dialog/mail-core/tests/dovecot/start.sh /tmp/ens-dv
+      - name: Проверки ядра почты
+        working-directory: app/dialog/mail-core
+        run: |
+          cargo test --lib
+          ENS_IMAP_TEST=1 cargo test --test imap
+      - name: Остановить сервер
+        if: always()
+        run: sudo sh app/dialog/mail-core/tests/dovecot/stop.sh /tmp/ens-dv
+
+  desktop-dialog:
+    name: Сборка ENS-Dialog ${{ matrix.name }}
+    needs: [dialog, dialog-mail]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            bundles: appimage,rpm,deb
+          - name: windows
+            os: windows-latest
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Библиотеки Linux для окна (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/dialog/src-tauri -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/dialog/package-lock.json
+      - name: Зависимости интерфейса
+        working-directory: app/dialog
+        run: npm ci
+      - name: Проверка типов
+        working-directory: app/dialog
+        run: npm run check
+      - name: Тесты оболочки (общий код файлов и восстановления)
+        working-directory: app/dialog/src-tauri
+        run: cargo test --release
+      - name: Сборка приложения
+        working-directory: app/dialog
+        shell: bash
+        run: |
+          # Загрузка NSIS при сборке установщика Windows иногда падает с «hash mismatch of downloaded file» (сбой сети GitHub).
+          # Повторяем сборку до 3 раз с паузой; повтор быстрый: код уже собран.
+          for attempt in 1 2 3; do
+            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            echo "::warning::Сборка не удалась (попытка $attempt из 3)"
+            sleep 20
+          done
+          exit 1
+      - name: Инструменты сборки под старую glibc (РЕД ОС 7)
+        if: matrix.name == 'linux'
+        run: |
+          pip install ziglang
+          sudo apt-get install -y rpm
+      - uses: taiki-e/install-action@v2
+        if: matrix.name == 'linux'
+        with:
+          tool: cargo-zigbuild
+      - name: ENS-Dialog для РЕД ОС 7 (glibc 2.17+, окно Chromium)
+        if: matrix.name == 'linux'
+        working-directory: app/dialog
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          (cd redos7 && cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.17)
+          bin=redos7/target/x86_64-unknown-linux-gnu/release/ens-dialog-r7
+          echo "Самая новая нужная версия glibc:"; objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          root="$RUNNER_TEMP/ENS-Dialog-redos7"
+          mkdir -p "$root"
+          cp "$bin" "$root/"
+          cp -r dist "$root/ui"
+          cp redos7/packaging/ens-dialog-r7.desktop redos7/packaging/install-user.sh "$root/"
+          cp src-tauri/icons/128x128.png "$root/ens-dialog-r7.png"
+          mkdir -p redos7-out
+          tar -C "$RUNNER_TEMP" -czf "redos7-out/ENS-Dialog_${ver}_redos7.tar.gz" ENS-Dialog-redos7
+          rpmbuild -bb redos7/packaging/ens-dialog-r7.spec --define "_ensroot $root" --define "ens_version $ver" --define "_rpmdir $PWD/redos7-out" --define "_build_id_links none"
+          find redos7-out -name '*.rpm' -exec mv {} redos7-out/ \;
+          ls -la redos7-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ens-dialog-${{ matrix.name }}
+          path: |
+            app/dialog/src-tauri/target/release/bundle/**/*.AppImage
+            app/dialog/src-tauri/target/release/bundle/**/*.rpm
+            app/dialog/src-tauri/target/release/bundle/**/*.deb
+            app/dialog/src-tauri/target/release/bundle/**/*.exe
+            app/dialog/src-tauri/target/release/ens-dialog.exe
+            app/dialog/redos7-out/*.rpm
+            app/dialog/redos7-out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  release-dialog:
+    name: Выпуск ENS-Dialog на GitHub
+    needs: desktop-dialog
+    # По тегу dialog-v* или по кнопке «Run workflow» с заполненным полем release_dialog (тег создастся сам).
+    if: ${{ startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ens-dialog-*
+          path: artifacts
+      - name: Собрать файлы выпуска и контрольные суммы
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Создать выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ inputs.release_dialog }}
+        run: |
+          tag="$RELEASE_INPUT"
+          target=""
+          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; target="--verify-tag"; else target="--target ${GITHUB_SHA}"; fi
+          case "$tag" in dialog-v*) ;; *) echo "Тег должен начинаться с dialog-v"; exit 1;; esac
+          ver="${tag#dialog-v}"
+          notes="docs/releases/${tag}.md"
+          [ -f "$notes" ] || notes=/dev/null
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+            [ "$notes" = /dev/null ] || gh release edit "$tag" --title "ENS-Dialog $ver" --notes-file "$notes"
+          else
+            gh release create "$tag" release/* --title "ENS-Dialog $ver" --notes-file "$notes" $target --prerelease
           fi
