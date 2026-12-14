@@ -12,11 +12,12 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 export const TAB_STEP_PT = 36;
 const PX_PT = 4 / 3;
 
-interface TabState { /** Поправка конца табуляции, px листа (без масштаба), по позиции символа. */ shift: Map<number, number>; deco: DecorationSet }
+interface Lead { w: number; leader: string }
+interface TabState { /** Поправка конца табуляции, px листа (без масштаба), по позиции символа. */ shift: Map<number, number>; /** Табуляции с заполнителем: ширина px и вид (dot, hy, us). */ lead: Map<number, Lead>; deco: DecorationSet }
 
 const key = new PluginKey<TabState>('ens-tabs');
 
-function build(doc: PMNode, shift: Map<number, number>): DecorationSet {
+function build(doc: PMNode, shift: Map<number, number>, lead: Map<number, Lead>): DecorationSet {
   const out: Decoration[] = [];
   doc.descendants((n, pos) => {
     if (!n.isText) return true;
@@ -24,7 +25,9 @@ function build(doc: PMNode, shift: Map<number, number>): DecorationSet {
     for (let i = t.indexOf('\t'); i >= 0; i = t.indexOf('\t', i + 1)) {
       const p = pos + i;
       const m = shift.get(p);
-      out.push(Decoration.inline(p, p + 1, { class: 'pm-tab', ...(m ? { style: `margin-right:${m.toFixed(2)}px` } : {}) }));
+      const ld = lead.get(p);
+      if (ld) out.push(Decoration.inline(p, p + 1, { class: 'pm-tab pm-lead', 'data-leader': ld.leader, style: `width:${ld.w.toFixed(2)}px` }));
+      else out.push(Decoration.inline(p, p + 1, { class: 'pm-tab', ...(m ? { style: `margin-right:${m.toFixed(2)}px` } : {}) }));
     }
     return false;
   });
@@ -48,8 +51,24 @@ function blockOf(view: EditorView, span: HTMLElement): { el: HTMLElement; node: 
   return node.isTextblock ? { el, node } : null;
 }
 
+/** Свои позиции табуляции абзаца (w:tabs): pt от поля, вид (l, c, r) и заполнитель. */
+interface Stop { p: number; k: string; l: string }
+
+/** Ширина текста после табуляции до следующей табуляции или конца строки, px (для центра и правого края). */
+function textAfter(span: HTMLElement, spans: HTMLElement[], idx: number, block: HTMLElement): number {
+  const r = document.createRange();
+  r.setStartAfter(span);
+  const next = spans[idx + 1];
+  if (next && block.contains(next)) r.setEndBefore(next); else r.setEnd(block, block.childNodes.length);
+  const rects = [...r.getClientRects()];
+  if (!rects.length) return 0;
+  const top = rects[0].top;
+  // Только первая строка: перенос внутри текста делает центр и правый край бессмысленными.
+  return rects.filter((q) => Math.abs(q.top - top) < 2).reduce((w, q) => w + q.width, 0);
+}
+
 /** Замер: новые поправки (или null, если всё уже на местах). */
-function measure(view: EditorView): Map<number, number> | null {
+function measure(view: EditorView): { shift: Map<number, number>; lead: Map<number, Lead> } | null {
   const st = key.getState(view.state);
   if (!st) return null;
   const spans = [...view.dom.querySelectorAll<HTMLElement>('span.pm-tab')];
@@ -57,14 +76,16 @@ function measure(view: EditorView): Map<number, number> | null {
   const k = view.dom.getBoundingClientRect().width / (view.dom.offsetWidth || 1) || 1;
   const step = TAB_STEP_PT * PX_PT * k;
   const next = new Map<number, number>();
+  const nextLead = new Map<number, Lead>();
   let changed = false;
   let block: HTMLElement | null = null;
   let origin = 0, hang: number | null = null;
-  for (const span of spans) {
+  let stops: Stop[] = [];
+  spans.forEach((span, idx) => {
     const b = blockOf(view, span);
-    if (!b) continue;
+    if (!b) return;
     let pos: number;
-    try { pos = view.posAtDOM(span, 0); } catch { continue; }
+    try { pos = view.posAtDOM(span, 0); } catch { return; }
     if (b.el !== block) {
       block = b.el;
       const left = block.getBoundingClientRect().left;
@@ -72,28 +93,46 @@ function measure(view: EditorView): Map<number, number> | null {
       const first = (b.node.attrs.first as number | null) ?? 0;
       origin = left - indent; // поле страницы (или край ячейки) — от него считает Word
       hang = first < 0 ? left : null;
+      stops = ((b.node.attrs.tabs as Stop[] | null) ?? []).slice().sort((x, y) => x.p - y.p);
     }
     // Свой конец браузер ставит на сетку tab-size, отсчитанную от отступа. Ставим конец на стоп Word:
     // поправка = стоп − конец без поправки. Табуляции правее на той же строке сдвинутся и
     // доведутся следующим проходом (их начало станет известно после этого).
     const r = span.getBoundingClientRect();
     const cur = (st.shift.get(pos) ?? 0) * k;
-    const target = wordStop(r.left, origin, hang, step);
+    // Свой стоп: первый правее начала табуляции; после последнего своего стопа идут обычные шаги.
+    const custom = stops.find((s) => origin + s.p * PX_PT * k > r.left + 1);
+    let target = wordStop(r.left, origin, hang, step);
+    let leader = 'none';
+    if (custom) {
+      const sx = origin + custom.p * PX_PT * k;
+      const tw = custom.k === 'l' ? 0 : textAfter(span, spans, idx, block);
+      const t2 = custom.k === 'c' ? sx - tw / 2 : custom.k === 'r' ? sx - tw : sx;
+      if (t2 > r.left + 1) { target = t2; leader = custom.l; }
+    }
+    if (leader !== 'none') {
+      const w = (target - r.left) / k;
+      nextLead.set(pos, { w: Math.round(w * 100) / 100, leader });
+      const old = st.lead.get(pos);
+      if (!old || old.leader !== leader || Math.abs(old.w - w) > 0.3) changed = true;
+      return;
+    }
+    if (st.lead.has(pos)) changed = true;
     const m = (target - r.right) / k;
     if (Math.abs(m) > 0.05) next.set(pos, Math.round(m * 100) / 100);
     if (Math.abs(target - (r.right + cur)) > 0.5) changed = true;
-  }
+  });
   if (!changed) return null;
-  return next;
+  return { shift: next, lead: nextLead };
 }
 
 export const tabsPlugin = new Plugin<TabState>({
   key,
   state: {
-    init: (_, s: EditorState) => ({ shift: new Map(), deco: build(s.doc, new Map()) }),
+    init: (_, s: EditorState) => ({ shift: new Map(), lead: new Map(), deco: build(s.doc, new Map(), new Map()) }),
     apply: (tr, prev) => {
-      const meta = tr.getMeta(key) as Map<number, number> | undefined;
-      if (meta) return { shift: meta, deco: build(tr.doc, meta) };
+      const meta = tr.getMeta(key) as { shift: Map<number, number>; lead: Map<number, Lead> } | undefined;
+      if (meta) return { shift: meta.shift, lead: meta.lead, deco: build(tr.doc, meta.shift, meta.lead) };
       if (!tr.docChanged) return prev;
       // Поправки едут за текстом до следующего замера.
       const shift = new Map<number, number>();
@@ -101,7 +140,12 @@ export const tabsPlugin = new Plugin<TabState>({
         const r = tr.mapping.mapResult(p, 1);
         if (!r.deleted) shift.set(r.pos, m);
       }
-      return { shift, deco: build(tr.doc, shift) };
+      const lead = new Map<number, Lead>();
+      for (const [p, l] of prev.lead) {
+        const r = tr.mapping.mapResult(p, 1);
+        if (!r.deleted) lead.set(r.pos, l);
+      }
+      return { shift, lead, deco: build(tr.doc, shift, lead) };
     },
   },
   props: { decorations: (s) => key.getState(s)?.deco },

@@ -2715,6 +2715,34 @@ await test('таблица: перемещение за ручку в углу, 
   ok(back.startsWith('T,Первый,Второй,Третий,Четвёртый'), `DOCX: ${back}`);
   await p.context().close();
 });
+await test('демо-документ Word: плавающая картинка «от абзаца» стоит у верха своего абзаца, а не в конце текста', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    let total = 0, first = 0;
+    a.doc.descendants((n) => {
+      if (n.type.name !== 'paragraph' || n.childCount < 2) return;
+      const fl = []; n.forEach((c, o, i) => { if (c.type.name === 'image' && c.attrs.float && c.attrs.float.vRel === 'paragraph') fl.push(i); });
+      if (fl.length) { total++; if (fl[0] === 0) first++; }
+    });
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { total, first };
+  }, arr);
+  ok(r.total >= 4, `абзацев с плавающими картинками: ${r.total}`);
+  eq(r.first, r.total, 'во всех таких абзацах картинка первая');
+  await p.waitForTimeout(1500);
+  const g = await p.evaluate(() => {
+    const h = [...document.querySelectorAll('.ProseMirror h2, .ProseMirror h3, .ProseMirror p')].find((q) => q.textContent.startsWith('6.1.'));
+    const img = h && h.nextElementSibling && h.nextElementSibling.querySelector('img.fl');
+    if (!img) return null;
+    const a = img.getBoundingClientRect(), hb = h.getBoundingClientRect(), pm = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return { dy: a.top - hb.bottom, inRight: (a.left - pm.left) / pm.width };
+  });
+  ok(g && g.dy > -10 && g.dy < 30 && g.inRight > 0.6, `картинка 6.1 у верха абзаца справа: ${JSON.stringify(g)}`);
+});
+
 await test('таблица: высота строки — перетаскиванием нижней границы в таблице и меткой левой линейки', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -3026,6 +3054,38 @@ await test('табуляция как в Word: стопы через 1,27 см �
   ok(r.same, 'документ не изменился (табуляция — только вид)');
   await p.context().close();
 });
+await test('демо-документ Word: диаграммы c:chart (столбцы, график, круг) рисуются из кэша данных и открываются для правки', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) out.push({ kind: n.attrs.diagram.kind, title: n.attrs.diagram.title, rows: n.attrs.diagram.text.split('\n').length, svg: n.attrs.src.startsWith('data:image/svg+xml') }); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    return { first: list(a.doc), again: list(b.doc), lossy: a.meta.lossy };
+  }, arr);
+  eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
+  ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
+  eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
+  ok(!r.lossy.some((x) => /диаграмм/.test(x)), `про диаграммы нет сообщений о потерях: ${JSON.stringify(r.lossy)}`);
+});
+
+await test('docx: диаграмма, которую не умеем (радар), даёт явное предупреждение, а не молчит', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate(async (arr) => {
+    const E = window.ens;
+    // подменяем тип первой диаграммы на «radarChart» прямо в архиве
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
+    const files = unzipSync(new Uint8Array(arr));
+    const x = strFromU8(files['word/charts/chart1.xml']).replace(/c:barChart/g, 'c:radarChart');
+    files['word/charts/chart1.xml'] = strToU8(x);
+    const a = E.importDocx(zipSync(files));
+    return a.meta.lossy;
+  }, arr);
+  ok(r.some((x) => /диаграммы типа «radar»/.test(x)), `явное предупреждение: ${JSON.stringify(r)}`);
+});
+
 await test('версия: один номер — из package.json в «О программе», в tauri.conf.json и в Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).version;
@@ -3112,6 +3172,34 @@ await test('скрытые символы: Ctrl+* показывает ¶ · ° 
   ok(await p.evaluate(() => !window.ens.view.dom.classList.contains('show-marks') && !document.querySelector('.hm-para')), 'выключено');
   await p.context().close();
 });
+await test('демо-документ Word: свои позиции табуляции и заполнители (w:tabs) читаются, рисуются и сохраняются', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const tabsOf = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.tabs) out.push([n.textContent.slice(0, 14), n.attrs.tabs]); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: tabsOf(a.doc), again: tabsOf(b.doc) };
+  }, arr);
+  ok(r.first.length >= 2, `абзацев со своими позициями: ${r.first.length}`);
+  ok(r.first.some(([t, ts]) => t.startsWith('Табуляции') && ts.length === 3 && ts[0].l === 'dot' && ts[1].k === 'c' && ts[2].k === 'r'), 'три стопа: левый с точками, по центру, правый');
+  eq(r.again, r.first, 'после круга docx позиции те же');
+  await p.waitForTimeout(1200);
+  const g = await p.evaluate(() => {
+    const para = (pre) => [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith(pre));
+    const t = para('Табуляции');
+    const toc = para('Оглавление');
+    const leaders = t ? [...t.querySelectorAll('span.pm-lead')].map((e) => e.dataset.leader) : [];
+    const endOf = (el) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = [...rg.getClientRects()]; return Math.max(...rs.map((q) => q.right)); };
+    return { leaders, tocLead: toc ? toc.querySelectorAll('span.pm-lead[data-leader="dot"]').length : -1, tocRight: toc ? endOf(toc) - toc.getBoundingClientRect().left : 0, tocW: toc ? toc.getBoundingClientRect().width : 0 };
+  });
+  eq(g.leaders, ['dot', 'hy', 'us'], 'заполнители: точки, дефисы, подчёркивание');
+  ok(g.tocLead === 1, `в «оглавлении» точки до номера: ${g.tocLead}`);
+  ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
+});
+
 await test('словарь: фамилия Едренников во всех формах не проверяется; свои слова — окно и контекстное меню', async () => {
   const p = await page();
   await p.evaluate(() => {
@@ -4540,6 +4628,19 @@ await test('сравнение: окно «Сравнить» с двумя фа
   eq(await p.evaluate(() => window.ens.listRevisions().length), 3, 'кнопка «Принять»');
   await p.context().close();
 });
+await test('демо-документ Word: две колонки раздела читаются, даже если w:cols в sectPr продублирован (действует последний)', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const cols = []; a.doc.forEach((n) => { if (n.type.name === 'section_break') cols.push(n.attrs.page.cols ?? 1); });
+    return { cols, last: a.meta.page.cols ?? 1 };
+  }, arr);
+  ok(r.cols.includes(2), `раздел с двумя колонками есть: ${JSON.stringify(r)}`);
+  eq(r.last, 1, 'последний раздел (w:cols num=1 после num=2) одноколоночный');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
