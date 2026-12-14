@@ -4,6 +4,7 @@
 // исходного (ADR-005, docs/09-ens-slides-plan.md, раздел 2): «хирургия по исходнику» — в следующих версиях.
 
 import { strToU8, zipSync } from 'fflate';
+import { P14 } from './transitions';
 import type { Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -83,6 +84,21 @@ const txBodyXml = (t: TextBody, ctx: SlideCtx, tag = 'p:txBody') => `<${tag}>${b
 
 const PH: Record<string, string> = { ctrTitle: 'ctrTitle', title: 'title', subTitle: 'subTitle', body: 'body' };
 
+/** Переход слайда. Переходы PowerPoint 2010+ (p14) пишутся как AlternateContent: Choice с p14 и запасной «Выцветание». */
+function transitionXml(s: Slide): string {
+  const base = s.transition && TRANSITIONS.has(s.transition) ? s.transition : null;
+  const p14 = s.transition && P14[s.transition] ? s.transition : null;
+  if (!base && !p14 && s.advTm == null && s.advClick !== false) return '';
+  const adv = `${s.advClick === false ? ' advClick="0"' : ''}${s.advTm != null ? ` advTm="${Math.round(s.advTm)}"` : ''}`;
+  const spd = s.trSpd ? ` spd="${esc(s.trSpd)}"` : base || p14 ? ' spd="med"' : '';
+  const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
+  if (p14) {
+    const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition${spd}${dur}${adv}><p14:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+  }
+  return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
+}
+
 const CUST = 100000;
 /** Произвольная форма: контуры в долях 0..1 пишутся в системе 100000 × 100000, размер задаёт xfrm. */
 function custGeomXml(paths: CustPath[]): string {
@@ -109,7 +125,7 @@ function spXml(o: Obj, ctx: SlideCtx): string {
   const nv = isLine
     ? `<p:nvCxnSpPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Линия ${o.id}`)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>`
     : `<p:nvSpPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Фигура ${o.id}`)}"/><p:cNvSpPr${txBox}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>`;
-  const effect = o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '';
+  const effect = o.fx ?? (o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '');
   const defaultFill = o.kind === 'shape' && o.fill === undefined && !isLine ? '#4472C4' : undefined;
   const defaultLine = o.kind === 'shape' && o.line === undefined ? { color: isLine ? '#4472C4' : '#2F528F', width: 12700 } : undefined;
   const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>`;
@@ -122,7 +138,7 @@ function picXml(o: Obj, ctx: SlideCtx): string {
   const rid = o.media ? ctx.media(o.media) : '';
   const c = o.crop;
   const src = c && c.some((v) => v) ? `<a:srcRect l="${int(c[0] * 100000)}" t="${int(c[1] * 100000)}" r="${int(c[2] * 100000)}" b="${int(c[3] * 100000)}"/>` : '';
-  const effect = o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '';
+  const effect = o.fx ?? (o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '');
   return `<p:pic><p:nvPicPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Рисунок ${o.id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
     + `<p:blipFill><a:blip r:embed="${rid}"/>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`
     + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
@@ -323,7 +339,7 @@ export function exportPptx(pres: Pres): Uint8Array {
     };
     const body = slide.objs.map((o) => objXml(o, ctx)).join('');
     const bg = slide.bg ? `<p:bg><p:bgPr>${fillXml(slide.bg)}<a:effectLst/></p:bgPr></p:bg>` : '';
-    const tr = slide.transition && TRANSITIONS.has(slide.transition) ? `<p:transition spd="med"><p:${slide.transition}/></p:transition>` : '';
+    const tr = transitionXml(slide);
     if (slide.notes) {
       rel('notesSlide', `../notesSlides/notesSlide${n}.xml`);
       put(`ppt/notesSlides/notesSlide${n}.xml`, notesSlideXml(slide.notes));

@@ -5,6 +5,7 @@
 
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
+import { durationOf, P14, play3d } from './transitions';
 
 export const CHANNEL = 'ens-slides-show';
 export type ShowMsg =
@@ -38,6 +39,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   let index = Math.max(0, Math.min(from, pres.slides.length - 1));
   let step = 0;
   let ended = false;
+  let stopped = false;
   let black: 'black' | 'white' | null = null;
   let typed = '';
   const chan = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL) : null;
@@ -48,7 +50,8 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   };
 
   function draw(transition = false): void {
-    const prev = stage.firstElementChild as HTMLElement | null;
+    clearTimeout(advTimer);
+    const prev = stage.querySelector<HTMLElement>('.show-slide');
     stage.replaceChildren();
     if (ended) {
       const end = document.createElement('div');
@@ -60,13 +63,35 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step) });
       el.classList.add('show-slide');
       fit(el);
-      if (transition && prev && slide.transition && slide.transition !== 'cut') {
-        el.classList.add(slide.transition === 'push' ? 'tr-push' : 'tr-fade');
+      const how: 'cube' | 'flip' | 'slide' | 'fade' | null = slide.transition ? (P14[slide.transition]?.how ?? (slide.transition === 'push' ? 'slide' : 'fade')) : null;
+      const ms = durationOf(slide.trDur, slide.trSpd);
+      if (transition && prev && how && slide.transition !== 'cut' && (how === 'cube' || how === 'flip') && play3d(stage, prev, el, how, slide.trArgs?.dir, ms, armAdvance)) {
+        // объёмный переход запущен; автопереход отсчитывается после него (armAdvance)
+      } else {
+        if (transition && prev && how && slide.transition !== 'cut') {
+          el.classList.add(how === 'slide' ? 'tr-push' : 'tr-fade');
+          el.style.animationDuration = `${ms}ms`;
+        }
+        stage.append(el);
+        armAdvance();
       }
-      stage.append(el);
     }
     root.dataset.cover = black ?? '';
     chan?.postMessage({ t: 'state', index, step, ended } satisfies ShowMsg);
+  }
+
+  /** Автопереход (advTm): через заданное время после появления слайда показ листает дальше. */
+  let advTimer = 0;
+  function armAdvance(): void {
+    clearTimeout(advTimer);
+    if (ended || black || stopped) return;
+    const s = pres.slides[index];
+    if (s.advTm == null) return;
+    const at = index;
+    advTimer = window.setTimeout(() => {
+      if (stopped || ended || black || index !== at) return;
+      if (index < pres.slides.length - 1) { index++; step = 0; draw(true); } else { ended = true; draw(); }
+    }, Math.max(0, s.advTm));
   }
 
   /** Появление объектов шага — выцветанием поверх уже показанного (без перерисовки слайда). */
@@ -124,7 +149,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   }
 
   const onResize = () => { const el = stage.querySelector<HTMLElement>('.show-slide'); if (el) fit(el); };
-  const onClick = (e: MouseEvent) => { if ((e.target as HTMLElement).closest('a')) return; next(); };
+  const onClick = (e: MouseEvent) => { if ((e.target as HTMLElement).closest('a')) return; if (!ended && pres.slides[index].advClick === false) return; next(); };
   const onContext = (e: MouseEvent) => { e.preventDefault(); prev(); };
   root.addEventListener('click', onClick);
   root.addEventListener('contextmenu', onContext);
@@ -142,10 +167,10 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   draw();
   root.focus();
 
-  let stopped = false;
   function stop(): void {
     if (stopped) return;
     stopped = true;
+    clearTimeout(advTimer);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
     chan?.postMessage({ t: 'end' } satisfies ShowMsg);

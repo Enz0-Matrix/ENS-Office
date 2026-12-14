@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.titlebar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--brand-bg); color: #fff; }
+.titlebar .doc-name { font-weight: 600; }
+.dlg-empty { display: grid; justify-items: center; align-content: center; gap: 4px; height: calc(100% - 40px); text-align: center; padding: 0 16px; }
+.dlg-empty h1 { margin: 8px 0 0; font-size: 28px; }
+.dlg-btn { padding: 6px 16px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; font: inherit; }
+.dlg-btn:hover { background: var(--accent); color: #fff; }

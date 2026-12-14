@@ -11,6 +11,7 @@ import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/s
 import { loadFonts } from '../../shared/src/fonts';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { showStartupSplash } from '../../shared/src/splash';
 import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
@@ -18,6 +19,7 @@ import { exportPptx } from './pptx-write';
 import { importPptx } from './pptx-read';
 import * as desktop from './desktop';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
+import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
 import { presenterView, startShow, type Show } from './show';
 import { currentStyle, markActive, marks, paragraphAttr, pmRedo, pmUndo, setParagraph, setStyle, startEditing, toggle, type TextSession } from './textedit';
@@ -1045,6 +1047,8 @@ await loadFonts();
 installInputMenu();
 renderAll();
 new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
+// Заставка с логотипом: не мешает работе (закрывается сама или по нажатию). В автотестах (WebDriver) только с ?splash=1.
+if (!navigator.webdriver || new URLSearchParams(location.search).has('splash')) void showStartupSplash(slidesLogo);
 if (desktop.isLocal) {
   void desktop.start({
     id: () => docId, name: () => file.name.replace(/\.pptx$/i, ''), path: () => file.path, modified: () => file.modified, dirty: () => dirty,

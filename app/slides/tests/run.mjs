@@ -299,6 +299,36 @@ await test('печать и PDF: каждый слайд — своя стран
   ok((await p.evaluate(() => document.getElementById('print-page').textContent)).includes('1280px 720px'), 'страница 1280×720');
 });
 
+await test('переходы p14: «Призма» читается и пишется, автопереход и запрет щелчка, объёмный показ, предупреждение о замене', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'transitions.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 4);
+  const s = await pres(p);
+  eq(s.slides.map((x) => x.transition), ['prism', 'flip', 'vortex', 'fade'], 'виды переходов (p14 из Choice, не запасное выцветание)');
+  eq([s.slides[0].trDur, s.slides[0].trArgs.dir, s.slides[0].advTm, s.slides[0].advClick], [600, 'r', 700, false], 'длительность, направление, автопереход, запрет щелчка');
+  ok(s.meta.lossy.includes('переход «Водоворот» (в показе заменён плавной сменой)'), 'предупреждение о замене «Водоворота»');
+  ok(!s.meta.lossy.some((x) => x.includes('Призма')), '«Призма» без предупреждения');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.map((x) => [x.transition, x.trDur, x.trArgs?.dir, x.advTm, x.advClick]));
+  eq(back, [['prism', 600, 'r', 700, false], ['flip', 600, 'l', undefined, undefined], ['vortex', 600, 'r', undefined, undefined], ['fade', undefined, undefined, undefined, undefined]].map((r) => r.map((v) => v ?? null)), 'после «сохранить → открыть» переходы те же');
+  // показ: щелчок не листает слайд 1 (advClick=0), через 700 мс он сам листает, переход объёмный
+  await p.keyboard.press('F5');
+  await p.waitForSelector('.show .show-slide');
+  await p.click('.show');
+  await p.waitForTimeout(200);
+  eq(await p.evaluate(() => document.querySelector('.show-slide').textContent.includes('1. Призма')), true, 'щелчок не листает');
+  await p.waitForSelector('.show .tr3d', { timeout: 3000 });
+  await p.waitForFunction(() => !document.querySelector('.tr3d') && document.querySelector('.show-slide')?.textContent.includes('2. Переворот'), null, { timeout: 4000 });
+  ok(true, 'автопереход через 700 мс, куб завершился');
+  await p.keyboard.press('Escape');
+  // «уменьшить движение»: без объёмного перехода
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.keyboard.press('Shift+F5');
+  await p.waitForSelector('.show .show-slide');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForTimeout(100);
+  eq(await p.evaluate(() => !!document.querySelector('.tr3d')), false, 'при «уменьшить движение» куба нет');
+});
+
 await test('произвольные фигуры (custGeom): ломаная, дуга, кривые, несколько контуров; формулы — прямоугольником с предупреждением; круг сохранения', async () => {
   const p = await page();
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'custgeom.pptx'));
@@ -372,6 +402,18 @@ await test('версия для РЕД ОС 7 (помощник): копия н�
   await p3.waitForFunction(() => window.ens && window.ens.pres().slides.length === 11, null, { timeout: 5000 });
   ok(true, 'файл по адресу open открыт');
   await ctx.close();
+});
+
+await test('заставка: логотип собирается из 7 частей и уходит сама; в автотестах без ?splash её нет', async () => {
+  const p = await page();
+  eq(await p.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'без ?splash заставки нет');
+  const q = await browser.contexts()[0].newPage();
+  q.on('pageerror', (e) => errors.push(e.message));
+  await q.goto(`http://localhost:${PORT}/?splash=1`);
+  await q.waitForSelector('.ens-splash .ens-logo[data-phase="start"]');
+  eq(await q.evaluate(() => document.querySelectorAll('.ens-splash .ens-logo .p').length), 7, 'частей логотипа');
+  await q.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 6000 });
+  eq(await q.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'заставка закрылась');
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {

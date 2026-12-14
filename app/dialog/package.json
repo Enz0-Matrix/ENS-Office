@@ -1,0 +1,20 @@
+{
+  "name": "ens-dialog",
+  "private": true,
+  "version": "0.0.1",
+  "description": "ENS-Dialog — почта с перепиской как в мессенджере (веб-интерфейс, позже в оболочке Tauri)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5178 --strictPort",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "node tests/run.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.3.2"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.1"
+  }
+}

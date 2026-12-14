@@ -91,6 +91,8 @@ export interface Obj {
   fill?: Fill;
   line?: Line | null;
   shadow?: boolean;
+  /** Эффекты фигуры как в файле (effectLst, effectDag, scene3d, sp3d): не показываются, но пишутся обратно без изменений. */
+  fx?: string;
   text?: TextBody;
   /** Ключ картинки в Pres.media. */
   media?: string;
@@ -115,6 +117,12 @@ export interface Slide {
   bg?: Fill;
   /** Переход: fade, push, cut, wipe… (имя элемента PowerPoint). */
   transition?: string;
+  /** Параметры перехода: длительность p14:dur (мс), spd, атрибуты элемента перехода (dir, isContent…), смена по щелчку и автопереход (мс). */
+  trDur?: number;
+  trSpd?: string;
+  trArgs?: Record<string, string>;
+  advClick?: boolean;
+  advTm?: number;
   steps?: Step[];
 }
 
