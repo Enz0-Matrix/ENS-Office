@@ -265,11 +265,13 @@ p = P('Круговая диаграмма:'); p2 = P(); chart_inline(p2, 'pie',
 # раздел в 2 колонки и альбомный раздел
 doc.add_heading('8. Колонки и ориентация страницы', 1)
 s2 = doc.add_section(WD_SECTION.CONTINUOUS)
-s2._sectPr.append(parse_xml(f'<w:cols {nsdecls("w")} w:num="2" w:space="567"/>'))
+for _c in s2._sectPr.findall(qn('w:cols')): s2._sectPr.remove(_c)
+_g = s2._sectPr.find(qn('w:docGrid')); (_g.addprevious if _g is not None else s2._sectPr.append)(parse_xml(f'<w:cols {nsdecls("w")} w:num="2" w:space="567"/>'))
 P('Текст в две колонки. ' + LONG * 2)
 s3 = doc.add_section(WD_SECTION.NEW_PAGE); s3.orientation = WD_ORIENT.LANDSCAPE; s3.page_width, s3.page_height = Cm(29.7), Cm(21)
 P('Альбомная страница. ' + LOREM * 3)
-s3._sectPr.append(parse_xml(f'<w:cols {nsdecls("w")} w:num="1"/>'))
+for _c in s3._sectPr.findall(qn('w:cols')): s3._sectPr.remove(_c)
+_g = s3._sectPr.find(qn('w:docGrid')); (_g.addprevious if _g is not None else s3._sectPr.append)(parse_xml(f'<w:cols {nsdecls("w")} w:num="1"/>'))
 doc.save(OUT + '.tmp')
 
 # ---------- упаковка диаграмм ----------
