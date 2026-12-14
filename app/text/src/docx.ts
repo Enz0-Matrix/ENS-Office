@@ -129,7 +129,7 @@ function themeColorOf(name: string | null, shade: string | null, tint: string | 
   return `#${out.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string }
+interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string; /** Эффекты символов (caps, smallcaps, shadow, outline, emboss, imprint). */ fx?: string[] }
 interface PFmt {
   align?: 'left' | 'center' | 'right' | 'justify'; left?: number; right?: number; first?: number; before?: number; after?: number; line?: number;
   pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; tabs?: { p: number; k: string; l: string }[]; borders?: ParaBorders; shade?: string;
@@ -147,6 +147,9 @@ function parseRPr(rPr: Element | undefined): RFmt {
   set('s', flag(kid(rPr, 'strike')));
   const u = kid(rPr, 'u');
   if (u) set('u', attr(u, 'val') !== 'none');
+  const fx: string[] = [];
+  for (const [tag, name] of [['caps', 'caps'], ['smallCaps', 'smallcaps'], ['shadow', 'shadow'], ['outline', 'outline'], ['emboss', 'emboss'], ['imprint', 'imprint']] as const) if (flag(kid(rPr, tag)) === true) fx.push(name);
+  if (fx.length) f.fx = fx;
   const va = attr(kid(rPr, 'vertAlign'), 'val');
   if (va === 'superscript') f.sup = true;
   else if (va === 'subscript') f.sub = true;
@@ -469,7 +472,8 @@ function marksFor(ctx: Ctx, fmt: RFmt, href: string | undefined): readonly Mark[
   else if (fmt.sub) m.push(schema.marks.sub.create());
   const font = fmt.font && fmt.font !== d.font ? fmt.font : null;
   const size = fmt.size && fmt.size !== d.size ? fmt.size : null;
-  if (font || size || fmt.color || fmt.bg) m.push(schema.marks.textStyle.create({ font, size, color: fmt.color ?? null, bg: fmt.bg ?? null }));
+  const fx = fmt.fx?.length ? fmt.fx.join(' ') : null;
+  if (font || size || fmt.color || fmt.bg || fx) m.push(schema.marks.textStyle.create({ font, size, color: fmt.color ?? null, bg: fmt.bg ?? null, fx }));
   if (href) m.push(schema.marks.link.create({ href }));
   if (ctx.comments?.open.length) for (const id of ctx.comments.open) {
     const t = ctx.comments.threads.get(id);
@@ -1711,6 +1715,7 @@ function relId(ctx: ExportCtx, type: string, target: string, external = false): 
 
 function rPrXml(marks: readonly Mark[], link: boolean): string {
   let font: string | null = null, size: number | null = null, color: string | null = null, bg: string | null = null;
+  let fx = '';
   let b = false, i = false, u = false, s = false, sup = false, sub = false;
   for (const m of marks) {
     switch (m.type.name) {
@@ -1720,7 +1725,7 @@ function rPrXml(marks: readonly Mark[], link: boolean): string {
       case 'strike': s = true; break;
       case 'sup': sup = true; break;
       case 'sub': sub = true; break;
-      case 'textStyle': ({ font, size, color, bg } = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null }); break;
+      case 'textStyle': ({ font, size, color, bg } = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null }); fx = (m.attrs.fx as string | null) ?? ''; break;
       default: break;
     }
   }
@@ -1728,7 +1733,14 @@ function rPrXml(marks: readonly Mark[], link: boolean): string {
   if (font) x += `<w:rFonts w:ascii="${esc(font)}" w:hAnsi="${esc(font)}" w:cs="${esc(font)}"/>`;
   if (b) x += '<w:b/><w:bCs/>';
   if (i) x += '<w:i/><w:iCs/>';
+  const fxs = new Set(fx.split(' '));
+  if (fxs.has('caps')) x += '<w:caps/>';
+  if (fxs.has('smallcaps')) x += '<w:smallCaps/>';
   if (s) x += '<w:strike/>';
+  if (fxs.has('outline')) x += '<w:outline/>';
+  if (fxs.has('shadow')) x += '<w:shadow/>';
+  if (fxs.has('emboss')) x += '<w:emboss/>';
+  if (fxs.has('imprint')) x += '<w:imprint/>';
   if (color) x += `<w:color w:val="${color.replace('#', '').toUpperCase()}"/>`;
   if (size) x += `<w:sz w:val="${Math.round(size * 2)}"/><w:szCs w:val="${Math.round(size * 2)}"/>`;
   if (u) x += '<w:u w:val="single"/>';

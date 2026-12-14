@@ -57,7 +57,8 @@ function runProps(ctx: Ctx, marks: readonly Mark[]): string {
       case 'sup': p += '\\super'; break;
       case 'sub': p += '\\sub'; break;
       case 'textStyle': {
-        const a = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null };
+        const a = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null; fx?: string | null };
+        for (const k of (a.fx ?? '').split(' ')) p += ({ caps: '\\caps', smallcaps: '\\scaps', shadow: '\\shad', outline: '\\outl', emboss: '\\embo', imprint: '\\impr' } as Record<string, string>)[k] ?? '';
         if (a.font) p += `\\f${fontIdx(ctx, a.font)}`;
         if (a.size) p += `\\fs${Math.round(a.size * 2)}`;
         if (a.color && /^#?[0-9a-f]{6}$/i.test(a.color)) p += `\\cf${colorIdx(ctx, a.color)}`;

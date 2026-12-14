@@ -3220,6 +3220,48 @@ await test('демо-документ Word: свои позиции табуля
   ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
 });
 
+await test('демо-документ Word: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) читаются, видны и сохраняются', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const fxs = (doc) => { const out = new Set(); doc.descendants((n) => { if (n.isText) for (const m of n.marks) if (m.type.name === 'textStyle' && m.attrs.fx) for (const x of m.attrs.fx.split(' ')) out.add(x); }); return [...out].sort(); };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: fxs(a.doc), again: fxs(b.doc) };
+  }, arr);
+  eq(r.first, ['caps', 'emboss', 'imprint', 'outline', 'shadow', 'smallcaps'], 'все шесть эффектов прочитаны');
+  eq(r.again, r.first, 'после круга docx те же');
+  await p.waitForTimeout(800);
+  const css = await p.evaluate(() => {
+    const get = (fx) => { const e = document.querySelector(`.ProseMirror span[data-fx~="${fx}"]`); if (!e) return null; const c = getComputedStyle(e); return { tt: c.textTransform, fv: c.fontVariantCaps, sh: c.textShadow, st: c.webkitTextStrokeWidth, fill: c.webkitTextFillColor }; };
+    return { caps: get('caps'), small: get('smallcaps'), shadow: get('shadow'), outline: get('outline'), emboss: get('emboss'), imprint: get('imprint') };
+  });
+  ok(css.caps && css.caps.tt === 'uppercase', `прописные: ${JSON.stringify(css.caps)}`);
+  ok(css.small && /small-caps/.test(css.small.fv), `малые прописные: ${JSON.stringify(css.small)}`);
+  ok(css.shadow && css.shadow.sh !== 'none', 'тень');
+  ok(css.outline && parseFloat(css.outline.st) > 0 && /0, 0, 0, 0|transparent/.test(css.outline.fill), `контур: ${JSON.stringify(css.outline)}`);
+  ok(css.emboss && css.emboss.sh !== 'none' && css.imprint && css.imprint.sh !== 'none' && css.emboss.sh !== css.imprint.sh, 'рельеф и гравировка разные');
+});
+
+await test('odt и rtf: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) пишутся и читаются', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const run = (t, fx) => s.text(t, [s.marks.textStyle.create({ fx })]);
+    const doc = s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [run('а', 'caps shadow'), run('б', 'smallcaps outline'), run('в', 'emboss'), run('г', 'imprint')])]);
+    E.loadDoc(doc, E.getMeta(), 'fx');
+    const fxs = (d) => { const out = []; d.descendants((n) => { if (n.isText) { const m = n.marks.find((x) => x.type.name === 'textStyle'); out.push(m?.attrs.fx ?? null); } }); return out; };
+    const res = {};
+    for (const [fmt, name] of [['odt', 'T.odt'], ['rtf', 'T.rtf']]) { const b = E.openAny(E.exportBytes(fmt, 'T'), name); res[fmt] = fxs(b.doc).map((x) => (x ? x.split(' ').sort().join(' ') : x)); }
+    return res;
+  });
+  const want = ['caps shadow', 'outline smallcaps', 'emboss', 'imprint'];
+  eq(r.odt, want, 'odt: эффекты после круга');
+  eq(r.rtf, want, 'rtf: эффекты после круга');
+});
+
 await test('словарь: фамилия Едренников во всех формах не проверяется; свои слова — окно и контекстное меню', async () => {
   const p = await page();
   await p.evaluate(() => {

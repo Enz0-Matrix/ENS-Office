@@ -10,7 +10,7 @@ import { newMeta, type DocMeta, type HfDoc, type PageSetup } from '../docx';
 
 type Dest = 'main' | 'bkm' | 'sv' | 'ovrentry' | 'skip' | 'fonttbl' | 'colortbl' | 'stylesheet' | 'listtable' | 'listoverride' | 'pict' | 'header' | 'footer' | 'footnote' | 'fldinst' | 'fldrslt' | 'fontentry' | 'liststyle';
 
-interface CharState { f: number; fs: number; b: boolean; i: boolean; ul: boolean; strike: boolean; pos: 'sup' | 'sub' | ''; cf: number; hl: number; hidden: boolean }
+interface CharState { f: number; fs: number; b: boolean; i: boolean; ul: boolean; strike: boolean; fx: string[]; pos: 'sup' | 'sub' | ''; cf: number; hl: number; hidden: boolean }
 interface Gs extends CharState { dest: Dest; uc: number }
 
 interface ParaState { qa: string; li: number; fi: number; sb: number; sa: number; sl: number; slmult: number; ls: number; ilvl: number; s: number; pagebb: boolean; outline: number; intbl: boolean; pnBullet: boolean; pnNum: boolean }
@@ -101,9 +101,9 @@ export function importRtf(bytes: Uint8Array): RtfResult {
   let hexBytes: number[] = [];
   let hexCp = 1252;
 
-  let g: Gs = { dest: 'main', uc: 1, f: 0, fs: 24, b: false, i: false, ul: false, strike: false, pos: '', cf: 0, hl: 0, hidden: false };
+  let g: Gs = { dest: 'main', uc: 1, f: 0, fs: 24, b: false, i: false, ul: false, strike: false, fx: [], pos: '', cf: 0, hl: 0, hidden: false };
   const stack: Gs[] = [];
-  const plain = (): void => { g.f = deff; g.fs = baseKnown ? Math.round(baseSize * 2) : 24; g.b = false; g.i = false; g.ul = false; g.strike = false; g.pos = ''; g.cf = 0; g.hl = 0; g.hidden = false; };
+  const plain = (): void => { g.f = deff; g.fs = baseKnown ? Math.round(baseSize * 2) : 24; g.b = false; g.i = false; g.ul = false; g.strike = false; g.fx = []; g.pos = ''; g.cf = 0; g.hl = 0; g.hidden = false; };
 
   const hex = (c: string) => '0123456789abcdef'.includes(c.toLowerCase());
   const marksNow = (heading: boolean): Mark[] => {
@@ -123,8 +123,9 @@ export function importRtf(bytes: Uint8Array): RtfResult {
       size: Math.abs(size - baseSize) > 0.01 ? size : null,
       color: col && col !== '#000000' && g.cf !== baseColorIdx ? col : null,
       bg: bg || null,
+      fx: g.fx.length ? g.fx.join(' ') : null,
     };
-    if (attrs.font || attrs.size || attrs.color || attrs.bg) m.push(schema.marks.textStyle.create(attrs));
+    if (attrs.font || attrs.size || attrs.color || attrs.bg || attrs.fx) m.push(schema.marks.textStyle.create(attrs));
     return m;
   };
   let linkHref: string | null = null;
@@ -437,6 +438,11 @@ export function importRtf(bytes: Uint8Array): RtfResult {
       case 'ul': case 'uld': case 'uldb': case 'ulw': g.ul = p !== 0; return;
       case 'ulnone': g.ul = false; return;
       case 'strike': case 'striked': g.strike = p !== 0; return;
+      case 'caps': case 'scaps': case 'shad': case 'outl': case 'embo': case 'impr': {
+        const k = ({ caps: 'caps', scaps: 'smallcaps', shad: 'shadow', outl: 'outline', embo: 'emboss', impr: 'imprint' } as Record<string, string>)[w];
+        g.fx = p === 0 ? g.fx.filter((x) => x !== k) : g.fx.includes(k) ? g.fx : [...g.fx, k];
+        return;
+      }
       case 'super': g.pos = 'sup'; return;
       case 'sub': g.pos = 'sub'; return;
       case 'nosupersub': g.pos = ''; return;
