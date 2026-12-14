@@ -536,7 +536,7 @@ function beginInlineMove(e: MouseEvent, pos: number, node: PMNode, dom: HTMLElem
       ghost.removeAttribute('id');
       Object.assign(ghost.style, { position: 'fixed', width: `${r.width}px`, height: `${r.height}px`, opacity: '.55', pointerEvents: 'none', zIndex: '9999', margin: '0', left: '0', top: '0' });
       mark = document.createElement('div');
-      Object.assign(mark.style, { position: 'fixed', width: '2px', background: 'var(--accent, #2b579a)', pointerEvents: 'none', zIndex: '9999' });
+      Object.assign(mark.style, { position: 'fixed', width: '2px', background: 'var(--accent, #3868da)', pointerEvents: 'none', zIndex: '9999' });
       document.body.append(ghost, mark);
       setBodyCursor(moveCursor);
     }

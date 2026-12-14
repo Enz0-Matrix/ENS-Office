@@ -94,6 +94,8 @@ export interface Obj {
   fill?: Fill;
   line?: Line | null;
   shadow?: boolean;
+  /** Эффекты фигуры как в файле (effectLst, effectDag, scene3d, sp3d): не показываются, но пишутся обратно без изменений. */
+  fx?: string;
   text?: TextBody;
   /** Ключ картинки в Pres.media. */
   media?: string;

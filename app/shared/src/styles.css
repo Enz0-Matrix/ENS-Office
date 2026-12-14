@@ -1,4 +1,7 @@
 :root {
+  --on-accent: #fff;          /* текст и значки на акценте (у светлого акцента приложение ставит тёмный) */
+  --on-brand: #fff;           /* текст и значки на заголовке окна и в меню «Файл» (--brand-bg) */
+  --accent-ink: var(--accent); /* акцент как цвет текста на светлом фоне: у светлого акцента приложение ставит более тёмный */
   --accent: #2b7a6b;          /* нефритовый: свой оттенок, не как у Excel и Р7 */
   /* Заголовок окна и меню «Файл»: мягкий градиент и едва заметная сетка — намёк на таблицу. */
   --brand-bg:
@@ -23,11 +26,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 :root { color-scheme: light; }
 body { display: flex; flex-direction: column; }
 
-.titlebar { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 0 0 10px; background: var(--brand-bg); color: #fff; user-select: none; }
+.titlebar { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 0 0 10px; background: var(--brand-bg); color: var(--on-brand); user-select: none; }
 /* Свои кнопки окна (системная полоса заголовка убрана), как в Office. */
 .window-buttons { display: flex; align-self: stretch; margin-left: auto; }
 .window-buttons[hidden] { display: none; }
-.window-buttons button { width: 46px; border: 0; background: transparent; color: #fff; display: flex; align-items: center; justify-content: center; cursor: default; }
+.window-buttons button { width: 46px; border: 0; background: transparent; color: var(--on-brand); display: flex; align-items: center; justify-content: center; cursor: default; }
 .window-buttons button:hover { background: rgba(255, 255, 255, .16); }
 .window-buttons button.close:hover { background: #c42b1c; }
 .window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
@@ -41,7 +44,7 @@ body { display: flex; flex-direction: column; }
 .tab { border: 0; background: none; padding: 6px 12px; font: inherit; color: var(--text); cursor: pointer; border-bottom: 3px solid transparent; }
 .tab:hover { background: #e6e6e6; }
 .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
-.tab.file { color: var(--accent); font-weight: 600; }
+.tab.file { color: var(--accent-ink); font-weight: 600; }
 /* Контекстная вкладка: цветная полоска над названием, цвет задаёт редактор (--ctx-color). */
 .tab.ctx { position: relative; margin-left: 6px; }
 .tab.ctx[hidden] { display: none; }
@@ -72,7 +75,7 @@ body { display: flex; flex-direction: column; }
 .split.medium .split-arrow { height: 34px; }
 /* Отменить / Повторить: нефритовые, когда доступны; серые, когда нет; «подмигивают» при срабатывании. */
 .quick-access { display: inline-flex; gap: 2px; margin-left: 2px; }
-.qa { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #fff; display: inline-flex;
+.qa { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--on-brand); display: inline-flex;
   align-items: center; justify-content: center; cursor: pointer; }
 .qa svg { width: 18px; height: 18px; fill: currentColor; }
 .qa-scope { width: auto; padding: 0 6px; font-size: 11px; }
@@ -158,7 +161,7 @@ footer { display: flex; flex-direction: column; }
 .modal { background: #fff; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.3); padding: 18px 20px; width: min(640px, 92vw); max-height: 86vh; overflow: auto; }
 .symbols-modal { width: min(560px, 94vw); }
 .sym-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.sym-tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sym-tabs button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .sym-grid { display: grid; grid-template-columns: repeat(auto-fill, 36px); gap: 4px; max-height: 240px; overflow: auto; margin-bottom: 8px; }
 .sym-grid button { width: 36px; height: 36px; padding: 0; font-size: 18px; }
 .sym-hint { font-size: 12px; margin: 0 0 10px; }
@@ -182,7 +185,7 @@ footer { display: flex; flex-direction: column; }
 .rec-actions { justify-content: flex-end; margin-top: 12px; }
 .modal button { border: 1px solid var(--border); background: #fafafa; border-radius: 4px; padding: 5px 12px; font: inherit; cursor: pointer; }
 .modal button:hover { background: #ececec; }
-.modal button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.modal button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .modal button.danger { color: #a4262c; }
 .cell-editor.away { opacity: 0; pointer-events: none; }
 .sheet-rename { width: 120px; font: inherit; padding: 2px 6px; }
@@ -198,8 +201,8 @@ footer { display: flex; flex-direction: column; }
 .menu-colors { display: grid; grid-template-columns: repeat(10, 18px); gap: 3px; padding: 4px 12px 6px; }
 .backstage { position: fixed; inset: 0; z-index: 45; display: flex; background: #fff; }
 .backstage[hidden] { display: none; }
-.bs-nav { width: 210px; background: var(--brand-bg); color: #fff; display: flex; flex-direction: column; padding: 8px 0; }
-.bs-nav button { display: flex; align-items: center; gap: 10px; border: 0; background: none; color: #fff; text-align: left; padding: 9px 20px; font: 15px "Segoe UI", "Carlito", "Arimo", sans-serif; cursor: pointer; }
+.bs-nav { width: 210px; background: var(--brand-bg); color: var(--on-brand); display: flex; flex-direction: column; padding: 8px 0; }
+.bs-nav button { display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--on-brand); text-align: left; padding: 9px 20px; font: 15px "Segoe UI", "Carlito", "Arimo", sans-serif; cursor: pointer; }
 .bs-nav button svg { fill: currentColor; flex: none; }
 .bs-nav button:hover { background: rgba(255,255,255,.15); }
 .bs-nav button.active { background: var(--accent-dark); }
@@ -207,7 +210,7 @@ footer { display: flex; flex-direction: column; }
 .bs-nav hr { border: 0; border-top: 1px solid rgba(255,255,255,.3); margin: 8px 16px; }
 .bs-spacer { flex: 1; }
 .bs-about { padding: 12px 20px 4px; font-size: 12px; line-height: 1.5; color: rgba(255,255,255,.85); border-top: 1px solid rgba(255,255,255,.25); margin-top: 8px; user-select: text; }
-.bs-about a { color: #fff; }
+.bs-about a { color: var(--on-brand); }
 .bs-body { flex: 1; padding: 28px 40px; overflow: auto; }
 .bs-body h1 { font-weight: 400; font-size: 30px; margin: 0 0 20px; }
 .bs-body h2 { font-weight: 600; font-size: 15px; margin: 20px 0 8px; }
@@ -224,7 +227,7 @@ footer { display: flex; flex-direction: column; }
 .bs-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .picker { position: fixed; z-index: 20; background: var(--panel); color: var(--text); border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.35), 0 0 0 3px rgba(43,122,107,.18); padding: 4px; max-width: 560px; }
 /* Плавающая подсказка: явная полоска-заголовок, чтобы не путать с ячейками листа. */
-.picker::before { content: "Подсказка"; display: block; margin: -4px -4px 4px; padding: 3px 10px; background: var(--accent); color: #fff; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; border-radius: 5px 5px 0 0; }
+.picker::before { content: "Подсказка"; display: block; margin: -4px -4px 4px; padding: 3px 10px; background: var(--accent); color: var(--on-accent); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; border-radius: 5px 5px 0 0; }
 .pick { display: flex; justify-content: space-between; gap: 16px; width: 100%; border: 0; background: none; padding: 6px 10px; text-align: left; font: inherit; cursor: pointer; border-radius: 4px; }
 .pick { color: var(--text); }
 .pick:hover, .pick.active { background: var(--hover); }
@@ -232,9 +235,9 @@ footer { display: flex; flex-direction: column; }
 .cell-editor.editing { opacity: 1; pointer-events: auto; caret-color: auto; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 /* Поле ввода осталось на экране, а ячейка ушла из вида (прокрутка, другой лист): тень, обводка и метка. */
 .cell-editor.floating { box-shadow: 0 10px 28px rgba(0,0,0,.45), 0 0 0 4px rgba(43,122,107,.3); }
-.editor-tag { position: fixed; z-index: 11; padding: 2px 8px; border-radius: 4px 4px 0 0; background: var(--accent); color: #fff; font-size: 11px; letter-spacing: .03em; pointer-events: none; white-space: nowrap; }
+.editor-tag { position: fixed; z-index: 11; padding: 2px 8px; border-radius: 4px 4px 0 0; background: var(--accent); color: var(--on-accent); font-size: 11px; letter-spacing: .03em; pointer-events: none; white-space: nowrap; }
 
-.bs-donate { display: block; margin: 8px 12px; padding: 8px 12px; border-radius: 6px; background: rgba(255,255,255,.14); color: #fff; text-decoration: none; text-align: center; }
+.bs-donate { display: block; margin: 8px 12px; padding: 8px 12px; border-radius: 6px; background: rgba(255,255,255,.14); color: var(--on-brand); text-decoration: none; text-align: center; }
 .bs-donate:hover { background: rgba(255,255,255,.24); }
 
 /* --- Найти и заменить: плавающее окно, не закрывает работу с листом --- */
@@ -245,7 +248,7 @@ footer { display: flex; flex-direction: column; }
   background: var(--brand-bg); cursor: move; }
 .find-tab { border: 0; background: transparent; color: rgba(255,255,255,.8); padding: 6px 12px 7px; border-radius: 6px 6px 0 0; font: inherit; cursor: pointer; }
 .find-tab.active { background: var(--panel); color: var(--text); }
-.find-close { margin-left: auto; border: 0; background: transparent; color: #fff; width: 28px; height: 26px; border-radius: 6px; cursor: pointer; }
+.find-close { margin-left: auto; border: 0; background: transparent; color: var(--on-brand); width: 28px; height: 26px; border-radius: 6px; cursor: pointer; }
 .find-close:hover { background: rgba(255,255,255,.18); }
 .find-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; margin-bottom: 8px; }
 .find-row input { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 6px; padding: 0 8px; font: inherit; }
@@ -268,7 +271,7 @@ footer { display: flex; flex-direction: column; }
 .find-buttons { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .find-buttons button, .filter-buttons button { border: 1px solid var(--border); background: var(--panel-alt); border-radius: 6px; padding: 5px 12px; font: inherit; color: var(--text); cursor: pointer; }
 .find-buttons button:hover, .filter-buttons button:hover { background: var(--hover); }
-.find-buttons .primary, .filter-buttons .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.find-buttons .primary, .filter-buttons .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .find-buttons .primary:hover, .filter-buttons .primary:hover { background: var(--accent-dark); }
 .find-status { color: var(--muted); margin-top: 8px; min-height: 1em; }
 .find-list { max-height: 220px; overflow: auto; margin-top: 6px; display: flex; flex-direction: column; }
@@ -320,7 +323,7 @@ footer { display: flex; flex-direction: column; }
 .print-options label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
 .print-options select { height: 30px; border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; font: inherit; color: var(--text); background: #fff; }
 .print-go { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; padding: 10px 22px; border: 0; border-radius: 8px;
-  background: var(--accent); color: #fff; font: 600 14px "Segoe UI", sans-serif; cursor: pointer; box-shadow: 0 2px 6px rgba(43,122,107,.3); }
+  background: var(--accent); color: var(--on-accent); font: 600 14px "Segoe UI", sans-serif; cursor: pointer; box-shadow: 0 2px 6px rgba(43,122,107,.3); }
 .print-go:hover { background: var(--accent-dark); }
 .print-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .print-btns .print-go { margin-bottom: 0; }
@@ -417,7 +420,7 @@ footer { display: flex; flex-direction: column; }
 .context-menu > button > span { flex: 1; }
 .context-menu > button .menu-icon { display: inline-flex; width: 20px; height: 20px; margin-right: -12px; flex: none; font-style: normal; color: var(--text); }
 .context-menu > button.checked { background: #e8f3f0; }
-.context-menu > button.checked .menu-icon { color: var(--accent); }
+.context-menu > button.checked .menu-icon { color: var(--accent-ink); }
 
 /* Журнал изменений книги */
 .changes-panel { position: fixed; right: 16px; bottom: 40px; z-index: 60; width: min(420px, calc(100vw - 32px)); max-height: 60vh;
@@ -462,7 +465,7 @@ footer { display: flex; flex-direction: column; }
 .range-bar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #8a8a8a; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
 .range-bar input { width: 180px; font: inherit; }
 .range-bar button { border: 1px solid var(--border); background: #fafafa; border-radius: 4px; padding: 4px 12px; font: inherit; cursor: pointer; }
-.range-bar button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.range-bar button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 /* Логотип в «Файл» */
 .bs-logo { border-radius: 10px; margin-bottom: 6px; }
