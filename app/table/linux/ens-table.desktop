@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ENS-Table
+GenericName=Электронные таблицы
+Comment=Редактор таблиц ENS-Office (совместим с Excel)
+Exec=ens-table %F
+Icon=ens-table
+Terminal=false
+Categories=Office;Spreadsheet;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;
+StartupWMClass=ens-table
+Keywords=excel;xlsx;таблица;

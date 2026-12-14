@@ -18,7 +18,7 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5177;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '0.0.0.0'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
@@ -402,6 +402,26 @@ await test('версия для РЕД ОС 7 (помощник): копия н�
   await p3.waitForFunction(() => window.ens && window.ens.pres().slides.length === 11, null, { timeout: 5000 });
   ok(true, 'файл по адресу open открыт');
   await ctx.close();
+});
+
+await test('прозрачность заливки и линий (a:alpha) и стрелки на концах линий: чтение, показ, запись обратно', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'lines.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 1 && window.ens.pres().slides[0].objs.length >= 8);
+  const s = await pres(p);
+  const objs = s.slides[0].objs;
+  eq(objs[1].fill, '#1F6FB566', 'прозрачность 40% -> #RRGGBBAA');
+  eq(objs[2].fill.stops.map((x) => x.color), ['#3A9D5D', '#3A9D5D00'], 'градиент с прозрачной остановкой');
+  const lines = objs.filter((o) => o.geom === 'line' || o.geom === 'straightConnector1');
+  eq(lines.map((o) => [o.line.head?.t ?? null, o.line.tail?.t ?? null]), [[null, 'triangle'], ['oval', 'stealth'], ['diamond', 'arrow'], ['triangle', 'triangle'], [null, 'oval']], 'стрелки на концах');
+  eq([lines[0].line.tail.w, lines[1].line.tail.l], ['sm', 'med'], 'размеры стрелок');
+  const markers = await p.evaluate(() => [document.querySelectorAll('.canvas .slide marker').length, document.querySelectorAll('.canvas .slide path[marker-end]').length]);
+  eq(markers, [8, 5], 'маркеры (3 начала + 5 концов... без «none») и пути с marker-end');
+  const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs; return [r[1].fill, r[2].fill.stops.map((x) => x.color), r.filter((o) => o.line?.tail).map((o) => [o.line.head?.t ?? null, o.line.tail.t, o.line.tail.w])]; });
+  eq(back[0], '#1F6FB566', 'прозрачность после «сохранить → открыть»');
+  eq(back[1], ['#3A9D5D', '#3A9D5D00'], 'градиент после круга');
+  eq(back[2].length, 5, 'стрелки после круга');
+  ok(!s.meta.lossy.some((x) => x.includes('стрел') || x.includes('прозрач')), 'без лишних предупреждений');
 });
 
 await test('заставка: логотип собирается из 7 частей и уходит сама; в автотестах без ?splash её нет', async () => {

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ENS-Text
+GenericName=Текстовый редактор
+Comment=Текстовый редактор ENS-Office (совместим с Word)
+Exec=ens-text %F
+Icon=ens-text
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;
+StartupWMClass=ens-text
+Keywords=word;docx;текст;
