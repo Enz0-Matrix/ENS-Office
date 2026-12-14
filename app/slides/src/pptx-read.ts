@@ -94,6 +94,18 @@ function arcToCubics(x0: number, y0: number, wR: number, hR: number, st: number,
   return { segs, end: [last[4], last[5]] };
 }
 
+/** Эффекты фигуры (тень со всеми параметрами, свечение, отражение, мягкие края, 3D): хранятся XML-текстом и пишутся обратно. */
+function readFx(ctx: Ctx, spPr: Element | undefined): string | undefined {
+  const parts = kids(spPr).filter((e) => ['effectLst', 'effectDag', 'scene3d', 'sp3d'].includes(e.localName));
+  if (!parts.length) return undefined;
+  const hidden = parts.flatMap((e) => (e.localName === 'effectLst' ? kids(e).filter((c) => c.localName !== 'outerShdw') : [e]));
+  const names = new Set(hidden.map((e) => e.localName));
+  if (names.size) lose(ctx, `эффекты фигур и рисунков (${[...names].map((n) => FX_RU[n] ?? n).join(', ')}): сохраняются в файле, но не показываются`);
+  const ser = new XMLSerializer();
+  return parts.map((e) => ser.serializeToString(e)).join('');
+}
+const FX_RU: Record<string, string> = { glow: 'свечение', reflection: 'отражение', softEdge: 'мягкие края', innerShdw: 'внутренняя тень', prstShdw: 'тень', blur: 'размытие', fillOverlay: 'наложение заливки', effectDag: 'набор эффектов', scene3d: '3D-поворот', sp3d: 'объём и скос' };
+
 const lose = (ctx: Ctx, what: string) => ctx.lossy.set(what, (ctx.lossy.get(what) ?? 0) + 1);
 
 function readText(files: Record<string, Uint8Array>, p: string): string | null {
@@ -446,6 +458,7 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
   if (!style && o.fill === undefined) o.fill = null;
   if (!style && o.line === undefined) o.line = null;
   if (kid(kid(spPr, 'effectLst'), 'outerShdw')) o.shadow = true;
+  o.fx = readFx(ctx, spPr);
   const isText = kid(nv, 'cNvSpPr')?.getAttribute('txBox') === '1';
   const base = o.ph === 'title' || o.ph === 'ctrTitle' ? ctx.master.title : o.ph ? ctx.master.body : ctx.master.other;
   const fontRefColor = color(ctx, kid(style, 'fontRef'));
@@ -475,6 +488,7 @@ function readPic(ctx: SlideCtx, pic: Element, map: Map2): Obj | null {
   const ln = line(ctx, path(pic, 'spPr', 'ln'));
   if (ln) o.line = ln;
   if (kid(path(pic, 'spPr', 'effectLst'), 'outerShdw')) o.shadow = true;
+  o.fx = readFx(ctx, path(pic, 'spPr'));
   if (path(pic, 'nvPicPr', 'nvPr', 'videoFile') || path(pic, 'nvPicPr', 'nvPr', 'audioFile')) lose(ctx, 'видео и звук (показан только кадр)');
   return o;
 }
