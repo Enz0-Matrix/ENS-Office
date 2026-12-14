@@ -1678,6 +1678,22 @@ await test('плавающие рисунки: логотип в колонти�
   ok(back.f && back.f.mode === 'wrap' && back.f.side === 'left' && back.hdr, `после записи и чтения: ${JSON.stringify(back)}`);
 });
 
+await test('обтекание «сверху и снизу»: картинка встаёт по координатам, текст идёт под ней, предупреждения о потере нет, в docx остаётся wrapTopAndBottom', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const flo = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.float?.reserve) out.push(true); }); return out.length; };
+    const bytes = E.exportDocx(a.doc, a.meta, 'demo');
+    const b = E.importDocx(bytes);
+    return { n: flo(a.doc), again: flo(b.doc), lossy: a.meta.lossy.filter((x) => /сверху и снизу/.test(x)) };
+  }, arr);
+  ok(r.n >= 1, `картинки «сверху и снизу» читаются как плавающие: ${r.n}`);
+  eq(r.lossy, [], 'в плашке потерь про «сверху и снизу» ничего нет');
+  eq(r.again, r.n, 'после круга docx их столько же');
+});
+
 await test('обтекание рисунка из ленты: в тексте, за текстом, слева; запись в docx', async () => {
   const p = await page();
   await p.evaluate(() => {
