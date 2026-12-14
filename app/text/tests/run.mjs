@@ -1908,6 +1908,38 @@ await test('списки: отступ номера и расстояние до
   eq(r.plainBullet, { n: null, h: null }, 'обычный маркированный остаётся без своих отступов');
 });
 
+await test('демо-документ Word: диаграммы c:chart (столбцы, график, круг) рисуются из кэша данных и открываются для правки', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const list = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) out.push({ kind: n.attrs.diagram.kind, title: n.attrs.diagram.title, rows: n.attrs.diagram.text.split('\n').length, svg: n.attrs.src.startsWith('data:image/svg+xml') }); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    return { first: list(a.doc), again: list(b.doc), lossy: a.meta.lossy };
+  }, arr);
+  eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
+  ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
+  eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
+  ok(!r.lossy.some((x) => /диаграмм/.test(x)), `про диаграммы нет сообщений о потерях: ${JSON.stringify(r.lossy)}`);
+});
+
+await test('docx: диаграмма, которую не умеем (радар), даёт явное предупреждение, а не молчит', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate(async (arr) => {
+    const E = window.ens;
+    // подменяем тип первой диаграммы на «radarChart» прямо в архиве
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js');
+    const files = unzipSync(new Uint8Array(arr));
+    const x = strFromU8(files['word/charts/chart1.xml']).replace(/c:barChart/g, 'c:radarChart');
+    files['word/charts/chart1.xml'] = strToU8(x);
+    const a = E.importDocx(zipSync(files));
+    return a.meta.lossy;
+  }, arr);
+  ok(r.some((x) => /диаграммы типа «radar»/.test(x)), `явное предупреждение: ${JSON.stringify(r)}`);
+});
+
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
   const p = await page();
   await p.evaluate(() => {
