@@ -17,6 +17,7 @@ default = ["text"]
 text = []
 # Выбор названий в общем main.rs для ENS-Slides; здесь всегда выключена.
 slides = []
+dialog = []
 # Объявлена только для общего кода files.rs/recovery.rs; здесь всегда выключена.
 tauri-shell = []
 
