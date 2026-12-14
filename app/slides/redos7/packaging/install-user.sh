@@ -3,7 +3,7 @@
 # Запуск: sh install-user.sh   Удаление: sh install-user.sh --remove
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-dest="$HOME/.local/share/ens-slides-r7"
+dest="$HOME/.local/share/ENS-Office/ENS-Slides"
 apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor/128x128/apps"
 if [ "$1" = "--remove" ]; then

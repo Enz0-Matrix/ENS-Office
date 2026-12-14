@@ -18,15 +18,17 @@ Chromium), сохраняет файлы на место и восстанавл
 Работает без интернета.
 
 %install
-mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/ens-slides-r7 %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
-install -m 0755 %{_ensroot}/ens-slides-r7 %{buildroot}/usr/bin/ens-slides-r7
-cp -r %{_ensroot}/ui %{buildroot}/usr/share/ens-slides-r7/ui
+# Схема установки ENS-Office: общая папка /opt/ENS-Office, внутри ENS-Slides (программа и интерфейс рядом: ui).
+mkdir -p %{buildroot}/opt/ENS-Office/ENS-Slides %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
+install -m 0755 %{_ensroot}/ens-slides-r7 %{buildroot}/opt/ENS-Office/ENS-Slides/ens-slides-r7
+cp -r %{_ensroot}/ui %{buildroot}/opt/ENS-Office/ENS-Slides/ui
+ln -s /opt/ENS-Office/ENS-Slides/ens-slides-r7 %{buildroot}/usr/bin/ens-slides-r7
 install -m 0644 %{_ensroot}/ens-slides-r7.desktop %{buildroot}/usr/share/applications/ens-slides-r7.desktop
 install -m 0644 %{_ensroot}/ens-slides-r7.png %{buildroot}/usr/share/icons/hicolor/128x128/apps/ens-slides-r7.png
 
 %files
+/opt/ENS-Office/ENS-Slides
 /usr/bin/ens-slides-r7
-/usr/share/ens-slides-r7
 /usr/share/applications/ens-slides-r7.desktop
 /usr/share/icons/hicolor/128x128/apps/ens-slides-r7.png
 
