@@ -80,6 +80,17 @@ function paraStyle(a: ParaAttrs): string {
   return s.join(';');
 }
 
+/** Список в DOM: свои отступы номера (numIndent) и текста (hang) выводятся стилем, умолчания не трогаем. */
+function listDom(tag: 'ul' | 'ol', n: PMNode, defIndent: number, defHang: number, extra: Record<string, unknown>): DOMOutputSpec {
+  const ni = n.attrs.numIndent as number | null, h = n.attrs.hang as number | null;
+  if (ni == null && h == null) return [tag, extra, 0];
+  const indent = ni ?? defIndent;
+  const hang = h ?? defHang;
+  // ul: текст стоит на indent + hang, маркер рисует CSS по data-hang; ol: колонку номера задаёт --hang (numbering.ts).
+  const style = tag === 'ul' ? `margin-left:${indent}pt;padding-left:${hang}pt;--bh:${hang}pt` : `margin-left:${indent}pt`;
+  return [tag, { ...extra, style, ...(tag === 'ul' ? { class: 'bl-custom' } : {}) }, 0];
+}
+
 function paraDom(tag: string, node: PMNode): DOMOutputSpec {
   const a = node.attrs as ParaAttrs;
   const attrs: Record<string, string> = {};
@@ -133,17 +144,18 @@ const nodes: Record<string, NodeSpec> = {
   bullet_list: {
     content: 'list_item+',
     group: 'block',
-    attrs: { scheme: { default: null } },
+    /** numIndent — отступ маркера от начала текста родителя, hang — от маркера до текста (пункты, null — по умолчанию: 18 и 18). */
+    attrs: { scheme: { default: null }, numIndent: { default: null }, hang: { default: null } },
     parseDOM: [{ tag: 'ul' }],
-    toDOM: () => ['ul', 0],
+    toDOM: (n) => listDom('ul', n, 18, 18, {}),
   },
   ordered_list: {
     content: 'list_item+',
     group: 'block',
     /** fmt: decimal | lowerLetter | upperLetter | lowerRoman | upperRoman. */
-    attrs: { order: { default: 1 }, fmt: { default: 'decimal' }, /** Схема многоуровневой нумерации (numbering.ts) — у внешнего списка. */ scheme: { default: null } },
+    attrs: { order: { default: 1 }, fmt: { default: 'decimal' }, /** Схема многоуровневой нумерации (numbering.ts) — у внешнего списка. */ scheme: { default: null }, /** Отступ номера от начала текста родителя и расстояние номер → текст, пункты (null — 0 и 36 или по схеме). */ numIndent: { default: null }, hang: { default: null } },
     parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ order: +((d as HTMLElement).getAttribute('start') ?? 1) }) }],
-    toDOM: (n) => ['ol', { start: n.attrs.order === 1 ? undefined : n.attrs.order, 'data-fmt': n.attrs.fmt }, 0],
+    toDOM: (n) => listDom('ol', n, 0, 36, { start: n.attrs.order === 1 ? undefined : n.attrs.order, 'data-fmt': n.attrs.fmt }),
   },
   list_item: {
     content: 'paragraph block*',

@@ -50,6 +50,9 @@ export interface TextBody {
   defBold?: boolean;
 }
 
+export type CustCmd = ['M' | 'L', number, number] | ['Q', number, number, number, number] | ['C', number, number, number, number, number, number] | ['Z'];
+export interface CustPath { cmds: CustCmd[]; fill: boolean; stroke: boolean }
+
 export interface Gradient { angle: number; stops: { pos: number; color: string }[] }
 export type Fill = string | Gradient | null;
 
@@ -83,6 +86,8 @@ export interface Obj {
   flipV?: boolean;
   /** Фигура PowerPoint (prstGeom): rect, roundRect, ellipse, triangle, rightArrow, line… */
   geom?: string;
+  /** Произвольная форма (custGeom): контуры в долях размера фигуры 0..1, только M, L, C, Q, Z (дуги переведены в кривые). */
+  custom?: CustPath[];
   fill?: Fill;
   line?: Line | null;
   shadow?: boolean;

@@ -26,6 +26,16 @@ function star(w: number, h: number, points: number, inner: number): string {
   return `M${pts.join('L')}Z`;
 }
 
+import type { CustPath } from './model';
+
+/** Пути произвольной формы: масштаб долей 0..1 в размер фигуры. Каждый контур рисуется отдельно (у него свои заливка и штрих). */
+export function customPaths(custom: CustPath[], w: number, h: number): { d: string; fill: boolean; stroke: boolean }[] {
+  return custom.map((p) => ({
+    fill: p.fill, stroke: p.stroke,
+    d: p.cmds.map((c) => c[0] === 'Z' ? 'Z' : c[0] + c.slice(1).map((v, i) => n((v as number) * (i % 2 ? h : w))).join(',')).join(''),
+  }));
+}
+
 /** Путь SVG фигуры; known=false — фигура незнакома (нарисован прямоугольник). */
 export function shapePath(geom: string | undefined, w: number, h: number): { d: string; known: boolean; open?: boolean } {
   const m = Math.min(w, h);
