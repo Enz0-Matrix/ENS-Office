@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Окно «Шрифт…» (как в Word): шрифт, начертание, размер, цвет, подчёркивание и видоизменение (зачёркнутый, индексы,
+// Окно «Шрифт…» (как в Word): шрифт, начертание, размер, цвет и заливка, подчёркивание и видоизменение (зачёркнутый, индексы,
 // малые и все прописные, тень, контур, приподнятый, утопленный). Применяется только то, что пользователь изменил.
 
 import type { MarkType } from 'prosemirror-model';
@@ -39,6 +39,8 @@ export function fontDialog(view: EditorView): void {
     size.setAttribute('list', 'fd-sizes');
     const color = el('input', { type: 'color', value: (ts?.attrs.color as string | null) ?? '#000000', ariaLabel: 'Цвет текста' }) as HTMLInputElement;
     const auto = el('input', { type: 'checkbox', checked: !ts?.attrs.color, ariaLabel: 'Цвет по умолчанию' }) as HTMLInputElement;
+    const bg = el('input', { type: 'color', value: (ts?.attrs.bg as string | null) ?? '#ffff00', ariaLabel: 'Заливка текста' }) as HTMLInputElement;
+    const noBg = el('input', { type: 'checkbox', checked: !ts?.attrs.bg, ariaLabel: 'Без заливки' }) as HTMLInputElement;
     const underline = el('input', { type: 'checkbox', checked: flags.underline, ariaLabel: 'Подчёркнутый' }) as HTMLInputElement;
     const preview = el('div', { class: 'fd-preview', textContent: 'Образец текста AaBbЯя 123' });
 
@@ -46,7 +48,7 @@ export function fontDialog(view: EditorView): void {
       const bold = style.value.includes('strong'), ital = style.value.includes('em');
       const css = [`font-family:${font.value ? `"${font.value}"` : 'inherit'}`, size.value ? `font-size:${Math.min(+size.value || 12, 40)}pt` : '',
         bold ? 'font-weight:700' : '', ital ? 'font-style:italic' : '', auto.checked ? '' : `color:${color.value}`,
-        underline.checked ? 'text-decoration:underline' : '', ...fxCss([...fx].filter((k) => !['strike', 'sup', 'sub'].includes(k)).join(' '))];
+        underline.checked ? 'text-decoration:underline' : '', noBg.checked ? '' : `background-color:${bg.value}`, ...fxCss([...fx].filter((k) => !['strike', 'sup', 'sub'].includes(k)).join(' '))];
       if (fx.has('strike')) css.push('text-decoration:line-through');
       preview.setAttribute('style', css.filter(Boolean).join(';'));
     };
@@ -55,6 +57,8 @@ export function fontDialog(view: EditorView): void {
     style.addEventListener('change', () => { mark('style'); refresh(); });
     color.addEventListener('input', () => { mark('color'); auto.checked = false; refresh(); });
     auto.addEventListener('change', () => { mark('color'); refresh(); });
+    bg.addEventListener('input', () => { mark('bg'); noBg.checked = false; refresh(); });
+    noBg.addEventListener('change', () => { mark('bg'); refresh(); });
     underline.addEventListener('change', () => { mark('underline'); refresh(); });
 
     const boxes = EFFECTS.map(({ key, label }) => {
@@ -75,6 +79,7 @@ export function fontDialog(view: EditorView): void {
       if (dirty.has('font')) patch.font = font.value.trim() || null;
       if (dirty.has('size')) patch.size = +size.value > 0 ? +size.value : null;
       if (dirty.has('color')) patch.color = auto.checked ? null : color.value;
+      if (dirty.has('bg')) patch.bg = noBg.checked ? null : bg.value;
       const fxKeys = EFFECTS.map((e) => e.key).filter((k) => !['strike', 'sup', 'sub'].includes(k) && fx.has(k)); // порядок фиксирован, чтобы документ не зависел от порядка кликов
       const fxChanged = EFFECTS.some((e) => !['strike', 'sup', 'sub'].includes(e.key) && dirty.has(e.key));
       if (fxChanged) patch.fx = fxKeys.join(' ') || null;
@@ -96,6 +101,7 @@ export function fontDialog(view: EditorView): void {
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Начертание' }), style),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Размер, pt' }), size),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Цвет текста' }), color, el('label', { class: 'fd-chk' }, auto, ' авто')),
+      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Заливка текста' }), bg, el('label', { class: 'fd-chk' }, noBg, ' нет')),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Подчёркивание' }), underline),
       el('p', { class: 'hint', textContent: 'Видоизменение' }),
       el('div', { class: 'fd-grid' }, ...boxes.map((b) => b.node)),

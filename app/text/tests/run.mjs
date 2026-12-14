@@ -4652,6 +4652,7 @@ await test('окно «Шрифт…»: шрифт, размер, начерта
   await p.check('input[aria-label="Тень"]');
   await p.check('input[aria-label="Все прописные"]');
   await p.check('input[aria-label="Подчёркнутый"]');
+  await p.fill('input[aria-label="Заливка текста"]', '#00ff00');
   ok(/uppercase/.test(await p.$eval('.fd-preview', (e) => e.getAttribute('style'))), 'образец показывает прописные');
   await p.click('.dlg-actions button.primary');
   await p.waitForSelector('.fd-preview', { state: 'detached' });
@@ -4664,6 +4665,7 @@ await test('окно «Шрифт…»: шрифт, размер, начерта
   });
   ok(r.names.includes('em') && r.names.includes('underline'), `курсив и подчёркивание: ${JSON.stringify(r.names)}`);
   eq([r.font, r.size, r.fx], ['Arial', 18, 'caps shadow'], 'шрифт, размер и эффекты');
+  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.bg), '#00ff00', 'заливка текста');
   // Невыделенное и неизменённое осталось: «жирный» без новых знаков
   const rest = await p.evaluate(() => { let r = null; window.ens.view.state.doc.firstChild.forEach((c) => { if (c.text === 'жирный') r = c.marks.map((m) => m.type.name); }); return r; });
   eq(rest, ['strong'], 'соседний текст не тронут');
