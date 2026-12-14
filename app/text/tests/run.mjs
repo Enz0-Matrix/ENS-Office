@@ -4612,6 +4612,27 @@ await test('демо-документ Word: две колонки раздела
   eq(r.last, 1, 'последний раздел (w:cols num=1 после num=2) одноколоночный');
 });
 
+await test('таблица шире страницы выходит за край листа без обрезки и без полосы прокрутки', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const cell = (t) => s.nodes.table_cell.create({ colwidth: [500] }, s.nodes.paragraph.create(null, s.text(t)));
+    const row = () => s.nodes.table_row.create(null, [cell('А'), cell('Б'), cell('В')]);
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.table.create(null, [row(), row()]), s.nodes.paragraph.create(null, s.text('после'))]), E.getMeta(), 'wide-table');
+    return true;
+  });
+  await p.waitForTimeout(800);
+  const g = await p.evaluate(() => {
+    const w = document.querySelector('.ProseMirror .tableWrapper');
+    const t = w.querySelector('table');
+    const paper = document.querySelector('#papers > *').getBoundingClientRect();
+    return { overflowX: getComputedStyle(w).overflowX, scrolls: w.scrollWidth > w.clientWidth && getComputedStyle(w).overflowX !== 'visible', tableRight: t.getBoundingClientRect().right, paperRight: paper.right };
+  });
+  eq(g.overflowX, 'visible', 'видимое переполнение у обёртки таблицы');
+  ok(!g.scrolls, 'полосы прокрутки у таблицы нет');
+  ok(g.tableRight > g.paperRight + 50, `таблица выходит за край листа: правый край ${Math.round(g.tableRight)}, лист ${Math.round(g.paperRight)}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
