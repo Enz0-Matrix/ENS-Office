@@ -3434,12 +3434,13 @@ function insertCutLines(before: number): void {
 }
 
 /** Скопированные целые строки (столбцы) вставляются перед `before`, существующие раздвигаются. Буфер остаётся (можно вставить ещё раз).
- *  Отмена идёт в два шага (вставка пустых, затем содержимое). Ссылки внутри скопированного считаются от места, откуда копировали. */
+ *  Отмена одним шагом (вставка пустых и содержимое склеены). Ссылки внутри скопированного считаются от места, откуда копировали. */
 function insertCopiedLines(before: number): void {
   const L = clip?.lines;
   if (!clip || !L || clip.cut) return;
   const c = clip;
   let ok = true;
+  const mark = model.undoMark();
   structure(() => {
     try {
       if (L.kind === 'row') {
@@ -3450,7 +3451,7 @@ function insertCopiedLines(before: number): void {
         model.setSelectedCell(1, before);
       }
       model.pasteFromClipboard(c.sheet, c.range, c.data, false);
-    } catch (e) { ok = false; throw e; }
+    } catch (e) { ok = false; throw e; } finally { model.mergeUndoSince(mark); }
   });
   if (ok) grid.selectLines(L.kind, before, before + L.count - 1);
   grid.render();
