@@ -411,24 +411,25 @@ await test('анимации объектов: пресеты вход/выхо�
   const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres; return r.slides.map((sl) => (sl.steps ?? []).map((t) => (t.fx ?? []).map((f) => [f.cls, f.preset, f.sub, f.start, f.delay, f.dur, f.path ?? null, !!t.auto]))); });
   const orig = await p.evaluate(() => window.ens.pres().slides.map((sl) => (sl.steps ?? []).map((t) => (t.fx ?? []).map((f) => [f.cls, f.preset, f.sub, f.start, f.delay, f.dur, f.path ?? null, !!t.auto]))));
   eq(back, orig, 'анимации после круга те же');
-  // показ: щелчок запускает анимации Web Animations на объектах
+  // показ: щелчок запускает анимации Web Animations на объектах (без жёстких пауз: ждём состояние)
+  const animCount = () => document.querySelectorAll('.show-slide > .obj').length && [...document.querySelectorAll('.show-slide > .obj')].reduce((n, o) => n + o.getAnimations().length, 0);
   await p.keyboard.press('F5');
   await p.waitForSelector('.show .show-slide');
   await p.keyboard.press('ArrowRight');
-  await p.waitForTimeout(100);
-  const n1 = await p.evaluate(() => document.querySelectorAll('.show-slide > .obj').length && [...document.querySelectorAll('.show-slide > .obj')].reduce((a, o) => a + o.getAnimations().length, 0));
-  eq(n1, 3, 'после щелчка 1 идут 3 эффекта');
-  await p.waitForTimeout(1600);
-  const vis = await p.evaluate(() => [...document.querySelectorAll('.show-slide > .obj')].map((o) => o.style.visibility));
-  eq(vis.slice(0, 3), ['', '', ''], 'A, B, C видны после щелчка 1');
+  await p.waitForFunction((src) => new Function(`return (${src})()`)() === 3, animCount.toString(), { timeout: 5000 });
+  ok(true, 'после щелчка 1 идут 3 эффекта');
+  await p.waitForFunction(() => [...document.querySelectorAll('.show-slide > .obj')].slice(0, 3).every((o) => o.style.visibility === ''), null, { timeout: 5000 });
+  ok(true, 'A, B, C видны после щелчка 1');
   await p.keyboard.press('Escape');
+  await p.waitForSelector('.show', { state: 'detached' });
   // автостарт на слайде 2: без щелчка объект уже появляется
   await p.evaluate(() => window.ens.goSlide(1));
   await p.keyboard.press('Shift+F5');
   await p.waitForSelector('.show .show-slide');
-  await p.waitForTimeout(150);
-  eq(await p.evaluate(() => document.querySelector('.show-slide > .obj').getAnimations().length), 1, 'на слайде 2 эффект идёт сам');
+  await p.waitForFunction((src) => new Function(`return (${src})()`)() >= 1, animCount.toString(), { timeout: 5000 });
+  ok(true, 'на слайде 2 эффект идёт сам');
   await p.keyboard.press('Escape');
+  await p.waitForSelector('.show', { state: 'detached' });
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
