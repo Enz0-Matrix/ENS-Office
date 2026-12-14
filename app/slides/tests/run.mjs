@@ -18,7 +18,7 @@ try {
   pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 }
 const PORT = 5177;
-const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '0.0.0.0'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => { if (String(d).includes('Local')) res(); });
   server.on('exit', () => rej(new Error('vite не запустился')));
@@ -359,6 +359,49 @@ await test('встроенные шаблоны: открываются как �
     eq(pr.meta.source, 'new', `${id}: не «чужой файл», «Сохранить» не перезапишет шаблон`);
     ok(pr.slides.every((s) => s.notes), `${id}: заметки докладчика у каждого слайда`);
   }
+});
+
+await test('версия для РЕД ОС 7 (помощник): копия на диск после правки, восстановление по адресу recover, «Открыть с помощью» open', async () => {
+  const calls = [];
+  let snap = null;
+  const mock = async (route) => {
+    const req = route.request();
+    const cmd = new URL(req.url()).pathname.replace('/api/', '');
+    calls.push(cmd);
+    const json = (v) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+    if (cmd === 'recovery_snapshot') { snap = req.postDataBuffer(); return json(null); }
+    if (cmd === 'recovery_load_snapshot') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: snap });
+    if (cmd === 'recovery_load_journal') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.alloc(0) });
+    if (cmd === 'recovery_list') return json([]);
+    if (cmd === 'inspect_file') return json({ name: 'Док.pptx', kind: 'pptx', modified_ms: 1, size: 1, path: '/x/Док.pptx' });
+    if (cmd === 'read_file') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: readFileSync(DEMO) });
+    return json(null);
+  };
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.route('**/api/**', mock);
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/?t=tok`);
+  await p.waitForFunction(() => window.ens && document.querySelector('.canvas .slide'));
+  await p.evaluate(() => window.ens.run('slide.new'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 2);
+  await p.waitForTimeout(2200);
+  ok(calls.includes('recovery_begin') && calls.includes('recovery_snapshot'), 'копия записана в помощник после правки');
+  ok(snap && snap.subarray(0, 2).toString() === 'PK', 'снимок — .pptx');
+  // восстановление: окно открыто по адресу recover (так его открывает помощник после вопроса «Сохранить изменения?»)
+  const p2 = await ctx.newPage();
+  await p2.goto(`http://127.0.0.1:${PORT}/?t=tok&recover=s1/d1&title=${encodeURIComponent('Моя')}&reopen=1`);
+  await p2.waitForFunction(() => window.ens && window.ens.pres().slides.length === 2, null, { timeout: 5000 });
+  ok(await p2.evaluate(() => window.ens.isDirty()), 'восстановленная презентация несохранённая');
+  await p2.waitForFunction(() => true);
+  await p2.waitForTimeout(300);
+  ok(calls.includes('recovery_discard'), 'старая копия убрана после записи новой');
+  // «Открыть с помощью»: адрес open
+  const p3 = await ctx.newPage();
+  await p3.goto(`http://127.0.0.1:${PORT}/?t=tok&open=${encodeURIComponent('/x/Док.pptx')}`);
+  await p3.waitForFunction(() => window.ens && window.ens.pres().slides.length === 11, null, { timeout: 5000 });
+  ok(true, 'файл по адресу open открыт');
+  await ctx.close();
 });
 
 await test('прозрачность заливки и линий (a:alpha) и стрелки на концах линий: чтение, показ, запись обратно', async () => {
