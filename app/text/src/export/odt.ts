@@ -81,7 +81,15 @@ function textStyle(ctx: Ctx, marks: readonly Mark[]): string | null {
       case 'sup': p.push('style:text-position="super 58%"'); break;
       case 'sub': p.push('style:text-position="sub 58%"'); break;
       case 'textStyle': {
-        const a = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null };
+        const a = m.attrs as { font: string | null; size: number | null; color: string | null; bg: string | null; fx?: string | null };
+        for (const k of (a.fx ?? '').split(' ')) {
+          if (k === 'caps') p.push('fo:text-transform="uppercase"');
+          else if (k === 'smallcaps') p.push('fo:font-variant="small-caps"');
+          else if (k === 'shadow') p.push('fo:text-shadow="1pt 1pt"');
+          else if (k === 'outline') p.push('style:text-outline="true"');
+          else if (k === 'emboss') p.push('style:font-relief="embossed"');
+          else if (k === 'imprint') p.push('style:font-relief="engraved"');
+        }
         if (a.font) p.push(`style:font-name="${esc(a.font)}" fo:font-family="${esc(a.font)}"`);
         if (a.size) p.push(`fo:font-size="${pt(a.size)}" style:font-size-asian="${pt(a.size)}" style:font-size-complex="${pt(a.size)}"`);
         if (a.color) p.push(`fo:color="${a.color}"`);

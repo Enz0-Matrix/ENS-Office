@@ -63,7 +63,7 @@ jobs:
         include:
           - name: linux
             os: ubuntu-22.04
-            bundles: appimage,rpm,deb
+            bundles: appimage
           - name: windows
             os: windows-latest
             bundles: nsis
@@ -120,6 +120,12 @@ jobs:
         if: matrix.name == 'linux'
         working-directory: app/table
         run: ENS_SINGLE=1 npx vite build && node scripts/build-single.mjs
+      - name: rpm и deb в общую папку /opt/ENS-Office
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          ver=$(node -p "require('./app/table/package.json').version")
+          bash tools/pack-linux.sh table "$ver" app/table/src-tauri/target/release/ens-table app/table/src-tauri/icons/128x128.png app/table/pkg-out
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
         if: matrix.name == 'linux'
         run: |
@@ -153,8 +159,8 @@ jobs:
           name: ens-table-${{ matrix.name }}
           path: |
             app/table/src-tauri/target/release/bundle/**/*.AppImage
-            app/table/src-tauri/target/release/bundle/**/*.rpm
-            app/table/src-tauri/target/release/bundle/**/*.deb
+            app/table/pkg-out/*.rpm
+            app/table/pkg-out/*.deb
             app/table/src-tauri/target/release/bundle/**/*.exe
             app/table/src-tauri/target/release/ens-table.exe
             app/table/dist-single/ENS-Table_*_browser.html
@@ -223,7 +229,7 @@ jobs:
         include:
           - name: linux
             os: ubuntu-22.04
-            bundles: appimage,rpm,deb
+            bundles: appimage
           - name: windows
             os: windows-latest
             bundles: nsis
@@ -269,6 +275,12 @@ jobs:
             sleep 20
           done
           exit 1
+      - name: rpm и deb в общую папку /opt/ENS-Office
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          ver=$(node -p "require('./app/text/package.json').version")
+          bash tools/pack-linux.sh text "$ver" app/text/src-tauri/target/release/ens-text app/text/src-tauri/icons/128x128.png app/text/pkg-out
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
         if: matrix.name == 'linux'
         run: |
@@ -302,8 +314,8 @@ jobs:
           name: ens-text-${{ matrix.name }}
           path: |
             app/text/src-tauri/target/release/bundle/**/*.AppImage
-            app/text/src-tauri/target/release/bundle/**/*.rpm
-            app/text/src-tauri/target/release/bundle/**/*.deb
+            app/text/pkg-out/*.rpm
+            app/text/pkg-out/*.deb
             app/text/src-tauri/target/release/bundle/**/*.exe
             app/text/src-tauri/target/release/ens-text.exe
             app/text/redos7-out/*.rpm

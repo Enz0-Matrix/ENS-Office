@@ -8,6 +8,7 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import type { HeadingStyle, HeadingStyles } from './heading-styles';
 import { chartAlt, chartSvg, chartToText, type ChartData } from './chart-svg';
 import { ommlToTex, parseTex, toOMML } from './math';
 import { xrefText } from './xref';
@@ -56,6 +57,8 @@ export interface DocMeta {
   hyphenate?: boolean;
   /** Подложка — надпись по диагонали на каждой странице (в DOCX: WordArt в колонтитуле, как у Word). */
   watermark?: string | null;
+  /** Стили заголовков 1–6 из файла (Word, Р7); без них действует наше умолчание (heading-styles.ts). */
+  headingStyles?: HeadingStyles;
 }
 
 /** A4, поля 2 / 2 / 3 / 1,5 см — привычные для российских документов. */
@@ -109,6 +112,22 @@ const descendants = (el: Element, name: string): Element[] => [...el.getElements
 
 /** Шрифты темы документа (word/theme/theme1.xml): в docx шрифт часто задан не именем, а ссылкой на тему. */
 let themeFonts: { minor: string; major: string } = { minor: '', major: '' };
+/** Цвета темы (word/theme/theme1.xml, a:clrScheme): dk1, lt1, dk2, lt2, accent1…6, hlink, folHlink → #RRGGBB. */
+let themeColors: Record<string, string> = {};
+/** Алиасы цветов темы в документе (w:themeColor) и в теме. */
+const THEME_ALIAS: Record<string, string> = { text1: 'dk1', background1: 'lt1', text2: 'dk2', background2: 'lt2', dark1: 'dk1', light1: 'lt1', dark2: 'dk2', light2: 'lt2', hyperlink: 'hlink', followedHyperlink: 'folHlink' };
+
+/** Цвет по w:themeColor с учётом w:themeShade (темнее) и w:themeTint (светлее), как считает Word. */
+function themeColorOf(name: string | null, shade: string | null, tint: string | null): string | null {
+  if (!name) return null;
+  const base = themeColors[THEME_ALIAS[name] ?? name];
+  if (!base) return null;
+  const ch = [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16));
+  const sh = shade ? parseInt(shade, 16) / 255 : 1;
+  const tn = tint ? parseInt(tint, 16) / 255 : 1;
+  const out = ch.map((v) => Math.max(0, Math.min(255, Math.round(shade ? v * sh : tint ? 255 - (255 - v) * tn : v))));
+  return `#${out.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
 
 interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string; /** Эффекты символов (caps, smallcaps, shadow, outline, emboss, imprint). */ fx?: string[] }
 interface PFmt {
@@ -140,8 +159,14 @@ function parseRPr(rPr: Element | undefined): RFmt {
   if (font) f.font = font;
   const sz = num(attr(kid(rPr, 'sz'), 'val'));
   if (sz) f.size = sz / 2;
-  const color = attr(kid(rPr, 'color'), 'val');
+  const colorEl = kid(rPr, 'color');
+  const color = attr(colorEl, 'val');
   if (color && color !== 'auto' && /^[0-9a-f]{6}$/i.test(color)) f.color = `#${color.toUpperCase()}`;
+  else {
+    // Нет готового значения (или auto), но есть ссылка на цвет темы: считаем сами.
+    const tc = themeColorOf(attr(colorEl, 'themeColor'), attr(colorEl, 'themeShade'), attr(colorEl, 'themeTint'));
+    if (tc) f.color = tc;
+  }
   const hl = attr(kid(rPr, 'highlight'), 'val');
   if (hl && HIGHLIGHT[hl]) f.bg = HIGHLIGHT[hl];
   const fill = attr(kid(rPr, 'shd'), 'fill');
@@ -487,6 +512,10 @@ function parseAnchor(a: Element, box = false): Float | null {
     hRel, hOff: h.off, hAlign, vRel, vOff: v.off, vAlign,
     dist: [dist('distT'), dist('distB'), dist('distL'), dist('distR')],
   };
+  // Рисунок шире полосы текста (типично «шапка» на всю ширину листа): обтекать нечем. Ставим по координатам, как «перед текстом»,
+  // а место под ним оставляет абзац-якорь (Float.reserve); иначе плавающий рисунок ложится поверх таблицы следом.
+  const extCx = num(kid(a, 'extent')?.getAttribute('cx') ?? null);
+  if (!box && f.mode === 'wrap' && extCx != null && extCx / EMU >= 560) { f.mode = 'front'; f.reserve = true; }
   if (f.mode === 'wrap') {
     // Текст слева от рисунка — рисунок справа; «с обеих сторон» — по выравниванию или положению.
     const wt = kid(a, wrap)?.getAttribute('wrapText');
@@ -955,7 +984,30 @@ function headingLevel(ctx: Ctx, styleId: string | undefined): number | null {
   if (!styleId) return null;
   const s = ctx.styles.get(styleId);
   const m = HEADING_RE.exec(s?.name ?? styleId.replace(/(\d)$/, ' $1'));
-  return m ? Math.min(6, Math.max(1, +m[1])) : null;
+  return m ? Math.min(9, Math.max(1, +m[1])) : null;
+}
+
+/** Стили «Заголовок 1…6» файла: размер, шрифт, цвет, начертание и интервалы с учётом basedOn и умолчаний документа. Нет ни одного — undefined. */
+function headingStylesOf(ctx: Ctx): HeadingStyles | undefined {
+  const out: HeadingStyles = {};
+  for (const s of ctx.styles.values()) {
+    if (s.type !== 'paragraph') continue;
+    const m = HEADING_RE.exec(s.name ?? '');
+    const n = m ? +m[1] : 0;
+    if (n < 1 || n > 9 || out[n]) continue;
+    const { p, r } = resolveStyle(ctx, s.id);
+    const hs: HeadingStyle = {
+      font: r.font && r.font !== ctx.defaults.font ? r.font : null,
+      size: r.size ?? ctx.defaults.size,
+      color: r.color ?? null,
+      bold: r.b === true,
+      italic: r.i === true,
+      before: p.before ?? ctx.defaults.before,
+      after: p.after ?? ctx.defaults.after,
+    };
+    out[n] = hs;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function paraEntries(ctx: Ctx, p: Element): Entry[] {
@@ -1396,11 +1448,18 @@ export function importDocx(bytes: Uint8Array): Imported {
   const fn = notePart('footnotes'), en = notePart('endnotes');
   ctx.notes = { foot: fn.map, end: en.map, footRels: fn.rels, endRels: en.rels };
   themeFonts = { minor: '', major: '' };
+  themeColors = {};
   const themePath = [...ctx.rels.values()].find((r) => /\/theme$/.test(r.type))?.target;
   if (themePath && files[themePath]) {
     const th = parseXml(strFromU8(files[themePath])).documentElement;
     const face = (n: string) => descendants(th, n)[0] ? descendants(descendants(th, n)[0], 'latin')[0]?.getAttribute('typeface') ?? '' : '';
     themeFonts = { minor: face('minorFont'), major: face('majorFont') };
+    const scheme = descendants(th, 'clrScheme')[0];
+    if (scheme) for (const c of [...scheme.children]) {
+      const v = c.firstElementChild;
+      const hex = v?.getAttribute('val') === null || v?.localName === 'sysClr' ? v?.getAttribute('lastClr') : v?.getAttribute('val');
+      if (hex && /^[0-9a-f]{6}$/i.test(hex)) themeColors[c.localName] = `#${hex.toUpperCase()}`;
+    }
   }
   const stylesPath = [...ctx.rels.values()].find((r) => /\/styles$/.test(r.type))?.target ?? `${dir}styles.xml`;
   const numPath = [...ctx.rels.values()].find((r) => /\/numbering$/.test(r.type))?.target ?? `${dir}numbering.xml`;
@@ -1512,7 +1571,8 @@ export function importDocx(bytes: Uint8Array): Imported {
   const settingsXml = files['word/settings.xml'] ? strFromU8(files['word/settings.xml']) : '';
   const hy = /<w:autoHyphenation\b([^>]*)\/?>/.exec(settingsXml);
   const hyphenate = !!hy && !/w:val="(false|0|off)"/.test(hy[1]);
-  const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy };
+  const headingStyles = headingStylesOf(ctx);
+  const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy, ...(headingStyles ? { headingStyles } : {}) };
   if (hyphenate) meta.hyphenate = true;
   if (watermark) meta.watermark = watermark;
   return { doc: schema.nodes.doc.create({ sources: readSourcesPart(files) }, blocks), meta, history: readHistoryPart(files) };
@@ -1705,7 +1765,7 @@ function anchorOpen(fl: Float, cx: number, cy: number): string {
   return `<wp:anchor distT="${emuOf(fl.dist[0])}" distB="${emuOf(fl.dist[1])}" distL="${emuOf(fl.dist[2])}" distR="${emuOf(fl.dist[3])}" simplePos="0" relativeHeight="251658240" behindDoc="${fl.mode === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>` +
     posXml('positionH', fl.hRel, fl.hOff, fl.hAlign) + posXml('positionV', fl.vRel, fl.vOff, fl.vAlign) +
     `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : '<wp:wrapNone/>');
+    (fl.mode === 'wrap' ? `<wp:wrapSquare wrapText="${fl.side === 'right' ? 'left' : 'right'}"/>` : fl.reserve ? '<wp:wrapSquare wrapText="bothSides"/>' : '<wp:wrapNone/>');
 }
 
 /** Надпись: wps-фигура с текстом внутри; Word 2010+ и LibreOffice читают её как «Надпись». Рамка, заливка и поля сохраняются. */
@@ -2112,9 +2172,18 @@ function tocXml(ctx: ExportCtx, node: PMNode): string {
 function stylesXml(meta: DocMeta): string {
   const d = meta.defaults;
   const f = esc(d.font);
-  const heading = (n: number, size: number, extra = '') =>
-    `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
-    `<w:pPr><w:keepNext/><w:spacing w:before="${n === 1 ? 240 : 200}" w:after="120"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:bCs/>${extra}<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr></w:style>`;
+  // Стили заголовков: свои из документа (читались из Word или Р7), иначе наше умолчание.
+  const heading = (n: number, size: number) => {
+    const h = meta.headingStyles?.[n];
+    const fnt = h?.font ? `<w:rFonts w:ascii="${esc(h.font)}" w:hAnsi="${esc(h.font)}" w:cs="${esc(h.font)}"/>` : '';
+    const bold = h ? h.bold : true;
+    const sz = h ? h.size : size;
+    const before = h ? h.before : n === 1 ? 12 : 10;
+    const after = h ? h.after : 6;
+    return `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
+      `<w:pPr><w:keepNext/><w:spacing w:before="${tw(before)}" w:after="${tw(after)}"/><w:outlineLvl w:val="${n - 1}"/></w:pPr>` +
+      `<w:rPr>${fnt}${bold ? '<w:b/><w:bCs/>' : ''}${h?.italic ? '<w:i/><w:iCs/>' : ''}${h?.color ? `<w:color w:val="${h.color.replace('#', '').toUpperCase()}"/>` : ''}<w:sz w:val="${Math.round(sz * 2)}"/><w:szCs w:val="${Math.round(sz * 2)}"/></w:rPr></w:style>`;
+  };
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:styles xmlns:w="${NS.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/>` +
     `<w:sz w:val="${Math.round(d.size * 2)}"/><w:szCs w:val="${Math.round(d.size * 2)}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault>` +
@@ -2123,7 +2192,7 @@ function stylesXml(meta: DocMeta): string {
     '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>' +
     '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>' +
     '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
-    heading(1, 18) + heading(2, 16) + heading(3, 14) + heading(4, 13) + heading(5, 12) + heading(6, 12) +
+    heading(1, 18) + heading(2, 16) + heading(3, 14) + heading(4, 13) + heading(5, 12) + heading(6, 12) + heading(7, 12) + heading(8, 12) + heading(9, 12) +
     '</w:styles>';
 }
 
