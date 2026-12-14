@@ -437,6 +437,32 @@ await test('заставка: логотип собирается из 7 час�
   eq(await q.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'заставка закрылась');
 });
 
+await test('приёмы с рисунками: заливка фигуры рисунком, обрезка рисунка по фигуре, яркость и размытие, группа с поворотом и прозрачностью, фон-картинка', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'pics.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.length === 2);
+  const s = await pres(p);
+  const [par, pic] = s.slides[0].objs;
+  ok(par.fill && par.fill.pic && s.media[par.fill.pic], 'заливка параллелограмма рисунком');
+  eq([pic.geom, pic.pfx.blur, +pic.pfx.bright.toFixed(2), +pic.pfx.contrast.toFixed(2)], ['roundRect', 1, 0.2, -0.1], 'рисунок: форма, резкость -100%, яркость, контраст');
+  ok(pic.blipFx.includes('sharpenSoften') && pic.blipFx.includes('a:lum'), 'правки рисунка сохранены как в файле');
+  const g = s.slides[1].objs[0];
+  eq([g.kind, g.rot, g.children.length], ['group', 45, 3], 'группа повёрнута на 45°');
+  ok(g.children.every((c) => c.fill === '#FFFFFF80'), 'овалы белые с прозрачностью 50%');
+  ok(s.slides[1].bg && s.slides[1].bg.pic, 'фон слайда — рисунок');
+  ok(!s.meta.lossy.some((x) => x.includes('заливка рисунком') || x.includes('поворот групп')), 'без лишних предупреждений');
+  // показ
+  const draw = await p.evaluate(() => [document.querySelectorAll('.canvas .slide svg.shape pattern image').length, getComputedStyle(document.querySelector('.canvas .slide .obj-pic .pic')).clipPath !== 'none', document.querySelector('.canvas .slide .obj-pic img').style.filter]);
+  eq([draw[0], draw[1]], [1, true], 'узор-рисунок в SVG и обрезка по фигуре');
+  ok(draw[2].includes('blur(') && draw[2].includes('brightness(1.2'), 'размытие и яркость как CSS-фильтр');
+  await p.evaluate(() => window.ens.goSlide(1));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide .obj-group'));
+  eq(await p.evaluate(() => document.querySelector('.canvas .slide .obj-group').style.transform), 'rotate(45deg)', 'группа повёрнута в показе');
+  // круг «сохранить → открыть»
+  const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres; const [a, b] = r.slides[0].objs; const g = r.slides[1].objs[0]; return [!!a.fill.pic, b.geom, !!b.pfx.blur, b.blipFx.includes('sharpenSoften'), g.rot, g.children[0].fill, !!r.slides[1].bg.pic]; });
+  eq(back, [true, 'roundRect', true, true, 45, '#FFFFFF80', true], 'после «сохранить → открыть» всё на месте');
+});
+
 await test('анимации объектов: пресеты вход/выход/выделение/путь с временем, автостарт, показ по шагам, запись без потерь', async () => {
   const p = await page();
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim.pptx'));
