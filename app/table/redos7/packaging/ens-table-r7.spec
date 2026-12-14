@@ -18,15 +18,18 @@ Chromium), сохраняет файлы на место и восстанавл
 Работает без интернета.
 
 %install
-mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/ens-table-r7 %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
-install -m 0755 %{_ensroot}/ens-table-r7 %{buildroot}/usr/bin/ens-table-r7
-cp -r %{_ensroot}/ui %{buildroot}/usr/share/ens-table-r7/ui
+mkdir -p %{buildroot}/usr/bin %{buildroot}/opt/ENS-Office/ENS-Table %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/128x128/apps
+# Общая папка пакета ENS-Office, внутри своя папка приложения; интерфейс (ui) лежит рядом с программой.
+install -m 0755 %{_ensroot}/ens-table-r7 %{buildroot}/opt/ENS-Office/ENS-Table/ens-table-r7
+cp -r %{_ensroot}/ui %{buildroot}/opt/ENS-Office/ENS-Table/ui
+ln -s /opt/ENS-Office/ENS-Table/ens-table-r7 %{buildroot}/usr/bin/ens-table-r7
 install -m 0644 %{_ensroot}/ens-table-r7.desktop %{buildroot}/usr/share/applications/ens-table-r7.desktop
 install -m 0644 %{_ensroot}/ens-table-r7.png %{buildroot}/usr/share/icons/hicolor/128x128/apps/ens-table-r7.png
 
 %files
+%dir /opt/ENS-Office
+/opt/ENS-Office/ENS-Table
 /usr/bin/ens-table-r7
-/usr/share/ens-table-r7
 /usr/share/applications/ens-table-r7.desktop
 /usr/share/icons/hicolor/128x128/apps/ens-table-r7.png
 
