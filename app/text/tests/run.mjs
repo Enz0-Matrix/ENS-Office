@@ -1908,6 +1908,19 @@ await test('списки: отступ номера и расстояние до
   eq(r.plainBullet, { n: null, h: null }, 'обычный маркированный остаётся без своих отступов');
 });
 
+await test('демо-документ Word: нумерация «с продолжением с 5» (w:startOverride) читается и сохраняется', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    const find = (doc) => { let sch = null; doc.descendants((n) => { if (n.type.name === 'ordered_list' && n.attrs.scheme && n.attrs.scheme[0].start === 5) sch = n.attrs.scheme[0].start; }); return sch; };
+    return { a: find(a.doc), b: find(b.doc) };
+  }, arr);
+  eq(r, { a: 5, b: 5 }, 'список с пятого пункта: после чтения и после круга docx');
+});
+
 await test('демо-документ Word: диаграммы c:chart (столбцы, график, круг) рисуются из кэша данных и открываются для правки', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
