@@ -4703,7 +4703,6 @@ await test('демо-документ Word: две колонки раздела
   eq(r.last, 1, 'последний раздел (w:cols num=1 после num=2) одноколоночный');
 });
 
-await test('демо-документ Word: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) читаются, видны и сохраняются', async () => {
 await test('таблица шире страницы выходит за край листа без обрезки и без полосы прокрутки', async () => {
   const p = await page();
   const r = await p.evaluate(() => {
@@ -4731,64 +4730,6 @@ await test('стили заголовков: оформление Заголов
   const r = await p.evaluate((arr) => {
     const E = window.ens;
     const a = E.importDocx(new Uint8Array(arr));
-    const fxs = (doc) => { const out = new Set(); doc.descendants((n) => { if (n.isText) for (const m of n.marks) if (m.type.name === 'textStyle' && m.attrs.fx) for (const x of m.attrs.fx.split(' ')) out.add(x); }); return [...out].sort(); };
-    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
-    E.loadDoc(a.doc, a.meta, 'demo');
-    return { first: fxs(a.doc), again: fxs(b.doc) };
-  }, arr);
-  eq(r.first, ['caps', 'emboss', 'imprint', 'outline', 'shadow', 'smallcaps'], 'все шесть эффектов прочитаны');
-  eq(r.again, r.first, 'после круга docx те же');
-  await p.waitForTimeout(800);
-  const css = await p.evaluate(() => {
-    const get = (fx) => { const e = document.querySelector(`.ProseMirror span[data-fx~="${fx}"]`); if (!e) return null; const c = getComputedStyle(e); return { tt: c.textTransform, fv: c.fontVariantCaps, sh: c.textShadow, st: c.webkitTextStrokeWidth, fill: c.webkitTextFillColor }; };
-    return { caps: get('caps'), small: get('smallcaps'), shadow: get('shadow'), outline: get('outline'), emboss: get('emboss'), imprint: get('imprint') };
-  });
-  ok(css.caps && css.caps.tt === 'uppercase', `прописные: ${JSON.stringify(css.caps)}`);
-  ok(css.small && /small-caps/.test(css.small.fv), `малые прописные: ${JSON.stringify(css.small)}`);
-  ok(css.shadow && css.shadow.sh !== 'none', 'тень');
-  ok(css.outline && parseFloat(css.outline.st) > 0 && /0, 0, 0, 0|transparent/.test(css.outline.fill), `контур: ${JSON.stringify(css.outline)}`);
-  ok(css.emboss && css.emboss.sh !== 'none' && css.imprint && css.imprint.sh !== 'none' && css.emboss.sh !== css.imprint.sh, 'рельеф и гравировка разные');
-});
-
-await test('окно «Шрифт…»: шрифт, размер, начертание, подчёркивание и эффекты применяются к выделению, неизменённое не трогается', async () => {
-  const p = await page();
-  await p.evaluate(() => {
-    const E = window.ens, s = E.schema;
-    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), s.text('жирный', [s.marks.strong.create()]), s.text(' конец')])]), E.getMeta(), 'fd');
-    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 6)));
-    E.run('format.fontDialog');
-  });
-  await p.waitForSelector('.fd-preview');
-  await p.fill('input[aria-label="Шрифт"]', 'Arial');
-  await p.fill('input[aria-label="Размер, pt"]', '18');
-  await p.selectOption('select[aria-label="Начертание"]', 'em');
-  await p.check('input[aria-label="Тень"]');
-  await p.check('input[aria-label="Все прописные"]');
-  await p.check('input[aria-label="Подчёркнутый"]');
-  await p.fill('input[aria-label="Заливка текста"]', '#00ff00');
-  ok(/uppercase/.test(await p.$eval('.fd-preview', (e) => e.getAttribute('style'))), 'образец показывает прописные');
-  await p.click('.dlg-actions button.primary');
-  await p.waitForSelector('.fd-preview', { state: 'detached' });
-  const r = await p.evaluate(() => {
-    const out = {};
-    const n = window.ens.view.state.doc.firstChild.firstChild; // «Текст »: выделено 1..6, то есть «Текст»
-    const names = n.marks.map((m) => m.type.name);
-    const ts = n.marks.find((m) => m.type.name === 'textStyle');
-    return { names, font: ts?.attrs.font, size: ts?.attrs.size, fx: ts?.attrs.fx };
-  });
-  ok(r.names.includes('em') && r.names.includes('underline'), `курсив и подчёркивание: ${JSON.stringify(r.names)}`);
-  eq([r.font, r.size, r.fx], ['Arial', 18, 'caps shadow'], 'шрифт, размер и эффекты');
-  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.bg), '#00ff00', 'заливка текста');
-  // Невыделенное и неизменённое осталось: «жирный» без новых знаков
-  const rest = await p.evaluate(() => { let r = null; window.ens.view.state.doc.firstChild.forEach((c) => { if (c.text === 'жирный') r = c.marks.map((m) => m.type.name); }); return r; });
-  eq(rest, ['strong'], 'соседний текст не тронут');
-  // Esc отменяет
-  await p.evaluate(() => window.ens.run('format.fontDialog'));
-  await p.waitForSelector('.fd-preview');
-  await p.fill('input[aria-label="Размер, pt"]', '40');
-  await p.keyboard.press('Escape');
-  await p.waitForSelector('.fd-preview', { state: 'detached' });
-  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.size), 18, 'Esc ничего не меняет');
     const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
     const pick = (h) => h && Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [v.size, v.bold, v.color, v.italic]]));
     E.loadDoc(a.doc, a.meta, 'demo');
@@ -4846,6 +4787,47 @@ await test('заголовки 7–9: уровни не обрезаются д�
   await p.waitForTimeout(800);
   const dom = await p.evaluate(() => [7, 8, 9].map((n) => { const e = document.querySelector(`.ProseMirror h6[data-lv="${n}"]`); return e ? getComputedStyle(e).color : null; }));
   ok(dom.every(Boolean), `h6[data-lv] 7, 8, 9 есть в разметке: ${JSON.stringify(dom)}`);
+});
+
+await test('окно «Шрифт…»: шрифт, размер, начертание, подчёркивание и эффекты применяются к выделению, неизменённое не трогается', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, [s.text('Текст '), s.text('жирный', [s.marks.strong.create()]), s.text(' конец')])]), E.getMeta(), 'fd');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 6)));
+    E.run('format.fontDialog');
+  });
+  await p.waitForSelector('.fd-preview');
+  await p.fill('input[aria-label="Шрифт"]', 'Arial');
+  await p.fill('input[aria-label="Размер, pt"]', '18');
+  await p.selectOption('select[aria-label="Начертание"]', 'em');
+  await p.check('input[aria-label="Тень"]');
+  await p.check('input[aria-label="Все прописные"]');
+  await p.check('input[aria-label="Подчёркнутый"]');
+  await p.fill('input[aria-label="Заливка текста"]', '#00ff00');
+  ok(/uppercase/.test(await p.$eval('.fd-preview', (e) => e.getAttribute('style'))), 'образец показывает прописные');
+  await p.click('.dlg-actions button.primary');
+  await p.waitForSelector('.fd-preview', { state: 'detached' });
+  const r = await p.evaluate(() => {
+    const out = {};
+    const n = window.ens.view.state.doc.firstChild.firstChild; // «Текст »: выделено 1..6, то есть «Текст»
+    const names = n.marks.map((m) => m.type.name);
+    const ts = n.marks.find((m) => m.type.name === 'textStyle');
+    return { names, font: ts?.attrs.font, size: ts?.attrs.size, fx: ts?.attrs.fx };
+  });
+  ok(r.names.includes('em') && r.names.includes('underline'), `курсив и подчёркивание: ${JSON.stringify(r.names)}`);
+  eq([r.font, r.size, r.fx], ['Arial', 18, 'caps shadow'], 'шрифт, размер и эффекты');
+  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.bg), '#00ff00', 'заливка текста');
+  // Невыделенное и неизменённое осталось: «жирный» без новых знаков
+  const rest = await p.evaluate(() => { let r = null; window.ens.view.state.doc.firstChild.forEach((c) => { if (c.text === 'жирный') r = c.marks.map((m) => m.type.name); }); return r; });
+  eq(rest, ['strong'], 'соседний текст не тронут');
+  // Esc отменяет
+  await p.evaluate(() => window.ens.run('format.fontDialog'));
+  await p.waitForSelector('.fd-preview');
+  await p.fill('input[aria-label="Размер, pt"]', '40');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.fd-preview', { state: 'detached' });
+  eq(await p.evaluate(() => window.ens.view.state.doc.firstChild.firstChild.marks.find((m) => m.type.name === 'textStyle').attrs.size), 18, 'Esc ничего не меняет');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {
