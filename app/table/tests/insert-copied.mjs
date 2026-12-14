@@ -42,6 +42,13 @@ ok(JSON.stringify(col1) === JSON.stringify(['10', '20', '30', '20', '30', 'ни�
 const col2 = await page.evaluate(() => [4, 5].map((r) => window.__ens.model().getFormattedCellValue(0, r, 2)));
 ok(JSON.stringify(col2) === JSON.stringify(['40', '60']), `формулы в копиях пересчитаны по месту: ${col2}`);
 ok(await val(6, 1) === 'нижняя', 'строка ниже раздвинута');
+// отмена одним шагом: строки и значения возвращаются к исходным
+await page.evaluate(() => { window.__ens.model().undo(); window.__ens.grid.invalidateLayout(); });
+const afterUndo = await page.evaluate(() => [1, 2, 3, 4, 5].map((r) => window.__ens.model().getFormattedCellValue(0, r, 1)));
+ok(JSON.stringify(afterUndo) === JSON.stringify(['10', '20', '30', 'нижняя', '']), `один Ctrl+Z вернул исходное: ${afterUndo}`);
+await page.evaluate(() => { window.__ens.model().redo(); window.__ens.grid.invalidateLayout(); });
+const afterRedo = await val(6, 1);
+ok(afterRedo === 'нижняя', `повтор снова вставил строки: ${afterRedo}`);
 // столбцы: копируем A (заголовок столбца A), вставляем справа от B
 G = await geo();
 await page.mouse.click(box.x + G.c[0].x + G.c[0].w / 2, box.y + G.hh - 8);

@@ -8,6 +8,7 @@ import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { schema } from './schema';
+import { chartAlt, chartSvg, chartToText, type ChartData } from './chart-svg';
 import { ommlToTex, parseTex, toOMML } from './math';
 import { xrefText } from './xref';
 
@@ -112,7 +113,7 @@ let themeFonts: { minor: string; major: string } = { minor: '', major: '' };
 interface RFmt { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; font?: string; size?: number; color?: string; bg?: string }
 interface PFmt {
   align?: 'left' | 'center' | 'right' | 'justify'; left?: number; right?: number; first?: number; before?: number; after?: number; line?: number;
-  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; borders?: ParaBorders; shade?: string;
+  pageBreakBefore?: boolean; numId?: number; ilvl?: number; styleId?: string; tabs?: { p: number; k: string; l: string }[]; borders?: ParaBorders; shade?: string;
 }
 /** Условное форматирование стиля таблицы (w:tblStylePr): заливка, знаки, абзац. */
 interface TblCond { fill: string | null; p: PFmt; r: RFmt }
@@ -160,6 +161,18 @@ function parsePPr(pPr: Element | undefined): PFmt {
     const hang = num(attr(ind, 'hanging'));
     if (hang) f.first = -hang / 20;
     else if (first != null) f.first = first / 20;
+  }
+  const tb = kid(pPr, 'tabs');
+  if (tb) {
+    const stops: { p: number; k: string; l: string }[] = [];
+    for (const t of kids(tb, 'tab')) {
+      const v = attr(t, 'val') ?? 'left';
+      const pos = num(attr(t, 'pos'));
+      if (pos == null || !['left', 'start', 'center', 'right', 'end'].includes(v)) continue; // clear, bar, decimal пока не разбираем
+      const ld = attr(t, 'leader') ?? 'none';
+      stops.push({ p: pos / 20, k: v === 'center' ? 'c' : v === 'right' || v === 'end' ? 'r' : 'l', l: ld === 'dot' || ld === 'middleDot' ? 'dot' : ld === 'hyphen' ? 'hy' : ld === 'underscore' || ld === 'heavy' ? 'us' : 'none' });
+    }
+    if (stops.length) f.tabs = stops;
   }
   const bd = kid(pPr, 'pBdr');
   if (bd) {
@@ -607,7 +620,56 @@ function parseConnector(el: Element, acc: InlineAcc, marks: readonly Mark[]): bo
   return true;
 }
 
+/** Диаграмма Word (c:chart): данные из кэша значений рисуются нашей диаграммой (столбцы, график, круг) и открываются в «Изменить диаграмму». */
+function parseChart(ctx: Ctx, el: Element, ref: Element, acc: InlineAcc, marks: readonly Mark[]): void {
+  const rid = relAttr(ref, 'id');
+  const rel = rid ? ctx.rels.get(rid) : undefined;
+  const bytes = rel ? ctx.files[rel.target] : undefined;
+  if (!bytes) { lose(ctx, 'диаграммы (файл диаграммы не найден), не показаны'); return; }
+  let root: Element;
+  try { root = parseXml(new TextDecoder().decode(bytes)).documentElement; } catch { lose(ctx, 'диаграммы (файл повреждён), не показаны'); return; }
+  const plot = descendants(root, 'plotArea')[0];
+  const types = plot ? [...plot.children].filter((c) => /Chart$/.test(c.localName)) : [];
+  const ct = types[0];
+  const name = ct?.localName.replace(/^(.*)Chart$/, '$1') ?? '';
+  const kind = /^(bar|bar3D)$/.test(name) ? 'bar' : /^(line|line3D|area|area3D)$/.test(name) ? 'line' : /^(pie|pie3D|doughnut|ofPie)$/.test(name) ? 'pie' : null;
+  if (!ct || !kind) { lose(ctx, `диаграммы типа «${name || 'неизвестный'}», не показаны`); return; }
+  if (/^area/.test(name)) lose(ctx, 'диаграммы-области показаны графиком');
+  if (types.length > 1) lose(ctx, 'комбинированные диаграммы показаны первым типом');
+  const vals = (e: Element | undefined): string[] => {
+    if (!e) return [];
+    const out: string[] = [];
+    for (const pt of descendants(e, 'pt')) out[num(pt.getAttribute('idx')) ?? out.length] = descendants(pt, 'v')[0]?.textContent ?? '';
+    return Array.from(out, (x) => x ?? '');
+  };
+  const sers = kids(ct, 'ser');
+  const series = sers.map((s, i) => ({
+    name: vals(kids(s, 'tx')[0])[0] || `Ряд ${i + 1}`,
+    values: vals(kids(s, 'val')[0]).map((x) => { const v = Number(x); return Number.isFinite(v) ? v : 0; }),
+  })).filter((s) => s.values.length);
+  if (!series.length) { lose(ctx, 'диаграммы без данных в кэше, не показаны'); return; }
+  const n = Math.max(...series.map((s) => s.values.length));
+  const cats = vals(kids(sers[0], 'cat')[0]);
+  const labels = Array.from({ length: n }, (_, i) => cats[i] || String(i + 1));
+  const data: ChartData = { labels, series: series.map((s) => ({ ...s, values: Array.from({ length: n }, (_, i) => s.values[i] ?? 0) })) };
+  const chart = kids(root, 'chart')[0];
+  const title = chart ? descendants(kids(chart, 'title')[0] ?? chart.ownerDocument.createElement('x'), 't').map((t) => t.textContent ?? '').join('').trim() : '';
+  const extent = descendants(el, 'extent')[0];
+  const W = Math.max(120, Math.round((num(extent?.getAttribute('cx') ?? null) ?? 4800000) / 9525));
+  const H = Math.max(90, Math.round((num(extent?.getAttribute('cy') ?? null) ?? 2700000) / 9525));
+  const svg = chartSvg(kind, data, title, W, H);
+  const anchor = descendants(el, 'anchor')[0];
+  const float = anchor ? parseAnchor(anchor) : null;
+  acc.nodes.push(schema.nodes.image.create({
+    src: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`,
+    alt: chartAlt(kind, title, data), width: W, height: H, float,
+    diagram: { type: 'chart', kind, title, text: chartToText(data) },
+  }, null, marks));
+}
+
 function parseDrawing(ctx: Ctx, el: Element, acc: InlineAcc, marks: readonly Mark[]): void {
+  const chartRef = descendants(el, 'chart').find((e) => e.namespaceURI === 'http://schemas.openxmlformats.org/drawingml/2006/chart');
+  if (chartRef) { parseChart(ctx, el, chartRef, acc, marks); return; }
   if (parseTextBox(ctx, el, acc)) return;
   if (parseConnector(el, acc, marks)) return;
   const blip = descendants(el, 'blip')[0];
@@ -912,6 +974,11 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   walkInline(ctx, p, acc, undefined);
   ctx.baseR = {};
   acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext, colBefore: acc.colNext });
+  // Плавающая картинка с привязкой «от абзаца» (positionV relativeFrom=paragraph) отсчитывается от верха абзаца, где бы ни стоял её якорь в тексте.
+  for (const c of acc.chunks) {
+    const isFloat = (n: PMNode) => n.type === schema.nodes.image && (n.attrs.float as Float | null)?.vRel === 'paragraph';
+    if (c.nodes.some(isFloat) && c.nodes.some((n) => !isFloat(n))) c.nodes = [...c.nodes.filter(isFloat), ...c.nodes.filter((n) => !isFloat(n))];
+  }
 
   const entries: Entry[] = acc.blocks.map((node) => ({ node }));
   // Знак абзаца вставлен или удалён (w:pPr/w:rPr/w:ins|w:del): целый абзац — исправление, если весь его текст — та же правка.
@@ -941,6 +1008,7 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       after: para.after != null && para.after !== d.after ? para.after : null,
       line: para.line && para.line !== d.line ? para.line : null,
       pageBreakBefore: !!(chunk.breakBefore || (k === 0 && para.pageBreakBefore)),
+      tabs: para.tabs ?? null,
       borders: para.borders ?? null,
       shade: para.shade ?? null,
       rev: blockRev(chunk.nodes),
@@ -1369,7 +1437,8 @@ export function importDocx(bytes: Uint8Array): Imported {
     page.bottom = mv('bottom', page.bottom);
     page.left = mv('left', page.left);
     page.right = mv('right', page.right);
-    const cols = kid(sect, 'cols');
+    // Элемент должен быть один; в файлах с дублями (так делают некоторые генераторы) действует последний, как у LibreOffice.
+    const cols = kids(sect, 'cols').pop();
     const n = num(attr(cols, 'num')) ?? 1;
     const own = kids(cols, 'col');
     const count = Math.max(n, attr(cols, 'equalWidth') === '0' || attr(cols, 'equalWidth') === 'false' ? own.length : 0);
@@ -1815,6 +1884,8 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
     x += `<w:pBdr>${pe('top', pb.t)}${pe('left', pb.l)}${pe('bottom', pb.b)}${pe('right', pb.r)}</w:pBdr>`;
   }
   if (a.shade) x += `<w:shd w:val="clear" w:color="auto" w:fill="${(a.shade as string).replace('#', '')}"/>`;
+  const ts = a.tabs as { p: number; k: string; l: string }[] | null | undefined;
+  if (ts?.length) x += '<w:tabs>' + ts.map((t) => `<w:tab w:val="${t.k === 'c' ? 'center' : t.k === 'r' ? 'right' : 'left'}"${t.l !== 'none' ? ` w:leader="${t.l === 'dot' ? 'dot' : t.l === 'hy' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${tw(t.p)}"/>`).join('') + '</w:tabs>';
   if (a.before != null || a.after != null || a.line) {
     x += '<w:spacing' + (a.before != null ? ` w:before="${tw(a.before)}"` : '') + (a.after != null ? ` w:after="${tw(a.after)}"` : '') +
       (a.line ? ` w:line="${Math.round(a.line * 240)}" w:lineRule="auto"` : '') + '/>';
