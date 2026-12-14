@@ -14,7 +14,12 @@ const NS_P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/mai
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const int = (v: number) => String(Math.round(v));
-const clr = (c: string) => `<a:srgbClr val="${c.replace('#', '').toUpperCase()}"/>`;
+/** #RRGGBB или #RRGGBBAA (прозрачность → a:alpha). */
+const clr = (c: string) => {
+  const h = c.replace('#', '').toUpperCase();
+  return h.length === 8 ? `<a:srgbClr val="${h.slice(0, 6)}"><a:alpha val="${Math.round((parseInt(h.slice(6), 16) / 255) * 100000)}"/></a:srgbClr>` : `<a:srgbClr val="${h}"/>`;
+};
+const lineEndXml = (tag: string, e?: { t: string; w?: string; l?: string }) => (e ? `<a:${tag} type="${esc(e.t)}"${e.w ? ` w="${esc(e.w)}"` : ''}${e.l ? ` len="${esc(e.l)}"` : ''}/>` : '');
 
 function fillXml(f: Fill | undefined): string {
   if (f === undefined) return '';
@@ -26,7 +31,7 @@ function fillXml(f: Fill | undefined): string {
 function lineXml(l: Line | null | undefined): string {
   if (l === undefined) return '';
   if (l === null) return '<a:ln><a:noFill/></a:ln>';
-  return `<a:ln w="${int(l.width)}"><a:solidFill>${clr(l.color)}</a:solidFill>${l.dash ? `<a:prstDash val="${esc(l.dash)}"/>` : ''}</a:ln>`;
+  return `<a:ln w="${int(l.width)}"><a:solidFill>${clr(l.color)}</a:solidFill>${l.dash ? `<a:prstDash val="${esc(l.dash)}"/>` : ''}${lineEndXml('headEnd', l.head)}${lineEndXml('tailEnd', l.tail)}</a:ln>`;
 }
 
 const xfrmXml = (o: Obj, tag = 'a:xfrm') =>

@@ -178,7 +178,8 @@ function modify(base: string, el: Element): string {
 }
 
 /** Цвет из элемента-контейнера (solidFill, fontRef, a:srgbClr…); phClr — цвет из стиля фигуры. */
-function color(ctx: Ctx, holder: Element | undefined, phClr?: string): string | undefined {
+/** Цвет #RRGGBB; с alpha=true и прозрачностью в файле (a:alpha) — #RRGGBBAA (только заливки и линии). */
+function color(ctx: Ctx, holder: Element | undefined, phClr?: string, alpha = false): string | undefined {
   if (!holder) return undefined;
   const c = ['srgbClr', 'schemeClr', 'sysClr', 'prstClr', 'scrgbClr'].includes(holder.localName) ? holder : kids(holder).find((e) => ['srgbClr', 'schemeClr', 'sysClr', 'prstClr', 'scrgbClr'].includes(e.localName));
   if (!c) return undefined;
@@ -192,17 +193,20 @@ function color(ctx: Ctx, holder: Element | undefined, phClr?: string): string | 
     if (v === 'phClr') base = phClr;
     else base = ctx.theme.colors[ctx.clrMap[v] ?? v];
   }
-  return base ? modify(base, c) : undefined;
+  if (!base) return undefined;
+  const out = modify(base, c);
+  const a = kid(c, 'alpha') ? num(kid(c, 'alpha')!.getAttribute('val'), 100000) / 100000 : 1;
+  return alpha && a < 1 ? `${out.slice(0, 7)}${Math.round(Math.max(0, a) * 255).toString(16).padStart(2, '0').toUpperCase()}` : out;
 }
 
 function fill(ctx: Ctx, spPr: Element | undefined, phClr?: string): Fill | undefined {
   if (!spPr) return undefined;
   if (kid(spPr, 'noFill')) return null;
   const solid = kid(spPr, 'solidFill');
-  if (solid) return color(ctx, solid, phClr) ?? null;
+  if (solid) return color(ctx, solid, phClr, true) ?? null;
   const grad = kid(spPr, 'gradFill');
   if (grad) {
-    const stops = kids(kid(grad, 'gsLst'), 'gs').map((gs) => ({ pos: num(gs.getAttribute('pos')) / 100000, color: color(ctx, gs, phClr) ?? '#FFFFFF' }));
+    const stops = kids(kid(grad, 'gsLst'), 'gs').map((gs) => ({ pos: num(gs.getAttribute('pos')) / 100000, color: color(ctx, gs, phClr, true) ?? '#FFFFFF' }));
     const ang = num(kid(grad, 'lin')?.getAttribute('ang')) / 60000;
     return stops.length ? ({ angle: ang, stops } as Gradient) : undefined;
   }
@@ -213,11 +217,20 @@ function fill(ctx: Ctx, spPr: Element | undefined, phClr?: string): Fill | undef
 function line(ctx: Ctx, ln: Element | undefined, phClr?: string): Line | null | undefined {
   if (!ln) return undefined;
   if (kid(ln, 'noFill')) return null;
-  const c = color(ctx, kid(ln, 'solidFill'), phClr);
+  const c = color(ctx, kid(ln, 'solidFill'), phClr, true);
   const w = num(ln.getAttribute('w'), 9525);
   const dash = kid(ln, 'prstDash')?.getAttribute('val') ?? undefined;
   if (!c) return undefined;
-  return { color: c, width: w, dash: dash && dash !== 'solid' ? dash : undefined };
+  const end = (n: string) => {
+    const e = kid(ln, n);
+    const t = e?.getAttribute('type');
+    return e && t && t !== 'none' ? { t, w: e.getAttribute('w') ?? undefined, l: e.getAttribute('len') ?? undefined } : undefined;
+  };
+  const out: Line = { color: c, width: w, dash: dash && dash !== 'solid' ? dash : undefined };
+  const head = end('headEnd'), tail = end('tailEnd');
+  if (head) out.head = head;
+  if (tail) out.tail = tail;
+  return out;
 }
 
 // ---------- тема и образец ----------

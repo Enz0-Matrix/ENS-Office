@@ -1,7 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#d6336c"/>
-  <rect x="9" y="22" width="40" height="28" rx="4" fill="none" stroke="#fff" stroke-width="3"/>
-  <path d="M10 25 L29 40 L48 25" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M34 8h20a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-6 5v-5h-5a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4z" fill="#ffe3ec"/>
-  <circle cx="38" cy="17" r="1.9" fill="#d6336c"/><circle cx="44" cy="17" r="1.9" fill="#d6336c"/><circle cx="50" cy="17" r="1.9" fill="#d6336c"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d4577"/><stop offset="1" stop-color="#11284a"/></linearGradient>
+    <clipPath id="c"><rect x="64" y="64" width="896" height="896" rx="160"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#g)"/>
+    <g transform="translate(64 64) scale(14)"><g stroke="rgba(255,255,255,.10)" stroke-width=".5"><path d="M8 0V64M0 8H64"/><path d="M16 0V64M0 16H64"/><path d="M24 0V64M0 24H64"/><path d="M32 0V64M0 32H64"/><path d="M40 0V64M0 40H64"/><path d="M48 0V64M0 48H64"/><path d="M56 0V64M0 56H64"/></g><g class="ens-dlg-env"><rect class="ens-dlg-envb" x="5" y="5" width="12" height="8.4" rx="1.6" pathLength="100" fill="none" stroke="#ffb300" stroke-width="1.3"/><path class="ens-dlg-envf" d="M5.8 6.4 L11 10.4 L16.2 6.4" pathLength="100" fill="none" stroke="#ffb300" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="17" r="1.15" fill="#ffb300"/><circle cx="14.6" cy="19.6" r=".7" fill="#ffb300"/></g><rect class="ens-dlg-stem" x="19" y="12" width="8" height="35" rx="3" fill="#e8f0fc"/><rect class="ens-dlg-arm a1" x="30" y="12" width="19" height="8" rx="4" fill="#e8f0fc"/><rect class="ens-dlg-arm a2" x="30" y="25.5" width="15" height="8" rx="4" fill="#e8f0fc"/><rect class="ens-dlg-arm a3" x="30" y="39" width="19" height="8" rx="4" fill="#e8f0fc"/><circle class="ens-dlg-dot d1" cx="34.2" cy="29.5" r="1.3" fill="#1f3f73"/><circle class="ens-dlg-dot d2" cx="37.8" cy="29.5" r="1.3" fill="#1f3f73"/><circle class="ens-dlg-dot d3" cx="41.4" cy="29.5" r="1.3" fill="#1f3f73"/><text class="ens-dlg-sub" x="32" y="60" text-anchor="middle" font-size="6.2" font-weight="700" letter-spacing="1.6" font-family="Segoe UI,Arial,sans-serif" fill="#ffb300">DIALOG</text></g>
+  </g>
 </svg>
