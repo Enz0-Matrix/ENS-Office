@@ -900,6 +900,11 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   walkInline(ctx, p, acc, undefined);
   ctx.baseR = {};
   acc.chunks.push({ nodes: acc.nodes, breakBefore: acc.breakNext, colBefore: acc.colNext });
+  // Плавающая картинка с привязкой «от абзаца» (positionV relativeFrom=paragraph) отсчитывается от верха абзаца, где бы ни стоял её якорь в тексте.
+  for (const c of acc.chunks) {
+    const isFloat = (n: PMNode) => n.type === schema.nodes.image && (n.attrs.float as Float | null)?.vRel === 'paragraph';
+    if (c.nodes.some(isFloat) && c.nodes.some((n) => !isFloat(n))) c.nodes = [...c.nodes.filter(isFloat), ...c.nodes.filter((n) => !isFloat(n))];
+  }
 
   const entries: Entry[] = acc.blocks.map((node) => ({ node }));
   // Знак абзаца вставлен или удалён (w:pPr/w:rPr/w:ins|w:del): целый абзац — исправление, если весь его текст — та же правка.

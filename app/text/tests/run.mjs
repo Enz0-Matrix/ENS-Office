@@ -1921,6 +1921,34 @@ await test('демо-документ Word: нумерация «с продол
   eq(r, { a: 5, b: 5 }, 'список с пятого пункта: после чтения и после круга docx');
 });
 
+await test('демо-документ Word: плавающая картинка «от абзаца» стоит у верха своего абзаца, а не в конце текста', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    let total = 0, first = 0;
+    a.doc.descendants((n) => {
+      if (n.type.name !== 'paragraph' || n.childCount < 2) return;
+      const fl = []; n.forEach((c, o, i) => { if (c.type.name === 'image' && c.attrs.float && c.attrs.float.vRel === 'paragraph') fl.push(i); });
+      if (fl.length) { total++; if (fl[0] === 0) first++; }
+    });
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { total, first };
+  }, arr);
+  ok(r.total >= 4, `абзацев с плавающими картинками: ${r.total}`);
+  eq(r.first, r.total, 'во всех таких абзацах картинка первая');
+  await p.waitForTimeout(1500);
+  const g = await p.evaluate(() => {
+    const h = [...document.querySelectorAll('.ProseMirror h2, .ProseMirror h3, .ProseMirror p')].find((q) => q.textContent.startsWith('6.1.'));
+    const img = h && h.nextElementSibling && h.nextElementSibling.querySelector('img.fl');
+    if (!img) return null;
+    const a = img.getBoundingClientRect(), hb = h.getBoundingClientRect(), pm = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return { dy: a.top - hb.bottom, inRight: (a.left - pm.left) / pm.width };
+  });
+  ok(g && g.dy > -10 && g.dy < 30 && g.inRight > 0.6, `картинка 6.1 у верха абзаца справа: ${JSON.stringify(g)}`);
+});
+
 await test('линейки: поля и отступы абзаца тянутся мышью, видны метки столбцов и строк таблицы', async () => {
   const p = await page();
   await p.evaluate(() => {
