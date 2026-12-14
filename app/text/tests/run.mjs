@@ -4612,6 +4612,31 @@ await test('демо-документ Word: две колонки раздела
   eq(r.last, 1, 'последний раздел (w:cols num=1 после num=2) одноколоночный');
 });
 
+await test('демо-документ Word: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) читаются, видны и сохраняются', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const fxs = (doc) => { const out = new Set(); doc.descendants((n) => { if (n.isText) for (const m of n.marks) if (m.type.name === 'textStyle' && m.attrs.fx) for (const x of m.attrs.fx.split(' ')) out.add(x); }); return [...out].sort(); };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: fxs(a.doc), again: fxs(b.doc) };
+  }, arr);
+  eq(r.first, ['caps', 'emboss', 'imprint', 'outline', 'shadow', 'smallcaps'], 'все шесть эффектов прочитаны');
+  eq(r.again, r.first, 'после круга docx те же');
+  await p.waitForTimeout(800);
+  const css = await p.evaluate(() => {
+    const get = (fx) => { const e = document.querySelector(`.ProseMirror span[data-fx~="${fx}"]`); if (!e) return null; const c = getComputedStyle(e); return { tt: c.textTransform, fv: c.fontVariantCaps, sh: c.textShadow, st: c.webkitTextStrokeWidth, fill: c.webkitTextFillColor }; };
+    return { caps: get('caps'), small: get('smallcaps'), shadow: get('shadow'), outline: get('outline'), emboss: get('emboss'), imprint: get('imprint') };
+  });
+  ok(css.caps && css.caps.tt === 'uppercase', `прописные: ${JSON.stringify(css.caps)}`);
+  ok(css.small && /small-caps/.test(css.small.fv), `малые прописные: ${JSON.stringify(css.small)}`);
+  ok(css.shadow && css.shadow.sh !== 'none', 'тень');
+  ok(css.outline && parseFloat(css.outline.st) > 0 && /0, 0, 0, 0|transparent/.test(css.outline.fill), `контур: ${JSON.stringify(css.outline)}`);
+  ok(css.emboss && css.emboss.sh !== 'none' && css.imprint && css.imprint.sh !== 'none' && css.emboss.sh !== css.imprint.sh, 'рельеф и гравировка разные');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
