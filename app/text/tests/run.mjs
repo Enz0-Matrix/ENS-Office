@@ -3083,6 +3083,34 @@ await test('скрытые символы: Ctrl+* показывает ¶ · ° 
   ok(await p.evaluate(() => !window.ens.view.dom.classList.contains('show-marks') && !document.querySelector('.hm-para')), 'выключено');
   await p.context().close();
 });
+await test('демо-документ Word: свои позиции табуляции и заполнители (w:tabs) читаются, рисуются и сохраняются', async () => {
+  const p = await page();
+  const arr = fixture('demo-msoffice.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const tabsOf = (doc) => { const out = []; doc.descendants((n) => { if (n.type.name === 'paragraph' && n.attrs.tabs) out.push([n.textContent.slice(0, 14), n.attrs.tabs]); }); return out; };
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'demo'));
+    E.loadDoc(a.doc, a.meta, 'demo');
+    return { first: tabsOf(a.doc), again: tabsOf(b.doc) };
+  }, arr);
+  ok(r.first.length >= 2, `абзацев со своими позициями: ${r.first.length}`);
+  ok(r.first.some(([t, ts]) => t.startsWith('Табуляции') && ts.length === 3 && ts[0].l === 'dot' && ts[1].k === 'c' && ts[2].k === 'r'), 'три стопа: левый с точками, по центру, правый');
+  eq(r.again, r.first, 'после круга docx позиции те же');
+  await p.waitForTimeout(1200);
+  const g = await p.evaluate(() => {
+    const para = (pre) => [...document.querySelectorAll('.ProseMirror p')].find((q) => q.textContent.startsWith(pre));
+    const t = para('Табуляции');
+    const toc = para('Оглавление');
+    const leaders = t ? [...t.querySelectorAll('span.pm-lead')].map((e) => e.dataset.leader) : [];
+    const endOf = (el) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = [...rg.getClientRects()]; return Math.max(...rs.map((q) => q.right)); };
+    return { leaders, tocLead: toc ? toc.querySelectorAll('span.pm-lead[data-leader="dot"]').length : -1, tocRight: toc ? endOf(toc) - toc.getBoundingClientRect().left : 0, tocW: toc ? toc.getBoundingClientRect().width : 0 };
+  });
+  eq(g.leaders, ['dot', 'hy', 'us'], 'заполнители: точки, дефисы, подчёркивание');
+  ok(g.tocLead === 1, `в «оглавлении» точки до номера: ${g.tocLead}`);
+  ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
+});
+
 await test('словарь: фамилия Едренников во всех формах не проверяется; свои слова — окно и контекстное меню', async () => {
   const p = await page();
   await p.evaluate(() => {
