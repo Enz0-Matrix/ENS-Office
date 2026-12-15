@@ -1017,7 +1017,16 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   // Стиль заголовка рисует сама программа; остальные стили переносятся прямым форматированием.
   const fromStyle = level ? { p: {}, r: {} } : resolveStyle(ctx, styleId);
   const para: PFmt = { ...(ctx.tableP ?? {}), ...ctx.cellP, ...fromStyle.p, ...direct };
-  const info = listInfo(ctx, para.numId, para.ilvl ?? 0);
+  // Заголовок с нумерацией (прямой w:numPr или из стиля «Заголовок N») в список не входит: номер хранится в самом заголовке.
+  let headNum: { id: number; lvl: number; scheme: Scheme } | null = null;
+  if (level) {
+    const fromSt = resolveStyle(ctx, direct.styleId).p;
+    const nid = direct.numId ?? fromSt.numId;
+    const lvl = Math.min(8, direct.ilvl ?? fromSt.ilvl ?? 0);
+    const levels = nid ? ctx.nums.get(nid) : undefined;
+    if (nid && levels?.[Math.min(lvl, levels.length - 1)]?.kind === 'ordered') headNum = { id: nid, lvl, scheme: fullScheme(levels) };
+  }
+  const info = level ? null : listInfo(ctx, para.numId, para.ilvl ?? 0);
   const d = ctx.defaults;
 
   const acc: InlineAcc = { nodes: [], chunks: [], breakNext: false, blocks: [] };
@@ -1066,7 +1075,7 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       shade: para.shade ?? null,
       rev: blockRev(chunk.nodes),
       colBreakBefore: !!chunk.colBefore && !chunk.breakBefore && !(k === 0 && para.pageBreakBefore),
-      ...(level ? { level } : {}),
+      ...(level ? { level, ...(headNum ? { num: headNum } : {}) } : {}),
     };
     entries.push({
       node: schema.nodes[level ? 'heading' : 'paragraph'].create(attrs, chunk.nodes),
@@ -1080,13 +1089,19 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
 /** Схема многоуровневой нумерации из определения Word; null — обычные «1.», «а.» (схема не нужна). */
 function schemeFrom(levels: ListInfo[]): Scheme | null {
   if (levels[0]?.kind !== 'ordered') return null;
+  const sch = fullScheme(levels);
+  const simple = sch.every((l, i) => l.text === `%${i + 1}.` && l.start === 1);
+  return simple ? null : sch;
+}
+
+/** Все девять уровней нумерации (шаблон, формат, начало, отступ), даже простые. */
+function fullScheme(levels: ListInfo[]): Scheme {
   const sch: Scheme = Array.from({ length: 9 }, (_, i) => {
     const l = levels[Math.min(i, levels.length - 1)];
     const ok = l.kind === 'ordered';
     return { fmt: ok ? orderedFmt(l.fmt) : 'decimal', text: ok && l.text && /%\d/.test(l.text) ? l.text : `%${i + 1}.`, start: ok ? l.start ?? 1 : 1, hang: l.hang ?? 36 };
   });
-  const simple = sch.every((l, i) => l.text === `%${i + 1}.` && l.start === 1);
-  return simple ? null : sch;
+  return sch;
 }
 
 function assemble(entries: Entry[]): PMNode[] {
@@ -1647,6 +1662,8 @@ interface ExportCtx {
   rels: { id: string; type: string; target: string; external: boolean }[];
   media: { name: string; bytes: Uint8Array; ext: string }[];
   nums: { abstract: string; num: string }[];
+  /** Нумерация заголовков: numId в документе → numId в файле. */
+  hnums: Map<number, number>;
   nextRel: number;
   /** Номера рисунков в документе: общие для основного текста и колонтитулов. */
   docIds: { n: number };
@@ -1977,7 +1994,27 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
 
+/** Определение нумерации заголовков (w:abstractNum + w:num) по схеме из документа; один numId документа — одно определение. */
+function headingNumId(ctx: ExportCtx, num: { id: number; scheme: Scheme }): number {
+  const had = ctx.hnums.get(num.id);
+  if (had) return had;
+  const id = ctx.nums.length + 1;
+  let lvls = '';
+  num.scheme.forEach((l, k) => {
+    const ind = Math.round(l.hang * 20);
+    lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${orderedFmt(l.fmt)}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${ind}" w:hanging="${ind}"/></w:pPr></w:lvl>`;
+  });
+  ctx.nums.push({
+    abstract: `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="multilevel"/>${lvls}</w:abstractNum>`,
+    num: `<w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`,
+  });
+  ctx.hnums.set(num.id, id);
+  return id;
+}
+
 function paragraphXml(ctx: ExportCtx, node: PMNode, extra?: Parameters<typeof pPrXml>[1]): string {
+  const hn = node.type.name === 'heading' ? (node.attrs.num as { id: number; lvl: number; scheme: Scheme } | null) : null;
+  if (hn?.scheme?.length && !extra?.num) extra = { ...extra, num: { id: headingNumId(ctx, hn), level: hn.lvl } };
   // Разрыв колонки перед абзацем: в Word это знак w:br w:type="column" в начале абзаца.
   const col = node.attrs.colBreakBefore && !node.attrs.pageBreakBefore ? '<w:r><w:br w:type="column"/></w:r>' : '';
   return `<w:p>${pPrXml(node, extra)}${col}${runsXml(ctx, node)}</w:p>`;
@@ -2208,7 +2245,7 @@ function stylesXml(meta: DocMeta): string {
 }
 
 export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = ''): Uint8Array {
-  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
+  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], hnums: new Map(), nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
   doc.descendants((n, pos) => { if (n.type === schema.nodes.xref) ctx.xrefs.set(n, xrefText(doc, n, pos) ?? ''); return true; });
   exportRevId = 0;
   // Разделы: куски документа между узлами section_break; каждый (кроме последнего) закрывается абзацем с w:sectPr.

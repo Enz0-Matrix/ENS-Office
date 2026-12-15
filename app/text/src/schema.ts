@@ -155,7 +155,8 @@ const nodes: Record<string, NodeSpec> = {
     content: 'inline*',
     group: 'block',
     defining: true,
-    attrs: { ...paraAttrs, level: { default: 1 } },
+    // num — нумерация заголовка из файла: { id: numId, lvl: уровень, scheme: определение уровней }; номер рисует numbering.ts.
+    attrs: { ...paraAttrs, level: { default: 1 }, num: { default: null } },
     // Уровни 7–9 (Заголовок 7–9 в Word) рисуются как h6 с data-lv: в HTML есть только h1–h6.
     parseDOM: [
       { tag: 'h6[data-lv]', priority: 60, getAttrs: (d: HTMLElement | string) => ({ level: Math.min(9, Math.max(7, +((d as HTMLElement).getAttribute('data-lv') ?? 7))), ...parseParaAttrs(d as HTMLElement) }) },

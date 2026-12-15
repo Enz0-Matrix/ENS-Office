@@ -4956,6 +4956,22 @@ await test('Договор пример (Р7): заголовки «1. ПРЕД�
   ok(m.slice(0, 2).every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `центр вместе с номером: ${JSON.stringify(m.slice(0, 2))}`);
 });
 
+await test('нумерация в стиле «Заголовок N» (numPr в стиле): 1., 1.1., 1.2., 2., 2.1., 3.; круг docx сохраняет номера', async () => {
+  const p = await page();
+  const arr = fixture('heading-style-numbers.docx');
+  const labels = () => p.$$eval('.ProseMirror .num', (e) => e.map((x) => x.textContent));
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'hs'); window.__hs = [...E.exportDocx(a.doc, a.meta, 'hs')]; }, arr);
+  await p.waitForTimeout(600);
+  eq(await labels(), ['1.', '1.1.', '1.2.', '2.', '2.1.', '3.'], 'номера заголовков из стилей');
+  await p.evaluate(() => { const E = window.ens; const b = E.importDocx(new Uint8Array(window.__hs)); E.loadDoc(b.doc, b.meta, 'hs2'); });
+  await p.waitForTimeout(600);
+  eq(await labels(), ['1.', '1.1.', '1.2.', '2.', '2.1.', '3.'], 'после круга docx те же номера');
+  const gap = await p.evaluate(() => { const n = document.querySelector('.ProseMirror h1 .num, .ProseMirror h2 .num'); return n ? Math.round(n.getBoundingClientRect().width) : 0; });
+  ok(gap >= 14, `между номером и текстом отступ уровня: ${gap} px`);
+  const lv = await p.evaluate(() => { const o = []; window.ens.view.state.doc.descendants((n) => { if (n.type.name === 'heading') o.push(n.attrs.level); }); return o; });
+  eq(lv, [1, 2, 2, 1, 2, 1], 'уровни заголовков');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
