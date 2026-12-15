@@ -4879,6 +4879,38 @@ await test('лента: выпадающие окна группы «Шрифт�
   eq(bad, [], 'смещения меню');
 });
 
+await test('список Р7: номер того же шрифта и кегля, что текст пункта; номер в первой строке, остальные строки у поля (отступ первой строки), текст после табуляции; сохраняется в docx', async () => {
+  const p = await page();
+  const arr = fixture('red-os7/Шаблон-СЗ-Р7.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'r7'));
+    const att = (doc) => { let o; doc.descendants((n) => { if (!o && n.type.name === 'list_item') o = n.firstChild.attrs; }); return [o.first, o.indent, (o.tabs || []).map((t) => t.p)]; };
+    E.loadDoc(a.doc, a.meta, 'r7');
+    return { first: att(a.doc), again: att(b.doc) };
+  }, arr);
+  eq(r.first, [35.45, null, [56.7]], 'отступ первой строки и табуляция пункта прочитаны');
+  eq(r.again, r.first, 'после круга docx те же');
+  await p.waitForTimeout(800);
+  const m = await p.evaluate(() => {
+    const li = document.querySelector('.ProseMirror li.numbered.num-inline');
+    if (!li) return null;
+    const n = li.querySelector('.num'), para = li.querySelector('p');
+    const cn = getComputedStyle(n), cp = getComputedStyle(li.querySelector('p span') || para);
+    const rects = [...para.getClientRects()];
+    const pr = para.getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(para);
+    const lines = [...new Set([...range.getClientRects()].map((q) => Math.round(q.top)))];
+    return { numFont: cn.fontFamily, textFont: cp.fontFamily, numSize: cn.fontSize, textSize: cp.fontSize, dx: Math.round((n.getBoundingClientRect().left - pr.left) / (96 / 72) * 100) / 100, gap: Math.round(n.getBoundingClientRect().width / (96 / 72) * 100) / 100, lines: lines.length };
+  });
+  ok(m, 'пункт в модели Word найден');
+  eq(m.numFont, m.textFont, `шрифт номера как у текста: ${JSON.stringify(m)}`);
+  eq(m.numSize, m.textSize, 'кегль номера как у текста');
+  ok(Math.abs(m.dx - 35.45) < 0.6, `номер на отступе первой строки: ${m.dx}`);
+  ok(Math.abs(m.gap - 21.25) < 0.6, `текст после табуляции (поз. 56,7 pt): ${m.gap}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
