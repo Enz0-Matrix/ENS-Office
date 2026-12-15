@@ -65,9 +65,9 @@ fn attachment_is_listed_fetched_and_saved_intact() {
     let dir = std::env::temp_dir().join(format!("ens-att-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(&name);
-    save_attachment_to(&p, &data).unwrap();
+    save_attachment_to(&p, &data, false).unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), want);
-    assert!(save_attachment_to(&p, b"x").is_err(), "второй раз не перезаписывает");
+    assert!(save_attachment_to(&p, b"x", false).is_err(), "второй раз не перезаписывает");
     std::fs::remove_dir_all(&dir).ok();
     // письмо на сервере по-прежнему непрочитанное
     let (_, again) = fetch_folder(&acc("testpass"), "INBOX", 50).unwrap();

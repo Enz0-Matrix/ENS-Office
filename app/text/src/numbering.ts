@@ -8,6 +8,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { fontStack } from '../../shared/src/fonts';
 
 export interface Level {
   /** Формат числа: decimal, decimalZero, lowerLetter, upperLetter, lowerRoman, upperRoman, russianLower, russianUpper. */
@@ -142,11 +143,44 @@ export function computeMarkers(doc: PMNode): Marker[] {
   return out;
 }
 
-function markerDom(label: string): HTMLElement {
+/** Вид номера как у первого текста пункта (Word берёт знак абзаца и уровень списка): шрифт, кегль, цвет, начертание. */
+function markerStyle(item: PMNode): string {
+  const para = item.firstChild;
+  if (!para || para.type.name !== 'paragraph') return '';
+  let first: PMNode | null = null;
+  para.descendants((n) => { if (!first && n.isText && n.text) { first = n; return false; } return !first; });
+  if (!first) return '';
+  const st: string[] = [];
+  for (const m of (first as PMNode).marks) {
+    if (m.type.name === 'textStyle') {
+      if (m.attrs.font) st.push(`font-family:${fontStack(m.attrs.font as string)}`);
+      if (m.attrs.size) st.push(`font-size:${m.attrs.size}pt`);
+      if (m.attrs.color) st.push(`color:${m.attrs.color}`);
+    } else if (m.type.name === 'strong') st.push('font-weight:700');
+    else if (m.type.name === 'em') st.push('font-style:italic');
+  }
+  return st.join(';');
+}
+
+/** Пункт в «модели Word»: номер в первой строке (отступ первой строки), остальные строки у левого поля. Возвращает ширину от номера до текста, pt, или null. */
+function inlineGap(item: PMNode): number | null {
+  const para = item.firstChild;
+  if (!para || para.type.name !== 'paragraph') return null;
+  const first = (para.attrs.first as number | null) ?? 0;
+  if (first <= 0) return null;
+  const pos = ((para.attrs.indent as number | null) ?? 0) + first;
+  const tabs = ((para.attrs.tabs as { p: number }[] | null) ?? []).map((t) => t.p).filter((p) => p > pos + 4).sort((a, b) => a - b);
+  const stop = tabs[0] ?? (Math.floor((pos + 4) / 36) + 1) * 36;
+  return Math.max(10, stop - pos);
+}
+
+function markerDom(label: string, style: string, gap: number | null): HTMLElement {
   const s = document.createElement('span');
-  s.className = 'num';
+  s.className = gap != null ? 'num num-inl' : 'num';
   s.contentEditable = 'false';
   s.textContent = label;
+  const st = [style, gap != null ? `min-width:${gap}pt` : ''].filter(Boolean).join(';');
+  if (st) s.setAttribute('style', st);
   return s;
 }
 
@@ -162,8 +196,11 @@ export const numberingPlugin: Plugin<DecorationSet> = new Plugin<DecorationSet>(
 function build(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
   for (const m of computeMarkers(doc)) {
-    decos.push(Decoration.widget(m.pos + 1, () => markerDom(m.label), { side: -1, key: `n${m.label}`, ignoreSelection: true }));
-    decos.push(Decoration.node(m.pos, m.pos + doc.nodeAt(m.pos)!.nodeSize, { style: `--hang:${m.hang}pt`, class: 'numbered' }));
+    const item = doc.nodeAt(m.pos)!;
+    const style = markerStyle(item), gap = inlineGap(item);
+    // В модели Word номер стоит внутри первого абзаца (после отступа первой строки), у пункта нет колонки номера.
+    decos.push(Decoration.widget(m.pos + (gap != null ? 2 : 1), () => markerDom(m.label, style, gap), { side: -1, key: `n${m.label}|${style}|${gap}`, ignoreSelection: true }));
+    decos.push(Decoration.node(m.pos, m.pos + item.nodeSize, { style: `--hang:${m.hang}pt${gap != null ? `;margin-left:${-(((doc.resolve(m.pos).parent.attrs.numIndent as number | null) ?? 0))}pt` : ''}`, class: gap != null ? 'numbered num-inline' : 'numbered' }));
   }
   return DecorationSet.create(doc, decos);
 }

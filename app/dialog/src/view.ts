@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Вид «беседа»: список бесед слева, переписка пузырями справа (свои справа, чужие слева), «в ответ на», свёрнутые цитаты,
 // кнопка «Как письмо» открывает карточку (вариант A, ADR-037): плавающее окно поверх списка с доком внизу.
-import type { Conversation, Mail } from './mail';
+import type { Attachment, Conversation, Mail } from './mail';
 import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -35,7 +35,29 @@ export function renderBody(text: string): HTMLElement {
   return box;
 }
 
+export const fmtSize = (n: number): string => (n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} КБ` : `${(n / 1048576).toFixed(1)} МБ`);
+
+/** Список вложений письма: имя, размер, «Сохранить». Сохранение выполняет `save` (окно выбора файла и запись на диск). */
+export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Promise<void>): HTMLElement | null {
+  if (!m.attachments?.length) return null;
+  const box = el('div', 'dlg-atts');
+  for (const a of m.attachments) {
+    const chip = el('span', 'dlg-att');
+    chip.append(el('span', 'dlg-att-name', a.name), el('span', 'dlg-att-size', fmtSize(a.size)));
+    if (save) {
+      const b = el('button', 'dlg-att-save', 'Сохранить');
+      b.title = `Сохранить «${a.name}» на компьютер`;
+      b.onclick = async () => { b.disabled = true; try { await save(m, a); } finally { b.disabled = false; } };
+      chip.append(b);
+    }
+    box.append(chip);
+  }
+  return box;
+}
+
 export class DialogView {
+  /** Сохранение вложения (задаёт main.ts, когда есть связь с почтой). */
+  saver?: (m: Mail, a: Attachment) => Promise<void>;
   private cur: Conversation | null = null;
   private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
   private me = 'me@ens.test';
@@ -94,6 +116,8 @@ export class DialogView {
         b.append(r);
       }
       b.append(renderBody(m.text));
+      const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
+      if (at) b.append(at);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);
       b.append(as);
@@ -127,7 +151,8 @@ export class DialogView {
     } else {
       frame.srcdoc = frameDoc({ html: `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(m.text)}</pre>`, blockedImages: 0, blockedOther: 0 });
     }
-    card.append(hd, info, frame);
+    const catt = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
+    card.append(hd, info, ...(catt ? [catt] : []), frame);
     const chip = el('button', 'dlg-chip', m.subject);
     const rec = { mail: m, card, chip, min: false };
     min.onclick = () => { rec.min = true; this.sync(); };

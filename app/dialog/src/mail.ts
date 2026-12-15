@@ -23,6 +23,8 @@ export interface Mail {
   /** UID письма в папке на сервере (для вложений); у тестовых писем нет. */
   uid?: number;
   attachments?: Attachment[];
+  /** Папка на сервере (для вложений). */
+  folder?: string;
 }
 
 export interface Conversation {

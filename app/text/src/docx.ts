@@ -1050,10 +1050,12 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       const sp = kid(pPr, 'spacing');
       if (attr(sp, 'line') === '20' && attr(sp, 'lineRule') === 'exact') return;
     }
+    const inlineItem = !!info && (direct.first ?? 0) > 0;
     const attrs = {
       align: para.align && para.align !== 'left' ? para.align : null,
-      indent: !info && para.left ? para.left : null,
-      first: !info && para.first ? para.first : null,
+      // Пункт списка с отступом первой строки (w:ind firstLine > 0, как у «Списка» Р7): номер в первой строке, остальные строки у поля.
+      indent: (!info || inlineItem) && para.left ? para.left : null,
+      first: (!info || inlineItem) && para.first ? para.first : null,
       rindent: !info && para.right ? para.right : null,
       before: para.before != null && para.before !== d.before ? para.before : null,
       after: para.after != null && para.after !== d.after ? para.after : null,

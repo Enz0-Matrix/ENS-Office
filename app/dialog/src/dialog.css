@@ -89,3 +89,14 @@
 .dlg-form { box-shadow: inset 0 0 0 1px rgba(255,255,255,.8), 0 16px 44px rgba(30,4,18,.4); }
 /* Рамка окна: тёмный ободок и светлая кромка внутри. Поверх всего, мышь не перехватывает. */
 body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(74,18,48,.70), inset 0 0 0 2px rgba(255,255,255,.40), inset 0 0 14px rgba(74,18,48,.10); }
+
+.dlg-atts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dlg-card .dlg-atts { padding: 6px 12px; margin: 0; background: var(--panel-alt); border-bottom: 1px solid var(--border); }
+.dlg-att { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: linear-gradient(180deg, #fff, var(--panel-alt)); box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(60,10,35,.14); font-size: 12px; }
+.dlg-att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.dlg-att-size { color: var(--muted); white-space: nowrap; }
+.dlg-att-save { padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
+.dlg-att-save:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.dlg-att-save:disabled { opacity: .6; cursor: default; }
+.dlg-toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 90vw); padding: 8px 14px; border-radius: 6px; background: #2f2a2c; color: #fff; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow-wrap: anywhere; }
+.dlg-toast.bad { background: #8a1c1c; }
