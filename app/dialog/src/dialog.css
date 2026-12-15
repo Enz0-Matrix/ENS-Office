@@ -29,7 +29,8 @@
 .dlg-text, .dlg-quote div { white-space: pre-wrap; }
 .dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
 .dlg-quote summary { cursor: pointer; font-size: 12px; }
-.dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-do-reply, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-do-reply { margin-right: 12px; }
 .dlg-cards { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .dlg-card { position: fixed; width: min(560px, calc(100vw - 40px)); height: min(420px, calc(100vh - 140px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,.28); pointer-events: auto; overflow: hidden; }
 .dlg-card[hidden] { display: none; }
@@ -100,3 +101,16 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-att-save:disabled { opacity: .6; cursor: default; }
 .dlg-toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 90vw); padding: 8px 14px; border-radius: 6px; background: #2f2a2c; color: #fff; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow-wrap: anywhere; }
 .dlg-toast.bad { background: #8a1c1c; }
+
+.dlg-compose { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
+.dlg-compose textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; font: inherit; color: var(--text); background: #fff; resize: vertical; min-height: 120px; }
+.dlg-compose input[disabled] { background: var(--panel-alt); color: var(--muted); }
+.dlg-compose-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dlg-inline { flex-direction: row !important; align-items: center; gap: 6px !important; }
+.dlg-inline input { padding: 0; }
+.dlg-smtp summary { cursor: pointer; font-size: 12px; color: var(--accent-dark); margin: 2px 0 6px; }
+.dlg-smtp label { margin-bottom: 6px; }
+.dlg-dl { display: grid; grid-template-columns: 70px 1fr; gap: 4px 10px; margin: 4px 0; }
+.dlg-dl dt { color: var(--muted); font-size: 12px; }
+.dlg-dl dd { margin: 0; overflow-wrap: anywhere; }
+.dlg-confirm { z-index: 50; }

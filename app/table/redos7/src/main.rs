@@ -394,6 +394,14 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let overwrite = v.get("overwrite").and_then(Value::as_bool) == Some(true);
             json_reply(json!(ens_dialog_mail::save_attachment(&account, &arg(&v, "folder")?, uid, index, &arg(&v, "path")?, overwrite)?))
         }
+        #[cfg(feature = "dialog")]
+        "mail_send" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let outgoing: ens_dialog_mail::Outgoing = serde_json::from_value(v.get("outgoing").cloned().unwrap_or_default()).map_err(|e| format!("неверное письмо: {e}"))?;
+            let save_copy = v.get("saveCopy").and_then(Value::as_bool) == Some(true);
+            json_reply(json!(ens_dialog_mail::send_and_file(&account, &outgoing, save_copy)?))
+        }
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }

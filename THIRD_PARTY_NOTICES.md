@@ -122,3 +122,13 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | ring | 0.17.14 | криптография для rustls (в составе есть код с лицензиями ISC и в духе OpenSSL) | Apache-2.0 и ISC | Brian Smith и участники |
 | base64 | 0.22.1 | вход SASL PLAIN, декодирование имён папок | MIT или Apache-2.0 | участники проекта base64 |
 | serde, serde_json и служебные (zeroize, subtle, memchr и др.; см. `app/dialog/mail-core/Cargo.lock`) | — | обмен данными, служебное | MIT или Apache-2.0, BSD-3-Clause (subtle), Unlicense или MIT (memchr) | участники проектов |
+
+## Компоненты ENS-Dialog: отправка почты (добавлено 15.12.2026, app/dialog/mail-core)
+
+Лицензии проверены по метаданным пакетов (`cargo metadata`, 15.12.2026); разрешающие, совместимы с AGPL-3.0-or-later.
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| mail-builder | 0.4.4 | сборка исходящего письма (MIME, кодировки, вложения) | Apache-2.0 или MIT | Stalwart Labs и участники |
+| gethostname | 1.1.0 | имя компьютера для Message-ID (зависимость mail-builder) | Apache-2.0 | участники проекта gethostname |
+| rustix, linux-raw-sys, errno, bitflags | 1.1.6, 0.12.1, —, 2.13.2 | системные вызовы (зависимости gethostname) | Apache-2.0 с исключением LLVM или Apache-2.0 или MIT | участники проектов |

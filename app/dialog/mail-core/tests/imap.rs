@@ -4,7 +4,7 @@
 use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, save_attachment_to, Account, Security};
 
 fn acc(pass: &str) -> Account {
-    Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into() }
+    Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
 }
 fn on() -> bool { std::env::var("ENS_IMAP_TEST").is_ok() }
 
@@ -21,9 +21,10 @@ fn reads_inbox_and_sent_read_only() {
     let d1 = mails.iter().find(|m| m.id == "d1@example.test").unwrap();
     assert!(d1.html.as_deref().unwrap_or("").contains("<script>"), "HTML сохраняется как есть, чистит его интерфейс");
     let (_, sent) = fetch_folder(&acc("testpass"), "Отправленные", 50).unwrap();
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].mine);
-    assert_eq!(sent[0].references, vec!["a1@example.test", "b1@example.test"]);
+    // В папке могут лежать и копии, добавленные проверками отправки (tests/smtp.rs): ищем своё письмо по Message-ID.
+    let m1 = sent.iter().find(|m| m.id == "m1@ens.test").expect("письмо из «Отправленные»");
+    assert!(m1.mine);
+    assert_eq!(m1.references, vec!["a1@example.test", "b1@example.test"]);
 }
 
 #[test]

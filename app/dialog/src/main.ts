@@ -10,7 +10,8 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, type Account } from './backend';
+import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account } from './backend';
+import { composeDialog, replyInit } from './compose-ui';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
@@ -35,10 +36,28 @@ document.getElementById('think')!.addEventListener('click', () => {
 const srcEl = document.getElementById('src')!;
 const demoBtn = document.getElementById('demo')!;
 const accBtn = document.getElementById('acc')!;
+const writeBtn = document.getElementById('write')!;
+writeBtn.onclick = () => compose({}, true);
 srcEl.textContent = 'Тестовые письма';
 
-async function connectAccount(a: Account): Promise<void> {
-  const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
+let current: Account | null = null;
+const whenText = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+
+function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = false): void {
+  const a = current;
+  if (!a) return;
+  composeDialog({
+    me: a.me, fromName: '',
+    send: (o, saveCopy) => sendMail(a, o, saveCopy),
+    onSent: (r) => {
+      toast(r.copy_error ? `Письмо отправлено. Копию в «Отправленные» сохранить не удалось: ${r.copy_error}` : r.copy ? `Письмо отправлено, копия в «${r.copy}»` : 'Письмо отправлено', !!r.copy_error);
+      void connectAccount(a, true).catch(() => { /* список обновится при следующем подключении */ });
+    },
+  }, init, { restoreDraft });
+}
+
+async function connectAccount(a: Account, quiet = false): Promise<void> {
+  const busy = quiet ? { update() { /* без окна */ }, close() { /* без окна */ } } : busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
   try {
     busy.update('Подключаюсь к серверу…', null);
     const inbox = await fetchMail(a, 'INBOX', 100);
@@ -46,10 +65,10 @@ async function connectAccount(a: Account): Promise<void> {
     const sent = inbox.folders.find((f) => f.special === 'sent');
     if (sent) { busy.update('Читаю «Отправленные»…', 0.6); mails = [...mails, ...(await fetchMail(a, sent.path, 100)).mails.map((m) => ({ ...m, folder: sent.path }))]; }
     busy.update('Собираю беседы…', 0.95);
-    const list = buildConversations(mails);
-    view.setConversations(list, a.me);
-    (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
     saveAccount(a);
+    current = a;
+    writeBtn.hidden = false;
+    view.replier = (m) => compose(replyInit(m, a.me, whenText));
     view.saver = async (m, att) => {
       try {
         const path = await pickSavePath(att.name);
@@ -58,7 +77,10 @@ async function connectAccount(a: Account): Promise<void> {
         toast(`Сохранено: ${done}`);
       } catch (e) { toast(`Не удалось сохранить: ${(e as Error).message ?? e}`, true); }
     };
-    srcEl.textContent = `${a.user} · писем: ${mails.length} · только чтение`;
+    const list = buildConversations(mails);
+    view.setConversations(list, a.me);
+    (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
+    srcEl.textContent = `${a.user} · писем: ${mails.length}`;
     demoBtn.hidden = false;
   } finally {
     busy.close();
@@ -69,7 +91,10 @@ accBtn.onclick = () => {
   accountDialog(connectAccount);
 };
 demoBtn.onclick = () => {
-  view.saver = undefined; view.setConversations(buildConversations(FIXTURES), 'me@ens.test'); srcEl.textContent = 'Тестовые письма'; demoBtn.hidden = true; };
+  view.saver = undefined;
+  view.replier = undefined;
+  current = null;
+  writeBtn.hidden = true; view.setConversations(buildConversations(FIXTURES), 'me@ens.test'); srcEl.textContent = 'Тестовые письма'; demoBtn.hidden = true; };
 
 function toast(text: string, bad = false): void {
   const t = document.createElement('div');

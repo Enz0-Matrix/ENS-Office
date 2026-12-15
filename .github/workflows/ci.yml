@@ -438,6 +438,11 @@ jobs:
       - name: Проверки в браузере
         working-directory: app/slides
         run: npm test
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/slides/redos7 -> target
+      - name: Помощник РЕД ОС 7 (ENS-Slides) собирается
+        run: (cd app/slides/redos7 && cargo check && cargo test)
 
   desktop-slides:
     name: Сборка ENS-Slides ${{ matrix.name }}
@@ -490,6 +495,34 @@ jobs:
             sleep 20
           done
           exit 1
+      - name: Инструменты сборки под старую glibc (РЕД ОС 7)
+        if: matrix.name == 'linux'
+        run: |
+          pip install ziglang
+          sudo apt-get install -y rpm
+      - uses: taiki-e/install-action@v2
+        if: matrix.name == 'linux'
+        with:
+          tool: cargo-zigbuild
+      - name: ENS-Slides для РЕД ОС 7 (glibc 2.17+, окно Chromium)
+        if: matrix.name == 'linux'
+        working-directory: app/slides
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          (cd redos7 && cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.17)
+          bin=redos7/target/x86_64-unknown-linux-gnu/release/ens-slides-r7
+          echo "Самая новая нужная версия glibc:"; objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          root="$RUNNER_TEMP/ENS-Slides-redos7"
+          mkdir -p "$root"
+          cp "$bin" "$root/"
+          cp -r dist "$root/ui"
+          cp redos7/packaging/ens-slides-r7.desktop redos7/packaging/install-user.sh "$root/"
+          cp src-tauri/icons/128x128.png "$root/ens-slides-r7.png"
+          mkdir -p redos7-out
+          tar -C "$RUNNER_TEMP" -czf "redos7-out/ENS-Slides_${ver}_redos7.tar.gz" ENS-Slides-redos7
+          rpmbuild -bb redos7/packaging/ens-slides-r7.spec --define "_ensroot $root" --define "ens_version $ver" --define "_rpmdir $PWD/redos7-out" --define "_build_id_links none"
+          find redos7-out -name '*.rpm' -exec mv {} redos7-out/ \;
+          ls -la redos7-out
       - uses: actions/upload-artifact@v4
         with:
           name: ens-slides-${{ matrix.name }}
@@ -499,6 +532,8 @@ jobs:
             app/slides/src-tauri/target/release/bundle/**/*.deb
             app/slides/src-tauri/target/release/bundle/**/*.exe
             app/slides/src-tauri/target/release/ens-slides.exe
+            app/slides/redos7-out/*.rpm
+            app/slides/redos7-out/*.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -519,7 +554,7 @@ jobs:
       - name: Собрать файлы выпуска и контрольные суммы
         run: |
           mkdir -p release
-          find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*_redos7.tar.gz' \) -exec cp {} release/ \;
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:

@@ -4971,6 +4971,32 @@ const XR_SETUP = () => {
   E.loadDoc(s.nodes.doc.create(null, [s.nodes.heading.create({ level: 1 }, s.text('Введение')), P('Как видно на , показатели растут.'), cap('Рисунок', 'Схема'), cap('Рисунок', 'График'), s.nodes.heading.create({ level: 1 }, s.text('Итоги'))]), E.getMeta(), 'xr');
 };
 const xrefs = (p) => p.$$eval('.ProseMirror span.xref', (e) => e.map((x) => x.dataset.text));
+await test('лента: размер шрифта и другие списки открываются своим окном под кнопкой, выбор применяется; стрелки кнопок нарисованы (не символом)', async () => {
+  const p = await page();
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Размер'))]), E.getMeta(), 'sz'); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 7))); });
+  for (const [w, h] of [[1280, 800], [1000, 420]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(300);
+    const sel = p.locator('select[data-command="format.fontSize"]');
+    const a = await sel.evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, b: r.bottom }; });
+    await sel.dispatchEvent('mousedown');
+    await p.waitForSelector('.sel-list');
+    const r = await p.$eval('.sel-list', (e) => { const c = e.getBoundingClientRect(); return { l: c.left, t: c.top, b: c.bottom }; });
+    ok(Math.abs(r.l - a.l) <= 1.5, `${w}x${h}: левый край списка ${r.l} против ${a.l}`);
+    ok(!(r.t < a.b - 1 && r.b > a.t + 1) && r.b <= h + 1, `${w}x${h}: список не заезжает на кнопку и не выходит за окно`);
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.sel-list', { state: 'detached' });
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.waitForTimeout(300);
+  await p.locator('select[data-command="format.fontSize"]').dispatchEvent('mousedown');
+  await p.click('.sel-list .sel-row[data-value="20"]');
+  eq(await p.evaluate(() => { let s; window.ens.view.state.doc.descendants((n) => { if (n.isText) { const m = n.marks.find((q) => q.type.name === 'textStyle'); if (m) s = m.attrs.size; } }); return s; }), 20, 'выбранный размер применён к выделению');
+  const arrow = await p.$eval('.ribbon .split-arrow', (e) => { const c = getComputedStyle(e, '::after'); return { txt: e.textContent, w: c.borderTopWidth }; });
+  eq(arrow.txt, '', 'у стрелки нет текстового символа');
+  eq(arrow.w, '4px', 'стрелка нарисована границами');
+});
+
 await test('перекрёстные ссылки: на подпись (номер), на заголовок (текст), «выше/ниже»; номера обновляются сами, Ctrl+щелчок — к цели', async () => {
   const p = await page();
   await p.evaluate(XR_SETUP);
