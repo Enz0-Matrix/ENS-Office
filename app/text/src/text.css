@@ -707,3 +707,6 @@ svg.ic-l, svg.ic-m { display: none; }
 .fd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 4px 0 8px; }
 .fd-chk { display: inline-flex; align-items: center; gap: 4px; }
 .fd-preview { margin-top: 8px; padding: 14px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #000; font-size: 16pt; text-align: center; min-height: 3em; overflow: hidden; }
+
+.bs-whatsnew { color: var(--accent); cursor: pointer; text-decoration: underline; }
+.bs-whatsnew:hover { filter: brightness(.85); }
