@@ -4938,6 +4938,42 @@ await test('дёрганье: после щелчка и ввода текст �
   eq(bad, [], 'смещения текста');
 });
 
+await test('формат по образцу: один щелчок = один раз, двойной закрепляет до Esc; переносит символы и абзац, текст не меняется', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const sty = s.marks.textStyle.create({ font: 'Arial', size: 18, color: '#cc0000' });
+    const src = s.nodes.paragraph.create({ align: 'center', before: 6 }, [s.text('Образец', [s.marks.strong.create(), s.marks.em.create(), sty])]);
+    const t1 = s.nodes.paragraph.create(null, s.text('Первый абзац'));
+    const t2 = s.nodes.paragraph.create(null, s.text('Второй абзац'));
+    const t3 = s.nodes.paragraph.create(null, s.text('Третий абзац'));
+    E.loadDoc(s.nodes.doc.create(null, [src, t1, t2, t3]), E.getMeta(), 'fp');
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 3, 3)));
+  });
+  const info = (n) => p.evaluate((n) => { const d = window.ens.view.state.doc; const para = d.child(n); const m = para.firstChild.marks.map((x) => x.type.name).sort(); const ts = para.firstChild.marks.find((x) => x.type.name === 'textStyle'); return { align: para.attrs.align, marks: m, size: ts?.attrs.size, text: para.textContent }; }, n);
+  // один раз
+  await p.evaluate(() => window.ens.run('format.painter'));
+  ok(await p.evaluate(() => document.body.classList.contains('painter-on')), 'режим кисти включён');
+  await p.evaluate(() => { const E = window.ens, d = E.view.state.doc; const pos = d.child(0).nodeSize; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(d, pos + 1, pos + 1 + d.child(1).content.size))); });
+  await p.evaluate(() => document.querySelector('.ProseMirror').dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+  await p.waitForTimeout(100);
+  const a = await info(1);
+  eq([a.align, a.marks, a.size, a.text], ['center', ['em', 'strong', 'textStyle'], 18, 'Первый абзац'], 'образец перенесён на абзац 1, текст прежний');
+  ok(!(await p.evaluate(() => document.body.classList.contains('painter-on'))), 'после одного применения режим выключен');
+  // закрепить: два нажатия подряд
+  await p.evaluate(() => { const E = window.ens; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 3, 3))); E.run('format.painter'); E.run('format.painter'); });
+  for (const n of [2, 3]) {
+    await p.evaluate((n) => { const E = window.ens, d = E.view.state.doc; let pos = 0; for (let i = 0; i < n; i++) pos += d.child(i).nodeSize; E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(d, pos + 1, pos + 1 + d.child(n).content.size))); document.querySelector('.ProseMirror').dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }, n);
+    await p.waitForTimeout(100);
+  }
+  const b = [await info(2), await info(3)];
+  eq(b.map((x) => [x.align, x.marks.join(), x.size]), [['center', 'em,strong,textStyle', 18], ['center', 'em,strong,textStyle', 18]], 'закреплённый режим применён к двум абзацам');
+  ok(await p.evaluate(() => document.body.classList.contains('painter-on')), 'режим остался включён');
+  await p.keyboard.press('Escape');
+  ok(!(await p.evaluate(() => document.body.classList.contains('painter-on'))), 'Esc выключает кисть');
+  await p.evaluate(() => window.ens.view.dispatch(window.ens.view.state.tr.setSelection(window.ens.pm.TextSelection.create(window.ens.view.state.doc, 2, 4))));
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
