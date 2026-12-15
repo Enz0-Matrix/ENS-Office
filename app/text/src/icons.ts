@@ -144,7 +144,7 @@ for (const [key, v] of Object.entries(CRISP)) {
   ICONS[key] = tag(v.l ?? orig, 'ic-l') + tag(orig, 'ic-o') + tag(v.m ?? orig, 'ic-m');
 }
 // Свои значки нарисованы сразу под 20 px: тот же тройной набор, чтобы на ленте они не масштабировались.
-for (const key of ['text_size_up_20', 'text_size_down_20']) {
+for (const key of ['text_size_up_20', 'text_size_down_20', 'paint_brush_20']) {
   const own = ICONS[key];
   if (own && !own.includes('ic-o')) ICONS[key] = tag(own, 'ic-l') + tag(own, 'ic-o') + tag(own, 'ic-m');
 }
