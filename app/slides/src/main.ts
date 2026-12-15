@@ -1048,7 +1048,7 @@ installInputMenu();
 renderAll();
 new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
 // Заставка с логотипом: не мешает работе (закрывается сама или по нажатию). В автотестах (WebDriver) только с ?splash=1.
-if (!navigator.webdriver || new URLSearchParams(location.search).has('splash')) void showStartupSplash(slidesLogo);
+if (!navigator.webdriver || new URLSearchParams(location.search).has('splash')) void showStartupSplash(slidesLogo, { durationMs: (slidesLogo.durationMs ?? 3000) + 600 });
 if (desktop.isLocal) {
   void desktop.start({
     id: () => docId, name: () => file.name.replace(/\.pptx$/i, ''), path: () => file.path, modified: () => file.modified, dirty: () => dirty,
