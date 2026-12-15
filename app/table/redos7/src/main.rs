@@ -382,7 +382,12 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
             let folder = arg(&v, "folder").unwrap_or_else(|_| "INBOX".into());
             let limit = v.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            let (folders, mails) = ens_dialog_mail::fetch_folder(&account, &folder, limit)?;
+            let days = v.get("days").and_then(Value::as_u64).map(|d| d as u32);
+            let status = v.get("status").and_then(Value::as_bool) == Some(true);
+            let (folders, mails) = match days {
+                Some(d) => ens_dialog_mail::fetch_folder_since(&account, &folder, d, limit, status)?,
+                None => ens_dialog_mail::fetch_folder(&account, &folder, limit)?,
+            };
             json_reply(json!({ "folders": folders, "mails": mails }))
         }
         #[cfg(feature = "dialog")]

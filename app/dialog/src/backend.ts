@@ -9,7 +9,7 @@ export type Security = 'tls' | 'starttls' | 'none';
 /** Учётная запись. Пароль хранится только в памяти окна и не сохраняется на диск (ключница системы позже). */
 export interface SmtpServer { host: string; port: number; security: Security }
 export interface Account { host: string; port: number; security: Security; user: string; pass: string; me: string; smtp?: SmtpServer }
-export interface Folder { name: string; path: string; special: string | null }
+export interface Folder { name: string; path: string; special: string | null; delim: string; total: number | null; unseen: number | null }
 export interface Fetched { folders: Folder[]; mails: Mail[] }
 
 const isTauri = '__TAURI_INTERNALS__' in window;
@@ -22,12 +22,14 @@ const token: string | null = (() => {
 /** Есть ли программа-помощник, которая умеет ходить на почтовый сервер. */
 export const mailAvailable = (): boolean => isTauri || token !== null;
 
-export async function fetchMail(account: Account, folder: string, limit = 50): Promise<Fetched> {
+/** Письма папки: за `days` последних дней (не больше `limit` новых) или просто последние `limit`; `status`: со счётчиками папок. */
+export async function fetchMail(account: Account, folder: string, limit = 50, opts: { days?: number; status?: boolean } = {}): Promise<Fetched> {
+  const args = { account, folder, limit, days: opts.days ?? null, status: opts.status ?? false };
   if (isTauri) {
-    try { return await invoke<Fetched>('mail_fetch', { account, folder, limit }); } catch (e) { throw new Error(String(e)); }
+    try { return await invoke<Fetched>('mail_fetch', args); } catch (e) { throw new Error(String(e)); }
   }
   if (!token) throw new Error('Подключение к почте работает только в установленной программе, не в браузере.');
-  const res = await fetch('/api/mail_fetch', { method: 'POST', body: JSON.stringify({ account, folder, limit }), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
+  const res = await fetch('/api/mail_fetch', { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
   if (!res.ok) throw new Error(await res.text());
   return (await res.json()) as Fetched;
 }

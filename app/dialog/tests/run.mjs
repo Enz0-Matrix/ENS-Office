@@ -73,7 +73,8 @@ try {
   const real = process.env.ENS_IMAP_TEST && existsSync(CLI);
   const mk = (id, name, addr, subj, date, extra = {}) => ({ id, inReplyTo: null, references: [], from: { name, addr }, to: [{ name: 'Вы', addr: 'me@ens.test' }], date, subject: subj, text: 'Текст ' + id, html: null, mine: false, unread: true, uid: 0, attachments: [], ...extra });
   const canned = {
-    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox' }, { name: 'Отправленные', path: 'Sent', special: 'sent' }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000, { uid: 7, attachments: [{ name: 'Акт сверки №5.bin', mime: 'application/octet-stream', size: 10240, index: 0 }] }), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
+    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox', delim: '/', total: 2, unseen: 2 }, { name: 'Отправленные', path: 'Sent', special: 'sent', delim: '/', total: 1, unseen: 0 }, { name: 'Проекты/Договоры', path: 'Proj/Dog', special: null, delim: '/', total: 0, unseen: 0 }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000, { uid: 7, attachments: [{ name: 'Акт сверки №5.bin', mime: 'application/octet-stream', size: 10240, index: 0 }] }), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
+    'Proj/Dog': { folders: [], mails: [] },
     Sent: { folders: [], mails: [mk('m1@ens.test', 'Вы', 'me@ens.test', 'Re: Отчёт', 3000, { mine: true, inReplyTo: 'b1@x.test', references: ['a1@x.test', 'b1@x.test'], unread: false })] },
   };
   let reqs = 0;
@@ -96,7 +97,7 @@ try {
     const body = JSON.parse(route.request().postData());
     if (body.account.pass === 'wrong') return route.fulfill({ status: 500, body: 'вход не выполнен: неверное имя или пароль' });
     if (real) {
-      const r = spawnSync(CLI, { input: JSON.stringify({ ...body.account, folder: body.folder === 'Sent' ? 'Отправленные' : body.folder, limit: body.limit }) });
+      const r = spawnSync(CLI, { input: JSON.stringify({ ...body.account, folder: body.folder === 'Sent' ? 'Отправленные' : body.folder, limit: body.limit, days: body.days ?? undefined, status: body.status }) });
       return r.status === 0 ? route.fulfill({ status: 200, contentType: 'application/json', body: r.stdout.toString() }) : route.fulfill({ status: 500, body: r.stderr.toString() });
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(canned[body.folder] ?? canned.INBOX) });
@@ -118,7 +119,7 @@ try {
   await conn.waitForSelector('.dlg-form', { state: 'detached', timeout: 15000 });
   const rows = await conn.locator('.dlg-row').count();
   ok(real ? rows >= 1 : rows === 1, `после подключения беседы построены из писем сервера (строк: ${rows})`);
-  ok(/писем: \d+/.test(await conn.textContent('#src')), 'в заголовке указано число писем ящика');
+  ok(/писем \d+ за 14 дн/.test(await conn.textContent('#src')), 'в заголовке указаны папка, число писем и период');
   await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
@@ -182,6 +183,33 @@ try {
   ok(sent.to.length === 1 && sent.subject.startsWith('Re: ') && sent.text.startsWith('Спасибо') && sent.text.includes('\n.строка с точкой'), 'в помощника ушли адресат, тема, текст');
   ok(sends[1].saveCopy === true && !('pass' in sends[1].outgoing), 'копия в «Отправленные» по умолчанию включена');
   ok(await conn.evaluate(() => localStorage.getItem('ens-dialog.draft')) === null, 'после успешной отправки черновик стёрт');
+  // Папки: список со счётчиками, переключение, письма других папок в беседе помечены
+  ok((await conn.locator('.dlg-folder').count()) >= 2, 'слева список папок ящика');
+  const ftxt = await conn.locator('#folders').textContent();
+  ok(/Входящие/.test(ftxt) && /Отправленные/.test(ftxt), 'у стандартных папок русские названия по роли');
+  ok((await conn.locator('.dlg-folder', { hasText: 'Входящие' }).locator('.dlg-unread').count()) === 1, 'у «Входящих» показан счётчик непрочитанных');
+  const before = reqs;
+  await conn.locator('.dlg-folder', { hasText: 'Отправленные' }).click();
+  await conn.waitForSelector('.dlg-folder.on:has-text("Отправленные")');
+  ok((await conn.locator('.dlg-row').count()) >= 1, 'в «Отправленных» есть беседа');
+  await conn.locator('.dlg-row').first().click();
+  ok((await conn.locator('.dlg-ftag', { hasText: 'Входящие' }).count()) >= 1, 'в беседе письма из «Входящих» помечены папкой');
+  ok(reqs === before, 'папка «Отправленные» уже была загружена: повторного запроса нет');
+  await conn.locator('.dlg-folder', { hasText: 'Входящие' }).click();
+  await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+  ok((await conn.locator('.dlg-ftag', { hasText: 'Отправленные' }).count()) >= 1, 'во «Входящих» письмо из «Отправленных» помечено папкой');
+  if (!real) {
+    const nested = conn.locator('.dlg-folder', { hasText: 'Договоры' });
+    ok((await nested.evaluate((e) => parseInt(getComputedStyle(e).paddingLeft))) > 12, 'вложенная папка сдвинута, показано имя без родителя');
+    await nested.click();
+    await conn.waitForSelector('.dlg-folder.on:has-text("Договоры")');
+    ok((await conn.locator('.dlg-none').count()) === 1 && (await conn.locator('.dlg-row').count()) === 0, 'пустая папка: «Писем нет»');
+    await conn.locator('.dlg-folder', { hasText: 'Входящие' }).click();
+  }
+  const r0 = reqs;
+  await conn.click('#refresh');
+  await conn.waitForTimeout(500);
+  ok(reqs > r0, 'кнопка «Обновить» запрашивает письма и счётчики');
   await conn.click('#demo');
   ok((await conn.locator('.dlg-att-save').count()) === 0, 'в тестовом наборе кнопки сохранения нет (нет связи с сервером)');
   ok((await conn.locator('.dlg-row').count()) === 4, '«Тестовый набор» возвращает тестовые письма');

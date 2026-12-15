@@ -10,7 +10,9 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account } from './backend';
+import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import type { Mail } from './mail';
+import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
@@ -56,31 +58,78 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
   }, init, { restoreDraft });
 }
 
+/** Открытый ящик: папки, загруженные письма по папкам, выбранная папка. */
+interface Box { a: Account; folders: Folder[]; loaded: Map<string, Mail[]>; current: string }
+let box: Box | null = null;
+const DAYS = 14; // период загрузки по умолчанию (настройка периода появится в окне настроек)
+const CAP = 300;
+const foldersEl = document.getElementById('folders')!;
+const refreshBtn = document.getElementById('refresh')!;
+const titleOf = (path: string): string => { const f = box?.folders.find((x) => x.path === path); return f ? folderTitle(f) : path; };
+const tag = (mails: Mail[], path: string): Mail[] => mails.map((m) => ({ ...m, folder: path }));
+
+function render(): void {
+  if (!box) return;
+  const all = [...box.loaded.values()].flat();
+  const list = buildConversations(all);
+  view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
+  renderFolders(foldersEl, box.folders, box.current, (f) => { void selectFolder(f); });
+  (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
+  const n = box.loaded.get(box.current)?.length ?? 0;
+  srcEl.textContent = `${box.a.user} · ${titleOf(box.current)}: писем ${n} за ${DAYS} дн.`;
+}
+
+async function selectFolder(f: Folder): Promise<void> {
+  if (!box) return;
+  const b = box;
+  b.current = f.path;
+  if (!b.loaded.has(f.path)) {
+    const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: folderTitle(f) });
+    try { busy.update('Читаю папку…', null); b.loaded.set(f.path, tag((await fetchMail(b.a, f.path, CAP, { days: DAYS })).mails, f.path)); }
+    catch (e) { b.current = [...b.loaded.keys()][0] ?? 'INBOX'; toast(`Не удалось открыть папку: ${(e as Error).message ?? e}`, true); }
+    finally { busy.close(); }
+  }
+  render();
+}
+
+/** Обновление: выбранная папка и «Отправленные» заново, со счётчиками папок. */
+async function refresh(): Promise<void> {
+  if (!box) return;
+  const b = box;
+  const sent = b.folders.find((f) => f.special === 'sent')?.path;
+  const first = await fetchMail(b.a, b.current, CAP, { days: DAYS, status: true });
+  b.folders = first.folders;
+  b.loaded.set(b.current, tag(first.mails, b.current));
+  if (sent && sent !== b.current) b.loaded.set(sent, tag((await fetchMail(b.a, sent, CAP, { days: DAYS })).mails, sent));
+  render();
+}
+refreshBtn.onclick = () => { refreshBtn.setAttribute('disabled', ''); refresh().catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true)).finally(() => refreshBtn.removeAttribute('disabled')); };
+
 async function connectAccount(a: Account, quiet = false): Promise<void> {
-  const busy = quiet ? { update() { /* без окна */ }, close() { /* без окна */ } } : busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
+  if (quiet) { await refresh(); return; }
+  const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
   try {
     busy.update('Подключаюсь к серверу…', null);
-    const inbox = await fetchMail(a, 'INBOX', 100);
-    let mails = inbox.mails.map((m) => ({ ...m, folder: 'INBOX' }));
-    const sent = inbox.folders.find((f) => f.special === 'sent');
-    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); mails = [...mails, ...(await fetchMail(a, sent.path, 100)).mails.map((m) => ({ ...m, folder: sent.path }))]; }
+    const first = await fetchMail(a, 'INBOX', CAP, { days: DAYS, status: true });
+    const inboxPath = first.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX';
+    const loaded = new Map<string, Mail[]>([[inboxPath, tag(first.mails, inboxPath)]]);
+    const sent = first.folders.find((f) => f.special === 'sent');
+    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await fetchMail(a, sent.path, CAP, { days: DAYS })).mails, sent.path)); }
     busy.update('Собираю беседы…', 0.95);
     saveAccount(a);
     current = a;
-    writeBtn.hidden = false;
+    box = { a, folders: first.folders, loaded, current: inboxPath };
+    writeBtn.hidden = false; refreshBtn.hidden = false; foldersEl.hidden = false;
     view.replier = (m) => compose(replyInit(m, a.me, whenText));
     view.saver = async (m, att) => {
       try {
         const path = await pickSavePath(att.name);
         if (!path) return;
-        const done = await saveAttachment(a, m.folder ?? 'INBOX', m.uid ?? 0, att.index, path);
+        const done = await saveAttachment(a, m.folder ?? inboxPath, m.uid ?? 0, att.index, path);
         toast(`Сохранено: ${done}`);
       } catch (e) { toast(`Не удалось сохранить: ${(e as Error).message ?? e}`, true); }
     };
-    const list = buildConversations(mails);
-    view.setConversations(list, a.me);
-    (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
-    srcEl.textContent = `${a.user} · писем: ${mails.length}`;
+    render();
     demoBtn.hidden = false;
   } finally {
     busy.close();
@@ -94,6 +143,8 @@ demoBtn.onclick = () => {
   view.saver = undefined;
   view.replier = undefined;
   current = null;
+  box = null;
+  refreshBtn.hidden = true; foldersEl.hidden = true;
   writeBtn.hidden = true; view.setConversations(buildConversations(FIXTURES), 'me@ens.test'); srcEl.textContent = 'Тестовые письма'; demoBtn.hidden = true; };
 
 function toast(text: string, bad = false): void {

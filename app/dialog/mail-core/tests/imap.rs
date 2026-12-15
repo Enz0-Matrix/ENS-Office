@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, save_attachment_to, Account, Security};
+use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, save_attachment_to, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
@@ -80,4 +80,18 @@ fn missing_attachment_is_reported() {
     if !on() { return; }
     let e = fetch_attachment(&acc("testpass"), "INBOX", 1, 5).err().unwrap();
     assert!(e.contains("не найдено") || e.contains("не найден"), "{e}");
+}
+
+#[test]
+fn folders_have_counters_and_period_filters_mails() {
+    if !on() { return; }
+    let (folders, recent) = fetch_folder_since(&acc("testpass"), "INBOX", 30_000, 100, true).unwrap();
+    let inbox = folders.iter().find(|f| f.special.as_deref() == Some("inbox")).unwrap();
+    assert!(inbox.total.unwrap() >= 4 && inbox.unseen.unwrap() >= 4, "счётчики входящих: {inbox:?}");
+    assert!(folders.iter().any(|f| f.name == "Отправленные" && f.total.is_some()));
+    assert!(recent.len() >= 4, "за очень большой период приходят все письма");
+    let (_, none) = fetch_folder_since(&acc("testpass"), "INBOX", 1, 100, false).unwrap();
+    assert!(none.is_empty(), "за последний день писем нет (письма датированы декабрём 2026): {}", none.len());
+    let (_, capped) = fetch_folder_since(&acc("testpass"), "INBOX", 30_000, 2, false).unwrap();
+    assert_eq!(capped.len(), 2, "cap берёт самые новые");
 }
