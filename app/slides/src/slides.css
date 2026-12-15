@@ -140,3 +140,29 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 .theme-row.on { outline: 1px solid var(--accent); background: var(--hover) !important; }
 .theme-row span { color: var(--muted); font-weight: 400; }
 .theme-extra { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+
+/* Область анимации (справа): список эффектов слайда. */
+.animpane { width: 280px; flex: none; display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; overflow: hidden; }
+.animpane[hidden] { display: none; }
+.ap-head { display: flex; align-items: center; justify-content: space-between; }
+.ap-x { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: var(--muted); border-radius: 4px; width: 24px; height: 24px; }
+.ap-x:hover { background: var(--hover); }
+.ap-play { align-self: flex-start; border: 1px solid var(--border); background: var(--panel-alt, var(--panel)); border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+.ap-play:hover { background: var(--hover); }
+.ap-list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.ap-empty { color: var(--muted); margin: 8px 2px; line-height: 1.4; }
+.ap-row { display: grid; grid-template-columns: 18px 22px 1fr auto; grid-template-rows: auto 6px; column-gap: 6px; align-items: center; padding: 5px 6px; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+.ap-row:hover { background: var(--hover); }
+.ap-row.on { border-color: var(--accent); background: var(--hover); }
+.ap-row.drag { opacity: .4; }
+.ap-row.over { box-shadow: 0 -2px 0 0 var(--accent); }
+.ap-n { font-style: normal; color: var(--muted); font-size: 11px; text-align: right; }
+.ap-ic { font-style: normal; text-align: center; font-size: 14px; }
+.cls-entr .ap-ic { color: #2e9d4f; } .cls-emph .ap-ic { color: #d4a017; } .cls-exit .ap-ic { color: #d13c3c; } .cls-path .ap-ic { color: #6b7485; }
+.ap-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.ap-t b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-t small { color: var(--muted); }
+.ap-st { font-style: normal; font-size: 11px; color: var(--muted); }
+.ap-bar { grid-column: 3 / 5; position: relative; height: 4px; background: color-mix(in srgb, var(--border) 70%, transparent); border-radius: 2px; }
+.ap-bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+.ap-foot { color: var(--muted); font-size: 11px; line-height: 1.35; }

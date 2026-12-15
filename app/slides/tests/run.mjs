@@ -554,6 +554,46 @@ await test('темы оформления (общий набор): окно «В
   eq(await p.evaluate(() => document.documentElement.dataset.theme), 'newyear', 'тема сохранилась');
 });
 
+await test('панель анимаций: добавить эффекты объектам, область со списком, запуск, порядок, длительность, удаление, отмена, запись и чтение, просмотр', async () => {
+  const p = await page();
+  const fxs = () => p.evaluate(() => (window.ens.pres().slides[0].steps ?? []).flatMap((st) => (st.fx ?? []).map((f) => [f.id, f.cls, f.preset, f.start, f.delay, f.dur, f.sub])));
+  const objs = await p.$$('.canvas .slide > .obj');
+  ok(objs.length >= 2, 'на титульном слайде два объекта');
+  const ids = await p.evaluate(() => [...document.querySelectorAll('.canvas .slide > .obj')].map((o) => +o.dataset.id));
+  await p.click(`.canvas .slide > .obj[data-id="${ids[0]}"]`);
+  await p.evaluate(() => window.ens.run('anim.set.1')); // вход: выцветание
+  eq(await fxs(), [[ids[0], 'entr', 10, 'click', 0, 500, 0]], 'выцветание для первого объекта');
+  await p.click(`.canvas .slide > .obj[data-id="${ids[1]}"]`);
+  await p.evaluate(() => window.ens.run('anim.set.2')); // вход: вылет
+  eq((await fxs()).map((f) => [f[0], f[1], f[2], f[3], f[6]]), [[ids[0], 'entr', 10, 'click', 0], [ids[1], 'entr', 2, 'click', 4]].map((r) => r), 'вылет снизу у второго объекта (по щелчку)');
+  await p.evaluate(() => window.ens.run('anim.pane'));
+  await p.waitForSelector('.animpane:not([hidden]) .ap-row');
+  eq(await p.$$eval('.ap-row', (r) => r.length), 2, 'в области два эффекта');
+  ok((await p.textContent('.ap-row.on')).includes('Вылет'), 'выбран эффект выделенного объекта');
+  // запуск «с предыдущим», задержка и длительность
+  await p.evaluate(() => { window.ens.run('anim.start', 'with'); });
+  await p.evaluate(() => { window.ens.run('anim.delay', '500'); window.ens.run('anim.dur', '1000'); window.ens.run('anim.dir', '8'); });
+  const f2 = await fxs();
+  eq([f2[1][3], f2[1][4], f2[1][5], f2[1][6], (await p.evaluate(() => window.ens.pres().slides[0].steps.length))], ['with', 500, 1000, 8, 1], 'с предыдущим, задержка 0,5 с, 1 с, слева; один щелчок');
+  // порядок
+  await p.evaluate(() => window.ens.run('anim.up'));
+  eq((await fxs()).map((f) => f[0]), [ids[1], ids[0]], 'порядок изменён');
+  // удалить и отменить
+  await p.evaluate(() => window.ens.run('anim.remove'));
+  eq((await fxs()).length, 1, 'эффект удалён');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await fxs()).length, 2, 'отмена вернула эффект');
+  // запись и чтение
+  const back = await p.evaluate(() => { const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return (r.steps ?? []).flatMap((st) => (st.fx ?? []).map((f) => [f.id, f.cls, f.preset, f.start, f.delay, f.dur, f.sub])); });
+  eq(back, await fxs(), 'после «сохранить → открыть» эффекты те же');
+  // просмотр на слайде
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => [...document.querySelectorAll('.canvas .slide > .obj')].some((o) => o.getAnimations().length), null, { timeout: 4000 });
+  ok(true, 'просмотр запустил анимации на слайде');
+  await p.waitForFunction(() => ![...document.querySelectorAll('.canvas .slide > .obj')].some((o) => o.getAnimations().length), null, { timeout: 8000 });
+  ok(true, 'после просмотра слайд вернулся в прежний вид');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

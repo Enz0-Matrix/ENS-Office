@@ -4,8 +4,9 @@
 // исходного (ADR-005, docs/09-ens-slides-plan.md, раздел 2): «хирургия по исходнику» — в следующих версиях.
 
 import { strToU8, zipSync } from 'fflate';
+import { timingFromSteps } from './anim-xml';
 import { P14 } from './transitions';
-import type { Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, TextBody } from './model';
+import type { AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -235,24 +236,15 @@ function timingXml(slide: Slide): string {
     const used = [...slide.timingRaw.matchAll(/spid="(\d+)"/g)].map((m) => +m[1]);
     if (used.every((id) => have.has(id))) return slide.timingRaw;
   }
-  let id = 2;
-  const nid = () => ++id;
   const ids = new Set<number>();
   const walk = (list: Obj[]) => list.forEach((o) => { ids.add(o.id); if (o.children) walk(o.children); });
   walk(slide.objs);
-  const effect = (spid: number, show: boolean, first: boolean) =>
-    `<p:par><p:cTn id="${nid()}" presetID="1" presetClass="${show ? 'entr' : 'exit'}" presetSubtype="0" fill="hold" nodeType="${first ? 'clickEffect' : 'withEffect'}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`
-    + `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${show ? 'visible' : 'hidden'}"/></p:to></p:set>`
-    + '</p:childTnLst></p:cTn></p:par>';
-  const clicks = slide.steps.map((st) => {
-    const list = [...st.show.filter((s) => ids.has(s)).map((s) => [s, true] as const), ...st.hide.filter((s) => ids.has(s)).map((s) => [s, false] as const)];
-    if (!list.length) return '';
-    const inner = list.map(([s, show], i) => effect(s, show, i === 0)).join('');
-    return `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
-  }).join('');
-  if (!clicks) return '';
-  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>`
-    + '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
+  // Шаги без эффектов (старые копии для восстановления): простое появление и исчезновение по спискам show и hide.
+  const steps = slide.steps.map((st): Step => st.fx?.length ? st : {
+    ...st,
+    fx: [...st.show.map((id, i): AnimEffect => ({ id, cls: 'entr', preset: 1, sub: 0, start: i === 0 ? 'click' : 'with', delay: 0, dur: 0 })), ...st.hide.map((id, i): AnimEffect => ({ id, cls: 'exit', preset: 1, sub: 0, start: !st.show.length && i === 0 ? 'click' : 'with', delay: 0, dur: 0 }))],
+  });
+  return timingFromSteps(steps, ids);
 }
 
 // ---------- части пакета ----------
