@@ -4939,6 +4939,23 @@ await test('дёрганье: после щелчка и ввода текст �
   eq(bad, [], 'смещения текста');
 });
 
+await test('Договор пример (Р7): заголовки «1. ПРЕДМЕТ ДОГОВОРА», «2. СУММА…» пронумерованы 1, 2 и центрируются вместе с номером', async () => {
+  const p = await page();
+  const arr = fixture('red-os7/Договор пример.docx');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'dog'); }, arr);
+  await p.waitForTimeout(1500);
+  const m = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror li.numbered')].map((li) => {
+    const n = li.querySelector('.num'), pr = li.querySelector('p');
+    const range = document.createRange(); range.selectNodeContents(pr);
+    const tr = [...range.getClientRects()].filter((q) => q.width > 0);
+    const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
+    const pc = pr.getBoundingClientRect();
+    return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
+  }));
+  eq(m.map((x) => x.label).slice(0, 2), ['1.', '2.'], 'первые два заголовка: 1 и 2');
+  ok(m.slice(0, 2).every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `центр вместе с номером: ${JSON.stringify(m.slice(0, 2))}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
