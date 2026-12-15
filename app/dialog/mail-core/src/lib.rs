@@ -12,6 +12,9 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub mod smtp;
+pub use smtp::{build as build_mail, send_mail, Outgoing, Sent};
+
 use base64::Engine;
 use mail_parser::MimeHeaders;
 use serde::{Deserialize, Serialize};
@@ -29,6 +32,7 @@ pub enum Security {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Account {
+    /// Сервер IMAP (чтение).
     pub host: String,
     pub port: u16,
     pub security: Security,
@@ -37,6 +41,16 @@ pub struct Account {
     /// Свой адрес: письма от него считаются отправленными («Вы»).
     #[serde(default)]
     pub me: String,
+    /// Сервер SMTP (отправка). Если не задан, выводится из адреса IMAP (imap.* на smtp.*).
+    #[serde(default)]
+    pub smtp: Option<SmtpServer>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SmtpServer {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -87,7 +101,7 @@ pub struct Folder {
     pub special: Option<String>,
 }
 
-trait Stream: Read + Write + Send {}
+pub(crate) trait Stream: Read + Write + Send {}
 impl<T: Read + Write + Send> Stream for T {}
 
 /// Один логический ответ сервера: строка до первого литерала, сам литерал и остаток.
@@ -103,7 +117,7 @@ pub struct Imap {
     tag: u32,
 }
 
-fn tls(tcp: TcpStream, host: &str) -> Result<impl Stream, String> {
+pub(crate) fn tls(tcp: TcpStream, host: &str) -> Result<impl Stream, String> {
     let mut roots = rustls::RootCertStore::empty();
     let native = rustls_native_certs::load_native_certs();
     for c in native.certs {
@@ -231,6 +245,19 @@ impl Imap {
         let blob = base64::engine::general_purpose::STANDARD.encode(format!("\0{user}\0{pass}"));
         self.write(&format!("{blob}\r\n"))?;
         self.collect(&tag).map(|_| ()).map_err(|_| "вход не выполнен: неверное имя или пароль, либо сервер запретил вход".to_string())
+    }
+
+    /// Кладёт письмо в папку (копия в «Отправленные»), помечает прочитанным.
+    pub fn append(&mut self, folder: &Folder, raw: &[u8]) -> Result<(), String> {
+        let tag = self.next_tag();
+        self.write(&format!("{tag} APPEND {} (\\Seen) {{{}}}\r\n", quote(&folder.path), raw.len()))?;
+        let l = self.read_line()?;
+        if !l.head.starts_with('+') {
+            return Err(format!("сервер не принял письмо в «{}»: {}", folder.name, l.head));
+        }
+        let w = self.r.get_mut();
+        w.write_all(raw).and_then(|_| w.write_all(b"\r\n")).and_then(|_| w.flush()).map_err(|e| format!("ошибка записи: {e}"))?;
+        self.collect(&tag).map(|_| ())
     }
 
     pub fn logout(mut self) {
@@ -402,6 +429,16 @@ pub fn save_attachment(acc: &Account, folder: &str, uid: u32, index: usize, path
     let p = std::path::Path::new(path);
     save_attachment_to(p, &data, overwrite)?;
     Ok(p.display().to_string())
+}
+
+/// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.
+pub fn append_to_sent(acc: &Account, raw: &[u8]) -> Result<String, String> {
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let f = folders.iter().find(|f| f.special.as_deref() == Some("sent")).cloned().ok_or("папка «Отправленные» не найдена")?;
+    im.append(&f, raw)?;
+    im.logout();
+    Ok(f.name)
 }
 
 /// Папки и последние письма выбранной папки одним входом.
