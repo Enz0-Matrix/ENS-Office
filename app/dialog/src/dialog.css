@@ -29,7 +29,7 @@
 .dlg-text, .dlg-quote div { white-space: pre-wrap; }
 .dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
 .dlg-quote summary { cursor: pointer; font-size: 12px; }
-.dlg-do-reply, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-do-reply, .dlg-hdrbtn, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-do-reply { margin-right: 12px; }
 .dlg-cards { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .dlg-card { position: fixed; width: min(560px, calc(100vw - 40px)); height: min(420px, calc(100vh - 140px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,.28); pointer-events: auto; overflow: hidden; }
@@ -123,3 +123,10 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dlg-ftag { margin-left: auto; padding: 0 6px; border-radius: 8px; background: var(--hover); color: var(--accent-dark); font-size: 11px; white-space: nowrap; }
 .dlg-msg-head { align-items: center; gap: 8px; }
+
+.dlg-chat-head { position: relative; }
+.dlg-dbg { position: absolute; right: 14px; top: 10px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.dlg-dbg:hover { color: var(--accent-dark); border-color: var(--accent); }
+.dlg-hdrbtn { margin-right: 12px; }
+.dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
+.dlg-hdrs textarea { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font: 12px/1.4 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); background: #fff; resize: vertical; }

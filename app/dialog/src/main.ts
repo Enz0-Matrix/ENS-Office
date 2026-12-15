@@ -14,13 +14,14 @@ import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, se
 import type { Mail } from './mail';
 import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
+import { anonymizeConversation } from './headers-ui';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
 
 const convs = buildConversations(FIXTURES);
 const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
-(window as unknown as { __dialog: unknown }).__dialog = { convs, view };
+(window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation };
 
 document.getElementById('think')!.addEventListener('click', () => {
   const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: 'пример для проверки анимации' });

@@ -44,6 +44,31 @@ try {
   ok((await page.locator('.dlg-msg.mine .dlg-msg-head b').textContent()) === 'Вы', 'у своего письма подпись «Вы»');
   ok((await page.locator('.dlg-reply').count()) >= 3, 'у писем ветки есть «в ответ на»');
   ok((await page.locator('details.dlg-quote').count()) >= 1, 'цитаты свёрнуты, текст не потерян');
+  // Отладка связей: заголовки письма и обезличенные заголовки беседы
+  await page.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+  await page.locator('.dlg-hdrbtn').first().click();
+  const ht = await page.inputValue('.dlg-hdrs textarea');
+  ok(/Message-ID: </.test(ht) && /From: /.test(ht) && /Date: /.test(ht), 'окно «Заголовки»: Message-ID, From, Date');
+  ok(!/Коллеги|Прошу сверить/.test(ht), 'в заголовках нет текста письма');
+  await page.click('.dlg-hdrs [data-f=copy]');
+  await page.waitForFunction(() => /Скопировано/.test(document.querySelector('.dlg-hdrs [data-f=copy]')?.textContent ?? ''), null, { timeout: 5000 });
+  ok(true, 'кнопка «Копировать» отвечает');
+  await page.click('.dlg-hdrs [data-f=close]');
+  const anon = await page.evaluate(() => window.__dialog.anon(window.__dialog.convs.find((c) => c.subject === 'Отчёт за ноябрь'), { hideSubjects: true }));
+  ok(!/example\.test|ens\.test|Анна|Борис|Вера|Соколова|Лебедев|Отчёт|Коллеги|Прошу сверить|Проверю строку/.test(anon), 'обезличивание: нет адресов, имён, тем и текстов писем');
+  const idLines = anon.split('\n').filter((l) => l.startsWith('Message-ID: '));
+  const irt = anon.split('\n').filter((l) => l.startsWith('In-Reply-To: '));
+  ok(idLines.length === 5 && irt.length >= 3, `в беседе 5 писем, у ответов есть In-Reply-To (${idLines.length}, ${irt.length})`);
+  ok(irt.every((l) => idLines.some((i) => i.replace('Message-ID: ', '') === l.replace('In-Reply-To: ', ''))), 'In-Reply-To указывает на существующий (обезличенный) Message-ID: связи сохранены');
+  ok(/Родитель, найденный программой: письмо \d/.test(anon) && /часть связана по теме \(запасной путь\): да/.test(anon), 'указан родитель, найденный программой, и признак связи по теме');
+  ok(/From: Лицо 1 <a1@x>/.test(anon) && /To: .*a\d+@x/.test(anon), 'адреса и имена заменены согласованно (Лицо N <aN@x>)');
+  const shown = await page.evaluate(() => window.__dialog.anon(window.__dialog.convs.find((c) => c.subject === 'Отчёт за ноябрь'), { hideSubjects: false }));
+  ok(/Subject: Отчёт за ноябрь/.test(shown), 'тему можно оставить (переключатель)');
+  await page.locator('.dlg-dbg').click();
+  ok(/Тема 1/.test(await page.inputValue('.dlg-hdrs textarea')), 'окно «Заголовки беседы…» показывает обезличенный текст, темы скрыты');
+  await page.uncheck('.dlg-hdrs input[type=checkbox]');
+  ok(/Subject: (Re: )?Отчёт/.test(await page.inputValue('.dlg-hdrs textarea')), 'переключатель «Скрыть темы» работает');
+  await page.keyboard.press('Escape');
   // Безопасная отрисовка HTML
   await page.locator('.dlg-row', { hasText: 'Договор поставки' }).click();
   await page.locator('.dlg-asmail').first().click();
@@ -121,6 +146,7 @@ try {
   ok(real ? rows >= 1 : rows === 1, `после подключения беседы построены из писем сервера (строк: ${rows})`);
   ok(/писем \d+ за 14 дн/.test(await conn.textContent('#src')), 'в заголовке указаны папка, число писем и период');
   await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+  ok(!real || await conn.evaluate(() => window.__dialog.convs.every((c) => c.mails.every((m) => m.headers?.some((h) => h.name === 'Message-ID') && !m.headers.some((h) => h.name === 'Received')))), 'с настоящего сервера приходят служебные заголовки (Message-ID есть, Received нет)');
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
   const saved = await conn.evaluate(() => localStorage.getItem('ens-dialog.account'));
