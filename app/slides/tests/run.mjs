@@ -73,7 +73,7 @@ await test('новая презентация: титульный слайд, п
   eq(s.slides.length, 1, 'один слайд');
   ok((await p.textContent('.canvas')).includes('Заголовок слайда'), 'подсказка заголовка');
   await p.evaluate(() => window.ens.run('help.about'));
-  ok((await p.textContent('#dialog')).includes('ENS-Slides 0.0.1'), 'версия в «О программе»');
+  ok((await p.textContent('#dialog')).includes(`ENS-Slides ${JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version}`), 'версия в «О программе»');
 });
 
 await test('текст: двойной щелчок по заголовку, ввод, полужирный; отмена одним шагом', async () => {
