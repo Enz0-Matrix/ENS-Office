@@ -3,6 +3,7 @@
 // кнопка «Как письмо» открывает карточку (вариант A, ADR-037): плавающее окно поверх списка с доком внизу.
 import type { Attachment, Conversation, Mail } from './mail';
 import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
+import { anonDialog, headersDialog } from './headers-ui';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -110,7 +111,8 @@ export class DialogView {
     for (const r of this.list.querySelectorAll<HTMLElement>('.dlg-row')) r.classList.toggle('on', r.dataset.id === c.id);
     this.chat.replaceChildren();
     const head = el('div', 'dlg-chat-head');
-    head.append(el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
+    const dbg = el('button', 'dlg-dbg', 'Заголовки беседы…'); dbg.title = 'Обезличенные заголовки беседы для отладки связей (без текстов писем)'; dbg.onclick = () => anonDialog(c);
+    head.append(dbg, el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
     const feed = el('div', 'dlg-feed');
     for (const m of c.mails) {
       const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
@@ -130,6 +132,7 @@ export class DialogView {
       const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
       if (at) b.append(at);
       if (this.replier) { const rb = el('button', 'dlg-do-reply', 'Ответить'); rb.onclick = () => this.replier!(m); b.append(rb); }
+      const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);
       b.append(as);

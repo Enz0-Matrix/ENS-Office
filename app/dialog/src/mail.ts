@@ -5,6 +5,8 @@ export interface Address { name: string; addr: string }
 
 export interface Attachment { name: string; mime: string; size: number; index: number }
 
+export interface Hdr { name: string; value: string; decoded?: string | null }
+
 export interface Mail {
   /** Message-ID без угловых скобок. */
   id: string;
@@ -25,6 +27,8 @@ export interface Mail {
   attachments?: Attachment[];
   /** Папка на сервере (для вложений). */
   folder?: string;
+  /** Служебные заголовки (без тела) для отладки связей; у тестовых писем собираются из полей. */
+  headers?: Hdr[];
 }
 
 export interface Conversation {

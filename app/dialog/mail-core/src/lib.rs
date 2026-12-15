@@ -59,6 +59,62 @@ pub struct Address {
     pub addr: String,
 }
 
+/// Служебный заголовок письма для отладки связей (без тела письма).
+#[derive(Debug, Clone, Serialize)]
+pub struct Hdr {
+    pub name: String,
+    /// Значение как в письме (склеенные строки), без разбора кодировок.
+    pub value: String,
+    /// Расшифрованное значение (кодировки RFC 2047), если оно отличается от исходного.
+    pub decoded: Option<String>,
+}
+
+/// Заголовки, нужные для разбора бесед и определения клиента отправителя. Остальные (Received, DKIM и др.) не берём:
+/// в них адреса серверов и лишние сведения.
+const KEEP: [&str; 20] = ["message-id", "in-reply-to", "references", "subject", "from", "sender", "to", "cc", "reply-to", "date",
+    "x-mailer", "user-agent", "content-type", "mime-version", "thread-topic", "thread-index", "x-ms-exchange-organization-authas", "x-original-message-id", "list-id", "auto-submitted"];
+
+fn pick_headers(raw: &[u8], m: &mail_parser::Message) -> Vec<Hdr> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").or_else(|| raw.windows(2).position(|w| w == b"\n\n")).unwrap_or(raw.len().min(65_536));
+    let block = String::from_utf8_lossy(&raw[..end.min(65_536)]).into_owned();
+    let mut lines: Vec<String> = Vec::new();
+    for l in block.split('\n') {
+        let l = l.trim_end_matches('\r');
+        if (l.starts_with(' ') || l.starts_with('\t')) && !lines.is_empty() {
+            let last = lines.last_mut().unwrap();
+            last.push(' ');
+            last.push_str(l.trim());
+        } else {
+            lines.push(l.to_string());
+        }
+    }
+    let mut out = Vec::new();
+    for l in lines {
+        let Some((name, value)) = l.split_once(':') else { continue };
+        let lname = name.trim().to_ascii_lowercase();
+        if !KEEP.contains(&lname.as_str()) { continue; }
+        let value = value.trim().to_string();
+        let decoded = match lname.as_str() {
+            "subject" => m.subject().map(String::from),
+            "from" => m.from().map(|a| addr_list(a)),
+            "to" => m.to().map(|a| addr_list(a)),
+            "cc" => m.cc().map(|a| addr_list(a)),
+            _ => None,
+        }.filter(|d| *d != value);
+        out.push(Hdr { name: name.trim().to_string(), value: value.chars().take(1000).collect(), decoded });
+    }
+    out
+}
+
+fn addr_list(a: &mail_parser::Address) -> String {
+    a.iter().map(|x| match (x.name(), x.address()) {
+        (Some(n), Some(e)) => format!("{n} <{e}>"),
+        (None, Some(e)) => e.to_string(),
+        (Some(n), None) => n.to_string(),
+        _ => String::new(),
+    }).collect::<Vec<_>>().join(", ")
+}
+
 /// Вложение: сведения о нём (содержимое берётся отдельно, по требованию).
 #[derive(Debug, Clone, Serialize)]
 pub struct Attachment {
@@ -89,6 +145,8 @@ pub struct Mail {
     /// UID письма в папке (нужен, чтобы позже взять вложение). 0, если неизвестен.
     pub uid: u32,
     pub attachments: Vec<Attachment>,
+    /// Служебные заголовки (без тела) для отладки связей и показа в окне «Заголовки».
+    pub headers: Vec<Hdr>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -431,7 +489,7 @@ fn addr(a: &mail_parser::Addr) -> Address {
 pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool, uid: u32) -> Mail {
     let msg = mail_parser::MessageParser::default().parse(raw);
     let Some(m) = msg else {
-        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![] };
+        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![], headers: vec![] };
     };
     let from = m.from().and_then(|a| a.first()).map(addr).unwrap_or(Address { name: String::new(), addr: String::new() });
     let to = m.to().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
@@ -449,6 +507,7 @@ pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, un
         mine,
         unread,
         uid,
+        headers: pick_headers(raw, &m),
         attachments: m.attachments().enumerate().map(|(i, a)| Attachment {
             name: a.attachment_name().map(String::from).unwrap_or_else(|| format!("вложение-{}", i + 1)),
             mime: a.content_type().map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream"))).unwrap_or_else(|| "application/octet-stream".into()),
@@ -599,6 +658,20 @@ mod tests {
         save_attachment_to(&f, b"789", true).unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"789", "с подтверждённой заменой файл заменяется целиком");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn debug_headers_are_picked_without_body_and_unfolded() {
+        let raw = "Received: from secret.example (10.0.0.5)\r\nMessage-ID: <b@x.test>\r\nReferences: <a@x.test>\r\n <c@x.test>\r\nSubject: =?UTF-8?B?0J7RgtGH0ZHRgg==?=\r\nFrom: =?UTF-8?B?0JHQvtGA0LjRgQ==?= <boris@x.test>\r\nX-Mailer: Microsoft Outlook 16.0\r\nThread-Index: Ade123\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nСекретный текст письма\r\n";
+        let m = parse_mail(raw.as_bytes(), "x", false, "", false, 1);
+        let names: Vec<&str> = m.headers.iter().map(|h| h.name.as_str()).collect();
+        assert!(names.contains(&"Message-ID") && names.contains(&"X-Mailer") && names.contains(&"Thread-Index"), "{names:?}");
+        assert!(!names.contains(&"Received"), "служебные Received не берём");
+        let refs = m.headers.iter().find(|h| h.name == "References").unwrap();
+        assert_eq!(refs.value, "<a@x.test> <c@x.test>", "перенесённая строка склеена");
+        let subj = m.headers.iter().find(|h| h.name == "Subject").unwrap();
+        assert_eq!(subj.decoded.as_deref(), Some("Отчёт"));
+        assert!(!format!("{:?}", m.headers).contains("Секретный"), "тело письма в заголовки не попадает");
     }
 
     #[test]
