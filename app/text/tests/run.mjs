@@ -4912,37 +4912,31 @@ await test('список Р7: номер того же шрифта и кегл�
   ok(Math.abs(m.gap - 21.25) < 0.6, `текст после табуляции (поз. 56,7 pt): ${m.gap}`);
 });
 
-await test('нумерация заголовков из docx: номера идут 1, 2, 3 через прерывающие абзацы и стоят в одной строке с текстом по центру; круг docx', async () => {
+await test('дёрганье: после щелчка и ввода текст не смещается (абзац стоит на месте с точностью 1 px, прокрутка не меняется) на образцах Р7 и Word', async () => {
   const p = await page();
-  const arr = fixture('heading-numbers.docx');
-  const r = await p.evaluate((arr) => {
-    const E = window.ens;
-    const a = E.importDocx(new Uint8Array(arr));
-    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'hn'));
-    const orders = (doc) => { const o = []; doc.descendants((n) => { if (n.type.name === 'ordered_list') o.push(n.attrs.order); }); return o; };
-    E.loadDoc(b.doc, b.meta, 'hn');
-    return { first: orders(a.doc), bytes: [...E.exportDocx(a.doc, a.meta, 'hn')] };
-  }, arr);
-  eq(r.first, [1, 2, 3], 'каждый следующий список заголовков продолжает счёт');
-  await p.waitForTimeout(600);
-  const again = await p.$$eval('.ProseMirror li.numbered .num', (e) => e.map((x) => x.textContent));
-  eq(again, ['1.', '2.', '3.'], 'после круга docx те же номера (старт уровня записан в numbering.xml)');
-  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'hn'); }, arr);
-  await p.waitForTimeout(800);
-  const m = await p.evaluate(() => {
-    const lis = [...document.querySelectorAll('.ProseMirror li.numbered')];
-    const page = document.querySelector('.ProseMirror').getBoundingClientRect();
-    return lis.map((li) => {
-      const n = li.querySelector('.num'), pr = li.querySelector('p');
-      const range = document.createRange(); range.selectNodeContents(pr);
-      const tr = [...range.getClientRects()].filter((q) => q.width > 0);
-      const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
-      const pc = pr.getBoundingClientRect();
-      return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
-    });
-  });
-  eq(m.map((x) => x.label), ['1.', '2.', '3.'], 'подписи номеров');
-  ok(m.every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `номер и текст центрируются вместе: ${JSON.stringify(m)}`);
+  const bad = [];
+  for (const file of ['red-os7/Шаблон-СЗ-Р7.docx', 'demo-msoffice.docx']) {
+    const arr = fixture(file);
+    await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'jit'); }, arr);
+    await p.waitForTimeout(1500);
+    const pts = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].filter((q) => { const r = q.getBoundingClientRect(); return r.top > 150 && r.bottom < 760 && q.textContent.length > 15; }).slice(0, 4).map((q) => { const r = q.getBoundingClientRect(); return [r.left + 50, r.top + r.height / 2]; }));
+    for (const [x, y] of pts) {
+      await p.evaluate(() => {
+        const desk = document.querySelector('.desk');
+        window.__jit = { scroll: new Set([desk.scrollTop]), tops: [], on: true };
+        const tick = () => { if (!window.__jit.on) return; window.__jit.scroll.add(Math.round(desk.scrollTop)); const sel = getSelection(); const n = sel && sel.anchorNode; const e = n && (n.nodeType === 1 ? n : n.parentElement); const q = e && e.closest('p'); if (q) window.__jit.tops.push(q.getBoundingClientRect().top); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
+      await p.mouse.click(x, y);
+      await p.waitForTimeout(400);
+      await p.keyboard.type('ab', { delay: 80 });
+      await p.waitForTimeout(500);
+      const r = await p.evaluate(() => { window.__jit.on = false; const t = window.__jit.tops; return { scrolls: window.__jit.scroll.size, spread: t.length ? Math.max(...t.slice(Math.floor(t.length / 4))) - Math.min(...t.slice(Math.floor(t.length / 4))) : 0 }; });
+      if (r.scrolls > 1 || r.spread > 1) bad.push(`${file} (${Math.round(x)},${Math.round(y)}): прокруток ${r.scrolls}, сдвиг абзаца ${r.spread.toFixed(1)} px`);
+      await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace');
+    }
+  }
+  eq(bad, [], 'смещения текста');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {
@@ -5029,6 +5023,39 @@ await test('лента: размер шрифта и другие списки �
   const arrow = await p.$eval('.ribbon .split-arrow', (e) => { const c = getComputedStyle(e, '::after'); return { txt: e.textContent, w: c.borderTopWidth }; });
   eq(arrow.txt, '', 'у стрелки нет текстового символа');
   eq(arrow.w, '4px', 'стрелка нарисована границами');
+});
+
+await test('нумерация заголовков из docx: номера идут 1, 2, 3 через прерывающие абзацы и стоят в одной строке с текстом по центру; круг docx', async () => {
+  const p = await page();
+  const arr = fixture('heading-numbers.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'hn'));
+    const orders = (doc) => { const o = []; doc.descendants((n) => { if (n.type.name === 'ordered_list') o.push(n.attrs.order); }); return o; };
+    E.loadDoc(b.doc, b.meta, 'hn');
+    return { first: orders(a.doc), bytes: [...E.exportDocx(a.doc, a.meta, 'hn')] };
+  }, arr);
+  eq(r.first, [1, 2, 3], 'каждый следующий список заголовков продолжает счёт');
+  await p.waitForTimeout(600);
+  const again = await p.$$eval('.ProseMirror li.numbered .num', (e) => e.map((x) => x.textContent));
+  eq(again, ['1.', '2.', '3.'], 'после круга docx те же номера (старт уровня записан в numbering.xml)');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'hn'); }, arr);
+  await p.waitForTimeout(800);
+  const m = await p.evaluate(() => {
+    const lis = [...document.querySelectorAll('.ProseMirror li.numbered')];
+    const page = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return lis.map((li) => {
+      const n = li.querySelector('.num'), pr = li.querySelector('p');
+      const range = document.createRange(); range.selectNodeContents(pr);
+      const tr = [...range.getClientRects()].filter((q) => q.width > 0);
+      const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
+      const pc = pr.getBoundingClientRect();
+      return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
+    });
+  });
+  eq(m.map((x) => x.label), ['1.', '2.', '3.'], 'подписи номеров');
+  ok(m.every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `номер и текст центрируются вместе: ${JSON.stringify(m)}`);
 });
 
 await test('перекрёстные ссылки: на подпись (номер), на заголовок (текст), «выше/ниже»; номера обновляются сами, Ctrl+щелчок — к цели', async () => {

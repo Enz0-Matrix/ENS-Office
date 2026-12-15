@@ -39,7 +39,7 @@
 .deskgrid { flex: 1; min-height: 0; margin: 6px 8px 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); grid-template-rows: 22px minmax(0, 1fr); }
 .deskgrid.no-ruler { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); }
 .deskgrid.no-ruler > .rcorner, .deskgrid.no-ruler > .hruler, .deskgrid.no-ruler > .vruler { display: none; }
-.desk { grid-column: 2; grid-row: 2; min-height: 0; background: #d9dce1; border: 1px solid var(--border); overflow: auto; padding: 18px 0 40px; }
+.desk { overflow-anchor: none; grid-column: 2; grid-row: 2; min-height: 0; background: #d9dce1; border: 1px solid var(--border); overflow: auto; padding: 18px 0 40px; }
 .sheet-wrap { width: max-content; min-width: 100%; display: flex; justify-content: center; }
 .sheet { position: relative; flex: none; color: #000; }
 .papers { position: absolute; inset: 0; z-index: 0; pointer-events: none; }

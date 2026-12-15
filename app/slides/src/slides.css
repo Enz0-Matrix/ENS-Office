@@ -35,7 +35,8 @@
 .thumb.drop-before .frame { box-shadow: 0 -3px 0 0 var(--accent-dark); }
 
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 6px; }
-.stage { flex: 1; overflow: auto; background: #e6e6e6; border: 1px solid var(--border); border-radius: 6px; position: relative; }
+:root { --stage-bg: color-mix(in srgb, var(--bg) 94%, #000); } /* фон под слайдом: следует за темой (светлая 'Классическая' даёт прежние #e6e6e6) */
+.stage { flex: 1; overflow: auto; background: var(--stage-bg); border: 1px solid var(--border); border-radius: 6px; position: relative; }
 .canvas { position: relative; margin: 24px auto; }
 .canvas > .slide { transform-origin: 0 0; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
 .notes-pane { height: 84px; flex: none; }
@@ -44,7 +45,7 @@
 /* Слайд: размеры в пикселях слайда (1280 × 720 для 16:9), масштаб — transform у контейнера. */
 .slide { position: relative; overflow: hidden; background: #fff; color: #000; font-family: Carlito, Calibri, Arimo, sans-serif; }
 .canvas > .slide { overflow: visible; }
-.canvas > .slide::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: 0 0 0 99999px rgba(230,230,230,.72); }
+.canvas > .slide::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: 0 0 0 99999px color-mix(in srgb, var(--stage-bg) 72%, transparent); }
 .obj { position: absolute; box-sizing: border-box; transform-origin: 50% 50%; }
 .obj > svg.shape { position: absolute; left: 0; top: 0; overflow: visible; }
 .obj .txt { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow-wrap: break-word; white-space: pre-wrap; }
@@ -132,3 +133,10 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 .shape-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; display: grid; grid-template-columns: repeat(4, 40px); gap: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 .shape-menu button { width: 40px; height: 36px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; padding: 4px; }
 .shape-menu button:hover { border-color: var(--border); background: #f3f3f3; }
+
+/* Темы оформления (общий набор: themes.css, themes2.css): окно выбора. */
+.theme-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 38vh; overflow: auto; }
+.theme-row { text-align: left; padding: 7px 10px !important; }
+.theme-row.on { outline: 1px solid var(--accent); background: var(--hover) !important; }
+.theme-row span { color: var(--muted); font-weight: 400; }
+.theme-extra { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
