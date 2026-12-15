@@ -453,7 +453,7 @@ jobs:
         include:
           - name: linux
             os: ubuntu-22.04
-            bundles: appimage,rpm,deb
+            bundles: appimage
           - name: windows
             os: windows-latest
             bundles: nsis
@@ -495,6 +495,12 @@ jobs:
             sleep 20
           done
           exit 1
+      - name: rpm и deb в общую папку /opt/ENS-Office
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          ver=$(node -p "require('./app/slides/package.json').version")
+          bash tools/pack-linux.sh slides "$ver" app/slides/src-tauri/target/release/ens-slides app/slides/src-tauri/icons/128x128.png app/slides/pkg-out
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
         if: matrix.name == 'linux'
         run: |
@@ -528,8 +534,8 @@ jobs:
           name: ens-slides-${{ matrix.name }}
           path: |
             app/slides/src-tauri/target/release/bundle/**/*.AppImage
-            app/slides/src-tauri/target/release/bundle/**/*.rpm
-            app/slides/src-tauri/target/release/bundle/**/*.deb
+            app/slides/pkg-out/*.rpm
+            app/slides/pkg-out/*.deb
             app/slides/src-tauri/target/release/bundle/**/*.exe
             app/slides/src-tauri/target/release/ens-slides.exe
             app/slides/redos7-out/*.rpm
@@ -644,7 +650,7 @@ jobs:
         include:
           - name: linux
             os: ubuntu-22.04
-            bundles: appimage,rpm,deb
+            bundles: appimage
           - name: windows
             os: windows-latest
             bundles: nsis
@@ -686,6 +692,12 @@ jobs:
             sleep 20
           done
           exit 1
+      - name: rpm и deb в общую папку /opt/ENS-Office
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          ver=$(node -p "require('./app/dialog/package.json').version")
+          bash tools/pack-linux.sh dialog "$ver" app/dialog/src-tauri/target/release/ens-dialog app/dialog/src-tauri/icons/128x128.png app/dialog/pkg-out
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
         if: matrix.name == 'linux'
         run: |
@@ -719,8 +731,8 @@ jobs:
           name: ens-dialog-${{ matrix.name }}
           path: |
             app/dialog/src-tauri/target/release/bundle/**/*.AppImage
-            app/dialog/src-tauri/target/release/bundle/**/*.rpm
-            app/dialog/src-tauri/target/release/bundle/**/*.deb
+            app/dialog/pkg-out/*.rpm
+            app/dialog/pkg-out/*.deb
             app/dialog/src-tauri/target/release/bundle/**/*.exe
             app/dialog/src-tauri/target/release/ens-dialog.exe
             app/dialog/redos7-out/*.rpm
