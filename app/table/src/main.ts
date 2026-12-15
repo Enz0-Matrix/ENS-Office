@@ -3680,6 +3680,18 @@ function pasteHere(text: string): void {
     const [r1, c1, r2, c2] = c.range;
     const h = r2 - r1 + 1, w = c2 - c1 + 1;
     const area = selectionArea();
+    // Скопирован столбец, а выделена строка из нескольких ячеек (или наоборот): вставляется повёрнутым, значениями.
+    const turn = !c.cut && ((w === 1 && h > 1 && area.height === 1 && area.width > 1) || (h === 1 && w > 1 && area.width === 1 && area.height > 1));
+    if (turn) {
+      try {
+        model.setSelectedCell(area.row, area.column);
+        model.pasteValues(c.sheet, c.range, true);
+        grid.selectRange(area.row, area.column, area.row + w - 1, area.column + h - 1);
+        showToast(w === 1 ? 'Столбец вставлен в строку (повёрнут, значения). Обычная вставка: выделите одну ячейку.' : 'Строка вставлена в столбец (повёрнута, значения). Обычная вставка: выделите одну ячейку.');
+      } catch (e) { showToast(`Не удалось вставить: ${e}`); }
+      grid.render(); updateFormulaBar(); updateStatus();
+      return;
+    }
     // Скопированное повторяется на всё выделение, если оно кратно (как в Excel).
     const tilesY = !c.cut && area.height > h && area.height % h === 0 ? area.height / h : 1;
     const tilesX = !c.cut && area.width > w && area.width % w === 0 ? area.width / w : 1;
