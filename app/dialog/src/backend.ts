@@ -7,7 +7,8 @@ import type { Mail } from './mail';
 export type Security = 'tls' | 'starttls' | 'none';
 
 /** Учётная запись. Пароль хранится только в памяти окна и не сохраняется на диск (ключница системы позже). */
-export interface Account { host: string; port: number; security: Security; user: string; pass: string; me: string }
+export interface SmtpServer { host: string; port: number; security: Security }
+export interface Account { host: string; port: number; security: Security; user: string; pass: string; me: string; smtp?: SmtpServer }
 export interface Folder { name: string; path: string; special: string | null }
 export interface Fetched { folders: Folder[]; mails: Mail[] }
 
@@ -51,6 +52,33 @@ export async function saveAttachment(account: Account, folder: string, uid: numb
   const res = await fetch('/api/mail_save_attachment', { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
   if (!res.ok) throw new Error(await res.text());
   return (await res.json()) as string;
+}
+
+/** Исходящее письмо (имена полей как в ядре, snake_case). */
+export interface Outgoing { from_name: string; to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; in_reply_to: string | null; references: string[]; attachments: string[] }
+export interface SendReport { message_id: string; copy: string | null; copy_error: string | null }
+
+/** Отправка. Вызывается ТОЛЬКО после явного подтверждения пользователя. */
+export async function sendMail(account: Account, outgoing: Outgoing, saveCopy: boolean): Promise<SendReport> {
+  const args = { account, outgoing, saveCopy };
+  if (isTauri) { try { return await invoke<SendReport>('mail_send', args); } catch (e) { throw new Error(String(e)); } }
+  if (!token) throw new Error('Отправка работает только в установленной программе.');
+  const res = await fetch('/api/mail_send', { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as SendReport;
+}
+
+/** Окно выбора файла для вложения. null, если отказались. */
+export async function pickAttachment(): Promise<string | null> {
+  if (isTauri) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const r = await open({ title: 'Выберите файл для вложения', multiple: false });
+    return typeof r === 'string' ? r : null;
+  }
+  if (!token) throw new Error('Вложения работают только в установленной программе.');
+  const res = await fetch('/api/pick_open', { method: 'POST', body: JSON.stringify({ title: 'Выберите файл для вложения' }), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as string | null;
 }
 
 /** Сохраняемая часть учётной записи (без пароля). */

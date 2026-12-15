@@ -231,3 +231,21 @@ pub fn send_mail(acc: &Account, out: &Outgoing) -> Result<Sent, String> {
     let _ = s.send("QUIT");
     Ok(sent)
 }
+
+/// Итог отправки для интерфейса: письмо ушло (`message_id`); копия в «Отправленные» не обязательна и её ошибка не отменяет отправку.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub message_id: String,
+    /// Папка, куда положена копия.
+    pub copy: Option<String>,
+    pub copy_error: Option<String>,
+}
+
+/// Отправляет письмо и, если просили, кладёт копию в «Отправленные». Письмо уже ушло, даже если копия не удалась.
+pub fn send_and_file(acc: &Account, out: &Outgoing, save_copy: bool) -> Result<Report, String> {
+    let sent = send_mail(acc, out)?;
+    let (copy, copy_error) = if save_copy {
+        match crate::append_to_sent(acc, &sent.raw) { Ok(f) => (Some(f), None), Err(e) => (None, Some(e)) }
+    } else { (None, None) };
+    Ok(Report { message_id: sent.message_id, copy, copy_error })
+}

@@ -19,3 +19,7 @@
 ## Отправка (`mail-core/src/smtp.rs`)
 - `send_mail`: SMTP (TLS, STARTTLS, без шифрования только localhost), вход PLAIN или LOGIN, все получатели проверяются ДО передачи письма (отказ по одному значит ничего не отправлено), скрытая копия (BCC) не попадает в заголовки, Message-ID и ссылки ответа (In-Reply-To, References), вложения с диска. Письмо отправляется только по явному вызову. `append_to_sent`: копия в «Отправленные» (IMAP APPEND).
 - Тесты: `python3 mail-core/tests/smtp/sink.py /var/tmp/ens-sink &`, Dovecot (см. выше), затем в `mail-core`: `ENS_SMTP_TEST=/var/tmp/ens-sink ENS_IMAP_TEST=1 cargo test --test smtp -- --test-threads=1`.
+
+## Окно «Написать» и «Ответить» (`src/compose-ui.ts`)
+- Письмо уходит только после «Отправить…» и подтверждения адресатов; при ошибке окно остаётся, текст не теряется; черновик в `localStorage` (на этом компьютере) стирается после успешной отправки; неверные адреса и пустой список получателей не отправляются.
+- Команды: Tauri `mail_send`, помощник РЕД ОС 7 `mail_send` (`send_and_file`: отправка и по желанию копия в «Отправленные»; сбой копии не отменяет отправку). Вложения: `pickAttachment` (Tauri plugin-dialog, РЕД ОС 7 `pick_open`). Сервер SMTP задаётся в окне учётной записи (по умолчанию из IMAP: `imap.` на `smtp.`).

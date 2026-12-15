@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Окно «Написать» и «Ответить» (ADR-037). Безопасность отправки:
+// - письмо уходит только после нажатия «Отправить» И подтверждения списка адресатов;
+// - при любой ошибке окно остаётся открытым, текст не теряется; черновик сохраняется в окне и на этом компьютере (localStorage)
+//   и стирается только после успешной отправки;
+// - адреса проверяются до отправки, пустое письмо без получателя не уходит.
+import type { Mail } from './mail';
+import type { Outgoing, SendReport } from './backend';
+import { pickAttachment } from './backend';
+
+export interface ComposeInit {
+  to?: string; cc?: string; subject?: string; text?: string;
+  inReplyTo?: string | null; references?: string[];
+}
+export interface ComposeHost {
+  me: string;
+  fromName: string;
+  send: (o: Outgoing, saveCopy: boolean) => Promise<SendReport>;
+  onSent: (r: SendReport) => void;
+}
+
+const DRAFT = 'ens-dialog.draft';
+const COPY = 'ens-dialog.saveCopy';
+const ADDR = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+
+export const splitAddrs = (s: string): string[] => s.split(/[;,\n]/).map((x) => x.trim().replace(/^.*<([^>]+)>.*$/, '$1')).filter(Boolean);
+export const badAddr = (list: string[]): string | null => list.find((a) => !ADDR.test(a)) ?? null;
+
+const readDraft = (): (ComposeInit & { attachments?: string[] }) | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? 'null'); } catch { return null; } };
+const writeDraft = (d: unknown): void => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch { /* без черновика на диске */ } };
+const clearDraft = (): void => { try { localStorage.removeItem(DRAFT); } catch { /* нечего стирать */ } };
+
+/** Заготовка ответа: кому, тема с «Re:», цитата, цепочка для заголовков. */
+export function replyInit(m: Mail, me: string, fmtWhen: (ms: number) => string): ComposeInit {
+  const to = m.mine ? m.to.map((a) => a.addr).join(', ') : m.from.addr;
+  const subj = /^\s*(re|отв|ответ)\s*(\[\d+\])?\s*:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
+  const who = m.mine ? 'Вы' : (m.from.name || m.from.addr);
+  const quote = m.text.split('\n').map((l) => `> ${l}`).join('\n');
+  return { to: to === me ? '' : to, subject: subj, text: `\n\n${fmtWhen(m.date)}, ${who} писал(а):\n${quote}\n`, inReplyTo: m.id, references: m.references };
+}
+
+export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: { restoreDraft?: boolean } = {}): void {
+  const draft = opts.restoreDraft ? readDraft() : null;
+  const st = { ...init, ...(draft ?? {}) } as ComposeInit & { attachments?: string[] };
+  const files: string[] = [...(draft?.attachments ?? [])];
+  const box = document.createElement('div');
+  box.className = 'dlg-modal';
+  box.innerHTML = `<form class="dlg-form dlg-compose" role="dialog" aria-label="Новое письмо">
+    <h2>${init.inReplyTo ? 'Ответ' : 'Новое письмо'}</h2>
+    <label>От<input name="from" disabled></label>
+    <label>Кому (через запятую)<input name="to" autocomplete="off"></label>
+    <label>Копия<input name="cc" autocomplete="off"></label>
+    <label>Тема<input name="subject" autocomplete="off"></label>
+    <label>Текст<textarea name="text" rows="9"></textarea></label>
+    <div class="dlg-atts" data-f="files"></div>
+    <div class="dlg-compose-row"><button type="button" class="dlg-btn" data-f="attach">Прикрепить файл…</button>
+      <label class="dlg-inline"><input type="checkbox" name="copy"> Положить копию в «Отправленные»</label></div>
+    <p class="dlg-hint">Письмо уйдёт только после «Отправить» и подтверждения адресатов. Черновик сохраняется на этом компьютере и стирается после успешной отправки. Яндекс и Gmail сами кладут копию в «Отправленные»: тогда галочку можно снять.</p>
+    <p class="dlg-err" role="alert" hidden></p>
+    <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button><button type="submit" class="dlg-btn primary">Отправить…</button></div>
+  </form>`;
+  const form = box.querySelector('form')!;
+  const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement & HTMLTextAreaElement;
+  f('from').value = `${host.fromName ? host.fromName + ' ' : ''}<${host.me}>`;
+  f('to').value = st.to ?? ''; f('cc').value = st.cc ?? ''; f('subject').value = st.subject ?? ''; f('text').value = st.text ?? '';
+  try { f('copy').checked = localStorage.getItem(COPY) !== '0'; } catch { f('copy').checked = true; }
+  const err = form.querySelector<HTMLElement>('.dlg-err')!;
+  const showErr = (t: string) => { err.hidden = !t; err.textContent = t; };
+  const filesEl = form.querySelector<HTMLElement>('[data-f="files"]')!;
+  const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  const drawFiles = () => {
+    filesEl.replaceChildren(...files.map((p, i) => {
+      const c = document.createElement('span'); c.className = 'dlg-att';
+      const n = document.createElement('span'); n.className = 'dlg-att-name'; n.textContent = base(p); n.title = p;
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'dlg-att-save'; x.textContent = 'Убрать';
+      x.onclick = () => { files.splice(i, 1); drawFiles(); save(); };
+      c.append(n, x); return c;
+    }));
+  };
+  const state = () => ({ to: f('to').value, cc: f('cc').value, subject: f('subject').value, text: f('text').value, inReplyTo: init.inReplyTo ?? null, references: init.references ?? [], attachments: files });
+  let timer = 0;
+  const save = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); }, 250); };
+  form.addEventListener('input', save);
+  drawFiles();
+  const close = () => { window.clearTimeout(timer); box.remove(); };
+  form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); close(); };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg-confirm')) { const s = state(); if (s.to || s.subject || s.text.trim()) writeDraft(s); close(); } });
+  form.querySelector<HTMLElement>('[data-f="attach"]')!.onclick = async () => {
+    try { const p = await pickAttachment(); if (p && !files.includes(p)) { files.push(p); drawFiles(); save(); } } catch (e) { showErr(String((e as Error).message ?? e)); }
+  };
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    showErr('');
+    const to = splitAddrs(f('to').value), cc = splitAddrs(f('cc').value);
+    if (!to.length && !cc.length) return showErr('Укажите, кому отправить письмо.');
+    const bad = badAddr([...to, ...cc]);
+    if (bad) return showErr(`Неверный адрес: «${bad}».`);
+    const subject = f('subject').value.trim();
+    const o: Outgoing = { from_name: host.fromName, to, cc, bcc: [], subject, text: f('text').value, in_reply_to: init.inReplyTo ?? null, references: init.references ?? [], attachments: files };
+    confirmSend(host.me, o, subject === '', async () => {
+      const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      btn.disabled = true;
+      writeDraft(state());
+      try {
+        try { localStorage.setItem(COPY, f('copy').checked ? '1' : '0'); } catch { /* настройка не сохранена */ }
+        const r = await host.send(o, f('copy').checked);
+        clearDraft();
+        close();
+        host.onSent(r);
+      } catch (ex) {
+        showErr(`Письмо не отправлено: ${String((ex as Error).message ?? ex)}. Текст сохранён, его можно отправить ещё раз.`);
+        btn.disabled = false;
+      }
+    });
+  };
+  document.body.append(box);
+  (f('to').value ? f('text') : f('to')).focus();
+}
+
+/** Подтверждение: кому именно уйдёт письмо. Без него ничего не отправляется. */
+function confirmSend(me: string, o: Outgoing, noSubject: boolean, go: () => void): void {
+  const d = document.createElement('div');
+  d.className = 'dlg-modal dlg-confirm';
+  d.innerHTML = `<div class="dlg-form" role="alertdialog" aria-label="Подтверждение отправки">
+    <h2>Отправить письмо?</h2><dl class="dlg-dl"></dl>
+    <p class="dlg-hint">Отправленное письмо вернуть нельзя.</p>
+    <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="back">Вернуться к письму</button><button type="button" class="dlg-btn primary" data-f="go">Отправить</button></div></div>`;
+  const dl = d.querySelector('dl')!;
+  const row = (k: string, v: string) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); };
+  row('От', me); row('Кому', o.to.join(', ') || 'нет');
+  if (o.cc.length) row('Копия', o.cc.join(', '));
+  row('Тема', noSubject ? '(без темы)' : o.subject);
+  if (o.attachments.length) row('Вложения', String(o.attachments.length));
+  const back = d.querySelector<HTMLButtonElement>('[data-f="back"]')!;
+  back.onclick = () => d.remove();
+  d.querySelector<HTMLButtonElement>('[data-f="go"]')!.onclick = () => { d.remove(); go(); };
+  d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); d.remove(); } });
+  document.body.append(d);
+  back.focus();
+}
