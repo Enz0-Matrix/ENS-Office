@@ -71,13 +71,20 @@ try {
   // Подключение к почте через помощника (ответы помощника подменены; при ENS_IMAP_TEST=1 идёт настоящий Dovecot через dialog-imap)
   const CLI = join(root, 'mail-core/target/debug/dialog-imap');
   const real = process.env.ENS_IMAP_TEST && existsSync(CLI);
-  const mk = (id, name, addr, subj, date, extra = {}) => ({ id, inReplyTo: null, references: [], from: { name, addr }, to: [{ name: 'Вы', addr: 'me@ens.test' }], date, subject: subj, text: 'Текст ' + id, html: null, mine: false, unread: true, ...extra });
+  const mk = (id, name, addr, subj, date, extra = {}) => ({ id, inReplyTo: null, references: [], from: { name, addr }, to: [{ name: 'Вы', addr: 'me@ens.test' }], date, subject: subj, text: 'Текст ' + id, html: null, mine: false, unread: true, uid: 0, attachments: [], ...extra });
   const canned = {
-    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox' }, { name: 'Отправленные', path: 'Sent', special: 'sent' }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
+    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox' }, { name: 'Отправленные', path: 'Sent', special: 'sent' }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000, { uid: 7, attachments: [{ name: 'Акт сверки №5.bin', mime: 'application/octet-stream', size: 10240, index: 0 }] }), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
     Sent: { folders: [], mails: [mk('m1@ens.test', 'Вы', 'me@ens.test', 'Re: Отчёт', 3000, { mine: true, inReplyTo: 'b1@x.test', references: ['a1@x.test', 'b1@x.test'], unread: false })] },
   };
   let reqs = 0;
+  const saves = [];
+  let saveFails = false;
   const conn = await browser.newPage();
+  await conn.route('**/api/pick_save', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('/tmp/ens-test/Акт сверки №5.bin') }));
+  await conn.route('**/api/mail_save_attachment', (route) => {
+    saves.push(JSON.parse(route.request().postData()));
+    return saveFails ? route.fulfill({ status: 500, body: 'файл занят' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('/tmp/ens-test/Акт сверки №5.bin') });
+  });
   await conn.route('**/api/mail_fetch', async (route) => {
     reqs++;
     const body = JSON.parse(route.request().postData());
@@ -106,11 +113,30 @@ try {
   const rows = await conn.locator('.dlg-row').count();
   ok(real ? rows >= 1 : rows === 1, `после подключения беседы построены из писем сервера (строк: ${rows})`);
   ok(/только чтение/.test(await conn.textContent('#src')), 'в заголовке указано, что почта только для чтения');
+  await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
   const saved = await conn.evaluate(() => localStorage.getItem('ens-dialog.account'));
   ok(saved && !saved.includes('testpass') && !/"pass"/.test(saved), 'пароль не сохранён на диск (сохранены только сервер и имя)');
+  // Вложения: список, размер, сохранение
+  await conn.locator('.dlg-row').first().click();
+  await conn.waitForSelector('.dlg-att');
+  ok(/Акт сверки №5\.bin/.test(await conn.locator('.dlg-att-name').first().textContent()), 'вложение показано в письме (имя)');
+  ok(/10 КБ/.test(await conn.locator('.dlg-att-size').first().textContent()), 'размер вложения в понятных единицах (10 КБ)');
+  await conn.locator('.dlg-att-save').first().click();
+  await conn.waitForSelector('.dlg-toast');
+  ok(/Сохранено: \/tmp\/ens-test\/Акт сверки №5\.bin/.test(await conn.textContent('.dlg-toast')), 'после сохранения показан путь файла');
+  ok(saves.length === 1 && saves[0].index === 0 && saves[0].overwrite === true && saves[0].folder === 'INBOX' && saves[0].uid > 0 && !('pass' in {}) , `в помощника ушли папка, UID, номер вложения и путь (${JSON.stringify({ ...saves[0], account: undefined })})`);
+  await conn.evaluate(() => document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()));
+  saveFails = true;
+  await conn.locator('.dlg-att-save').first().click();
+  await conn.waitForSelector('.dlg-toast.bad');
+  ok(/Не удалось сохранить: файл занят/.test(await conn.textContent('.dlg-toast.bad')), 'ошибка сохранения показана понятным сообщением');
+  await conn.locator('.dlg-asmail').first().click();
+  ok((await conn.locator('.dlg-card .dlg-att').count()) >= 1, 'вложения видны и в карточке письма');
+  await conn.keyboard.press('Escape');
   await conn.click('#demo');
+  ok((await conn.locator('.dlg-att-save').count()) === 0, 'в тестовом наборе кнопки сохранения нет (нет связи с сервером)');
   ok((await conn.locator('.dlg-row').count()) === 4, '«Тестовый набор» возвращает тестовые письма');
   ok(reqs >= 3, `запросы к помощнику шли (${reqs})`);
   await conn.close();

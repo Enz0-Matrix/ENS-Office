@@ -385,6 +385,15 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let (folders, mails) = ens_dialog_mail::fetch_folder(&account, &folder, limit)?;
             json_reply(json!({ "folders": folders, "mails": mails }))
         }
+        #[cfg(feature = "dialog")]
+        "mail_save_attachment" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let uid = v.get("uid").and_then(Value::as_u64).ok_or("нет uid письма")? as u32;
+            let index = v.get("index").and_then(Value::as_u64).ok_or("нет номера вложения")? as usize;
+            let overwrite = v.get("overwrite").and_then(Value::as_bool) == Some(true);
+            json_reply(json!(ens_dialog_mail::save_attachment(&account, &arg(&v, "folder")?, uid, index, &arg(&v, "path")?, overwrite)?))
+        }
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }
