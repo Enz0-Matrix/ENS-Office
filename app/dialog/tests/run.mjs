@@ -187,6 +187,20 @@ try {
   ok((await conn.locator('.dlg-row').count()) === 4, '«Тестовый набор» возвращает тестовые письма');
   ok(reqs >= 3, `запросы к помощнику шли (${reqs})`);
   await conn.close();
+  // Логотип: грузы-значки на дорогах буквы E; при «уменьшить движение» всё статично
+  const full = await browser.newPage();
+  await full.goto(`http://127.0.0.1:${PORT}/?splash=1`);
+  await full.waitForSelector('.ens-splash .ens-logo[data-motion="full"]');
+  const lg = await full.evaluate(() => ({ n: document.querySelectorAll('.ens-splash .ens-dlg-p').length, anim: getComputedStyle(document.querySelector('.ens-splash .ens-dlg-p.p1')).animationName }));
+  ok(lg.n === 5 && lg.anim !== 'none', `в заставке 5 грузов (письмо, документ, сообщение, картинка, звук) и они движутся (${lg.n}, ${lg.anim})`);
+  await full.close();
+  const calm = await browser.newContext({ reducedMotion: 'reduce' });
+  const cp = await calm.newPage();
+  await cp.goto(`http://127.0.0.1:${PORT}/?splash=1`);
+  await cp.waitForSelector('.ens-splash .ens-logo');
+  const st = await cp.evaluate(() => [...document.querySelectorAll('.ens-splash .ens-dlg-p')].map((e) => getComputedStyle(e).animationName + '|' + getComputedStyle(e).offsetDistance));
+  ok(st.length === 5 && st.every((x) => x.startsWith('none|') && !x.endsWith('|0%')), `«уменьшить движение»: грузы без анимации стоят на своих местах (${st.join(' ')})`);
+  await calm.close();
   await page.click('#think');
   await page.waitForSelector('.ens-busy .ens-logo', { timeout: 3000 });
   ok(true, 'окно «задумчивость» с логотипом открывается');
