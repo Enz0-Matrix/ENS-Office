@@ -77,6 +77,8 @@ try {
     Sent: { folders: [], mails: [mk('m1@ens.test', 'Вы', 'me@ens.test', 'Re: Отчёт', 3000, { mine: true, inReplyTo: 'b1@x.test', references: ['a1@x.test', 'b1@x.test'], unread: false })] },
   };
   let reqs = 0;
+  const sends = [];
+  let sendFails = false;
   const saves = [];
   let saveFails = false;
   const conn = await browser.newPage();
@@ -84,6 +86,10 @@ try {
   await conn.route('**/api/mail_save_attachment', (route) => {
     saves.push(JSON.parse(route.request().postData()));
     return saveFails ? route.fulfill({ status: 500, body: 'файл занят' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('/tmp/ens-test/Акт сверки №5.bin') });
+  });
+  await conn.route('**/api/mail_send', (route) => {
+    sends.push(JSON.parse(route.request().postData()));
+    return sendFails ? route.fulfill({ status: 500, body: 'сервер отправки недоступен' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message_id: 'new@ens.test', copy: 'Отправленные', copy_error: null }) });
   });
   await conn.route('**/api/mail_fetch', async (route) => {
     reqs++;
@@ -112,14 +118,14 @@ try {
   await conn.waitForSelector('.dlg-form', { state: 'detached', timeout: 15000 });
   const rows = await conn.locator('.dlg-row').count();
   ok(real ? rows >= 1 : rows === 1, `после подключения беседы построены из писем сервера (строк: ${rows})`);
-  ok(/только чтение/.test(await conn.textContent('#src')), 'в заголовке указано, что почта только для чтения');
+  ok(/писем: \d+/.test(await conn.textContent('#src')), 'в заголовке указано число писем ящика');
   await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
   const saved = await conn.evaluate(() => localStorage.getItem('ens-dialog.account'));
   ok(saved && !saved.includes('testpass') && !/"pass"/.test(saved), 'пароль не сохранён на диск (сохранены только сервер и имя)');
   // Вложения: список, размер, сохранение
-  await conn.locator('.dlg-row').first().click();
+  await conn.locator('.dlg-row', { hasText: real ? 'Акт сверки' : 'Отчёт' }).first().click();
   await conn.waitForSelector('.dlg-att');
   ok(/Акт сверки №5\.bin/.test(await conn.locator('.dlg-att-name').first().textContent()), 'вложение показано в письме (имя)');
   ok(/10 КБ/.test(await conn.locator('.dlg-att-size').first().textContent()), 'размер вложения в понятных единицах (10 КБ)');
@@ -135,6 +141,47 @@ try {
   await conn.locator('.dlg-asmail').first().click();
   ok((await conn.locator('.dlg-card .dlg-att').count()) >= 1, 'вложения видны и в карточке письма');
   await conn.keyboard.press('Escape');
+  // Отправка: ответ, подтверждение, ошибка без потери текста, черновик
+  ok(await conn.locator('#write').isVisible(), 'кнопка «Написать» появилась после подключения');
+  await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+  await conn.locator('.dlg-msg:not(.mine) .dlg-do-reply').first().click();
+  await conn.waitForSelector('.dlg-compose');
+  const toVal = await conn.inputValue('.dlg-compose [name=to]');
+  ok(/@/.test(toVal), `ответ: адресат подставлен (${toVal})`);
+  ok((await conn.inputValue('.dlg-compose [name=subject]')).startsWith('Re: '), 'ответ: тема с «Re:»');
+  ok(/писал\(а\):\n> /.test(await conn.inputValue('.dlg-compose [name=text]')), 'ответ: цитата исходного письма');
+  await conn.fill('.dlg-compose [name=text]', 'Спасибо, проверю.\n.строка с точкой');
+  await conn.fill('.dlg-compose [name=to]', 'не адрес');
+  await conn.click('.dlg-compose button[type=submit]');
+  ok(/Неверный адрес/.test(await conn.textContent('.dlg-compose .dlg-err')) && sends.length === 0, 'неверный адрес не отправляется, окно подсказывает');
+  await conn.fill('.dlg-compose [name=to]', toVal);
+  await conn.click('.dlg-compose button[type=submit]');
+  await conn.waitForSelector('.dlg-confirm');
+  ok(sends.length === 0, 'до подтверждения ничего не отправлено');
+  ok((await conn.textContent('.dlg-confirm')).includes(toVal), 'подтверждение показывает адресата');
+  await conn.click('.dlg-confirm [data-f=back]');
+  ok(sends.length === 0 && (await conn.locator('.dlg-compose').count()) === 1, '«Вернуться к письму» ничего не отправляет и сохраняет письмо');
+  sendFails = true;
+  await conn.click('.dlg-compose button[type=submit]');
+  await conn.click('.dlg-confirm [data-f=go]');
+  await conn.waitForSelector('.dlg-compose .dlg-err:not([hidden])');
+  ok(/Письмо не отправлено: сервер отправки недоступен/.test(await conn.textContent('.dlg-compose .dlg-err')), 'ошибка отправки показана, окно осталось');
+  ok((await conn.inputValue('.dlg-compose [name=text]')).startsWith('Спасибо'), 'текст письма не потерян после ошибки');
+  const dr = await conn.evaluate(() => localStorage.getItem('ens-dialog.draft'));
+  ok(dr && dr.includes('Спасибо') && !dr.includes('testpass'), 'черновик сохранён на компьютере (без пароля)');
+  await conn.click('.dlg-compose [data-f=close]');
+  await conn.click('#write');
+  ok((await conn.inputValue('.dlg-compose [name=text]')).startsWith('Спасибо'), '«Написать» восстанавливает черновик');
+  sendFails = false;
+  await conn.evaluate(() => document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()));
+  await conn.click('.dlg-compose button[type=submit]');
+  await conn.click('.dlg-confirm [data-f=go]');
+  await conn.waitForSelector('.dlg-toast');
+  ok(sends.length === 2 && /Письмо отправлено/.test(await conn.textContent('.dlg-toast')), 'после подтверждения письмо отправлено');
+  const sent = sends[1].outgoing;
+  ok(sent.to.length === 1 && sent.subject.startsWith('Re: ') && sent.text.startsWith('Спасибо') && sent.text.includes('\n.строка с точкой'), 'в помощника ушли адресат, тема, текст');
+  ok(sends[1].saveCopy === true && !('pass' in sends[1].outgoing), 'копия в «Отправленные» по умолчанию включена');
+  ok(await conn.evaluate(() => localStorage.getItem('ens-dialog.draft')) === null, 'после успешной отправки черновик стёрт');
   await conn.click('#demo');
   ok((await conn.locator('.dlg-att-save').count()) === 0, 'в тестовом наборе кнопки сохранения нет (нет связи с сервером)');
   ok((await conn.locator('.dlg-row').count()) === 4, '«Тестовый набор» возвращает тестовые письма');

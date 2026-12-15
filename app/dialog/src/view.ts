@@ -58,6 +58,8 @@ export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Pr
 export class DialogView {
   /** Сохранение вложения (задаёт main.ts, когда есть связь с почтой). */
   saver?: (m: Mail, a: Attachment) => Promise<void>;
+  /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
+  replier?: (m: Mail) => void;
   private cur: Conversation | null = null;
   private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
   private me = 'me@ens.test';
@@ -67,6 +69,7 @@ export class DialogView {
 
   /** Новый набор бесед (после подключения к почте). Открытые карточки закрываются. `me` — свой адрес. */
   setConversations(convs: Conversation[], me: string): void {
+    const was = new Set(this.cur?.mails.map((m) => m.id) ?? []);
     this.convs = convs;
     this.me = me.toLowerCase();
     for (const c of this.cards) { c.card.remove(); c.chip.remove(); }
@@ -74,7 +77,8 @@ export class DialogView {
     this.dock.hidden = true;
     this.drawList();
     this.chat.replaceChildren();
-    if (convs[0]) this.open(convs[0]);
+    const keep = convs.find((c) => c.mails.some((m) => was.has(m.id)));
+    if (keep || convs[0]) this.open(keep ?? convs[0]);
     else this.chat.append(el('div', 'dlg-none', 'Писем нет'));
   }
 
@@ -118,6 +122,7 @@ export class DialogView {
       b.append(renderBody(m.text));
       const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
       if (at) b.append(at);
+      if (this.replier) { const rb = el('button', 'dlg-do-reply', 'Ответить'); rb.onclick = () => this.replier!(m); b.append(rb); }
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);
       b.append(as);
