@@ -145,7 +145,10 @@ export function computeMarkers(doc: PMNode): Marker[] {
 
 /** Вид номера как у первого текста пункта (Word берёт знак абзаца и уровень списка): шрифт, кегль, цвет, начертание. */
 function markerStyle(item: PMNode): string {
-  const para = item.firstChild;
+  return markerStyleOf(item.firstChild);
+}
+
+function markerStyleOf(para: PMNode | null): string {
   if (!para || (para.type.name !== 'paragraph' && para.type.name !== 'heading')) return '';
   let first: PMNode | null = null;
   para.descendants((n) => { if (!first && n.isText && n.text) { first = n; return false; } return !first; });
@@ -203,6 +206,23 @@ function build(doc: PMNode): DecorationSet {
     decos.push(Decoration.widget(m.pos + (gap != null ? 2 : 1), () => markerDom(m.label, style, gap), { side: -1, key: `n${m.label}|${style}|${gap}`, ignoreSelection: true }));
     decos.push(Decoration.node(m.pos, m.pos + item.nodeSize, { style: `--hang:${m.hang}pt${gap != null ? `;margin-left:${-(((doc.resolve(m.pos).parent.attrs.numIndent as number | null) ?? 0))}pt` : ''}`, class: gap != null ? 'numbered num-inline' : 'numbered' }));
   }
+  // Нумерованные заголовки (w:numPr у абзаца или в стиле «Заголовок N»): счёт по numId, нижние уровни начинаются заново.
+  const counters = new Map<number, number[]>();
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'heading') return;
+    const num = node.attrs.num as { id: number; lvl: number; scheme: Scheme } | null;
+    if (!num?.scheme?.length) return;
+    const lv = num.scheme[Math.min(num.lvl, num.scheme.length - 1)];
+    const cs = counters.get(num.id) ?? [];
+    cs[num.lvl] = (cs[num.lvl] == null ? lv.start - 1 : cs[num.lvl]) + 1;
+    cs.length = num.lvl + 1;
+    counters.set(num.id, cs);
+    const label = labelFor(num.scheme, num.lvl, cs);
+    const style = markerStyleOf(node);
+    // От номера до текста: отступ уровня (в Word — табуляция до левого отступа).
+    const gap = Math.max(4, lv.hang);
+    decos.push(Decoration.widget(pos + 1, () => markerDom(label, style, gap), { side: -1, key: `h${label}|${style}|${gap}`, ignoreSelection: true }));
+  });
   return DecorationSet.create(doc, decos);
 }
 
