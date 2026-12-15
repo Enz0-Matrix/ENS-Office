@@ -527,6 +527,33 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.keyboard.press('Escape');
 });
 
+await test('темы оформления (общий набор): окно «Вид → Тема», все темы включаются, фон под слайдом следует за темой, меню «Файл» доступно под гирляндой', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('view.theme'));
+  await p.waitForSelector('.theme-row');
+  const names = await p.$$eval('.theme-row b', (bs) => bs.map((b) => b.textContent.replace('✓ ', '')));
+  ok(names.length >= 13 && names.includes('Классическая') && names.some((n) => n.includes('Новогодняя')) && names.some((n) => n.includes('Осенняя')), 'в списке общий набор тем: ' + names.length);
+  const stage = (th) => p.evaluate(() => [document.documentElement.dataset.theme ?? 'classic', getComputedStyle(document.querySelector('.stage')).backgroundColor]);
+  const classic = await stage();
+  await p.click('.theme-row:has-text("Тёмная")');
+  await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  const dark = await stage();
+  ok(classic[1] !== dark[1] && (dark[1].startsWith('color(') ? dark[1].match(/[\d.]+/g).slice(0, 3).map((v) => +v * 255) : dark[1].match(/\d+/g).slice(0, 3).map(Number)).every((v) => v < 80), 'фон под слайдом в тёмной теме тёмный, не светло-серый: ' + dark[1]);
+  await p.waitForSelector('.theme-row');
+  await p.click('.theme-row:has-text("Новогодняя")');
+  await p.waitForFunction(() => document.documentElement.dataset.theme === 'newyear');
+  await p.click('.dlg-actions .primary');
+  await p.waitForFunction(() => document.getElementById('dialog').hidden);
+  await p.click('.tab.file');
+  await p.waitForSelector('.file-menu');
+  ok(true, 'меню «Файл» открывается под гирляндой');
+  await p.keyboard.press('Escape');
+  // выбранная тема переживает перезагрузку
+  await p.reload();
+  await p.waitForFunction(() => window.ens && document.querySelector('.canvas .slide'));
+  eq(await p.evaluate(() => document.documentElement.dataset.theme), 'newyear', 'тема сохранилась');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

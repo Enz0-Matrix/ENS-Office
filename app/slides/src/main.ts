@@ -18,6 +18,7 @@ import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFon
 import { exportPptx } from './pptx-write';
 import { importPptx } from './pptx-read';
 import * as desktop from './desktop';
+import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
@@ -955,6 +956,7 @@ register(
   { id: 'show.start', label: 'С начала', keys: ['F5'], run: () => startShowAt(0) },
   { id: 'show.current', label: 'С текущего слайда', keys: ['Shift+F5'], run: () => startShowAt(cur) },
   { id: 'show.presenter', label: 'Режим докладчика', keys: ['Alt+F5'], run: () => startShowAt(cur, true) },
+  { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'сезон', 'гирлянда'], run: () => themeDialog() },
   { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
   { id: 'view.zoomOut', label: 'Уменьшить', run: () => { zoom = Math.max(0.1, (zoom === 'fit' ? scale : zoom) / 1.2); renderCanvas(); } },
   { id: 'view.fit', label: 'По размеру окна', run: () => { zoom = 'fit'; renderCanvas(); } },
@@ -981,6 +983,7 @@ const TABS: RibbonTab[] = [
   ] },
   { id: 'view', label: 'Вид', groups: [
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.fit', icon: 'zoom_fit', label: 'По размеру окна' }] },
+    { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
     { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }] },
   ] },
 ];
@@ -1043,6 +1046,8 @@ document.addEventListener('drop', (e) => {
 
 // ---------- запуск ----------
 
+bindThemeUi(dialog, (text) => toast(text));
+initThemes();
 await loadFonts();
 installInputMenu();
 renderAll();
