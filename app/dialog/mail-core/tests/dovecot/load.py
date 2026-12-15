@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Кладёт выдуманные письма в тестовый Dovecot (вход, отправленные). Люди и адреса вымышленные.
-import imaplib, email.message, email.utils, email.header
+import imaplib, email, email.message, email.utils, email.header
 
 SENT = '&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-'  # «Отправленные» (изменённый UTF-7)
 ME = 'me@ens.test'
@@ -23,6 +23,11 @@ def when(d, h, mi):
     import datetime
     return email.utils.format_datetime(datetime.datetime(2026, 12, d, h, mi, tzinfo=datetime.timezone(datetime.timedelta(hours=3))))
 
+def put(folder, raw):
+    # Внутренняя дата письма равна его заголовку Date (иначе поиск SINCE видел бы все письма «сегодняшними»).
+    dt = email.utils.parsedate_to_datetime(email.message_from_bytes(raw)['Date'])
+    M.append(folder, '', imaplib.Time2Internaldate(dt), raw)
+
 M = imaplib.IMAP4('127.0.0.1', 10143)
 M.login(ME, 'testpass')
 inbox = [
@@ -33,6 +38,6 @@ inbox = [
     mk('e1@example.test', 'Анна Соколова <anna@example.test>', ME, 'Акт сверки', 'Акт во вложении.', when(11, 9, 0), att=('Акт сверки №5.bin', bytes(range(256)) * 40)),
 ]
 for raw in inbox:
-    M.append('INBOX', '', None, raw)
-M.append(SENT, '', None, mk('m1@ens.test', f'Вы <{ME}>', 'anna@example.test, boris@example.test', 'Re: Отчёт за ноябрь', 'Проверю строку 14.', when(10, 11, 5), 'b1@example.test', ['a1@example.test', 'b1@example.test']))
+    put('INBOX', raw)
+put(SENT, mk('m1@ens.test', f'Вы <{ME}>', 'anna@example.test, boris@example.test', 'Re: Отчёт за ноябрь', 'Проверю строку 14.', when(10, 11, 5), 'b1@example.test', ['a1@example.test', 'b1@example.test']))
 M.logout()

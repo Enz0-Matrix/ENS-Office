@@ -1,13 +1,17 @@
 //! ENS-Dialog: оболочка Tauri. Окно и команда чтения почты `mail_fetch` (ядро `app/dialog/mail-core`, IMAP только для чтения).
 //! Документов, как у Table, Text и Slides, у Dialog нет, поэтому общая оболочка файлов и восстановления не подключена.
 
-use ens_dialog_mail::{fetch_folder, save_attachment, send_and_file, Account, Outgoing, Report};
+use ens_dialog_mail::{fetch_folder, fetch_folder_since, save_attachment, send_and_file, Account, Outgoing, Report};
 
-/// Папки и последние письма папки. Выполняется в отдельном потоке, окно не зависает.
+/// Папки и письма папки: за последние `days` дней (не больше `limit` самых новых) или просто последние `limit`.
+/// `status` значит «добавить счётчики папок». Выполняется в отдельном потоке, окно не зависает.
 #[tauri::command]
-async fn mail_fetch(account: Account, folder: String, limit: usize) -> Result<serde_json::Value, String> {
+async fn mail_fetch(account: Account, folder: String, limit: usize, days: Option<u32>, status: Option<bool>) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (folders, mails) = fetch_folder(&account, &folder, limit)?;
+        let (folders, mails) = match days {
+            Some(d) => fetch_folder_since(&account, &folder, d, limit, status.unwrap_or(false))?,
+            None => fetch_folder(&account, &folder, limit)?,
+        };
         Ok(serde_json::json!({ "folders": folders, "mails": mails }))
     })
     .await

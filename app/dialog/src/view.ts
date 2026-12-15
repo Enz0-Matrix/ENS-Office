@@ -63,12 +63,15 @@ export class DialogView {
   private cur: Conversation | null = null;
   private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
   private me = 'me@ens.test';
+  /** Выбранная папка: в списке только беседы с письмами из неё; в беседе письма из других папок помечаются. */
+  private ctx: { folder: string; title: (path: string) => string } | null = null;
   constructor(private list: HTMLElement, private chat: HTMLElement, private dock: HTMLElement, private layer: HTMLElement, private convs: Conversation[]) {
     this.setConversations(convs, this.me);
   }
 
   /** Новый набор бесед (после подключения к почте). Открытые карточки закрываются. `me` — свой адрес. */
-  setConversations(convs: Conversation[], me: string): void {
+  setConversations(convs: Conversation[], me: string, ctx: { folder: string; title: (path: string) => string } | null = null): void {
+    this.ctx = ctx;
     const was = new Set(this.cur?.mails.map((m) => m.id) ?? []);
     this.convs = convs;
     this.me = me.toLowerCase();
@@ -77,13 +80,15 @@ export class DialogView {
     this.dock.hidden = true;
     this.drawList();
     this.chat.replaceChildren();
-    const keep = convs.find((c) => c.mails.some((m) => was.has(m.id)));
-    if (keep || convs[0]) this.open(keep ?? convs[0]);
+    const shown = ctx ? convs.filter((c) => c.mails.some((m) => m.folder === ctx.folder)) : convs;
+    const keep = shown.find((c) => c.mails.some((m) => was.has(m.id)));
+    if (keep || shown[0]) this.open(keep ?? shown[0]);
     else this.chat.append(el('div', 'dlg-none', 'Писем нет'));
   }
 
   private drawList(): void {
-    this.list.replaceChildren(...this.convs.map((c) => {
+    const shown = this.ctx ? this.convs.filter((c) => c.mails.some((m) => m.folder === this.ctx!.folder)) : this.convs;
+    this.list.replaceChildren(...shown.map((c) => {
       const row = el('button', 'dlg-row');
       row.dataset.id = c.id;
       const others = c.participants.filter((p) => p.addr.toLowerCase() !== this.me).map((p) => p.name).join(', ');
@@ -92,7 +97,8 @@ export class DialogView {
       const mid = el('span', 'dlg-mid');
       mid.append(el('b', '', c.subject), el('span', 'dlg-who', others), el('span', 'dlg-snip', `${last.mine ? 'Вы: ' : ''}${last.text.split('\n')[0].slice(0, 80)}`));
       const right = el('span', 'dlg-meta', fmtTime(c.last));
-      if (c.unread) { const u = el('i', 'dlg-unread', String(c.unread)); right.append(u); }
+      const unread = this.ctx ? c.mails.filter((m) => m.unread && m.folder === this.ctx!.folder).length : c.unread;
+      if (unread) { const u = el('i', 'dlg-unread', String(unread)); right.append(u); }
       row.append(mid, right);
       row.onclick = () => this.open(c);
       return row;
@@ -111,6 +117,7 @@ export class DialogView {
       b.dataset.id = m.id;
       const hd = el('div', 'dlg-msg-head');
       hd.append(el('b', '', m.mine ? 'Вы' : m.from.name), el('span', '', fmtTime(m.date)));
+      if (this.ctx && m.folder && m.folder !== this.ctx.folder) { const ft = el('span', 'dlg-ftag', this.ctx.title(m.folder)); ft.title = 'Письмо из другой папки'; hd.append(ft); }
       b.append(hd);
       const par = c.parent.get(m.id);
       const pm = par ? c.mails.find((x) => x.id === par) : undefined;

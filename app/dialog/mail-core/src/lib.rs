@@ -99,6 +99,11 @@ pub struct Folder {
     pub path: String,
     /// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive` или ничего.
     pub special: Option<String>,
+    /// Разделитель уровней в имени («/» или «.»), пусто, если вложенности нет.
+    pub delim: String,
+    /// Всего писем и непрочитанных (команда STATUS; только когда запрошено).
+    pub total: Option<u32>,
+    pub unseen: Option<u32>,
 }
 
 pub(crate) trait Stream: Read + Write + Send {}
@@ -274,6 +279,50 @@ impl Imap {
         Ok(out)
     }
 
+    /// Счётчики папок командой STATUS (только чтение). Папка, на которую сервер не ответил, остаётся без счётчиков.
+    pub fn add_counts(&mut self, folders: &mut [Folder]) {
+        for f in folders.iter_mut() {
+            let Ok(lines) = self.command(&format!("STATUS {} (MESSAGES UNSEEN)", quote(&f.path))) else { continue };
+            for l in lines {
+                if let Some(i) = l.head.rfind('(') {
+                    let toks: Vec<&str> = l.head[i + 1..].trim_end_matches(')').split_whitespace().collect();
+                    for w in toks.windows(2) {
+                        match w[0].to_ascii_uppercase().as_str() { "MESSAGES" => f.total = w[1].parse().ok(), "UNSEEN" => f.unseen = w[1].parse().ok(), _ => {} }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Письма папки за последние `days` дней (не больше `cap` самых новых). Только чтение.
+    pub fn fetch_since(&mut self, folder: &Folder, days: u32, cap: usize, me: &str) -> Result<Vec<Mail>, String> {
+        let sel = self.command(&format!("EXAMINE {}", quote(&folder.path)))?;
+        let validity = sel.iter().find_map(|l| l.head.split("[UIDVALIDITY ").nth(1).map(|r| r.split(']').next().unwrap_or("0").to_string())).unwrap_or_else(|| "0".into());
+        let found = self.command(&format!("UID SEARCH SINCE {}", imap_date(days)))?;
+        let mut uids: Vec<u32> = found.iter().filter_map(|l| l.head.strip_prefix("* SEARCH")).flat_map(|r| r.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<u32>>()).collect();
+        uids.sort_unstable();
+        if uids.len() > cap { uids = uids.split_off(uids.len() - cap); }
+        if uids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let set = uids.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+        let lines = self.command(&format!("UID FETCH {set} (UID FLAGS BODY.PEEK[])"))?;
+        Ok(self.parse_fetch(lines, folder, &validity, me))
+    }
+
+    fn parse_fetch(&self, lines: Vec<Line>, folder: &Folder, validity: &str, me: &str) -> Vec<Mail> {
+        let mut out = Vec::new();
+        for l in lines {
+            let Some(raw) = &l.literal else { continue };
+            let meta = format!("{} {}", l.head, l.tail);
+            let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
+            let seen = meta.contains("\\Seen");
+            let mine_folder = folder.special.as_deref() == Some("sent");
+            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0)));
+        }
+        out
+    }
+
     /// Последние `limit` писем папки (только чтение: EXAMINE и BODY.PEEK, на сервере ничего не меняется).
     pub fn fetch_latest(&mut self, folder: &Folder, limit: usize, me: &str) -> Result<Vec<Mail>, String> {
         let sel = self.command(&format!("EXAMINE {}", quote(&folder.path)))?;
@@ -297,6 +346,28 @@ impl Imap {
     }
 }
 
+/// Дата для SEARCH SINCE: «5-Dec-2026» (английские сокращения месяцев, как требует IMAP), `days` дней назад по UTC.
+pub fn imap_date(days: u32) -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) - days as i64 * 86400;
+    imap_date_of(secs.div_euclid(86400))
+}
+
+fn imap_date_of(days_since_epoch: i64) -> String {
+    // Гражданская дата по числу дней от 1970-01-01 (алгоритм Говарда Хиннанта).
+    let z = days_since_epoch + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{d}-{}-{y}", M[(m - 1) as usize])
+}
+
 fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -311,14 +382,14 @@ fn parse_list(head: &str) -> Option<Folder> {
     }
     let after = rest[close + 1..].trim_start();
     // Разделитель: "/" или NIL, затем имя.
-    let (_delim, name_part) = if let Some(r) = after.strip_prefix('"') { let end = r.find('"')?; (&r[..end], r[end + 1..].trim_start()) } else { let sp = after.find(' ')?; (&after[..sp], after[sp + 1..].trim_start()) };
+    let (delim, name_part) = if let Some(r) = after.strip_prefix('"') { let end = r.find('"')?; (&r[..end], r[end + 1..].trim_start()) } else { let sp = after.find(' ')?; (&after[..sp], after[sp + 1..].trim_start()) };
     let path = if let Some(r) = name_part.strip_prefix('"') { unescape(&r[..r.rfind('"')?]) } else { name_part.to_string() };
     let low = flags.to_ascii_lowercase();
     let special = if path.eq_ignore_ascii_case("INBOX") { Some("inbox") }
         else if low.contains("\\sent") { Some("sent") } else if low.contains("\\drafts") { Some("drafts") }
         else if low.contains("\\trash") { Some("trash") } else if low.contains("\\junk") { Some("junk") }
         else if low.contains("\\archive") { Some("archive") } else { None };
-    Some(Folder { name: decode_utf7(&path), path, special: special.map(String::from) })
+    Some(Folder { name: decode_utf7(&path), path, special: special.map(String::from), delim: if delim.eq_ignore_ascii_case("nil") { String::new() } else { delim.to_string() }, total: None, unseen: None })
 }
 
 fn unescape(s: &str) -> String {
@@ -441,6 +512,17 @@ pub fn append_to_sent(acc: &Account, raw: &[u8]) -> Result<String, String> {
     Ok(f.name)
 }
 
+/// Папки (по желанию со счётчиками) и письма выбранной папки за последние `days` дней (не больше `cap`) одним входом.
+pub fn fetch_folder_since(acc: &Account, folder_name: &str, days: u32, cap: usize, status: bool) -> Result<(Vec<Folder>, Vec<Mail>), String> {
+    let mut im = connect(acc)?;
+    let mut folders = im.folders()?;
+    if status { im.add_counts(&mut folders); }
+    let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
+    let mails = im.fetch_since(&f, days, cap, &acc.me)?;
+    im.logout();
+    Ok((folders, mails))
+}
+
 /// Папки и последние письма выбранной папки одним входом.
 pub fn fetch_folder(acc: &Account, folder_name: &str, limit: usize) -> Result<(Vec<Folder>, Vec<Mail>), String> {
     let mut im = connect(acc)?;
@@ -460,6 +542,14 @@ mod tests {
         assert_eq!(decode_utf7("&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-"), "Отправленные");
         assert_eq!(decode_utf7("INBOX.&BBIEQQQ1-"), "INBOX.Все");
         assert_eq!(decode_utf7("A&-B"), "A&B");
+    }
+
+    #[test]
+    fn imap_dates_are_correct() {
+        assert_eq!(imap_date_of(0), "1-Jan-1970");
+        assert_eq!(imap_date_of(20_802), "15-Dec-2026");
+        assert_eq!(imap_date_of(11_016), "29-Feb-2000");
+        assert_eq!(imap_date_of(-1), "31-Dec-1969");
     }
 
     #[test]
