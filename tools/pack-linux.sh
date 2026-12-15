@@ -3,14 +3,15 @@
 # rpm и deb приложения ENS-Office для Linux с установкой в общую папку /opt/ENS-Office/ENS-<Приложение>.
 # Бандлер Tauri кладёт программу в /usr/bin и не умеет /opt/ENS-Office/..., поэтому rpm и deb собираем сами из его бинарника.
 # Имя пакета то же, что у пакета бандлера (ens-text, ens-table): обновление заменяет прежний пакет, его файлы удаляются.
-# Использование: tools/pack-linux.sh <text|table> <версия> <бинарник> <значок 128x128.png> <каталог результата>
+# Использование: tools/pack-linux.sh <text|table|slides> <версия> <бинарник> <значок 128x128.png> <каталог результата>
 # Нужны dpkg-deb (deb) и rpmbuild (rpm); чего нет, то пропускается с предупреждением.
 set -euo pipefail
-app=${1:?приложение: text или table}; ver=${2:?версия}; bin=${3:?бинарник}; icon=${4:?значок}; out=${5:?каталог результата}
+app=${1:?приложение: text, table или slides}; ver=${2:?версия}; bin=${3:?бинарник}; icon=${4:?значок}; out=${5:?каталог результата}
 here=$(cd "$(dirname "$0")/.." && pwd)
 case "$app" in
   text)  App=Text;  summary="ENS-Text — текстовый редактор ENS-Office (совместим с Word)";;
   table) App=Table; summary="ENS-Table — редактор таблиц ENS-Office (совместим с Excel)";;
+  slides) App=Slides; summary="ENS-Slides — редактор презентаций ENS-Office (совместим с PowerPoint)";;
   *) echo "неизвестное приложение: $app" >&2; exit 2;;
 esac
 pkg="ens-$app"; dest="/opt/ENS-Office/ENS-$App"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ENS-Slides
+GenericName=Презентации
+Comment=Редактор презентаций ENS-Office (совместим с PowerPoint)
+Exec=ens-slides %F
+Icon=ens-slides
+Terminal=false
+Categories=Office;Presentation;
+MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;
+StartupWMClass=ens-slides
+Keywords=powerpoint;pptx;презентация;слайды;
