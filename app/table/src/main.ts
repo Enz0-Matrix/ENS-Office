@@ -3186,6 +3186,7 @@ function pasteSpecialItems(): MenuItem[] {
   const c = clip;
   if (!c) {
     const other = sharedClip();
+    if (other?.values && other.link?.book !== bookId) return foreignSpecialItems(other);
     if (other?.link && other.link.book !== bookId) {
       return [
         { label: 'Вставить всё', keys: 'Ctrl+V', run: () => void readText().then(paste).catch(() => showToast('Буфер обмена недоступен: вставьте сочетанием Ctrl+V.')) },
@@ -3252,6 +3253,70 @@ function pasteSpecialItems(): MenuItem[] {
   ];
 }
 
+type ForeignCell = { text: string; style: CellStyleT };
+type CellStyleT = Parameters<typeof model.onPasteStyles>[0][number][number];
+const foreignCell = (o: SharedClip, r: number, c: number): ForeignCell | undefined => (o.data as Map<number, Map<number, ForeignCell>>).get(r)?.get(c);
+function foreignHasFormulas(o: SharedClip): boolean {
+  for (const row of (o.data as Map<number, Map<number, ForeignCell>>).values()) for (const cell of row.values()) if (cell.text.startsWith('=')) return true;
+  return false;
+}
+function foreignStyles(o: SharedClip): CellStyleT[][] {
+  const [r1, c1, r2, c2] = o.range;
+  const out: CellStyleT[][] = [];
+  for (let r = r1; r <= r2; r++) { const row: CellStyleT[] = []; for (let c = c1; c <= c2; c++) row.push(foreignCell(o, r, c)!.style); out.push(row); }
+  return out;
+}
+
+/** Пункты специальной вставки для ячеек, скопированных в ДРУГОЙ книге: значения и оформление приходят вместе с буфером. */
+function foreignSpecialItems(o: SharedClip): MenuItem[] {
+  const [r1, c1, r2, c2] = o.range;
+  const h = r2 - r1 + 1, w = c2 - c1 + 1;
+  const rows = o.values!;
+  const done = (hh: number, ww: number) => {
+    grid.selectRange(grid.sel.r1, grid.sel.c1, grid.sel.r1 + hh - 1, grid.sel.c1 + ww - 1);
+    grid.render(); updateFormulaBar(); updateStatus(); focusGrid();
+  };
+  const run2 = (f: () => void, hh: number, ww: number) => {
+    const mark = model.undoMark();
+    try { f(); } catch (e) { showToast(`Не удалось вставить: ${e}`); }
+    model.mergeUndoSince(mark);
+    done(hh, ww);
+  };
+  const at = () => { model.setSelectedCell(grid.sel.r1, grid.sel.c1); };
+  const styles = () => foreignStyles(o);
+  const formulasKeepFormats = () => {
+    const r = grid.sel.r1, col = grid.sel.c1;
+    const kept = [];
+    for (let i = 0; i < h; i++) { const row = []; for (let j = 0; j < w; j++) row.push(model.getCellStyle(grid.sheet, r + i, col + j).style); kept.push(row); }
+    model.setSelectedCell(r, col);
+    model.pasteFromOtherBook(o.range, o.data);
+    model.setSelectedCell(r, col); model.setSelectedRange(r, col, r, col);
+    model.onPasteStyles(kept);
+  };
+  return [
+    { label: 'Вставить всё', keys: 'Ctrl+V', run: () => void readText().then(paste).catch(() => showToast('Буфер обмена недоступен: вставьте сочетанием Ctrl+V.')) },
+    { label: 'Формулы', run: () => { run2(formulasKeepFormats, h, w); showToast('Формулы из другой книги: ссылки без имени книги считаются от нового места, проверьте их.'); } },
+    { label: 'Текст формулы', run: () => run2(() => {
+      for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) {
+        const text = foreignCell(o, r1 + i, c1 + j)?.text ?? '';
+        model.setUserInput(grid.sheet, grid.sel.r1 + i, grid.sel.c1 + j, text.startsWith('=') ? `'${text}` : text);
+      }
+    }, h, w) },
+    { label: 'Значения', run: () => run2(() => { at(); model.pasteValueTexts(rows, false); }, h, w) },
+    { label: 'Значения и форматы', run: () => run2(() => {
+      at(); model.pasteValueTexts(rows, false);
+      model.setSelectedRange(grid.sel.r1, grid.sel.c1, grid.sel.r1, grid.sel.c1); model.onPasteStyles(styles());
+    }, h, w) },
+    { label: 'Форматы', run: () => run2(() => {
+      model.setSelectedCell(grid.sel.r1, grid.sel.c1);
+      model.setSelectedRange(grid.sel.r1, grid.sel.c1, grid.sel.r2, grid.sel.c2);
+      model.onPasteStyles(styles());
+    }, Math.max(h, grid.sel.r2 - grid.sel.r1 + 1), Math.max(w, grid.sel.c2 - grid.sel.c1 + 1)) },
+    { label: 'Транспонировать (значения)', separator: true, run: () => run2(() => { at(); model.pasteValueTexts(rows, true); }, w, h) },
+    ...(o.link ? [{ label: 'Вставить связь', run: () => void pasteLink(o.range, o.link!) }] : []),
+  ];
+}
+
 /** Имя листа в ссылке: в кавычках, если нужно (пробелы, знаки, цифра в начале, вид адреса). */
 function sheetRef(name: string): string {
   const plain = /^[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё.]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name);
@@ -3290,6 +3355,7 @@ async function pasteLink(range: [number, number, number, number], link: ClipLink
     }
   } catch (e) { showToast(`Не удалось вставить связь: ${e}`); }
   model.mergeUndoSince(mark);
+  if (link) showToast(`Связь с «${link.title}»: значения сами не обновляются, обновите командой «Данные → Обновить связи».`);
   grid.selectRange(at.r, at.c, at.r + h - 1, at.c + w - 1);
   grid.render(); updateFormulaBar(); updateStatus(); focusGrid();
 }
@@ -3462,13 +3528,16 @@ const SHARED_CLIP = 'ens-clip';
 function shareClip(c: Clip): void {
   try {
     const link: ClipLink = { book: bookId, title: doc.title, path: doc.path, sheet: model.getWorksheetsProperties()[c.sheet].name };
-    const json = JSON.stringify({ text: c.text, data: c.data, range: c.range, link }, (_k, v) => (v instanceof Map ? { __map: [...v] } : v));
+    let values: string[][] | undefined;
+    // Значения как тексты: другая книга вставит «Значения» и другие варианты специальной вставки без формул (ссылки в ней были бы чужие).
+    try { if ((c.range[2] - c.range[0] + 1) * (c.range[3] - c.range[1] + 1) <= 100000) values = model.valueTexts(c.sheet, c.range); } catch { /* старый движок */ }
+    const json = JSON.stringify({ text: c.text, data: c.data, range: c.range, link, values }, (_k, v) => (v instanceof Map ? { __map: [...v] } : v));
     if (json.length < 4_000_000) localStorage.setItem(SHARED_CLIP, json); else localStorage.removeItem(SHARED_CLIP);
   } catch { /* общий буфер недоступен: останется текст */ }
 }
 /** Откуда скопировано (для «Вставить связь» в другой книге). */
 interface ClipLink { book: string; title: string; path: string; sheet: string }
-type SharedClip = { text: string; data: unknown; range: [number, number, number, number]; link?: ClipLink };
+type SharedClip = { text: string; data: unknown; range: [number, number, number, number]; link?: ClipLink; values?: string[][] };
 function sharedClip(): SharedClip | null {
   try {
     const raw = localStorage.getItem(SHARED_CLIP);
@@ -3546,7 +3615,13 @@ function pasteHere(text: string): void {
       const area = selectionArea();
       try {
         model.setSelectedCell(area.row, area.column);
-        model.pasteFromOtherBook(other.range, other.data);
+        if (foreignHasFormulas(other) && other.values) {
+          // Формулы из другой книги ссылались бы на чужие ячейки этой книги: вставляем значения с оформлением.
+          model.pasteValueTexts(other.values, false);
+          model.setSelectedRange(area.row, area.column, area.row, area.column);
+          model.onPasteStyles(foreignStyles(other));
+          showToast('Скопировано из другой книги: формулы вставлены значениями. Формулы: «Специальная вставка → Формулы».');
+        } else model.pasteFromOtherBook(other.range, other.data);
         grid.selectRange(area.row, area.column, area.row + r2 - r1, area.column + c2 - c1);
       } catch (e) { showToast(`Не удалось вставить: ${e}`); }
     } else pasteText(text);

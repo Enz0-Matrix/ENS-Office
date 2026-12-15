@@ -261,6 +261,10 @@ export interface Model {
   setRowsHeight(sheet: number, rowStart: number, rowEnd: number, height: number): void;
   insertRows(sheet: number, row: number, count: number): void;
   /** Склейка шагов отмены: всё после метки отменяется одним Ctrl+Z. */
+  /** Значения диапазона как тексты для вставки (в том числе в другой книге). */
+  valueTexts(sheet: number, range: [number, number, number, number]): string[][];
+  /** Вставить тексты из valueTexts в выбранную ячейку (одна отмена). */
+  pasteValueTexts(rows: string[][], transpose: boolean): void;
   undoMark(): number;
   mergeUndoSince(mark: number): void;
   /** Цвет из числового формата ([Red]…): номер палитры Excel 1..56, 0 — нет. */

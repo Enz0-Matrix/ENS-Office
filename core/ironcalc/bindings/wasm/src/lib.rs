@@ -1285,6 +1285,30 @@ impl Model {
         self.model.paste_values(source_sheet, range, transpose).map_err(to_js_error)
     }
 
+    /// ENS-Office: values of a range as texts for a paste in another workbook (rows of strings).
+    #[wasm_bindgen(js_name = "valueTexts")]
+    pub fn value_texts(
+        &self,
+        source_sheet: u32,
+        #[wasm_bindgen(unchecked_param_type = "[number, number, number, number]")] source_range: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let range: (i32, i32, i32, i32) =
+            serde_wasm_bindgen::from_value(source_range).map_err(|e| to_js_error(e.to_string()))?;
+        let rows = self.model.value_texts(source_sheet, range).map_err(to_js_error)?;
+        serde_wasm_bindgen::to_value(&rows).map_err(JsError::from)
+    }
+
+    /// ENS-Office: paste texts from `valueTexts` (possibly of another workbook) at the selected cell.
+    #[wasm_bindgen(js_name = "pasteValueTexts")]
+    pub fn paste_value_texts(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string[][]")] rows: JsValue,
+        transpose: bool,
+    ) -> Result<(), JsError> {
+        let rows: Vec<Vec<String>> = serde_wasm_bindgen::from_value(rows).map_err(|e| to_js_error(e.to_string()))?;
+        self.model.paste_value_texts(&rows, transpose).map_err(to_js_error)
+    }
+
     /// ENS-Office: sort by several columns. `keys` = [column, descending (0/1), …];
     /// `blanks`: 0 — at the end, 1 — at the beginning, 2 — as zero.
     /// `visible_only`: hidden (filtered out) rows stay in place.
