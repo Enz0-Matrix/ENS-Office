@@ -4911,6 +4911,33 @@ await test('список Р7: номер того же шрифта и кегл�
   ok(Math.abs(m.gap - 21.25) < 0.6, `текст после табуляции (поз. 56,7 pt): ${m.gap}`);
 });
 
+await test('дёрганье: после щелчка и ввода текст не смещается (абзац стоит на месте с точностью 1 px, прокрутка не меняется) на образцах Р7 и Word', async () => {
+  const p = await page();
+  const bad = [];
+  for (const file of ['red-os7/Шаблон-СЗ-Р7.docx', 'demo-msoffice.docx']) {
+    const arr = fixture(file);
+    await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'jit'); }, arr);
+    await p.waitForTimeout(1500);
+    const pts = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].filter((q) => { const r = q.getBoundingClientRect(); return r.top > 150 && r.bottom < 760 && q.textContent.length > 15; }).slice(0, 4).map((q) => { const r = q.getBoundingClientRect(); return [r.left + 50, r.top + r.height / 2]; }));
+    for (const [x, y] of pts) {
+      await p.evaluate(() => {
+        const desk = document.querySelector('.desk');
+        window.__jit = { scroll: new Set([desk.scrollTop]), tops: [], on: true };
+        const tick = () => { if (!window.__jit.on) return; window.__jit.scroll.add(Math.round(desk.scrollTop)); const sel = getSelection(); const n = sel && sel.anchorNode; const e = n && (n.nodeType === 1 ? n : n.parentElement); const q = e && e.closest('p'); if (q) window.__jit.tops.push(q.getBoundingClientRect().top); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
+      await p.mouse.click(x, y);
+      await p.waitForTimeout(400);
+      await p.keyboard.type('ab', { delay: 80 });
+      await p.waitForTimeout(500);
+      const r = await p.evaluate(() => { window.__jit.on = false; const t = window.__jit.tops; return { scrolls: window.__jit.scroll.size, spread: t.length ? Math.max(...t.slice(Math.floor(t.length / 4))) - Math.min(...t.slice(Math.floor(t.length / 4))) : 0 }; });
+      if (r.scrolls > 1 || r.spread > 1) bad.push(`${file} (${Math.round(x)},${Math.round(y)}): прокруток ${r.scrolls}, сдвиг абзаца ${r.spread.toFixed(1)} px`);
+      await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace');
+    }
+  }
+  eq(bad, [], 'смещения текста');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
