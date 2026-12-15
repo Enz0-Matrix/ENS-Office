@@ -4879,6 +4879,38 @@ await test('лента: выпадающие окна группы «Шрифт�
   eq(bad, [], 'смещения меню');
 });
 
+await test('список Р7: номер того же шрифта и кегля, что текст пункта; номер в первой строке, остальные строки у поля (отступ первой строки), текст после табуляции; сохраняется в docx', async () => {
+  const p = await page();
+  const arr = fixture('red-os7/Шаблон-СЗ-Р7.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'r7'));
+    const att = (doc) => { let o; doc.descendants((n) => { if (!o && n.type.name === 'list_item') o = n.firstChild.attrs; }); return [o.first, o.indent, (o.tabs || []).map((t) => t.p)]; };
+    E.loadDoc(a.doc, a.meta, 'r7');
+    return { first: att(a.doc), again: att(b.doc) };
+  }, arr);
+  eq(r.first, [35.45, null, [56.7]], 'отступ первой строки и табуляция пункта прочитаны');
+  eq(r.again, r.first, 'после круга docx те же');
+  await p.waitForTimeout(800);
+  const m = await p.evaluate(() => {
+    const li = document.querySelector('.ProseMirror li.numbered.num-inline');
+    if (!li) return null;
+    const n = li.querySelector('.num'), para = li.querySelector('p');
+    const cn = getComputedStyle(n), cp = getComputedStyle(li.querySelector('p span') || para);
+    const rects = [...para.getClientRects()];
+    const pr = para.getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(para);
+    const lines = [...new Set([...range.getClientRects()].map((q) => Math.round(q.top)))];
+    return { numFont: cn.fontFamily, textFont: cp.fontFamily, numSize: cn.fontSize, textSize: cp.fontSize, dx: Math.round((n.getBoundingClientRect().left - pr.left) / (96 / 72) * 100) / 100, gap: Math.round(n.getBoundingClientRect().width / (96 / 72) * 100) / 100, lines: lines.length };
+  });
+  ok(m, 'пункт в модели Word найден');
+  eq(m.numFont, m.textFont, `шрифт номера как у текста: ${JSON.stringify(m)}`);
+  eq(m.numSize, m.textSize, 'кегль номера как у текста');
+  ok(Math.abs(m.dx - 35.45) < 0.6, `номер на отступе первой строки: ${m.dx}`);
+  ok(Math.abs(m.gap - 21.25) < 0.6, `текст после табуляции (поз. 56,7 pt): ${m.gap}`);
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
@@ -4939,6 +4971,32 @@ const XR_SETUP = () => {
   E.loadDoc(s.nodes.doc.create(null, [s.nodes.heading.create({ level: 1 }, s.text('Введение')), P('Как видно на , показатели растут.'), cap('Рисунок', 'Схема'), cap('Рисунок', 'График'), s.nodes.heading.create({ level: 1 }, s.text('Итоги'))]), E.getMeta(), 'xr');
 };
 const xrefs = (p) => p.$$eval('.ProseMirror span.xref', (e) => e.map((x) => x.dataset.text));
+await test('лента: размер шрифта и другие списки открываются своим окном под кнопкой, выбор применяется; стрелки кнопок нарисованы (не символом)', async () => {
+  const p = await page();
+  await p.evaluate(() => { const E = window.ens, s = E.schema; E.loadDoc(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('Размер'))]), E.getMeta(), 'sz'); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 1, 7))); });
+  for (const [w, h] of [[1280, 800], [1000, 420]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(300);
+    const sel = p.locator('select[data-command="format.fontSize"]');
+    const a = await sel.evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, b: r.bottom }; });
+    await sel.dispatchEvent('mousedown');
+    await p.waitForSelector('.sel-list');
+    const r = await p.$eval('.sel-list', (e) => { const c = e.getBoundingClientRect(); return { l: c.left, t: c.top, b: c.bottom }; });
+    ok(Math.abs(r.l - a.l) <= 1.5, `${w}x${h}: левый край списка ${r.l} против ${a.l}`);
+    ok(!(r.t < a.b - 1 && r.b > a.t + 1) && r.b <= h + 1, `${w}x${h}: список не заезжает на кнопку и не выходит за окно`);
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.sel-list', { state: 'detached' });
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.waitForTimeout(300);
+  await p.locator('select[data-command="format.fontSize"]').dispatchEvent('mousedown');
+  await p.click('.sel-list .sel-row[data-value="20"]');
+  eq(await p.evaluate(() => { let s; window.ens.view.state.doc.descendants((n) => { if (n.isText) { const m = n.marks.find((q) => q.type.name === 'textStyle'); if (m) s = m.attrs.size; } }); return s; }), 20, 'выбранный размер применён к выделению');
+  const arrow = await p.$eval('.ribbon .split-arrow', (e) => { const c = getComputedStyle(e, '::after'); return { txt: e.textContent, w: c.borderTopWidth }; });
+  eq(arrow.txt, '', 'у стрелки нет текстового символа');
+  eq(arrow.w, '4px', 'стрелка нарисована границами');
+});
+
 await test('перекрёстные ссылки: на подпись (номер), на заголовок (текст), «выше/ниже»; номера обновляются сами, Ctrl+щелчок — к цели', async () => {
   const p = await page();
   await p.evaluate(XR_SETUP);
