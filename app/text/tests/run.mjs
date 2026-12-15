@@ -1164,7 +1164,8 @@ await test('списки: схема и начальный номер дожив
     const back = E.importDocx(E.exportDocx(doc, E.getMeta(), 'x'));
     return { scheme: back.doc.firstChild.attrs.scheme, want: scheme, order: back.doc.firstChild.attrs.order };
   });
-  eq(r.scheme, r.want, 'схема после круга docx');
+  // «Начать с 3» (order) пишется в начало первого уровня и читается обратно как начало схемы.
+  eq(r.scheme, r.want.map((l, i) => (i === 0 ? { ...l, start: 3 } : l)), 'схема после круга docx (начало первого уровня = 3)');
   await p.context().close();
 });
 
@@ -4909,6 +4910,39 @@ await test('список Р7: номер того же шрифта и кегл�
   eq(m.numSize, m.textSize, 'кегль номера как у текста');
   ok(Math.abs(m.dx - 35.45) < 0.6, `номер на отступе первой строки: ${m.dx}`);
   ok(Math.abs(m.gap - 21.25) < 0.6, `текст после табуляции (поз. 56,7 pt): ${m.gap}`);
+});
+
+await test('нумерация заголовков из docx: номера идут 1, 2, 3 через прерывающие абзацы и стоят в одной строке с текстом по центру; круг docx', async () => {
+  const p = await page();
+  const arr = fixture('heading-numbers.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'hn'));
+    const orders = (doc) => { const o = []; doc.descendants((n) => { if (n.type.name === 'ordered_list') o.push(n.attrs.order); }); return o; };
+    E.loadDoc(b.doc, b.meta, 'hn');
+    return { first: orders(a.doc), bytes: [...E.exportDocx(a.doc, a.meta, 'hn')] };
+  }, arr);
+  eq(r.first, [1, 2, 3], 'каждый следующий список заголовков продолжает счёт');
+  await p.waitForTimeout(600);
+  const again = await p.$$eval('.ProseMirror li.numbered .num', (e) => e.map((x) => x.textContent));
+  eq(again, ['1.', '2.', '3.'], 'после круга docx те же номера (старт уровня записан в numbering.xml)');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'hn'); }, arr);
+  await p.waitForTimeout(800);
+  const m = await p.evaluate(() => {
+    const lis = [...document.querySelectorAll('.ProseMirror li.numbered')];
+    const page = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return lis.map((li) => {
+      const n = li.querySelector('.num'), pr = li.querySelector('p');
+      const range = document.createRange(); range.selectNodeContents(pr);
+      const tr = [...range.getClientRects()].filter((q) => q.width > 0);
+      const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
+      const pc = pr.getBoundingClientRect();
+      return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
+    });
+  });
+  eq(m.map((x) => x.label), ['1.', '2.', '3.'], 'подписи номеров');
+  ok(m.every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `номер и текст центрируются вместе: ${JSON.stringify(m)}`);
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {

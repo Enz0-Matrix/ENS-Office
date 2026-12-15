@@ -146,7 +146,7 @@ export function computeMarkers(doc: PMNode): Marker[] {
 /** Вид номера как у первого текста пункта (Word берёт знак абзаца и уровень списка): шрифт, кегль, цвет, начертание. */
 function markerStyle(item: PMNode): string {
   const para = item.firstChild;
-  if (!para || para.type.name !== 'paragraph') return '';
+  if (!para || (para.type.name !== 'paragraph' && para.type.name !== 'heading')) return '';
   let first: PMNode | null = null;
   para.descendants((n) => { if (!first && n.isText && n.text) { first = n; return false; } return !first; });
   if (!first) return '';
@@ -165,9 +165,10 @@ function markerStyle(item: PMNode): string {
 /** Пункт в «модели Word»: номер в первой строке (отступ первой строки), остальные строки у левого поля. Возвращает ширину от номера до текста, pt, или null. */
 function inlineGap(item: PMNode): number | null {
   const para = item.firstChild;
-  if (!para || para.type.name !== 'paragraph') return null;
+  if (!para || (para.type.name !== 'paragraph' && para.type.name !== 'heading')) return null;
   const first = (para.attrs.first as number | null) ?? 0;
-  if (first <= 0) return null;
+  // Абзац по центру или по правому краю: номер — часть строки и выравнивается вместе с текстом (заголовки «1. ПРЕДМЕТ ДОГОВОРА»), от номера до текста пробел.
+  if (first <= 0) return para.attrs.align === 'center' || para.attrs.align === 'right' ? 0 : null;
   const pos = ((para.attrs.indent as number | null) ?? 0) + first;
   const tabs = ((para.attrs.tabs as { p: number }[] | null) ?? []).map((t) => t.p).filter((p) => p > pos + 4).sort((a, b) => a - b);
   const stop = tabs[0] ?? (Math.floor((pos + 4) / 36) + 1) * 36;
@@ -179,7 +180,7 @@ function markerDom(label: string, style: string, gap: number | null): HTMLElemen
   s.className = gap != null ? 'num num-inl' : 'num';
   s.contentEditable = 'false';
   s.textContent = label;
-  const st = [style, gap != null ? `min-width:${gap}pt` : ''].filter(Boolean).join(';');
+  const st = [style, gap ? `min-width:${gap}pt` : gap === 0 ? 'margin-right:.3em' : ''].filter(Boolean).join(';');
   if (st) s.setAttribute('style', st);
   return s;
 }
