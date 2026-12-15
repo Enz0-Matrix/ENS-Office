@@ -784,7 +784,7 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 
 [[package]]
 name = "ens-dialog"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ens-dialog-mail",
  "serde",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "ens-dialog-mail"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "base64 0.22.1",
  "mail-builder",

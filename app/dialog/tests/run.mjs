@@ -2,7 +2,7 @@
 // Проверка каркаса ENS-Dialog в Chromium (Playwright): страница открывается, версия, заставка с ?splash=1,
 // окно «задумчивость». ENS_CHROMIUM=путь — свой Chromium (например, 128 для РЕД ОС 7).
 import { spawn, spawnSync, execSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +29,7 @@ try {
   const external = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (!['localhost', '127.0.0.1'].includes(u.hostname) && u.protocol.startsWith('http')) external.push(r.url()); });
   await page.goto(`http://127.0.0.1:${PORT}/`);
-  ok((await page.textContent('#ver')) === '0.0.1', 'версия 0.0.1 на странице');
+  ok((await page.textContent('#ver')) === JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, 'версия на странице совпадает с package.json');
   ok(errors.length === 0, `без ошибок страницы ${errors.join('; ')}`);
   // Беседы из писем (на тестовом наборе)
   const info = await page.evaluate(() => window.__dialog.convs.map((c) => ({ n: c.mails.length, bySubject: c.bySubject, subject: c.subject, parents: Object.fromEntries(c.parent) })));
