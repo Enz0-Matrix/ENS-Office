@@ -572,7 +572,7 @@ jobs:
         run: npm test
 
   dialog-mail:
-    name: 'ENS-Dialog (чтение почты: Rust, проверки на Dovecot)'
+    name: 'ENS-Dialog (почта: Rust, проверки на Dovecot и SMTP-приёмнике)'
     needs: dialog
     runs-on: ubuntu-22.04
     steps:
@@ -592,6 +592,10 @@ jobs:
         run: |
           cargo test --lib
           ENS_IMAP_TEST=1 cargo test --test imap
+          # Отправка: локальный приёмник SMTP (письма никуда не уходят) + Dovecot для копии в «Отправленные»
+          python3 tests/smtp/sink.py /tmp/ens-sink &
+          sleep 2
+          ENS_SMTP_TEST=/tmp/ens-sink ENS_IMAP_TEST=1 cargo test --test smtp -- --test-threads=1
       - name: Остановить сервер
         if: always()
         run: sudo sh app/dialog/mail-core/tests/dovecot/stop.sh /tmp/ens-dv
