@@ -1,6 +1,6 @@
 [package]
 name = "ens-dialog-mail"
-version = "0.0.1"
+version = "0.0.2"
 description = "ENS-Dialog: чтение почты по IMAP (только чтение) и разбор писем"
 edition = "2021"
 publish = false
