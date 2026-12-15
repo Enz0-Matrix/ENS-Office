@@ -1385,16 +1385,21 @@ impl UserModel<'_> {
     /// "Paste values": the values (not formulas) of the source range, at the
     /// selected cell, optionally transposed. Numbers keep full precision.
     pub fn paste_values(&mut self, source_sheet: u32, source: (i32, i32, i32, i32), transpose: bool) -> Result<(), String> {
-        self.guard_selection()?;
-        let view = self.get_selected_view();
-        let (sheet, row0, column0) = (view.sheet, view.row, view.column);
+        let rows = self.value_texts(source_sheet, source)?;
+        self.paste_value_texts(&rows, transpose)
+    }
+
+    /// ENS-Office: values of a range as texts ready for `set_user_input` (numbers in the book's decimal
+    /// separator, text that looks like a number or formula gets a leading apostrophe, empty cell is empty).
+    /// Used to carry values between workbooks: the texts are taken in the source book, pasted in another.
+    pub fn value_texts(&self, source_sheet: u32, source: (i32, i32, i32, i32)) -> Result<Vec<Vec<String>>, String> {
         let (r1, c1, r2, c2) = source;
         let decimal = self.model.locale.numbers.symbols.decimal.clone();
         let (yes, no) = (self.model.language.booleans.r#true.clone(), self.model.language.booleans.r#false.clone());
-        let mut planned = Vec::new();
+        let mut rows = Vec::new();
         for r in r1..=r2 {
+            let mut row = Vec::new();
             for c in c1..=c2 {
-                let (dr, dc) = if transpose { (c - c1, r - r1) } else { (r - r1, c - c1) };
                 let text = match self.model.get_cell_value_by_index(source_sheet, r, c)? {
                     CellValue::Number(n) => n.to_string().replace('.', &decimal),
                     // A text that would be read as a number or formula stays text.
@@ -1408,7 +1413,23 @@ impl UserModel<'_> {
                     CellValue::Boolean(b) => if b { yes.clone() } else { no.clone() },
                     CellValue::None => String::new(),
                 };
-                planned.push((row0 + dr, column0 + dc, text));
+                row.push(text);
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    /// ENS-Office: paste ready value texts (see [`Self::value_texts`]) at the selected cell, one undo step.
+    pub fn paste_value_texts(&mut self, rows: &[Vec<String>], transpose: bool) -> Result<(), String> {
+        self.guard_selection()?;
+        let view = self.get_selected_view();
+        let (sheet, row0, column0) = (view.sheet, view.row, view.column);
+        let mut planned = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.iter().enumerate() {
+                let (dr, dc) = if transpose { (c as i32, r as i32) } else { (r as i32, c as i32) };
+                planned.push((row0 + dr, column0 + dc, text.clone()));
             }
         }
         let mut diff_list = Vec::new();
