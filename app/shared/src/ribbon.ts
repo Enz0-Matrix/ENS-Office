@@ -166,6 +166,7 @@ export const TABS: RibbonTab[] = [
           { type: 'large', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить' },
           { type: 'small', command: 'clipboard.cut', icon: 'cut' },
           { type: 'small', command: 'clipboard.copy', icon: 'copy' },
+          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
         ],
       },
       {

@@ -3573,6 +3573,59 @@ function paste(text: string): void {
   pasteHere(text);
 }
 
+// --- Формат по образцу (кисть): один щелчок по кнопке — один раз, двойной — до Esc ---
+let painter: { styles: ReturnType<typeof model.getCellStyle>['style'][][]; sticky: boolean } | null = null;
+let painterStartedAt = 0;
+function setPainter(next: typeof painter): void {
+  painter = next;
+  document.body.classList.toggle('painter-on', next !== null);
+  refreshRibbon();
+}
+function startPainter(): void {
+  const now = performance.now();
+  // Второй щелчок сразу за первым (двойной щелчок по кнопке): закрепить режим, а не отменять.
+  if (painter && now - painterStartedAt < 450) { painter.sticky = true; showToast('Формат по образцу закреплён: Esc — выйти.'); return; }
+  if (painter) { setPainter(null); return; }
+  const s = grid.sel;
+  const styles = [];
+  for (let r = s.r1; r <= s.r2; r++) {
+    const row = [];
+    for (let c = s.c1; c <= s.c2; c++) row.push(model.getCellStyle(grid.sheet, r, c).style);
+    styles.push(row);
+  }
+  painterStartedAt = now;
+  setPainter({ styles, sticky: false });
+  showToast('Формат по образцу: выделите ячейки, к которым применить. Esc — отмена.');
+}
+function applyPainter(): void {
+  if (!painter) return;
+  const s = grid.sel, src = painter.styles;
+  const h = s.r2 - s.r1 + 1, w = s.c2 - s.c1 + 1;
+  const sh = src.length, sw = src[0].length;
+  // Образец повторяется на всё выделение, если оно больше (ячейка образца берётся по кругу).
+  const rows = Math.max(h, 1) , cols = Math.max(w, 1);
+  const styles = [];
+  for (let i = 0; i < Math.max(rows, sh); i++) {
+    const row = [];
+    for (let j = 0; j < Math.max(cols, sw); j++) row.push(src[i % sh][j % sw]);
+    styles.push(row);
+  }
+  const mark = model.undoMark();
+  try {
+    model.setSelectedCell(s.r1, s.c1);
+    model.setSelectedRange(s.r1, s.c1, s.r1 + Math.max(rows, sh) - 1, s.c1 + Math.max(cols, sw) - 1);
+    model.onPasteStyles(styles);
+  } catch (e) { showToast(`Не удалось применить формат: ${e}`); }
+  model.mergeUndoSince(mark);
+  if (!painter.sticky) setPainter(null);
+  grid.selectRange(s.r1, s.c1, s.r1 + Math.max(rows, sh) - 1, s.c1 + Math.max(cols, sw) - 1);
+  grid.render(); updateFormulaBar(); updateStatus();
+}
+window.addEventListener('mouseup', (e) => {
+  if (painter && (e.target as HTMLElement).tagName === 'CANVAS') setTimeout(applyPainter, 0);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && painter) { setPainter(null); e.stopPropagation(); } }, true);
+
 function pasteHere(text: string): void {
   if (clip && sameText(text, clip.text)) {
     const c = clip;
@@ -4139,6 +4192,7 @@ register(
     }
     focusGrid();
   } },
+  { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painter !== null, run: () => startPainter() },
   { id: 'format.bold', label: 'Полужирный', keywords: ['bold', 'жирный'], keys: ['Ctrl+KeyB'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.font.b,
     run: () => style('font.b', (cur) => String(!cur), (st) => st.font.b) },
   { id: 'format.italic', label: 'Курсив', keywords: ['italic'], keys: ['Ctrl+KeyI'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.font.i,

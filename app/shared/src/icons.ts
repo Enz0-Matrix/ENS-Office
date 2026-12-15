@@ -2,6 +2,7 @@
 // подключение всей папки тянет в сборку ~10 тыс. файлов.
 
 import clipboardPaste20 from '@fluentui/svg-icons/icons/clipboard_paste_20_regular.svg?raw';
+import paintBrush20 from '@fluentui/svg-icons/icons/paint_brush_20_regular.svg?raw';
 import cut20 from '@fluentui/svg-icons/icons/cut_20_regular.svg?raw';
 import copy20 from '@fluentui/svg-icons/icons/copy_20_regular.svg?raw';
 import fontIncrease20 from '@fluentui/svg-icons/icons/font_increase_20_regular.svg?raw';
@@ -123,6 +124,7 @@ function numIcon(body: string): string {
 
 export const ICONS: Record<string, string> = {
   'clipboard_paste_20': clipboardPaste20,
+  'paint_brush_20': paintBrush20,
   'cut_20': cut20,
   'copy_20': copy20,
   'font_increase_20': fontIncrease20,
