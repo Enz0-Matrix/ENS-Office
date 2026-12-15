@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ENS-Dialog
+GenericName=Почта
+Comment=Почта ENS-Office: переписка как в мессенджере
+Exec=ens-dialog %f
+Icon=ens-dialog
+Terminal=false
+Categories=Office;Email;Network;
+MimeType=message/rfc822;
+StartupWMClass=ens-dialog
+Keywords=почта;письмо;email;eml;беседа;
