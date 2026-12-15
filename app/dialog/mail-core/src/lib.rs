@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub mod smtp;
-pub use smtp::{build as build_mail, send_mail, Outgoing, Sent};
+pub use smtp::{build as build_mail, send_and_file, send_mail, Outgoing, Report, Sent};
 
 use base64::Engine;
 use mail_parser::MimeHeaders;
