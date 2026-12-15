@@ -65,6 +65,9 @@ export interface Settings {
   startupSplashSeconds: number;
   /** Пасхалка с конфетти уже показана. */
   bigBookCelebrated: boolean;
+  /** «Что нового» при обновлении: показывать ли, и у каких приложений какая версия уже показана (whats-new.ts). */
+  whatsNewShow?: boolean;
+  whatsNewSeen?: Record<string, string>;
 }
 
 const KEY = 'ens-table.settings';

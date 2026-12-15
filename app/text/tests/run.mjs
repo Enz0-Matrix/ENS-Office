@@ -4956,6 +4956,29 @@ await test('Договор пример (Р7): заголовки «1. ПРЕД�
   ok(m.slice(0, 2).every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `центр вместе с номером: ${JSON.stringify(m.slice(0, 2))}`);
 });
 
+await test('«Что нового»: карточка при первом запуске версии со списком из заметок, один раз, «Показать снова» и настройка', async () => {
+  const p = await page();
+  const notes = '**Исправлено**\n- **Номера в договорах.** Каждый заголовок продолжает счёт, а не начинается с 1. Подробности для разработчика: `numbering.ts` (#363).\n- **Дёрганье.** Текст не качается.\n\n**Что проверено:** тесты, ничего лишнего.\n- Технический пункт, которого нет в списке.\n';
+  const r = await p.evaluate(async (notes) => {
+    const W = window.ens.whatsNew;
+    const cfg = { app: 'test', title: 'ENS-Тест', version: '9.9.9', notes: { '/docs/releases/test-v9.9.9.md': notes } };
+    const items = W.parseNotes(notes);
+    localStorage.removeItem('ens-table.settings');
+    const first = W.showWhatsNew(cfg);
+    const text = document.querySelector('.whats-new')?.textContent ?? '';
+    W.closeWhatsNew();
+    const again = W.showWhatsNew(cfg);
+    const forced = W.showWhatsNew(cfg, true);
+    return { items, first, text, again, forced, shown: !!document.querySelector('.whats-new') };
+  }, notes);
+  eq(r.items.map((x) => x.title), ['Номера в договорах', 'Дёрганье'], 'в список попали только пункты разделов изменений');
+  ok(!/numbering|#363|`/.test(r.items[0].text), `без технических деталей: ${r.items[0].text}`);
+  ok(r.first && /Что нового в ENS-Тест 9\.9\.9/.test(r.text), 'карточка показана при первом запуске версии');
+  ok(!r.again, 'второй раз эту версию не показываем');
+  ok(r.forced && r.shown, '«Показать снова» показывает всегда');
+  await p.evaluate(() => { window.ens.whatsNew.closeWhatsNew(); });
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');

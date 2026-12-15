@@ -40,6 +40,7 @@ import { localeId, refreshShared, saveSettings, settings } from '../../shared/sr
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
+import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { logoMarkup, showStartupSplash } from '../../shared/src/splash';
@@ -4265,6 +4266,10 @@ function toTsv(): string {
   return rows.join('\n');
 }
 
+// «Что нового»: заметки версии из docs/releases встроены в сборку; карточка — при первом запуске после обновления.
+const WHATS_NEW: WhatsNewConfig = { app: 'table', title: 'ENS-Table', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/v[0-9]*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
+initWhatsNew(WHATS_NEW);
+
 register(
   { id: 'file.open', label: 'Открыть', keywords: ['open', 'файл', 'xlsx'], keys: ['Ctrl+KeyO'], run: () => void desk.openDialog() },
   { id: 'file.save', label: isDesktop ? 'Сохранить' : 'Сохранить копию (xlsx)', keywords: ['save', 'скачать'], keys: ['Ctrl+KeyS'],
@@ -4293,6 +4298,7 @@ register(
     }
     focusGrid();
   } },
+  { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painter !== null, run: () => startPainter() },
   { id: 'format.bold', label: 'Полужирный', keywords: ['bold', 'жирный'], keys: ['Ctrl+KeyB'], checked: () => model.getCellStyle(grid.sheet, grid.sel.row, grid.sel.column).style.font.b,
     run: () => style('font.b', (cur) => String(!cur), (st) => st.font.b) },
