@@ -517,3 +517,13 @@ footer { display: flex; flex-direction: column; }
 
 /* Формат по образцу (кисть, ENS-Table): пока режим включён, у указателя кисть. */
 body.painter-on canvas { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M3 21c3 0 5-1 5-4l-2-2c-3 0-3 3-3 6z' fill='%23d9731f'/><path d='M8.5 15.5 19 5a1.6 1.6 0 0 1 2.3 2.3L10.8 17.8z' fill='%232b7a6b'/></svg>") 3 21, copy !important; }
+
+/* Стрелки выпадающих кнопок рисуем сами (треугольник из границ): символ «▾» зависит от шрифтов системы и на РЕД ОС 7 выглядит точкой. */
+.split-arrow.chev-arrow, .ribbon-menu-btn .chev { font-size: 0; }
+.split-arrow.chev-arrow::after, .ribbon-menu-btn .chev::after { content: ""; display: inline-block; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-top: 4px solid currentColor; vertical-align: middle; }
+.ribbon-menu-btn .chev { display: inline-block; margin-left: 3px; font-style: normal; }
+/* Свой список вместо системного окна <select> */
+.sel-list { position: fixed; z-index: 70; background: var(--panel, #fff); color: var(--text, inherit); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 4px; overflow-y: auto; max-height: 60vh; display: flex; flex-direction: column; }
+.sel-row { text-align: left; border: 0; background: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: inherit; font: inherit; white-space: nowrap; }
+.sel-row:hover, .sel-row:focus { background: var(--hover, #e6f0ff); outline: none; }
+.sel-row.on { background: var(--hover, #dce6fa); font-weight: 600; }

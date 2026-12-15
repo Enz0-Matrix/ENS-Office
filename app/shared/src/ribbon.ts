@@ -2,6 +2,7 @@
 // ссылается на команду по command_id; поле module — для модульной установки.
 
 import { placePopup } from './place';
+import { ownSelectList } from './select-list';
 import { command, keyLabel, run } from './commands';
 import { ICONS } from './icons';
 import { OFFICE_FONTS } from './fonts';
@@ -512,7 +513,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     b.setAttribute('aria-haspopup', 'menu');
     b.setAttribute('aria-expanded', 'false');
     b.title = item.label;
-    b.innerHTML = `${icon(item.icon, 24)}<span>${item.label}<i class="chev">▾</i></span>`;
+    b.innerHTML = `${icon(item.icon, 24)}<span>${item.label}<i class="chev"></i></span>`;
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       if (closeMenu) { const wasOpen = b.getAttribute('aria-expanded') === 'true'; closeMenu(); if (wasOpen) return; }
@@ -568,7 +569,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       const arrow = document.createElement('button');
       arrow.className = 'btn split-arrow';
       arrow.title = `${cmd?.label ?? ''}: выбрать цвет`;
-      arrow.textContent = '▾';
+      arrow.className += ' chev-arrow';
       arrow.addEventListener('mousedown', (e) => {
         e.preventDefault();
         openPalette(wrap, item.kind, (color) => {
@@ -587,6 +588,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       for (const o of item.options) sel.add(new Option(o.label, o.value));
       sel.addEventListener('change', () => run(item.command, sel.value));
       sel.dataset.command = item.command;
+      if (item.command !== 'format.fontName') ownSelectList(sel); // список шрифтов подключает font-picker
       return sel;
     }
     if (item.type === 'split') {
@@ -602,7 +604,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       const arrow = document.createElement('button');
       arrow.className = 'btn split-arrow';
       arrow.title = `${cmd?.label ?? ''}: выбрать`;
-      arrow.textContent = '▾';
+      arrow.className += ' chev-arrow';
       // Меню — по click: на mousedown его тут же закрывает общий обработчик «щелчок мимо меню».
       arrow.addEventListener('mousedown', (e) => e.preventDefault());
       arrow.addEventListener('click', () => {
