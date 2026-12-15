@@ -31,6 +31,28 @@ export async function fetchMail(account: Account, folder: string, limit = 50): P
   return (await res.json()) as Fetched;
 }
 
+/** Окно «Сохранить как» (Tauri: системное; РЕД ОС 7: через помощника). null, если пользователь отказался. */
+export async function pickSavePath(name: string): Promise<string | null> {
+  if (isTauri) {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    return (await save({ title: 'Сохранить вложение', defaultPath: name })) ?? null;
+  }
+  if (!token) throw new Error('Сохранение вложений работает только в установленной программе.');
+  const res = await fetch('/api/pick_save', { method: 'POST', body: JSON.stringify({ title: 'Сохранить вложение', name }), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as string | null;
+}
+
+/** Сохраняет вложение письма в выбранный файл; возвращает путь. Замена существующего файла уже подтверждена окном сохранения. */
+export async function saveAttachment(account: Account, folder: string, uid: number, index: number, path: string): Promise<string> {
+  const args = { account, folder, uid, index, path, overwrite: true };
+  if (isTauri) { try { return await invoke<string>('mail_save_attachment', args); } catch (e) { throw new Error(String(e)); } }
+  if (!token) throw new Error('Сохранение вложений работает только в установленной программе.');
+  const res = await fetch('/api/mail_save_attachment', { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as string;
+}
+
 /** Сохраняемая часть учётной записи (без пароля). */
 export type SavedAccount = Omit<Account, 'pass'>;
 const KEY = 'ens-dialog.account';

@@ -383,17 +383,25 @@ pub fn fetch_attachment(acc: &Account, folder_name: &str, uid: u32, index: usize
     Ok((safe_file_name(&name), part.contents().to_vec()))
 }
 
-/// Записывает вложение в файл. Существующий файл не перезаписывается (сохранить в новый файл или выбрать другое имя).
-/// Запись через временный файл и переименование: при сбое не остаётся половины файла.
-pub fn save_attachment_to(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+/// Записывает вложение в файл. Существующий файл заменяется только при `overwrite` (пользователь подтвердил замену
+/// в окне сохранения), иначе ошибка. Запись через временный файл и переименование: при сбое не остаётся половины файла.
+pub fn save_attachment_to(path: &std::path::Path, data: &[u8], overwrite: bool) -> Result<(), String> {
     use std::io::Write;
-    if path.exists() {
+    if path.exists() && !overwrite {
         return Err(format!("файл «{}» уже есть, выберите другое имя", path.display()));
     }
     let tmp = path.with_extension("ens-part");
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("не удалось создать файл: {e}"))?;
     f.write_all(data).and_then(|_| f.sync_all()).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("не удалось записать файл: {e}") })?;
     std::fs::rename(&tmp, path).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("не удалось сохранить файл: {e}") })
+}
+
+/// Берёт вложение с сервера и записывает его в `path`. Возвращает путь файла.
+pub fn save_attachment(acc: &Account, folder: &str, uid: u32, index: usize, path: &str, overwrite: bool) -> Result<String, String> {
+    let (_, data) = fetch_attachment(acc, folder, uid, index)?;
+    let p = std::path::Path::new(path);
+    save_attachment_to(p, &data, overwrite)?;
+    Ok(p.display().to_string())
 }
 
 /// Папки и последние письма выбранной папки одним входом.
@@ -456,11 +464,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ens-dlg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("a.bin");
-        save_attachment_to(&f, b"123").unwrap();
+        save_attachment_to(&f, b"123", false).unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"123");
-        assert!(save_attachment_to(&f, b"456").is_err());
+        assert!(save_attachment_to(&f, b"456", false).is_err());
         assert_eq!(std::fs::read(&f).unwrap(), b"123", "существующий файл не тронут");
         assert!(!dir.join("a.ens-part").exists());
+        save_attachment_to(&f, b"789", true).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"789", "с подтверждённой заменой файл заменяется целиком");
         std::fs::remove_dir_all(&dir).ok();
     }
 
