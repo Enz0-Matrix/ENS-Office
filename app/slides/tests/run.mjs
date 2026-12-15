@@ -425,14 +425,14 @@ await test('прозрачность заливки и линий (a:alpha) и �
   ok(!s.meta.lossy.some((x) => x.includes('стрел') || x.includes('прозрач')), 'без лишних предупреждений');
 });
 
-await test('заставка: курсор собирает E из 4 частей, магия, закрывается сама; в автотестах без ?splash её нет', async () => {
+await test('заставка: курсор собирает E из элементов презентации, магия, закрывается сама; в автотестах без ?splash её нет', async () => {
   const p = await page();
   eq(await p.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'без ?splash заставки нет');
   const q = await browser.contexts()[0].newPage();
   q.on('pageerror', (e) => errors.push(e.message));
   await q.goto(`http://localhost:${PORT}/?splash=1`);
   await q.waitForSelector('.ens-splash .ens-logo[data-phase="start"]');
-  eq(await q.evaluate(() => [document.querySelectorAll('.ens-splash .ens-logo .e').length, document.querySelectorAll('.ens-splash .ens-logo .cur').length, document.querySelectorAll('.ens-splash .ens-logo .spark').length]), [4, 1, 5], 'четыре части E, курсор, пять искр');
+  eq(await q.evaluate(() => [document.querySelectorAll('.ens-splash .ens-logo .e').length, document.querySelectorAll('.ens-splash .ens-logo .cur').length, document.querySelectorAll('.ens-splash .ens-logo .spark').length]), [5, 1, 5], 'пять частей E (лист, три строки, метка), курсор, пять искр');
   ok(await q.evaluate(() => document.querySelector('.ens-splash .ens-logo .cur').getAnimations().length > 0), 'курсор анимируется');
   await q.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 6000 });
   eq(await q.evaluate(() => document.querySelectorAll('.ens-splash').length), 0, 'заставка закрылась');
