@@ -90,10 +90,12 @@ export function showFileMenu(section: Section = 'info'): void {
         или коммерческая лицензия<br>
         Обратная связь: <a href="mailto:n.edrennikov@yandex.ru">n.edrennikov@yandex.ru</a><br>
         Новости: <a href="https://t.me/ENS_Office" target="_blank" rel="noopener">t.me/ENS_Office</a>
+        <br><span class="bs-whatsnew" role="link" tabindex="0" data-go="whatsNew">Что нового в этой версии</span>
       </div>
     </nav>
     <section class="bs-body"></section>`;
   root.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go!)));
+  root.querySelector('.bs-whatsnew')?.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') go('whatsNew'); });
   // Пасхалка: семь щелчков по логотипу — экран авторов.
   let taps = 0;
   root.querySelector('.bs-logo')?.addEventListener('click', () => {
@@ -109,6 +111,7 @@ function go(target: string): void {
   const now = (id: string) => { hideFileMenu(); run(id); };
   switch (target) {
     case 'back': hideFileMenu(); return;
+    case 'whatsNew': now('help.whatsNew'); return;
     case 'save': now('file.save'); return;
     case 'saveAs': now('file.saveAs'); return;
     case 'close': now('file.close'); return;
@@ -247,6 +250,7 @@ function render(section: Section): void {
     h2('Правка');
     row('Типограф при наборе: «ёлочки», тире', check('liveQuotes', host.liveQuotes(), (v) => host.setLiveQuotes(v)));
     row('Показывать заставку при запуске', check('startupSplash', settings.startupSplash !== false, (v) => { settings.startupSplash = v; saveSettings(); }));
+    row('Показывать «Что нового» при обновлении', check('whatsNewShow', settings.whatsNewShow !== false, (v) => { settings.whatsNewShow = v; saveSettings(); }));
     const toggles: [string, string][] = [['view.marks', 'Показывать скрытые знаки (¶ · →)'], ['view.ruler', 'Показывать линейку']];
     for (const [id, label] of toggles) {
       const c = command(id);

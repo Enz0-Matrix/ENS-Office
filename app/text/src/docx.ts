@@ -1093,6 +1093,8 @@ function assemble(entries: Entry[]): PMNode[] {
   const out: PMNode[] = [];
   interface Open { key: number; level: number; kind: 'bullet' | 'ordered'; fmt: string; items: PMNode[][]; levels?: ListInfo[]; left?: number; hanging?: number }
   const stack: Open[] = [];
+  // Нумерация одного w:numId продолжается и после прерывающих абзацев (как в Word): номер, с которого пойдёт следующий список этого numId.
+  const nextNo = new Map<number, number>();
   const build = (o: Open): PMNode => {
     const items = o.items.map((c) => schema.nodes.list_item.create(null, c));
     // Отступы уровня: номер стоит на left − hanging от поля, текст родителя — на его left (вложенный список начинается там).
@@ -1111,9 +1113,17 @@ function assemble(entries: Entry[]): PMNode[] {
       if (numIndent != null && hang == null && !inScheme) hang = h;
       if (hang != null && numIndent == null) numIndent = n;
     }
+    // Только верхний уровень: вложенные списки считаются от своего пункта.
+    let continued = 1;
+    if (!bullet && !parent && o.level === 0) {
+      const prev = nextNo.get(o.key);
+      if (prev != null) continued = prev;
+      const first = prev ?? (o.levels?.[0]?.start ?? 1);
+      nextNo.set(o.key, first + items.length);
+    }
     return bullet
       ? schema.nodes.bullet_list.create({ numIndent, hang }, items)
-      : schema.nodes.ordered_list.create({ order: 1, fmt: orderedFmt(o.fmt), scheme, numIndent, hang }, items);
+      : schema.nodes.ordered_list.create({ order: continued, fmt: orderedFmt(o.fmt), scheme, numIndent, hang }, items);
   };
   const close = () => {
     const o = stack.pop()!;
@@ -1995,7 +2005,7 @@ function numberingFor(ctx: ExportCtx, list: PMNode): number {
       const ln = lnodes[k];
       const lh = (ln?.attrs.hang as number | null) ?? l.hang;
       leftSum += Math.round((((ln?.attrs.numIndent as number | null) ?? 0) + lh) * 20);
-      lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${orderedFmt(l.fmt)}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${leftSum}" w:hanging="${Math.round(lh * 20)}"/></w:pPr></w:lvl>`;
+      lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="${(ln?.attrs.order as number | undefined) && (ln?.attrs.order as number) !== 1 ? ln!.attrs.order : l.start}"/><w:numFmt w:val="${orderedFmt(l.fmt)}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${leftSum}" w:hanging="${Math.round(lh * 20)}"/></w:pPr></w:lvl>`;
       continue;
     }
     const l = levels[k] ?? levels[levels.length - 1] ?? { kind: 'bullet', fmt: 'bullet' };
@@ -2009,7 +2019,7 @@ function numberingFor(ctx: ExportCtx, list: PMNode): number {
     if (l.kind === 'bullet') {
       lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${bullets[k % 3]}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:hint="default"/></w:rPr></w:lvl>`;
     } else {
-      lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="%${k + 1}."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl>`;
+      lvls += `<w:lvl w:ilvl="${k}"><w:start w:val="${(ln?.attrs.order as number | undefined) ?? 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="%${k + 1}."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl>`;
     }
   }
   ctx.nums.push({

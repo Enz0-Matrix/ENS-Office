@@ -19,6 +19,7 @@ import { textLogo } from './logo';
 import { fontStack, loadFonts, OFFICE_FONTS } from '../../shared/src/fonts';
 import { ICONS } from '../../shared/src/icons';
 import { APP_VERSION } from './version';
+import { closeWhatsNew, initWhatsNew, parseNotes, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { boltApply } from '../../shared/src/bolt';
 import { configureEggs, maybeConfetti } from '../../shared/src/eggs';
 import { boltTextPlugin } from './bolt-text';
@@ -992,6 +993,7 @@ register(
     },
   },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },
+  { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'clipboard.copy', label: 'Копировать (Ctrl+C)', run: () => { active().focus(); document.execCommand('copy'); } },
   { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painterOn(), run: () => togglePainter(active()) },
   { id: 'format.fontDialog', label: 'Шрифт…', keys: ['Ctrl+KeyD'], keywords: ['шрифт', 'эффекты', 'тень', 'контур', 'прописные', 'малые прописные', 'рельеф', 'гравировка', 'видоизменение'], run: () => fontDialog(view) },
@@ -1913,6 +1915,9 @@ const TABS: RibbonTab[] = [
   TABS.push({ id: 'shape', label: 'Формат фигуры', groups: [formatGroup, ...byId('picture').groups], context: { color: OBJECT_COLOR, when: () => selectedKind() === 'shape' } });
 }
 
+// «Что нового»: заметки версии из docs/releases встроены в сборку; карточка — при первом запуске после обновления.
+const WHATS_NEW: WhatsNewConfig = { app: 'text', title: 'ENS-Text', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/text-v*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
+initWhatsNew(WHATS_NEW);
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);
 initPainter(active, refreshRibbon);
 
@@ -2937,7 +2942,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 
