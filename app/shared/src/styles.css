@@ -527,3 +527,11 @@ body.painter-on canvas { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http:/
 .sel-row { text-align: left; border: 0; background: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: inherit; font: inherit; white-space: nowrap; }
 .sel-row:hover, .sel-row:focus { background: var(--hover, #e6f0ff); outline: none; }
 .sel-row.on { background: var(--hover, #dce6fa); font-weight: 600; }
+
+/* «Что нового» (shared/whats-new.ts): карточка в углу, не блокирует работу. */
+.whats-new { position: fixed; right: 16px; bottom: 36px; z-index: 900; width: 380px; max-width: calc(100vw - 32px); max-height: 70vh; overflow-y: auto; background: var(--panel, #fff); color: var(--text, inherit); border: 1px solid var(--border); border-left: 4px solid var(--accent, #3868da); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
+.whats-new h2 { margin: 0 0 8px; font-size: 15px; }
+.whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.4; }
+.whats-new li { margin: 0 0 5px; }
+.whats-new .wn-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.wn-setting { display: inline-flex; align-items: center; gap: 6px; }
