@@ -1164,7 +1164,8 @@ await test('списки: схема и начальный номер дожив
     const back = E.importDocx(E.exportDocx(doc, E.getMeta(), 'x'));
     return { scheme: back.doc.firstChild.attrs.scheme, want: scheme, order: back.doc.firstChild.attrs.order };
   });
-  eq(r.scheme, r.want, 'схема после круга docx');
+  // «Начать с 3» (order) пишется в начало первого уровня и читается обратно как начало схемы.
+  eq(r.scheme, r.want.map((l, i) => (i === 0 ? { ...l, start: 3 } : l)), 'схема после круга docx (начало первого уровня = 3)');
   await p.context().close();
 });
 
@@ -4938,6 +4939,46 @@ await test('дёрганье: после щелчка и ввода текст �
   eq(bad, [], 'смещения текста');
 });
 
+await test('Договор пример (Р7): заголовки «1. ПРЕДМЕТ ДОГОВОРА», «2. СУММА…» пронумерованы 1, 2 и центрируются вместе с номером', async () => {
+  const p = await page();
+  const arr = fixture('red-os7/Договор пример.docx');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'dog'); }, arr);
+  await p.waitForTimeout(1500);
+  const m = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror li.numbered')].map((li) => {
+    const n = li.querySelector('.num'), pr = li.querySelector('p');
+    const range = document.createRange(); range.selectNodeContents(pr);
+    const tr = [...range.getClientRects()].filter((q) => q.width > 0);
+    const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
+    const pc = pr.getBoundingClientRect();
+    return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
+  }));
+  eq(m.map((x) => x.label).slice(0, 2), ['1.', '2.'], 'первые два заголовка: 1 и 2');
+  ok(m.slice(0, 2).every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `центр вместе с номером: ${JSON.stringify(m.slice(0, 2))}`);
+});
+
+await test('«Что нового»: карточка при первом запуске версии со списком из заметок, один раз, «Показать снова» и настройка', async () => {
+  const p = await page();
+  const notes = '**Исправлено**\n- **Номера в договорах.** Каждый заголовок продолжает счёт, а не начинается с 1. Подробности для разработчика: `numbering.ts` (#363).\n- **Дёрганье.** Текст не качается.\n\n**Что проверено:** тесты, ничего лишнего.\n- Технический пункт, которого нет в списке.\n';
+  const r = await p.evaluate(async (notes) => {
+    const W = window.ens.whatsNew;
+    const cfg = { app: 'test', title: 'ENS-Тест', version: '9.9.9', notes: { '/docs/releases/test-v9.9.9.md': notes } };
+    const items = W.parseNotes(notes);
+    localStorage.removeItem('ens-table.settings');
+    const first = W.showWhatsNew(cfg);
+    const text = document.querySelector('.whats-new')?.textContent ?? '';
+    W.closeWhatsNew();
+    const again = W.showWhatsNew(cfg);
+    const forced = W.showWhatsNew(cfg, true);
+    return { items, first, text, again, forced, shown: !!document.querySelector('.whats-new') };
+  }, notes);
+  eq(r.items.map((x) => x.title), ['Номера в договорах', 'Дёрганье'], 'в список попали только пункты разделов изменений');
+  ok(!/numbering|#363|`/.test(r.items[0].text), `без технических деталей: ${r.items[0].text}`);
+  ok(r.first && /Что нового в ENS-Тест 9\.9\.9/.test(r.text), 'карточка показана при первом запуске версии');
+  ok(!r.again, 'второй раз эту версию не показываем');
+  ok(r.forced && r.shown, '«Показать снова» показывает всегда');
+  await p.evaluate(() => { window.ens.whatsNew.closeWhatsNew(); });
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
@@ -5022,6 +5063,39 @@ await test('лента: размер шрифта и другие списки �
   const arrow = await p.$eval('.ribbon .split-arrow', (e) => { const c = getComputedStyle(e, '::after'); return { txt: e.textContent, w: c.borderTopWidth }; });
   eq(arrow.txt, '', 'у стрелки нет текстового символа');
   eq(arrow.w, '4px', 'стрелка нарисована границами');
+});
+
+await test('нумерация заголовков из docx: номера идут 1, 2, 3 через прерывающие абзацы и стоят в одной строке с текстом по центру; круг docx', async () => {
+  const p = await page();
+  const arr = fixture('heading-numbers.docx');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const a = E.importDocx(new Uint8Array(arr));
+    const b = E.importDocx(E.exportDocx(a.doc, a.meta, 'hn'));
+    const orders = (doc) => { const o = []; doc.descendants((n) => { if (n.type.name === 'ordered_list') o.push(n.attrs.order); }); return o; };
+    E.loadDoc(b.doc, b.meta, 'hn');
+    return { first: orders(a.doc), bytes: [...E.exportDocx(a.doc, a.meta, 'hn')] };
+  }, arr);
+  eq(r.first, [1, 2, 3], 'каждый следующий список заголовков продолжает счёт');
+  await p.waitForTimeout(600);
+  const again = await p.$$eval('.ProseMirror li.numbered .num', (e) => e.map((x) => x.textContent));
+  eq(again, ['1.', '2.', '3.'], 'после круга docx те же номера (старт уровня записан в numbering.xml)');
+  await p.evaluate((arr) => { const E = window.ens; const a = E.importDocx(new Uint8Array(arr)); E.loadDoc(a.doc, a.meta, 'hn'); }, arr);
+  await p.waitForTimeout(800);
+  const m = await p.evaluate(() => {
+    const lis = [...document.querySelectorAll('.ProseMirror li.numbered')];
+    const page = document.querySelector('.ProseMirror').getBoundingClientRect();
+    return lis.map((li) => {
+      const n = li.querySelector('.num'), pr = li.querySelector('p');
+      const range = document.createRange(); range.selectNodeContents(pr);
+      const tr = [...range.getClientRects()].filter((q) => q.width > 0);
+      const left = Math.min(...tr.map((q) => q.left)), right = Math.max(...tr.map((q) => q.right));
+      const pc = pr.getBoundingClientRect();
+      return { label: n.textContent, mid: Math.round((left + right) / 2 - (pc.left + pc.right) / 2), numLeft: Math.round(n.getBoundingClientRect().left - left) };
+    });
+  });
+  eq(m.map((x) => x.label), ['1.', '2.', '3.'], 'подписи номеров');
+  ok(m.every((x) => Math.abs(x.mid) <= 3 && x.numLeft === 0), `номер и текст центрируются вместе: ${JSON.stringify(m)}`);
 });
 
 await test('перекрёстные ссылки: на подпись (номер), на заголовок (текст), «выше/ниже»; номера обновляются сами, Ctrl+щелчок — к цели', async () => {

@@ -19,6 +19,7 @@ import { exportPptx } from './pptx-write';
 import { importPptx } from './pptx-read';
 import * as desktop from './desktop';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
+import * as ap from './animpanel';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
@@ -956,11 +957,24 @@ register(
   { id: 'show.start', label: 'С начала', keys: ['F5'], run: () => startShowAt(0) },
   { id: 'show.current', label: 'С текущего слайда', keys: ['Shift+F5'], run: () => startShowAt(cur) },
   { id: 'show.presenter', label: 'Режим докладчика', keys: ['Alt+F5'], run: () => startShowAt(cur, true) },
+  { id: 'anim.preview', label: 'Просмотр анимации', keywords: ['анимация', 'просмотр', 'воспроизвести'], keys: ['Ctrl+Alt+KeyP'], run: () => ap.preview() },
+  { id: 'anim.pane', label: 'Область анимации', keywords: ['анимация', 'область', 'эффекты'], keys: ['Alt+Shift+KeyA'], run: () => { ap.togglePane(); refreshRibbon(); } },
+  { id: 'anim.remove', label: 'Удалить анимацию', keywords: ['анимация', 'убрать'], run: () => ap.removeSelected() },
+  { id: 'anim.up', label: 'Анимацию раньше', run: () => ap.moveSelected(-1) },
+  { id: 'anim.down', label: 'Анимацию позже', run: () => ap.moveSelected(1) },
+  { id: 'anim.start', label: 'Начало анимации', run: (v) => { if (v === 'click' || v === 'with' || v === 'after') ap.setStart(v); } },
+  { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
+  { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
+  { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
+  ...ap.PRESETS.map((p, i) => ({ id: `anim.set.${i}`, label: p.name, keywords: ['анимация', ap.CLASS_NAME[p.cls].toLowerCase()], run: () => ap.applyPreset(p) })),
+  ...ap.PRESETS.map((p, i) => ({ id: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}`, keywords: ['анимация', 'добавить'], run: () => ap.applyPreset(p, true) })),
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'сезон', 'гирлянда'], run: () => themeDialog() },
   { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
   { id: 'view.zoomOut', label: 'Уменьшить', run: () => { zoom = Math.max(0.1, (zoom === 'fit' ? scale : zoom) / 1.2); renderCanvas(); } },
   { id: 'view.fit', label: 'По размеру окна', run: () => { zoom = 'fit'; renderCanvas(); } },
 );
+
+const secs = (ms: number): string => `${(ms / 1000).toLocaleString('ru-RU')} с`;
 
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
@@ -976,6 +990,21 @@ const TABS: RibbonTab[] = [
     { name: 'Изображения', items: [{ type: 'large', command: 'insert.picture', icon: 'image', label: 'Рисунок' }] },
     { name: 'Иллюстрации', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }] },
     { name: 'Текст', items: [{ type: 'large', command: 'insert.text', icon: 'text_box', label: 'Надпись' }] },
+  ] },
+  { id: 'anim', label: 'Анимация', groups: [
+    { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
+    { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 90 }] },
+    { name: 'Время показа', items: [
+      { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
+      { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
+      { type: 'select', command: 'anim.delay', options: [0, 250, 500, 1000, 2000, 3000].map((v) => ({ value: String(v), label: `Задержка ${secs(v)}` })), width: 150 },
+    ] },
+    { name: 'Порядок', items: [{ type: 'small', command: 'anim.up', icon: 'up' }, { type: 'small', command: 'anim.down', icon: 'down' }, { type: 'small', command: 'anim.remove', icon: 'delete' }] },
+    { name: 'Расширенная анимация', items: [
+      { type: 'menu', icon: 'anim', label: 'Добавить', items: ap.PRESETS.map((p, i) => ({ command: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}` })) },
+      { type: 'large', command: 'anim.pane', icon: 'anim_pane', label: 'Область анимации' },
+    ] },
   ] },
   { id: 'show', label: 'Слайд-шоу', groups: [
     { name: 'Начать слайд-шоу', items: [{ type: 'large', command: 'show.start', icon: 'play', label: 'С начала' }, { type: 'large', command: 'show.current', icon: 'slide_text', label: 'С текущего слайда' }] },
@@ -1004,10 +1033,35 @@ function refreshRibbon(): void {
     if (![...s.options].some((x) => x.value === value)) s.add(new Option(value, value));
     s.value = value;
   };
+  // Анимация: область и значения полей вкладки по выбранному эффекту.
+  ap.renderPane();
+  const av = ap.currentValues();
+  const setAnim = (cmd: string, value: string | null, label?: (v: string) => string) => {
+    const s = document.querySelector<HTMLSelectElement>(`select[data-command="${cmd}"]`);
+    if (!s || value == null) return;
+    if (![...s.options].some((x) => x.value === value)) s.add(new Option(label ? label(value) : value, value));
+    s.value = value;
+  };
+  setAnim('anim.start', av?.start ?? null);
+  setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
+  setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
+  setAnim('anim.dir', av?.dir || null);
+  for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
   setSel('format.fontName', font);
   setSel('format.fontSize', size != null ? String(Math.round(size * 10) / 10) : null);
 }
 
+ap.initAnimPanel({
+  slide: () => slide(),
+  selection: () => [...sel],
+  selectObj: (id) => { sel.clear(); sel.add(id); drawSelection(); },
+  objName: (id) => { const o = findObj(id); return o?.name ?? (o?.kind === 'pic' ? `Рисунок ${id}` : o?.kind === 'table' ? `Таблица ${id}` : o?.kind === 'text' ? `Надпись ${id}` : `Объект ${id}`); },
+  edit: (fn) => edit(fn),
+  canvasSlide: () => { const el = canvas.querySelector<HTMLElement>(':scope > .slide'); return el ? { el, w: pres.w / EMU_PER_PX, h: pres.h / EMU_PER_PX } : null; },
+  redraw: () => renderAll(),
+  refreshUi: () => refreshRibbon(),
+  toast: (t) => toast(t),
+});
 refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
 onRibbonDrawn(() => { refreshRibbon(); attachFontPicker({ recentKey: 'ens-slides.recentFonts' }); });
 document.addEventListener('selectionchange', () => { if (editing) refreshRibbon(); });

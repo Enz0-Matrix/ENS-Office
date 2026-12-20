@@ -19,7 +19,15 @@ import zoomFit24 from '@fluentui/svg-icons/icons/zoom_fit_24_regular.svg?raw';
 import note24 from '@fluentui/svg-icons/icons/note_24_regular.svg?raw';
 import slideText24 from '@fluentui/svg-icons/icons/slide_text_24_regular.svg?raw';
 
+import sparkle24 from '@fluentui/svg-icons/icons/sparkle_24_regular.svg?raw';
+import flash24 from '@fluentui/svg-icons/icons/flash_24_regular.svg?raw';
+import eyeOff24 from '@fluentui/svg-icons/icons/eye_off_24_regular.svg?raw';
+import arrowMove24 from '@fluentui/svg-icons/icons/arrow_move_24_regular.svg?raw';
+import panelRight24 from '@fluentui/svg-icons/icons/panel_right_24_regular.svg?raw';
+import wand24 from '@fluentui/svg-icons/icons/wand_24_regular.svg?raw';
+
 Object.assign(ICONS, {
+  anim_entr_24: sparkle24, anim_emph_24: flash24, anim_exit_24: eyeOff24, anim_path_24: arrowMove24, anim_pane_24: panelRight24, anim_24: wand24,
   slide_add_24: slideAdd24, slide_dup_24: slideMultiple24, play_24: play24, presenter_24: presenter24,
   bullets_20: bullets20, numbers_20: numbers20, table_24: table24, delete_24: delete24, up_24: arrowUp24, down_24: arrowDown24,
   copy_24: copy24, shapes_24: shapes24, pdf_24: pdf24, zoom_fit_24: zoomFit24, note_24: note24, slide_text_24: slideText24,

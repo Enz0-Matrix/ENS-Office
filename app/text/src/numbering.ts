@@ -146,7 +146,7 @@ export function computeMarkers(doc: PMNode): Marker[] {
 /** Вид номера как у первого текста пункта (Word берёт знак абзаца и уровень списка): шрифт, кегль, цвет, начертание. */
 function markerStyle(item: PMNode): string {
   const para = item.firstChild;
-  if (!para || para.type.name !== 'paragraph') return '';
+  if (!para || (para.type.name !== 'paragraph' && para.type.name !== 'heading')) return '';
   let first: PMNode | null = null;
   para.descendants((n) => { if (!first && n.isText && n.text) { first = n; return false; } return !first; });
   if (!first) return '';
@@ -163,11 +163,12 @@ function markerStyle(item: PMNode): string {
 }
 
 /** Пункт в «модели Word»: номер в первой строке (отступ первой строки), остальные строки у левого поля. Возвращает ширину от номера до текста, pt, или null. */
-function inlineGap(item: PMNode): number | null {
+function inlineGap(item: PMNode, hang: number): number | null {
   const para = item.firstChild;
-  if (!para || para.type.name !== 'paragraph') return null;
+  if (!para || (para.type.name !== 'paragraph' && para.type.name !== 'heading')) return null;
   const first = (para.attrs.first as number | null) ?? 0;
-  if (first <= 0) return null;
+  // Абзац по центру или по правому краю: номер — часть строки и выравнивается вместе с текстом (заголовки «1. ПРЕДМЕТ ДОГОВОРА»), от номера до текста ширина отступа номера (табуляция до левого отступа уровня).
+  if (first <= 0) return para.attrs.align === 'center' || para.attrs.align === 'right' ? Math.max(4, hang) : null;
   const pos = ((para.attrs.indent as number | null) ?? 0) + first;
   const tabs = ((para.attrs.tabs as { p: number }[] | null) ?? []).map((t) => t.p).filter((p) => p > pos + 4).sort((a, b) => a - b);
   const stop = tabs[0] ?? (Math.floor((pos + 4) / 36) + 1) * 36;
@@ -197,7 +198,7 @@ function build(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
   for (const m of computeMarkers(doc)) {
     const item = doc.nodeAt(m.pos)!;
-    const style = markerStyle(item), gap = inlineGap(item);
+    const style = markerStyle(item), gap = inlineGap(item, m.hang);
     // В модели Word номер стоит внутри первого абзаца (после отступа первой строки), у пункта нет колонки номера.
     decos.push(Decoration.widget(m.pos + (gap != null ? 2 : 1), () => markerDom(m.label, style, gap), { side: -1, key: `n${m.label}|${style}|${gap}`, ignoreSelection: true }));
     decos.push(Decoration.node(m.pos, m.pos + item.nodeSize, { style: `--hang:${m.hang}pt${gap != null ? `;margin-left:${-(((doc.resolve(m.pos).parent.attrs.numIndent as number | null) ?? 0))}pt` : ''}`, class: gap != null ? 'numbered num-inline' : 'numbered' }));
