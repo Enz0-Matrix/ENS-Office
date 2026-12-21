@@ -130,3 +130,26 @@ fn test_ens_xlsm_keep_for_manual_check() {
     model.evaluate();
     save_to_xlsx(&model, &format!("{dir}/macros_saved.xlsm")).unwrap();
 }
+
+/// Круг «открыть → сохранить → открыть → сохранить» на образцах макросов
+/// (`tests/ens/macro_samples.xlsm`, собран в LibreOffice, не в Excel): `vbaProject.bin`
+/// остаётся байт в байт, тип содержимого книги остаётся макросным.
+#[test]
+fn test_ens_xlsm_samples_double_round_trip() {
+    let src = "tests/ens/macro_samples.xlsm";
+    let orig = part(src, "xl/vbaProject.bin");
+    assert!(!orig.is_empty());
+    let model = load_from_xlsx(src, "ru", "UTC", "ru").unwrap();
+    assert_eq!(model.workbook.ens_vba_parts.len(), 1);
+    let (out1, out2) = ("temp_ens_samples1.xlsm", "temp_ens_samples2.xlsm");
+    save_to_xlsx(&model, out1).unwrap();
+    let back = load_from_xlsx(out1, "ru", "UTC", "ru").unwrap();
+    save_to_xlsx(&back, out2).unwrap();
+    let (v1, v2) = (part(out1, "xl/vbaProject.bin"), part(out2, "xl/vbaProject.bin"));
+    let ct = String::from_utf8(part(out2, "[Content_Types].xml")).unwrap();
+    std::fs::remove_file(out1).unwrap();
+    std::fs::remove_file(out2).unwrap();
+    assert_eq!(v1, orig, "после первого сохранения макросы изменились");
+    assert_eq!(v2, orig, "после второго сохранения макросы изменились");
+    assert!(ct.contains("macroEnabled.main+xml"), "{ct}");
+}
