@@ -38,6 +38,7 @@ import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
+import { initPainter, painterOn, togglePainter } from './painter';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
 import { mergeDialog } from './merge-ui';
@@ -994,6 +995,7 @@ register(
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'clipboard.copy', label: 'Копировать (Ctrl+C)', run: () => { active().focus(); document.execCommand('copy'); } },
+  { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painterOn(), run: () => togglePainter(active()) },
   { id: 'format.fontDialog', label: 'Шрифт…', keys: ['Ctrl+KeyD'], keywords: ['шрифт', 'эффекты', 'тень', 'контур', 'прописные', 'малые прописные', 'рельеф', 'гравировка', 'видоизменение'], run: () => fontDialog(view) },
   { id: 'format.fontName', label: 'Шрифт', run: (v) => v && dispatchCmd(setTextStyle({ font: v })) },
   { id: 'format.fontSize', label: 'Размер шрифта', run: (v) => v && dispatchCmd(setTextStyle({ size: parseFloat(v) })) },
@@ -1466,6 +1468,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить' },
           { type: 'small', command: 'clipboard.cut', icon: 'cut' },
           { type: 'small', command: 'clipboard.copy', icon: 'copy' },
+          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
           { type: 'small', command: 'clipboard.pasteSpecial', icon: 'clipboard_paste' },
         ],
       },
@@ -1916,6 +1919,7 @@ const TABS: RibbonTab[] = [
 const WHATS_NEW: WhatsNewConfig = { app: 'text', title: 'ENS-Text', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/text-v*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
 initWhatsNew(WHATS_NEW);
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);
+initPainter(active, refreshRibbon);
 
 /** Показ исправлений: с пометками, «было» (исходный текст) или «стало» (как после принятия всех). */
 let revView: RevView = 'markup';
