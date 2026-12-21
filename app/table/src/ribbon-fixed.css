@@ -75,3 +75,4 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-sec-add { display: flex; gap: 8px; align-items: center; }
 .macro-sec-add input[type="text"] { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
 .macro-sec-msg { color: #a4262c; margin: 4px 0 0; min-height: 1em; }
+.macro-sec-policy { background: #fff4ce; color: #3b2f00; border: 1px solid #e0c875; border-radius: 4px; padding: 6px 10px; }

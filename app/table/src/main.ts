@@ -5,6 +5,7 @@ import './ribbon-fixed.css';
 import { openMacroViewer } from './macro-viewer';
 import { updateMacroBar } from './macro-bar';
 import { openMacroSecurity } from './macro-security-ui';
+import { initPolicy } from './macro-policy';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
 import { openRestore } from './anonymize-restore-ui';
@@ -4774,6 +4775,7 @@ const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
     { type: 'split' as const, command: 'shape.gallery', icon: 'shape_rect' },
   ] }),
 }), developerTab];
+void initPolicy(); // политика организации для макросов (ADR-039)
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).

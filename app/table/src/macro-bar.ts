@@ -3,7 +3,8 @@
 // Пока исполнителя VBA нет (этап 2), «Включить содержимое» только запоминает выбор на сеанс: макросы
 // сохраняются в файле без изменений, но не выполняются. Исходный файл не трогаем.
 import type { Model } from './engine';
-import { decideMacros, loadSecurity } from './macro-security';
+import { decideMacros } from './macro-security';
+import { activeSecurity, currentPolicy, initPolicy } from './macro-policy';
 import { openMacroSecurity } from './macro-security-ui';
 
 /** Книги, для которых пользователь уже ответил на сеансе (включил или отказался). */
@@ -19,12 +20,22 @@ export function bookHasMacros(m: Model): boolean {
   try { return m.hasMacros?.() ?? false; } catch { return false; }
 }
 
+/** Последняя книга, для которой просили полосу: ответ политики может прийти позже открытия. */
+let lastBook: Model | null = null;
+
 /** Показать или скрыть полосу для открытой книги. */
 export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string): void {
   const bar = document.getElementById('macro-bar');
   if (!bar) return;
+  lastBook = m;
+  // Пока политика организации не прочитана, макросы не считаются разрешёнными: ждём и решаем заново.
+  if (!currentPolicy()) {
+    bar.hidden = true;
+    void initPolicy().then(() => { if (lastBook === m) updateMacroBar(m, host, filePath); });
+    return;
+  }
   if (!bookHasMacros(m) || answered.has(m)) { bar.hidden = true; return; }
-  const decision = decideMacros(loadSecurity(), filePath);
+  const decision = decideMacros(activeSecurity(), filePath);
   if (decision.kind !== 'ask') {
     bar.hidden = true;
     if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены (исполнитель макросов ещё не готов, они только сохраняются).' : 'Включены все макросы (исполнитель макросов ещё не готов, они только сохраняются).', 6000);
