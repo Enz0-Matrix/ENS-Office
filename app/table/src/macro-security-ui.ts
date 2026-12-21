@@ -3,12 +3,16 @@
 import {
   LEVEL_LABELS, isTrustablePath, loadSecurity, saveSecurity, type MacroLevel, type MacroSecurity,
 } from './macro-security';
+import { NO_POLICY, currentPolicy, effectiveSecurity } from './macro-policy';
 
 const ORDER: MacroLevel[] = ['disableAll', 'disableNotify', 'signedOnly', 'enableAll'];
 
 export function openMacroSecurity(focus: () => void, onChange?: () => void): void {
   const overlay = document.getElementById('recovery')!;
   const sec: MacroSecurity = loadSecurity();
+  const policy = currentPolicy() ?? NO_POLICY;
+  const shown = effectiveSecurity(sec, policy);
+  const levelLocked = policy.strict || (policy.lockLevel && !!policy.level);
   const close = () => { overlay.hidden = true; overlay.replaceChildren(); focus(); };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
     const e = Object.assign(document.createElement(tag), props);
@@ -20,10 +24,18 @@ export function openMacroSecurity(focus: () => void, onChange?: () => void): voi
   box.append(el('h2', { textContent: 'Центр управления безопасностью: макросы' }),
     el('p', { textContent: 'Параметры макросов. Исполнитель макросов пока не готов: уровень определяет, показывать ли предупреждение и считать ли макросы книги включёнными.' }));
 
+  if (policy.source || policy.strict) {
+    box.append(el('p', { className: 'macro-sec-policy', textContent: policy.strict
+      ? `Политика организации не принята (${policy.problem ?? 'ошибка'}): макросы выключены. Обратитесь к администратору.`
+      : `Часть параметров задана администратором: ${policy.source}` }));
+  }
+
   const levels = el('fieldset', { className: 'macro-sec-levels' });
   levels.append(el('legend', { textContent: 'Параметры макросов' }));
   for (const lv of ORDER) {
-    const input = el('input', { type: 'radio', name: 'macro-level', value: lv, checked: sec.level === lv });
+    const input = el('input', { type: 'radio', name: 'macro-level', value: lv, checked: shown.level === lv });
+    // Выбрать то, что политика всё равно перебьёт, нельзя.
+    input.disabled = levelLocked || effectiveSecurity({ level: lv, trustedLocations: [] }, policy).level !== lv;
     input.id = `macro-level-${lv}`;
     const label = el('label', { htmlFor: input.id }, el('b', { textContent: LEVEL_LABELS[lv].title }), el('small', { textContent: LEVEL_LABELS[lv].hint }));
     const row = el('div', { className: `macro-sec-row${lv === 'enableAll' ? ' danger' : ''}` }, input, label);
@@ -38,8 +50,9 @@ export function openMacroSecurity(focus: () => void, onChange?: () => void): voi
   const msg = el('p', { className: 'macro-sec-msg' });
   const draw = () => {
     list.replaceChildren();
-    if (!sec.trustedLocations.length) list.append(el('li', { className: 'empty', textContent: 'Доверенных расположений нет.' }));
-    sec.trustedLocations.forEach((l, i) => {
+    policy.trustedLocations.forEach((l) => list.append(el('li', {}, el('span', { textContent: `${l.path}${l.subfolders ? ' (с вложенными папками)' : ''}` }), el('small', { textContent: 'от администратора' }))));
+    if (!sec.trustedLocations.length && !policy.trustedLocations.length) list.append(el('li', { className: 'empty', textContent: 'Доверенных расположений нет.' }));
+    (policy.allowUserLocations ? sec.trustedLocations : []).forEach((l, i) => {
       const rm = el('button', { type: 'button', textContent: 'Удалить', title: `Убрать из доверенных: ${l.path}` });
       rm.addEventListener('click', () => { sec.trustedLocations.splice(i, 1); draw(); });
       list.append(el('li', {}, el('span', { textContent: `${l.path}${l.subfolders ? ' (с вложенными папками)' : ''}` }), rm));
@@ -54,7 +67,9 @@ export function openMacroSecurity(focus: () => void, onChange?: () => void): voi
     if (!sec.trustedLocations.some((l) => l.path === p)) sec.trustedLocations.push({ path: p, subfolders: sub.checked });
     path.value = ''; msg.textContent = ''; draw();
   });
-  locs.append(list, el('div', { className: 'macro-sec-add' }, path, el('label', {}, sub, ' с вложенными папками'), add), msg);
+  locs.append(list);
+  if (policy.allowUserLocations) locs.append(el('div', { className: 'macro-sec-add' }, path, el('label', {}, sub, ' с вложенными папками'), add), msg);
+  else locs.append(el('p', { textContent: 'Добавлять свои расположения запрещено администратором.' }));
   box.append(locs);
   draw();
 
@@ -63,7 +78,8 @@ export function openMacroSecurity(focus: () => void, onChange?: () => void): voi
   cancel.addEventListener('click', close);
   ok.addEventListener('click', () => {
     const picked = levels.querySelector<HTMLInputElement>('input[name="macro-level"]:checked')?.value as MacroLevel | undefined;
-    const level = picked ?? sec.level;
+    // Уровень, заданный администратором, не записывается поверх личной настройки пользователя.
+    const level = levelLocked || picked === shown.level ? sec.level : picked ?? sec.level;
     if (level === 'enableAll' && sec.level !== 'enableAll' &&
       !window.confirm('Включить все макросы? Любой файл сможет запускать свой код. Это опасно. Продолжить?')) return;
     saveSecurity({ level, trustedLocations: sec.trustedLocations });
