@@ -3,6 +3,8 @@
 // Пока исполнителя VBA нет (этап 2), «Включить содержимое» только запоминает выбор на сеанс: макросы
 // сохраняются в файле без изменений, но не выполняются. Исходный файл не трогаем.
 import type { Model } from './engine';
+import { decideMacros, loadSecurity } from './macro-security';
+import { openMacroSecurity } from './macro-security-ui';
 
 /** Книги, для которых пользователь уже ответил на сеансе (включил или отказался). */
 const answered = new WeakSet<Model>();
@@ -18,10 +20,16 @@ export function bookHasMacros(m: Model): boolean {
 }
 
 /** Показать или скрыть полосу для открытой книги. */
-export function updateMacroBar(m: Model, host: MacroBarHost): void {
+export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string): void {
   const bar = document.getElementById('macro-bar');
   if (!bar) return;
   if (!bookHasMacros(m) || answered.has(m)) { bar.hidden = true; return; }
+  const decision = decideMacros(loadSecurity(), filePath);
+  if (decision.kind !== 'ask') {
+    bar.hidden = true;
+    if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены (исполнитель макросов ещё не готов, они только сохраняются).' : 'Включены все макросы (исполнитель макросов ещё не готов, они только сохраняются).', 6000);
+    return;
+  }
   bar.replaceChildren();
   const icon = document.createElement('span');
   icon.className = 'macro-bar-icon';
@@ -30,7 +38,7 @@ export function updateMacroBar(m: Model, host: MacroBarHost): void {
   const text = document.createElement('span');
   text.className = 'macro-bar-text';
   text.append(Object.assign(document.createElement('b'), { textContent: 'Предупреждение системы безопасности. ' }),
-    'Макросы отключены. В книге есть макросы: они сохранятся в файле без изменений и не будут выполняться.');
+    `Макросы отключены. В книге есть макросы: они сохранятся в файле без изменений и не будут выполняться.${decision.note ? ` ${decision.note}` : ''}`);
   const on = document.createElement('button');
   on.id = 'macro-bar-enable';
   on.textContent = 'Включить содержимое';
@@ -45,6 +53,11 @@ export function updateMacroBar(m: Model, host: MacroBarHost): void {
     host.toast('Содержимое включено, но исполнитель макросов ещё не готов: макросы только сохраняются в файле.', 6000);
   });
   off.addEventListener('click', () => { answered.add(m); bar.hidden = true; });
-  bar.append(icon, text, on, off);
+  const opts = document.createElement('button');
+  opts.id = 'macro-bar-options';
+  opts.textContent = 'Параметры…';
+  opts.title = 'Центр управления безопасностью: уровни макросов и доверенные расположения';
+  opts.addEventListener('click', () => openMacroSecurity(() => {}, () => updateMacroBar(m, host, filePath)));
+  bar.append(icon, text, on, off, opts);
   bar.hidden = false;
 }

@@ -3,6 +3,7 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { updateMacroBar } from './macro-bar';
+import { openMacroSecurity } from './macro-security-ui';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
 import { openRestore } from './anonymize-restore-ui';
@@ -3522,7 +3523,7 @@ function setModel(next: Model, nextDoc: desk.Doc): void {
   model.setRecognizeDates(settings.recognizeDates);
   syncDocTitle();
   setSheet(0);
-  updateMacroBar(next, { toast: showToast });
+  updateMacroBar(next, { toast: showToast }, nextDoc.path);
   void warnMissingFonts(next);
   if (nextDoc.path) {
     desk.rememberRecent(nextDoc.path, nextDoc.title.replace(/ \(восстановлено\)$/, ''));
@@ -4464,6 +4465,8 @@ register(
     run: () => { void editRule(null, { range: rectRef(selectionRect()) }).then(() => focusGrid()); } },
   { id: 'format.conditional:manage', label: 'Условное форматирование: управление правилами', keywords: ['manage rules', 'удалить правила'],
     run: () => { void manageRules(); } },
+  { id: 'developer.macroSecurity', label: 'Безопасность макросов', keywords: ['macro security', 'безопасность макросов', 'центр управления безопасностью', 'доверенные расположения', 'уровень макросов'],
+    run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, { toast: showToast }, doc.path)) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({
       model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''),
