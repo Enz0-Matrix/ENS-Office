@@ -56,6 +56,8 @@ mod ident {
 
 #[path = "../../src-tauri/src/files.rs"]
 mod files;
+#[path = "../../src-tauri/src/policy.rs"]
+mod policy;
 #[path = "../../src-tauri/src/history.rs"]
 #[allow(dead_code)]
 mod history;
@@ -308,6 +310,7 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
     let rec = &app.recovery;
     match cmd {
         "user_name" => json_reply(json!(files::user_name())),
+        "read_policy" => json_reply(json!(policy::read_policy())),
         "open_target" => {
             files::open_target(arg(&j(), "target")?)?;
             json_reply(json!(null))

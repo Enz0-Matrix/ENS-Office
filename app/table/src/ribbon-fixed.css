@@ -44,6 +44,16 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .shape-gallery-grid button { width: 34px; height: 30px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; padding: 2px; }
 .shape-gallery-grid button:hover { border-color: var(--border); background: rgba(127,127,127,.18); }
 
+/* Окно просмотра макросов (ADR-039): список модулей слева, текст справа, моноширинный. */
+.macro-viewer { width: min(920px, 94vw); }
+.macro-viewer-body { display: flex; gap: 10px; height: min(60vh, 520px); }
+.macro-viewer-list { list-style: none; margin: 0; padding: 4px; width: 210px; flex: none; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.macro-viewer-list li { padding: 4px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.macro-viewer-list li:hover { background: #ececec; }
+.macro-viewer-list li[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.macro-viewer-code { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fafafa; color: #222; font: 12.5px/1.45 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; tab-size: 4; white-space: pre; }
+.macro-viewer-error { color: #a4262c; }
+.modal-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 /* Полоса о макросах (ADR-039): жёлтая, как в Office; цвета заданы здесь, чтобы читалась в любой теме. */
 .macro-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; color: #3b2f00; border-bottom: 1px solid #e0c875; font-size: 13px; }
 .macro-bar[hidden] { display: none; }

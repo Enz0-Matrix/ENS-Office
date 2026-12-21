@@ -2,6 +2,7 @@ import '../../shared/src/styles.css';
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
+import { openMacroViewer } from './macro-viewer';
 import { updateMacroBar } from './macro-bar';
 import { openMacroSecurity } from './macro-security-ui';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
@@ -4467,6 +4468,8 @@ register(
     run: () => { void manageRules(); } },
   { id: 'developer.macroSecurity', label: 'Безопасность макросов', keywords: ['macro security', 'безопасность макросов', 'центр управления безопасностью', 'доверенные расположения', 'уровень макросов'],
     run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, { toast: showToast }, doc.path)) },
+  { id: 'developer.macros', label: 'Макросы: просмотр кода', keywords: ['macros', 'макросы', 'vba', 'код', 'разработчик', 'просмотр макросов'],
+    run: () => openMacroViewer(model, focusGrid) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({
       model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''),
@@ -4757,7 +4760,8 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
-const tableTabs = TABS.map((t) => t.id === 'review' ? {
+const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
+const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
   ...t,
   groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
 } : t.id !== 'insert' ? t : {
@@ -4769,7 +4773,7 @@ const tableTabs = TABS.map((t) => t.id === 'review' ? {
     { type: 'medium' as const, command: 'shape.textbox', icon: 'text_box' },
     { type: 'split' as const, command: 'shape.gallery', icon: 'shape_rect' },
   ] }),
-});
+}), developerTab];
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).

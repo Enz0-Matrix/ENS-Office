@@ -471,6 +471,17 @@ impl UserModel<'_> {
         !self.model.workbook.ens_vba_parts.is_empty()
     }
 
+    /// ENS-Office: модули макросов с исходным текстом, только для чтения (код не выполняется).
+    pub fn vba_modules(&self) -> Result<Vec<crate::ens_vba::VbaModule>, String> {
+        let mut all = Vec::new();
+        for p in &self.model.workbook.ens_vba_parts {
+            if p.path.eq_ignore_ascii_case("xl/vbaProject.bin") {
+                all.extend(crate::ens_vba::read_vba_project(&p.data)?);
+            }
+        }
+        Ok(all)
+    }
+
     /// ENS-Office: что было в открытом файле и не будет сохранено (по-русски).
     pub fn lost_features(&self) -> Vec<String> {
         self.model.workbook.ens_lost_features.clone()

@@ -83,11 +83,10 @@ ok(saved.level === 'disableAll' && saved.trustedLocations.length === 1 && saved.
 await open();
 ok(!(await barVisible()), 'после повторного открытия полосы нет');
 // «Включить все» требует подтверждения.
-await page.keyboard.press('Alt+q');
-await page.keyboard.type('Безопасность макросов');
-await page.waitForTimeout(300);
-await page.keyboard.press('Enter');
+await page.locator('#tabs >> text=Разработчик').click();
+await page.locator('#ribbon >> text=Безопасность макросов').first().click();
 await page.waitForSelector('.macro-security', { timeout: 3000 });
+ok(true, 'кнопка «Безопасность макросов» на вкладке «Разработчик» открывает окно');
 await page.check('#macro-level-enableAll');
 await page.click('#macro-sec-ok');
 ok(confirmed === 1, 'уровень «включить все» просит подтверждение');

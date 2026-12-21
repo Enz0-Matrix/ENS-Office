@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Сборка samples.xlsm из samples/*.bas через LibreOffice (UNO). Собрано в LibreOffice, не в Excel.
+"""Сборка каркаса samples.xlsm через LibreOffice (UNO). LibreOffice кладёт в .xlsm ПУСТОЙ vbaProject.bin (проверено: без модулей),
+поэтому после этого скрипта запускают build_vbaproject.py, который пишет настоящий проект. Собрано не в Excel.
 Запуск: soffice --headless --accept="socket,host=localhost,port=2002;urp;" & затем /usr/bin/python3 build_xlsm.py"""
 import uno, glob, os, re, time, sys
 from com.sun.star.beans import PropertyValue
@@ -28,6 +29,8 @@ for f in sorted(glob.glob(os.path.join(here, "samples", "*.bas"))):
     src = re.sub(r'^Attribute .*\n', '', src, flags=re.M)
     lib.insertByName(name, "Option VBASupport 1\n" + src)
 out = os.path.join(here, "samples.xlsm")
+libs.loadLibrary("VBAProject")
+print("модулей в библиотеке:", len(lib.getElementNames()))
 doc.storeToURL(uno.systemPathToFileUrl(out), (pv("FilterName", "Calc MS Excel 2007 VBA XML"),))
 doc.close(True)
 print("saved", out)

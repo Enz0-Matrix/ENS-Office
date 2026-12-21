@@ -4,6 +4,7 @@
 
 mod files;
 mod history;
+mod policy;
 mod recovery;
 
 use std::sync::Mutex;
@@ -74,6 +75,7 @@ pub fn run() {
             startup_file,
             files::inspect_file,
             files::user_name,
+            policy::read_policy,
             files::open_target,
             files::read_file,
             files::save_file,
