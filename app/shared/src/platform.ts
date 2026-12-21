@@ -114,6 +114,12 @@ export async function ask(message: string, ok: string, cancel: string): Promise<
 /** Файл, с которым запустили программу («Открыть с помощью»). */
 /** Имя пользователя в системе (для журнала изменений). */
 /** Открыть адрес ссылки (сайт, почта, файл, папка) в программе по умолчанию. */
+/** Политика организации (ADR-039): файл политики, который читает оболочка (Linux: /etc/ens-office/policy.json,
+ *  Windows: %ProgramData%\\ENS-Office\\policy.json). Ответ: `{ policy, source, problem }`; `policy` равен `null`, если файла нет
+ *  или ему нельзя доверять (тогда в `problem` причина). В браузере без оболочки политики нет. */
+export interface PolicyReply { policy: unknown | null; source: string; problem?: string }
+export const readPolicy = (): Promise<PolicyReply> =>
+  isDesktop ? call<PolicyReply>('read_policy').catch((e) => ({ policy: null, source: '', problem: String(e) })) : Promise.resolve({ policy: null, source: '' });
 export const openTarget = (target: string) => call<void>('open_target', { target });
 export const osUserName = () => (isDesktop ? call<string>('user_name').catch(() => '') : Promise.resolve(''));
 export const startupFile = () => (isTauri ? invoke<string | null>('startup_file') : Promise.resolve(null));
