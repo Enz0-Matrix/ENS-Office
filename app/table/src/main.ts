@@ -2,6 +2,7 @@ import '../../shared/src/styles.css';
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
+import { updateMacroBar } from './macro-bar';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
 import { openAnonymize, type AnonEngineFull } from './anonymize-ui';
 import { openRestore } from './anonymize-restore-ui';
@@ -3521,6 +3522,7 @@ function setModel(next: Model, nextDoc: desk.Doc): void {
   model.setRecognizeDates(settings.recognizeDates);
   syncDocTitle();
   setSheet(0);
+  updateMacroBar(next, { toast: showToast });
   void warnMissingFonts(next);
   if (nextDoc.path) {
     desk.rememberRecent(nextDoc.path, nextDoc.title.replace(/ \(восстановлено\)$/, ''));

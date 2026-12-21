@@ -43,3 +43,11 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .shape-gallery-grid { display: grid; grid-template-columns: repeat(7, 34px); gap: 2px; }
 .shape-gallery-grid button { width: 34px; height: 30px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; padding: 2px; }
 .shape-gallery-grid button:hover { border-color: var(--border); background: rgba(127,127,127,.18); }
+
+/* Полоса о макросах (ADR-039): жёлтая, как в Office; цвета заданы здесь, чтобы читалась в любой теме. */
+.macro-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; color: #3b2f00; border-bottom: 1px solid #e0c875; font-size: 13px; }
+.macro-bar[hidden] { display: none; }
+.macro-bar-icon { font-size: 16px; }
+.macro-bar-text { flex: 1; min-width: 0; }
+.macro-bar button { font: inherit; padding: 3px 12px; border: 1px solid #8a7a3a; background: #fff; color: #3b2f00; border-radius: 3px; cursor: pointer; }
+.macro-bar button:hover { background: #fdf0b8; }
