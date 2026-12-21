@@ -1947,6 +1947,13 @@ impl Model {
         self.model.has_macros()
     }
 
+    /// ENS-Office: модули макросов `[{ name, kind, source }]` только для чтения (код не выполняется).
+    #[wasm_bindgen(js_name = "vbaModules")]
+    pub fn vba_modules(&self) -> Result<JsValue, JsError> {
+        let mods = self.model.vba_modules().map_err(|e| JsError::new(&e))?;
+        serde_wasm_bindgen::to_value(&mods).map_err(JsError::from)
+    }
+
     /// ENS-Office: что было в открытом файле и не будет сохранено (список по-русски).
     #[wasm_bindgen(js_name = "lostFeatures")]
     pub fn lost_features(&self) -> Vec<String> {

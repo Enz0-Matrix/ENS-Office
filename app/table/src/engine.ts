@@ -313,6 +313,8 @@ export interface Model {
   toXlsxWithoutMacros?(): Uint8Array;
   /** В книге есть макросы VBA (сохраняются только в .xlsm). */
   hasMacros?(): boolean;
+  /** Модули макросов с исходным текстом (только чтение, код не выполняется). */
+  vbaModules?(): { name: string; kind: string; source: string }[];
   /** Что было в открытом файле и не будет сохранено (по-русски). */
   lostFeatures?(): string[];
   /** Шрифты книги (оформление ячеек и оформленного текста), без повторов. */

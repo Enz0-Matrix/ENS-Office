@@ -130,3 +130,54 @@ fn test_ens_xlsm_keep_for_manual_check() {
     model.evaluate();
     save_to_xlsx(&model, &format!("{dir}/macros_saved.xlsm")).unwrap();
 }
+
+/// Просмотр макросов: модули образца читаются по MS-OVBA, текст на русском узнаваем (только чтение).
+#[test]
+fn test_ens_vba_modules_view() {
+    let model = load_from_xlsx("tests/ens/macro_samples.xlsm", "ru", "UTC", "ru").unwrap();
+    let parts = &model.workbook.ens_vba_parts;
+    let mods = ironcalc_base::ens_vba::read_vba_project(&parts[0].data).unwrap();
+    assert!(mods.len() >= 20, "модулей: {}", mods.len());
+    let m = mods.iter().find(|m| m.name == "FormatRange").expect("модуль FormatRange");
+    assert!(m.source.contains("Sub FormatReport"), "{}", m.source);
+    let t = mods.iter().find(|m| m.name == "TaskTracker").expect("модуль TaskTracker");
+    assert!(t.source.contains("Готово"), "русский текст (1251): {}", t.source);
+}
+
+/// Испорченные и усечённые файлы не роняют разбор.
+#[test]
+fn test_ens_vba_modules_bad_input() {
+    let model = load_from_xlsx("tests/ens/macro_samples.xlsm", "ru", "UTC", "ru").unwrap();
+    let data = &model.workbook.ens_vba_parts[0].data;
+    assert!(ironcalc_base::ens_vba::read_vba_project(&[]).is_err());
+    assert!(ironcalc_base::ens_vba::read_vba_project(b"not ole").is_err());
+    for cut in [512, 700, data.len() / 2, data.len() - 1] {
+        let _ = ironcalc_base::ens_vba::read_vba_project(&data[..cut]);
+    }
+    let mut x = data.clone();
+    for i in (600..x.len()).step_by(7) { x[i] ^= 0xA5; }
+    let _ = ironcalc_base::ens_vba::read_vba_project(&x);
+}
+
+/// Круг «открыть → сохранить → открыть → сохранить» на образцах макросов
+/// (`tests/ens/macro_samples.xlsm`, собран в LibreOffice, не в Excel): `vbaProject.bin`
+/// остаётся байт в байт, тип содержимого книги остаётся макросным.
+#[test]
+fn test_ens_xlsm_samples_double_round_trip() {
+    let src = "tests/ens/macro_samples.xlsm";
+    let orig = part(src, "xl/vbaProject.bin");
+    assert!(!orig.is_empty());
+    let model = load_from_xlsx(src, "ru", "UTC", "ru").unwrap();
+    assert_eq!(model.workbook.ens_vba_parts.len(), 1);
+    let (out1, out2) = ("temp_ens_samples1.xlsm", "temp_ens_samples2.xlsm");
+    save_to_xlsx(&model, out1).unwrap();
+    let back = load_from_xlsx(out1, "ru", "UTC", "ru").unwrap();
+    save_to_xlsx(&back, out2).unwrap();
+    let (v1, v2) = (part(out1, "xl/vbaProject.bin"), part(out2, "xl/vbaProject.bin"));
+    let ct = String::from_utf8(part(out2, "[Content_Types].xml")).unwrap();
+    std::fs::remove_file(out1).unwrap();
+    std::fs::remove_file(out2).unwrap();
+    assert_eq!(v1, orig, "после первого сохранения макросы изменились");
+    assert_eq!(v2, orig, "после второго сохранения макросы изменились");
+    assert!(ct.contains("macroEnabled.main+xml"), "{ct}");
+}
