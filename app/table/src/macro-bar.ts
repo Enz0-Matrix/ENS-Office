@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Жёлтая полоса о макросах (ADR-039, этап 0.1): как в Microsoft Office, макросы по умолчанию выключены.
+// Пока исполнителя VBA нет (этап 2), «Включить содержимое» только запоминает выбор на сеанс: макросы
+// сохраняются в файле без изменений, но не выполняются. Исходный файл не трогаем.
+import type { Model } from './engine';
+
+/** Книги, для которых пользователь уже ответил на сеансе (включил или отказался). */
+const answered = new WeakSet<Model>();
+
+export interface MacroBarHost {
+  /** Подсказка внизу экрана. */
+  toast(text: string, ms?: number): void;
+}
+
+/** В книге есть макросы (части vbaProject.bin). Старый движок: нет. */
+export function bookHasMacros(m: Model): boolean {
+  try { return m.hasMacros?.() ?? false; } catch { return false; }
+}
+
+/** Показать или скрыть полосу для открытой книги. */
+export function updateMacroBar(m: Model, host: MacroBarHost): void {
+  const bar = document.getElementById('macro-bar');
+  if (!bar) return;
+  if (!bookHasMacros(m) || answered.has(m)) { bar.hidden = true; return; }
+  bar.replaceChildren();
+  const icon = document.createElement('span');
+  icon.className = 'macro-bar-icon';
+  icon.textContent = '⚠';
+  icon.setAttribute('aria-hidden', 'true');
+  const text = document.createElement('span');
+  text.className = 'macro-bar-text';
+  text.append(Object.assign(document.createElement('b'), { textContent: 'Предупреждение системы безопасности. ' }),
+    'Макросы отключены. В книге есть макросы: они сохранятся в файле без изменений и не будут выполняться.');
+  const on = document.createElement('button');
+  on.id = 'macro-bar-enable';
+  on.textContent = 'Включить содержимое';
+  on.title = 'Включить макросы для этой книги на время сеанса';
+  const off = document.createElement('button');
+  off.id = 'macro-bar-keep-off';
+  off.textContent = 'Не включать';
+  off.title = 'Оставить макросы выключенными и скрыть полосу';
+  on.addEventListener('click', () => {
+    answered.add(m);
+    bar.hidden = true;
+    host.toast('Содержимое включено, но исполнитель макросов ещё не готов: макросы только сохраняются в файле.', 6000);
+  });
+  off.addEventListener('click', () => { answered.add(m); bar.hidden = true; });
+  bar.append(icon, text, on, off);
+  bar.hidden = false;
+}

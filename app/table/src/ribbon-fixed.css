@@ -54,3 +54,10 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-viewer-code { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fafafa; color: #222; font: 12.5px/1.45 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; tab-size: 4; white-space: pre; }
 .macro-viewer-error { color: #a4262c; }
 .modal-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+/* Полоса о макросах (ADR-039): жёлтая, как в Office; цвета заданы здесь, чтобы читалась в любой теме. */
+.macro-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; color: #3b2f00; border-bottom: 1px solid #e0c875; font-size: 13px; }
+.macro-bar[hidden] { display: none; }
+.macro-bar-icon { font-size: 16px; }
+.macro-bar-text { flex: 1; min-width: 0; }
+.macro-bar button { font: inherit; padding: 3px 12px; border: 1px solid #8a7a3a; background: #fff; color: #3b2f00; border-radius: 3px; cursor: pointer; }
+.macro-bar button:hover { background: #fdf0b8; }
