@@ -355,6 +355,43 @@ export class RangeObj extends VbaObject {
     this.ctx.changed();
   }
 
+  /** Заполнить `dest` (включает этот диапазон) по образцу, вниз или вправо. */
+  private autoFill(dest: Value, type: Value): void {
+    if (!(dest instanceof RangeObj)) throw new VbaError(424);
+    if (type !== undefined && n(type) !== 0) bad('Range.AutoFill с параметром Type');
+    const s0 = this.rect;
+    const d = dest.rect;
+    const down = dest.sheet === this.sheet && d.c1 === s0.c1 && d.c2 === s0.c2 && d.r1 === s0.r1 && d.r2 > s0.r2;
+    const right = dest.sheet === this.sheet && d.r1 === s0.r1 && d.r2 === s0.r2 && d.c1 === s0.c1 && d.c2 > s0.c2;
+    if (!down && !right) appError('AutoFill: назначение должно начинаться с образца и продолжать его вниз или вправо');
+    this.ctx.fresh();
+    const area = this.ctx.area(this.sheet, s0);
+    if (down) this.ctx.model.autoFillRows(area, d.r2);
+    else this.ctx.model.autoFillColumns(area, d.c2);
+    this.ctx.changed();
+  }
+
+  /** Как в Excel: остаётся первая из одинаковых строк диапазона, остальные ячейки сдвигаются вверх. */
+  private removeDuplicates(columns: Value, header: Value): void {
+    const r = this.ctx.clip(this.sheet, this.rect);
+    const list = columns === undefined ? Array.from({ length: r.c2 - r.c1 + 1 }, (_, i) => i + 1)
+      : columns instanceof VbaArray ? columns.data.map((x) => int(x)) : [int(columns)];
+    if (list.some((c) => c < 1 || c > this.width)) appError('RemoveDuplicates: столбец вне диапазона');
+    const first = r.r1 + (header !== undefined && n(header) === X.yes ? 1 : 0);
+    this.ctx.fresh();
+    const seen = new Set<string>();
+    const keep: number[] = [];
+    for (let row = first; row <= r.r2; row++) {
+      const key = JSON.stringify(list.map((c) => this.ctx.model.getFormattedCellValue(this.sheet, row, r.c1 + c - 1).toLowerCase()));
+      if (!seen.has(key)) { seen.add(key); keep.push(row); }
+    }
+    if (keep.length === Math.max(0, r.r2 - first + 1)) return;
+    const line = (row: number) => this.sub({ r1: row, r2: row, c1: r.c1, c2: r.c2 });
+    keep.forEach((from, i) => { if (from !== first + i) line(first + i).paste(line(from), X.pasteAll, false); });
+    const tail = this.sub({ r1: first + keep.length, r2: r.r2, c1: r.c1, c2: r.c2 });
+    tail.get('clear', [], new Map());
+  }
+
   private copy(dest: Value, cut: boolean): void {
     if (dest === undefined) { this.ctx.clipboard = { range: this, cut }; return; }
     if (!(dest instanceof RangeObj)) throw new VbaError(424);
@@ -446,6 +483,8 @@ export class RangeObj extends VbaObject {
       case 'unmerge': this.ctx.model.unmergeCells(this.ctx.area(this.sheet, this.rect)); return true;
       case 'autofit': return true;
       case 'sort': this.sort(args, named); return true;
+      case 'autofill': this.autoFill(arg(args, named, 0, 'destination'), arg(args, named, 1, 'type')); return true;
+      case 'removeduplicates': this.removeDuplicates(arg(args, named, 0, 'columns'), arg(args, named, 1, 'header')); return true;
       case 'copy': this.copy(arg(args, named, 0, 'destination'), false); return true;
       case 'cut': this.copy(arg(args, named, 0, 'destination'), true); return true;
       case 'pastespecial': {
@@ -860,6 +899,7 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'thisworkbook': case 'activeworkbook': return () => new WorkbookObj(ctx);
       case 'application': return () => new ApplicationObj(ctx, global);
       case 'worksheetfunction': return () => new FunctionsObj(ctx);
+      case 'workbooks': return () => bad('Workbooks (макрос пока работает только с этой книгой)');
       case 'intersect': return (a) => {
         const rs = a.map((x) => (x instanceof RangeObj ? x : appError('Intersect принимает диапазоны')));
         const rect = rs.reduce<Rect | null>((acc, r) => (acc === null ? { ...r.rect } : { r1: Math.max(acc.r1, r.rect.r1), c1: Math.max(acc.c1, r.rect.c1), r2: Math.min(acc.r2, r.rect.r2), c2: Math.min(acc.c2, r.rect.c2) }), null)!;
