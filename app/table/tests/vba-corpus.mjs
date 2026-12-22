@@ -18,7 +18,7 @@ const ok = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${
 const EXPECT = {
   '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'security',
   10: 'security', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'todo', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
-  21: 'todo', 22: 'security', 23: 'todo', 24: 'security', 25: 'todo', 26: 'todo', 27: 'security', 28: 'ok',
+  21: 'ok', 22: 'security', 23: 'todo', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
 };
 
 function book(rows) {

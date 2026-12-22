@@ -7,6 +7,8 @@ import type { Request, VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
+import { FormatConditionsObj } from './condformat.ts';
+import { PageSetupObj } from './pagesetup.ts';
 
 const MAX_ROW = 1_048_576;
 const MAX_COL = 16_384;
@@ -15,14 +17,16 @@ const MAX_CELLS = 2_000_000;
 
 const X = {
   up: -4162, down: -4121, toLeft: -4159, toRight: -4161, none: -4142, center: -4108, left: -4131, right: -4152,
-  top: -4160, bottom: -4107, values: -4163, formulas: -4123, part: 2, whole: 1, yes: 1, descending: 2, and: 1, or: 2, filterValues: 7,
+  top: -4160, bottom: -4107, values: -4163, formulas: -4123, part: 2, whole: 1, yes: 1, descending: 2, landscape: 2, portrait: 1, and: 1, or: 2, filterValues: 7,
   pasteValues: -4163, pasteAll: -4104, pasteFormulas: -4123, blanks: 4, visible: 12, hidden: 0, veryHidden: 2, shown: -1,
 };
 
 export const XL_CONSTANTS: Record<string, number> = {
   xlup: X.up, xldown: X.down, xltoleft: X.toLeft, xltoright: X.toRight, xlnone: X.none, xlcontinuous: 1, xlcenter: X.center,
   xlleft: X.left, xlright: X.right, xltop: X.top, xlbottom: X.bottom, xlvalues: X.values, xlformulas: X.formulas, xlpart: X.part,
-  xlwhole: X.whole, xland: X.and, xlor: X.or, xlfiltervalues: X.filterValues, xlyes: X.yes, xlno: 2, xlguess: 0, xlascending: 1, xldescending: X.descending, xlpastevalues: X.pasteValues,
+  xlwhole: X.whole, xlportrait: X.portrait, xllandscape: X.landscape, xlpaperletter: 1, xlpapera3: 8, xlpapera4: 9, xlpapera5: 11,
+  xlcellvalue: 1, xlexpression: 2, xlblankscondition: 10, xlerrorscondition: 16, xlbetween: 1, xlnotbetween: 2, xlequal: 3,
+  xlnotequal: 4, xlgreater: 5, xlless: 6, xlgreaterequal: 7, xllessequal: 8, xlunique: 0, xlduplicate: 1, xland: X.and, xlor: X.or, xlfiltervalues: X.filterValues, xlyes: X.yes, xlno: 2, xlguess: 0, xlascending: 1, xldescending: X.descending, xlpastevalues: X.pasteValues,
   xlpasteall: X.pasteAll, xlpasteformulas: X.pasteFormulas, xlthin: 2, xlmedium: -4138, xlthick: 4, xlhairline: 1,
   xlcalculationmanual: -4135, xlcalculationautomatic: -4105, xlsheetvisible: X.shown, xlsheethidden: X.hidden,
   xlsheetveryhidden: X.veryHidden, xlcsv: 6, xlcsvutf8: 62, xlopenxmlworkbook: 51, xlopenxmlworkbookmacroenabled: 52, xltypepdf: 0, xlcelltypeblanks: X.blanks, xlcelltypevisible: X.visible, xlsolid: 1, xlautomatic: -4105,
@@ -182,6 +186,11 @@ export class ExcelContext {
     try { return this.model.formulaFromEnglish(s, r, c, text, r1c1); }
     catch (e) { return appError(`Неверная формула «${english}»: ${e instanceof Error ? e.message : String(e)}`); }
   }
+
+  get locale() { return { decimal: this.opts.decimal }; }
+
+  /** Прямоугольник по адресу «$A$1:$F$50» или имени. */
+  rect(s: number, address: string): Rect { return rangeFrom(this, s, address).rect; }
 
   area(s: number, rect: Rect): Area {
     return { sheet: s, row: rect.r1, column: rect.c1, width: rect.c2 - rect.c1 + 1, height: rect.r2 - rect.r1 + 1 };
@@ -521,6 +530,10 @@ export class RangeObj extends VbaObject {
       case 'unmerge': this.ctx.model.unmergeCells(this.ctx.area(this.sheet, this.rect)); return true;
       case 'autofit': return true;
       case 'sort': this.sort(args, named); return true;
+      case 'formatconditions': {
+        const all = new FormatConditionsObj(this.ctx, this.sheet, this.ctx.clip(this.sheet, this.rect));
+        return args.length ? all.get('item', args, named) : all;
+      }
       case 'autofilter': this.autoFilter(args, named); return true;
       case 'autofill': this.autoFill(arg(args, named, 0, 'destination'), arg(args, named, 1, 'type')); return true;
       case 'removeduplicates': this.removeDuplicates(arg(args, named, 0, 'columns'), arg(args, named, 1, 'header')); return true;
@@ -711,6 +724,7 @@ export class SheetObj extends VbaObject {
       case 'activate': case 'select': this.ctx.sheet = this.index; return true;
       case 'visible': return this.ctx.model.getWorksheetsProperties()[this.index].state === 'visible' ? X.shown : X.hidden;
       case 'delete': if (this.ctx.sheetNames().length < 2) appError('Нельзя удалить единственный лист'); this.ctx.model.deleteSheet(this.index); this.ctx.sheet = Math.max(0, Math.min(this.ctx.sheet, this.ctx.sheetNames().length - 1)); this.ctx.changed(); return true;
+      case 'pagesetup': return new PageSetupObj(this.ctx, this.index);
       case 'autofiltermode': return this.ctx.model.getAutoFilter(this.index).length === 4;
       case 'showalldata': showAllData(this.ctx.model, this.index); this.ctx.changed(); return true;
       case 'protect': this.ctx.model.setSheetProtected(this.index, true); return true;
@@ -947,6 +961,8 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'application': return () => new ApplicationObj(ctx, global);
       case 'worksheetfunction': return () => new FunctionsObj(ctx);
       case 'workbooks': return () => bad('Workbooks (макрос пока работает только с этой книгой)');
+      case 'inchestopoints': return (a) => n(a[0]) * 72;
+      case 'centimeterstopoints': return (a) => (n(a[0]) * 72) / 2.54;
       case 'intersect': return (a) => {
         const rs = a.map((x) => (x instanceof RangeObj ? x : appError('Intersect принимает диапазоны')));
         const rect = rs.reduce<Rect | null>((acc, r) => (acc === null ? { ...r.rect } : { r1: Math.max(acc.r1, r.rect.r1), c1: Math.max(acc.c1, r.rect.c1), r2: Math.min(acc.r2, r.rect.r2), c2: Math.min(acc.c2, r.rect.c2) }), null)!;

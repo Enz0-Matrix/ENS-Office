@@ -120,5 +120,22 @@ m = newBook();
 run(m, 'Range("A1:B1").Value = "шапка"\nRange("A2") = "Болт"\nRange("B2") = 1\nRange("A3") = "болт"\nRange("B3") = 2\nRange("A4") = "Гайка"\nRange("B4") = 3\nRange("A1:B4").RemoveDuplicates Columns:=Array(1), Header:=xlYes');
 ok(cell(m, 2, 1) === 'Болт' && cell(m, 2, 2) === '1' && cell(m, 3, 1) === 'Гайка' && cell(m, 3, 2) === '3' && cell(m, 4, 1) === '' && cell(m, 1, 1) === 'шапка', `RemoveDuplicates: ${cell(m, 2, 1)} ${cell(m, 3, 1)} ${cell(m, 4, 1)}`);
 
+// Условное форматирование: добавление с оформлением, удаление; PageSetup.
+m = newBook();
+run(m, 'Range("A1") = 5\nRange("A2") = 5000\nWith Range("A1:A10").FormatConditions\n.Delete\nWith .Add(Type:=xlCellValue, Operator:=xlGreater, Formula1:="=1000")\n.Interior.Color = RGB(255, 0, 0)\n.Font.Bold = True\nEnd With\n.AddUniqueValues.DupeUnique = xlDuplicate\n.AddColorScale ColorScaleType:=3\nEnd With\nRange("B1") = Range("A1:A10").FormatConditions.Count');
+const rules = m.getConditionalFormattingList(0);
+ok(cell(m, 1, 2) === '3' && rules.map((r) => r.cf_rule.type).join() === 'CellIs,UniqueValues,ColorScale'.replace('Unique', 'Duplicate'), `FormatConditions: ${cell(m, 1, 2)} ${rules.map((r) => r.cf_rule.type)}`);
+const dxf = m.getDxfForConditionalFormatting(0, rules[0].index);
+ok(!!dxf?.fill?.color && dxf.font?.b === true, `оформление правила: ${JSON.stringify(dxf)}`);
+// Приём из записанного Excel макроса.
+run(m, 'With Range("A1:A10")\n.FormatConditions.Add Type:=xlExpression, Formula1:="=A1>10"\n.FormatConditions(.FormatConditions.Count).SetFirstPriority\nWith .FormatConditions(1).Interior\n.Color = RGB(0, 255, 0)\nEnd With\n.FormatConditions(1).StopIfTrue = True\nEnd With');
+const top = m.getConditionalFormattingList(0)[0];
+ok(top.cf_rule.type === 'Formula' && top.cf_rule.stop_if_true === true && !!m.getDxfForConditionalFormatting(0, top.index)?.fill?.color, `SetFirstPriority: ${JSON.stringify(top.cf_rule)}`);
+run(m, 'Range("A1:A10").FormatConditions.Delete');
+ok(m.getConditionalFormattingList(0).length === 0, 'правила удалены');
+run(m, 'With ActiveSheet.PageSetup\n.Orientation = xlLandscape\n.PrintArea = "$A$1:$F$50"\n.Zoom = False\n.FitToPagesWide = 1\n.FitToPagesTall = False\n.CenterFooter = "Стр. &P из &N"\n.LeftFooter = "ENS"\n.LeftMargin = Application.CentimetersToPoints(2)\nEnd With');
+const setup = JSON.parse(m.getPageSetup(0));
+ok(setup.landscape === true && setup.fit === 'width' && setup.footer === '&LENS&CСтр. &P из &N' && Math.abs(setup.marginMm[3] - 20) < 0.1 && m.getPrintArea(0).join() === '1,1,50,6', `PageSetup: ${m.getPageSetup(0)} ${m.getPrintArea(0)}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
