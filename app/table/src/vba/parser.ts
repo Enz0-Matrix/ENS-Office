@@ -90,6 +90,8 @@ class Parser {
     let t = this.ident();
     while (this.eatOp('.')) t += `.${this.ident()}`;
     if (this.eatOp('*')) this.expr(); // String * 10
+    // Перечисления Excel и VBA (VbMsgBoxResult, XlCalculation, MsoTriState) это числа Long, а не объекты.
+    if (/^(vb|xl|mso)[a-z0-9]+$/i.test(t)) return 'Long';
     return t;
   }
 

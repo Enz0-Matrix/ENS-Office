@@ -102,5 +102,10 @@ sample('18_remove_blank_rows.bas', 'DeleteBlankRows', fill([['a'], [''], ['b']])
 const withNames = Model.fromXlsx(readFileSync(new URL('../../../core/ironcalc/xlsx/tests/ens/macros.xlsm', import.meta.url)), 'm', 'ru', 'Europe/Moscow', 'ru');
 ok(withNames.sheetCodeNames()[0] === 'Sheet1', `codeName листа: ${withNames.sheetCodeNames()}`);
 
+// RemoveDuplicates: по выбранным столбцам, шапка на месте, строки сдвигаются вверх.
+m = newBook();
+run(m, 'Range("A1:B1").Value = "шапка"\nRange("A2") = "Болт"\nRange("B2") = 1\nRange("A3") = "болт"\nRange("B3") = 2\nRange("A4") = "Гайка"\nRange("B4") = 3\nRange("A1:B4").RemoveDuplicates Columns:=Array(1), Header:=xlYes');
+ok(cell(m, 2, 1) === 'Болт' && cell(m, 2, 2) === '1' && cell(m, 3, 1) === 'Гайка' && cell(m, 3, 2) === '3' && cell(m, 4, 1) === '' && cell(m, 1, 1) === 'шапка', `RemoveDuplicates: ${cell(m, 2, 1)} ${cell(m, 3, 1)} ${cell(m, 4, 1)}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

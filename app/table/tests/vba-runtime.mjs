@@ -28,6 +28,7 @@ const throws = (body, number, extra) => {
 };
 
 // Арифметика и типы
+eq('Dim a As VbMsgBoxResult\na = vbYes\nF = a', 6);
 eq('F = 1 + 2 * 3', 7);
 eq('F = 7 \\ 2', 3);
 eq('F = -7 Mod 3', -1);
