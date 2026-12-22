@@ -2,7 +2,7 @@
 // ADR-039: объекты загруженной формы (UserForm) и её элементов для макроса. Без DOM: окно (`macro-form.ts`)
 // читает отсюда состояние и передаёт ввод пользователя, обработчики выполняет исполнитель.
 
-import type { FormControl, UserForm } from './forms.ts';
+import type { FormControl, FormFont, UserForm } from './forms.ts';
 import { NOTHING, VbaArray, VbaError, VbaObject, toBool, toNumber, toText, type Value } from './values.ts';
 
 type Locale = { decimal: string };
@@ -50,11 +50,18 @@ export class ControlObj extends VbaObject {
   tag: string;
   text = '';
   passwordChar: string;
+  /** Своя копия шрифта: код может менять его, не трогая описание формы. */
+  font?: FormFont;
+  borderColor?: string;
+  border?: boolean;
+  align?: 'left' | 'center' | 'right';
+  transparent = false;
   checked = false;
   number = 0;
   min: number;
   max: number;
   items: string[][] = [];
+  columnWidths: number[];
   selected = -1;
   /** Отмеченные строки списка с множественным выбором. */
   readonly marked = new Set<number>();
@@ -73,7 +80,9 @@ export class ControlObj extends VbaObject {
     this.foreColor = def.foreColor;
     this.tip = def.tip ?? '';
     this.tag = def.tag ?? '';
+    this.columnWidths = def.columnWidths ?? [];
     this.passwordChar = def.passwordChar ?? '';
+    this.font = def.font && { ...def.font };
     this.min = def.min ?? 0;
     this.max = def.max ?? 100;
     const v = def.value ?? '';
@@ -143,6 +152,8 @@ export class ControlObj extends VbaObject {
       case 'height': return this.height;
       case 'tag': return this.tag;
       case 'controltiptext': return this.tip;
+      case 'bordercolor': return vbaColor(this.borderColor, 6);
+      case 'borderstyle': return this.border ? 1 : 0;
       case 'backcolor': return vbaColor(this.backColor, 15);
       case 'forecolor': return vbaColor(this.foreColor, 18);
       case 'min': return this.min;
@@ -235,7 +246,21 @@ export class ControlObj extends VbaObject {
         if (args.length) { const r = Math.trunc(toNumber(args[0], loc)); const c = args.length > 1 ? Math.trunc(toNumber(args[1], loc)) : 0; if (!this.items[r]) throw new VbaError(381, 'Нет такой строки списка'); this.items[r][c] = str(); } else { this.items = grid(value); this.selected = -1; }
         return;
       case 'rowsource': this.items = str() ? grid(this.form.sheets.read(str())) : []; this.selected = -1; return;
-      case 'selstart': case 'sellength': case 'columncount': case 'columnwidths': return;
+      // `Column(столбец, строка) = значение`, `List` в повёрнутом виде.
+      case 'column': {
+        const c = Math.trunc(toNumber(args[0], loc));
+        const r = args.length > 1 ? Math.trunc(toNumber(args[1], loc)) : Math.max(0, this.selected);
+        if (!this.items[r] || c < 0 || c > 1000) throw new VbaError(381, 'Нет такой ячейки списка');
+        this.items[r][c] = str();
+        return;
+      }
+      case 'bordercolor': this.borderColor = cssColor(num()); this.border = true; return;
+      case 'borderstyle': this.border = num() !== 0; return;
+      case 'backstyle': this.transparent = num() === 0; return;
+      case 'textalign': this.align = num() === 2 ? 'center' : num() === 3 ? 'right' : 'left'; return;
+      // Оформление, которого окно не показывает: принимается без действия.
+      case 'columnwidths': this.columnWidths = str().split(';').map((w) => (w.trim() === '' ? -1 : parseFloat(w.replace(',', '.')))); return;
+      case 'selstart': case 'sellength': case 'columncount': case 'specialeffect': case 'mousepointer': case 'wordwrap': case 'autosize': case 'tabstop': case 'takefocusonclick': return;
       default: super.set(name, args, value);
     }
   }
@@ -248,7 +273,7 @@ class FontStub extends VbaObject {
   readonly vbaType = 'Font';
   private owner: ControlObj;
   constructor(owner: ControlObj) { super(); this.owner = owner; }
-  private font() { return (this.owner.def.font ??= { name: 'Tahoma', size: 8, bold: false, italic: false, underline: false, strike: false }); }
+  private font() { return (this.owner.font ??= { name: 'Tahoma', size: 8, bold: false, italic: false, underline: false, strike: false }); }
   get(name: string): Value {
     const f = this.font();
     if (name === 'bold') return f.bold;

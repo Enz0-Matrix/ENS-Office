@@ -89,6 +89,8 @@ export class ExcelContext {
   readonly model: Model;
   readonly opts: Required<ExcelOptions>;
   sheet: number;
+  /** Что искал последний `Find`: для `FindNext`. */
+  lastFind: { needle: string; whole: boolean } | null = null;
   sel: Rect;
   clipboard: { range: RangeObj; cut: boolean } | null = null;
   /** Что означает Me в модуле листа или книги. */
@@ -307,10 +309,27 @@ export class RangeObj extends VbaObject {
   private find(what: Value, named: Map<string, Value>): Value {
     const needle = s(arg([what], named, 0, 'what')).toLowerCase();
     const whole = n(named.get('lookat') ?? X.part) === X.whole;
+    this.ctx.lastFind = { needle, whole };
+    return this.seek(named.get('after'), 1);
+  }
+
+  /** Следующая (или предыдущая) ячейка с искомым текстом после `after`, по кругу, как `FindNext`. */
+  private seek(after: Value, step: 1 | -1): Value {
+    const last = this.ctx.lastFind;
+    if (!last) return NOTHING;
+    const { needle, whole } = last;
     this.ctx.fresh();
-    for (const [r, c] of this.cellsList()) {
-      const hay = this.ctx.model.getFormattedCellValue(this.sheet, r, c).toLowerCase();
-      if (hay !== '' && (whole ? hay === needle : hay.includes(needle))) return this.sub({ r1: r, c1: c, r2: r, c2: c });
+    const r = this.ctx.clip(this.sheet, this.rect);
+    const width = r.c2 - r.c1 + 1;
+    const total = (r.r2 - r.r1 + 1) * width;
+    if (total > MAX_CELLS) throw new VbaError(7, 'Диапазон слишком велик');
+    const from = after instanceof RangeObj ? (after.rect.r1 - r.r1) * width + (after.rect.c1 - r.c1) : step === 1 ? -1 : total;
+    for (let k = 1; k <= total; k++) {
+      const at = (((from + step * k) % total) + total) % total;
+      const row = r.r1 + Math.floor(at / width);
+      const col = r.c1 + (at % width);
+      const hay = this.ctx.model.getFormattedCellValue(this.sheet, row, col).toLowerCase();
+      if (hay !== '' && (whole ? hay === needle : hay.includes(needle))) return this.sub({ r1: row, c1: col, r2: row, c2: col });
     }
     return NOTHING;
   }
@@ -320,7 +339,9 @@ export class RangeObj extends VbaObject {
     const vertical = dir === X.up || dir === X.down;
     const forward = dir === X.down || dir === X.toRight;
     const limit = vertical ? MAX_ROW : MAX_COL;
-    const filled = new Set<number>(Array.from(vertical ? this.ctx.model.getRowsWithData(this.sheet, c) : this.ctx.model.getColumnsWithData(this.sheet, r)));
+    // Оформленная пустая ячейка для Excel пуста: учитываем только ячейки с содержимым.
+    const found = Array.from(vertical ? this.ctx.model.getRowsWithData(this.sheet, c) : this.ctx.model.getColumnsWithData(this.sheet, r));
+    const filled = new Set<number>(found.filter((k) => this.ctx.model.getCellContent(this.sheet, vertical ? k : r, vertical ? c : k) !== ''));
     let at = vertical ? r : c;
     const step = forward ? 1 : -1;
     const edge = forward ? limit : 1;
@@ -496,7 +517,13 @@ export class RangeObj extends VbaObject {
       case 'text': this.ctx.fresh(); return this.ctx.model.getFormattedCellValue(this.sheet, r1, c1);
       case 'formula': case 'formulalocal': { const t = this.ctx.model.getCellContent(this.sheet, r1, c1); return t; }
       case 'hasformula': return this.ctx.model.getCellContent(this.sheet, r1, c1).startsWith('=');
-      case 'address': return this.address();
+      case 'address': {
+        // Address(RowAbsolute, ColumnAbsolute): по умолчанию обе части с «$».
+        const flag = (i: number, key: string) => b(arg(args, named, i, key) ?? true);
+        const rowAbs = flag(0, 'rowabsolute');
+        const colAbs = flag(1, 'columnabsolute');
+        return this.address().replace(/\$([A-Z]+)/g, colAbs ? '$$$1' : '$1').replace(/\$(\d+)/g, rowAbs ? '$$$1' : '$1');
+      }
       case 'row': return r1;
       case 'column': return c1;
       case 'count': return this.unit === 'rows' ? this.height : this.unit === 'columns' ? this.width : this.height * this.width;
@@ -522,6 +549,8 @@ export class RangeObj extends VbaObject {
       case 'columnwidth': return Math.round(((this.ctx.model.getColumnWidth(this.sheet, c1) - 5) / 7) * 100) / 100;
       case 'rowheight': return Math.round(this.ctx.model.getRowHeight(this.sheet, r1) * 0.75 * 100) / 100;
       case 'find': return this.find(args[0], named);
+      case 'findnext': return this.seek(arg(args, named, 0, 'after'), 1);
+      case 'findprevious': return this.seek(arg(args, named, 0, 'before'), -1);
       case 'select': case 'activate': this.ctx.sheet = this.sheet; this.ctx.sel = this.rect; return true;
       case 'clearcontents': this.clearContents(); return true;
       case 'clear': {

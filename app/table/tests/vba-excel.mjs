@@ -137,5 +137,10 @@ run(m, 'With ActiveSheet.PageSetup\n.Orientation = xlLandscape\n.PrintArea = "$A
 const setup = JSON.parse(m.getPageSetup(0));
 ok(setup.landscape === true && setup.fit === 'width' && setup.footer === '&LENS&CСтр. &P из &N' && Math.abs(setup.marginMm[3] - 20) < 0.1 && m.getPrintArea(0).join() === '1,1,50,6', `PageSetup: ${m.getPageSetup(0)} ${m.getPrintArea(0)}`);
 
+// Find и FindNext по кругу; оформленная пустая ячейка не считается заполненной.
+m = newBook();
+run(m, 'Range("A1") = "Петров"\nRange("B2") = "Петрова"\nRange("A3") = "Иванов"\nRange("A4") = "Петренко"\nRange("A9").Interior.Color = 255\nDim f As Range, first As String, n\nSet f = Range("A1:B9").Find("петр")\nfirst = f.Address\nDo\nn = n & f.Address(False, False) & " "\nSet f = Range("A1:B9").FindNext(f)\nLoop While f.Address <> first\nRange("D1") = n\nRange("D2") = Cells(Rows.Count, 1).End(xlUp).Row');
+ok(cell(m, 1, 4).trim() === 'A1 B2 A4' && cell(m, 2, 4) === '4', `FindNext и End: ${cell(m, 1, 4)} ${cell(m, 2, 4)}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

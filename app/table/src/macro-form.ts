@@ -16,6 +16,26 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
   return e;
 };
 
+/** Строка списка: столбцы выровнены по ширинам пробелами, столбцы нулевой ширины служебные. */
+function columns(c: ControlObj, row: string[]): string {
+  return row.map((text, i) => {
+    const width = c.columnWidths[i];
+    if (width === 0) return '';
+    // Пробел около четверти кегля: столько их нужно, чтобы следующий столбец начался вовремя.
+    if (!width || width < 0) return `${text}    `;
+    const size = c.font?.size ?? 8;
+    return text + '\u00a0'.repeat(Math.max(1, Math.round((width - measure(text, size)) / (size * 0.28))));
+  }).join('');
+}
+
+const ruler = document.createElement('canvas').getContext('2d');
+/** Ширина текста в пунктах. */
+function measure(text: string, size: number): number {
+  if (!ruler) return text.length * size * 0.55;
+  ruler.font = `${size}pt Tahoma, sans-serif`;
+  return ruler.measureText(text).width * 0.75;
+}
+
 export class FormView {
   readonly element: HTMLElement;
   private form: FormObj;
@@ -78,15 +98,18 @@ export class FormView {
   private build(c: ControlObj): HTMLElement {
     const box = el('div', `vba-control vba-${c.vbaType.toLowerCase()}`);
     box.dataset.control = c.def.name;
-    const font = c.def.font;
     this.updates.push(() => {
       box.hidden = !c.visible;
       box.title = c.tip;
       Object.assign(box.style, { left: `${c.left}pt`, top: `${c.top}pt`, width: `${c.width}pt`, height: `${c.height}pt` });
       if (c.foreColor) box.style.color = color(c.foreColor, '#000');
-      if (font) Object.assign(box.style, { fontFamily: `"${font.name}", Tahoma, sans-serif`, fontSize: `${font.size}pt`, fontWeight: font.bold ? 'bold' : 'normal', fontStyle: font.italic ? 'italic' : 'normal', textAlign: font.align ?? '' });
+      const font = c.font;
+      box.style.outline = c.border ? `1px solid ${color(c.borderColor, '#646464')}` : '';
+      box.style.outlineOffset = '-1px';
+      if (c.align) box.style.textAlign = c.align;
+      if (font) Object.assign(box.style, { fontFamily: `"${font.name}", Tahoma, sans-serif`, fontSize: `${font.size}pt`, fontWeight: font.bold ? 'bold' : 'normal', fontStyle: font.italic ? 'italic' : 'normal', textAlign: c.align ?? font.align ?? '' });
     });
-    const paint = (target: HTMLElement, fallback: string) => this.updates.push(() => { target.style.background = color(c.backColor, fallback); });
+    const paint = (target: HTMLElement, fallback: string) => this.updates.push(() => { target.style.background = c.transparent ? 'transparent' : color(c.backColor, fallback); });
     const off = (target: HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement) => this.updates.push(() => { target.disabled = !c.enabled; });
     switch (c.vbaType) {
       case 'CommandButton': {
@@ -101,7 +124,7 @@ export class FormView {
       }
       case 'Label': case 'Image': {
         this.updates.push(() => { box.textContent = c.caption; });
-        if (c.backColor) paint(box, 'transparent');
+        paint(box, 'transparent');
         box.addEventListener('click', () => { if (c.enabled) this.emit({ control: c.def.name, event: 'Click' }); });
         break;
       }
@@ -145,8 +168,9 @@ export class FormView {
         select.addEventListener('dblclick', () => this.emit({ control: c.def.name, event: 'DblClick' }));
         let drawn = '';
         this.updates.push(() => {
-          const now = JSON.stringify(c.items);
-          if (now !== drawn) { drawn = now; select.replaceChildren(...c.items.map((row) => el('option', '', row.join('    ')))); }
+          const now = JSON.stringify([c.items, c.columnWidths]);
+          // Столбцы нулевой ширины служебные: их не показываем.
+          if (now !== drawn) { drawn = now; select.replaceChildren(...c.items.map((row) => el('option', '', columns(c, row)))); }
           if (!c.def.multiSelect) select.selectedIndex = c.selected;
           else for (const o of select.options) o.selected = c.marked.has(o.index);
         });
