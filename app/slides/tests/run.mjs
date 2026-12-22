@@ -594,6 +594,23 @@ await test('панель анимаций: добавить эффекты об�
   ok(true, 'после просмотра слайд вернулся в прежний вид');
 });
 
+await test('правка анимаций не теряет незнакомые эффекты, «по буквам», абзацы, триггеры и повторы', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim-raw.pptx'));
+  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).length === 2);
+  const [a] = await p.evaluate(() => window.ens.pres().slides[0].steps.map((st) => st.fx[0].id));
+  // правка: выбрать первый эффект, удлинить вдвое и переставить вниз
+  await p.click(`.canvas .slide > .obj[data-id="${a}"]`);
+  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '500'); window.ens.run('anim.down'); });
+  eq(await p.evaluate(() => window.ens.pres().slides[0].timingRaw ?? null), null, 'список правили: пишется заново');
+  const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return { raw: s.timingRaw, fx: s.steps.map((st) => [st.fx[0].preset, st.fx[0].dur, st.fx[0].delay]), extra: s.timingExtra }; });
+  eq(r.fx, [[10, 500, 0], [34, 500, 0]], 'порядок и длительности');
+  for (const part of ['presetID="34"', 'repeatCount="2000"', 'type="lt"', 'animRot by="1500000"', 'delay="200"', 'pRg st="0"', 'interactiveSeq', 'evt="onClick"', 'bldP']) ok(r.raw.includes(part), `сохранено: ${part}`);
+  eq(r.extra.seqs.length, 1, 'триггер читается снова');
+  const ids = [...r.raw.matchAll(/<(?:\w+:)?cTn\b[^>]*?\sid="(\d+)"/g)].map((m) => m[1]);
+  eq(ids.length, new Set(ids).size, 'номера узлов времени не повторяются');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

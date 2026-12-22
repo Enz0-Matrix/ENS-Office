@@ -227,7 +227,7 @@ function chartXml(c: Chart): string {
 const TRANSITIONS = new Set(['fade', 'push', 'wipe', 'cut', 'cover', 'pull', 'split', 'zoom', 'dissolve', 'randomBar', 'blinds', 'checker', 'circle', 'diamond', 'plus', 'wedge', 'wheel', 'strips', 'newsflash', 'random']);
 
 function timingXml(slide: Slide): string {
-  if (!slide.steps?.length) return '';
+  if (!slide.steps?.length && !slide.timingExtra?.seqs.length) return '';
   // Исходные анимации пишем как были, если все объекты, на которые они ссылаются, на месте (иначе PowerPoint «восстанавливает» файл).
   if (slide.timingRaw) {
     const have = new Set<number>();
@@ -240,11 +240,11 @@ function timingXml(slide: Slide): string {
   const walk = (list: Obj[]) => list.forEach((o) => { ids.add(o.id); if (o.children) walk(o.children); });
   walk(slide.objs);
   // Шаги без эффектов (старые копии для восстановления): простое появление и исчезновение по спискам show и hide.
-  const steps = slide.steps.map((st): Step => st.fx?.length ? st : {
+  const steps = (slide.steps ?? []).map((st): Step => st.fx?.length ? st : {
     ...st,
     fx: [...st.show.map((id, i): AnimEffect => ({ id, cls: 'entr', preset: 1, sub: 0, start: i === 0 ? 'click' : 'with', delay: 0, dur: 0 })), ...st.hide.map((id, i): AnimEffect => ({ id, cls: 'exit', preset: 1, sub: 0, start: !st.show.length && i === 0 ? 'click' : 'with', delay: 0, dur: 0 }))],
   });
-  return timingFromSteps(steps, ids);
+  return timingFromSteps(steps, ids, slide.timingExtra);
 }
 
 // ---------- части пакета ----------
