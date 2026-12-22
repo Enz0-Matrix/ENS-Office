@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
+// «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
+import type { Model } from './engine';
+import { ExcelContext, excelHost } from './vba/excel';
+import { Interpreter, VbaStop, type Request } from './vba/interpreter';
+import { parseModule } from './vba/parser';
+import { VbaSyntaxError } from './vba/lexer';
+import { VbaError } from './vba/values';
+import type { Module } from './vba/ast';
+
+export interface RunHost {
+  model(): Model;
+  /** Активный лист и выделение на начало запуска. */
+  position(): { sheet: number; row: number; column: number };
+  workbookName(): string;
+  decimal(): string;
+  /** Перерисовать после макроса; ему передают лист, на котором он остановился. */
+  refresh(sheet: number): void;
+  toast(text: string, ms?: number): void;
+  focus(): void;
+}
+
+export interface MacroRef { module: string; name: string }
+
+export function parseProject(modules: { name: string; source: string }[]): { modules: Module[]; errors: string[] } {
+  const out: Module[] = [];
+  const errors: string[] = [];
+  for (const m of modules) {
+    try { out.push(parseModule(m.source, m.name)); }
+    catch (e) { errors.push(`${m.name}: ${e instanceof VbaSyntaxError ? e.message : String(e)}`); }
+  }
+  return { modules: out, errors };
+}
+
+/** Процедуры, которые можно запустить из окна: открытые Sub без обязательных параметров. */
+export function listMacros(modules: { name: string; source: string }[]): MacroRef[] {
+  return new Interpreter(parseProject(modules).modules).macros();
+}
+
+let running = false;
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+/** Окно поверх программы: заголовок, текст, кнопки; ответ — значение нажатой кнопки. */
+function dialog<T>(overlay: HTMLElement, title: string, body: Node[], buttons: { text: string; value: () => T; primary?: boolean }[], cancel: () => T): Promise<T> {
+  return new Promise((resolve) => {
+    const done = (v: T) => { overlay.replaceChildren(progress(overlay)); resolve(v); };
+    const row = el('div', { className: 'modal-actions' });
+    let first: HTMLButtonElement | null = null;
+    for (const b of buttons) {
+      const btn = el('button', { type: 'button', textContent: b.text, className: b.primary ? 'primary' : '' });
+      btn.dataset.macroButton = b.text;
+      btn.addEventListener('click', () => done(b.value()));
+      row.append(btn);
+      if (b.primary) first = btn;
+    }
+    const box = el('div', { className: 'modal small macro-dialog' }, el('h2', { textContent: title }), ...body, row);
+    overlay.replaceChildren(box);
+    overlay.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(cancel()); } };
+    (box.querySelector('input') ?? first)?.focus();
+  });
+}
+
+const BUTTONS: [string, number][][] = [
+  [['ОК', 1]],
+  [['ОК', 1], ['Отмена', 2]],
+  [['Прервать', 3], ['Повторить', 4], ['Пропустить', 5]],
+  [['Да', 6], ['Нет', 7], ['Отмена', 2]],
+  [['Да', 6], ['Нет', 7]],
+  [['Повторить', 4], ['Отмена', 2]],
+];
+const ICONS: Record<number, string> = { 16: '⛔', 32: '❓', 48: '⚠', 64: 'ℹ' };
+
+function ask(overlay: HTMLElement, r: Request): Promise<number | string> {
+  if (r.type === 'msgbox') {
+    const set = BUTTONS[r.buttons & 7] ?? BUTTONS[0];
+    const def = Math.min((r.buttons >> 8) & 3, set.length - 1);
+    const icon = ICONS[r.buttons & 0x70] ?? '';
+    const cancelValue = set.find((b) => b[1] === 2)?.[1] ?? set[set.length - 1][1];
+    return dialog<number>(overlay, r.title, [el('p', { className: 'macro-msg', textContent: `${icon ? `${icon} ` : ''}${r.text}` })],
+      set.map(([text, v], i) => ({ text, value: () => v, primary: i === def })), () => cancelValue);
+  }
+  if (r.type === 'inputbox') {
+    const input = el('input', { type: 'text', value: r.value, className: 'macro-input' });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.closest('.modal')?.querySelector<HTMLButtonElement>('button.primary')?.click(); } });
+    return dialog<string>(overlay, r.title, [el('p', { textContent: r.prompt }), input],
+      [{ text: 'ОК', value: () => input.value, primary: true }, { text: 'Отмена', value: () => '' }], () => '');
+  }
+  return Promise.resolve(0);
+}
+
+let stopRequested: (() => void) | null = null;
+function progress(_overlay: HTMLElement): HTMLElement {
+  const stop = el('button', { type: 'button', textContent: 'Остановить', className: 'primary' });
+  stop.id = 'macro-stop';
+  stop.addEventListener('click', () => stopRequested?.());
+  return el('div', { className: 'modal small macro-progress' }, el('p', { textContent: 'Выполняется макрос…' }), el('div', { className: 'modal-actions' }, stop));
+}
+
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
+export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef): Promise<void> {
+  if (running) return;
+  const project = parseProject(modules);
+  const model = host.model();
+  if (project.errors.some((e) => e.startsWith(`${macro.module}:`))) {
+    host.toast(`Макрос не запущен: ${project.errors.join('; ')}`, 12000);
+    return;
+  }
+  running = true;
+  const overlay = el('div', { className: 'overlay' });
+  overlay.id = 'macro-run';
+  const at = host.position();
+  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), decimal: host.decimal() });
+  const interpreter = new Interpreter(project.modules, excelHost(ctx));
+  stopRequested = () => interpreter.cancel();
+  overlay.append(progress(overlay));
+  // Пока макрос идёт, клавиши не должны попадать в таблицу.
+  const block = (e: KeyboardEvent) => { if (!overlay.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); } };
+  window.addEventListener('keydown', block, true);
+  document.body.append(overlay);
+  overlay.querySelector('button')?.focus();
+  const mark = model.undoMark();
+  let message = '';
+  try {
+    ctx.begin();
+    const gen = interpreter.run(`${macro.module}.${macro.name}`);
+    let step = gen.next();
+    while (!step.done) {
+      const request = step.value;
+      if (request.type === 'pause') { await tick(); step = gen.next(undefined); continue; }
+      ctx.fresh();
+      step = gen.next(await ask(overlay, request));
+    }
+  } catch (e) {
+    if (e instanceof VbaStop) message = `${e.message} (строка ${e.line}). Изменения можно отменить: Ctrl+Z.`;
+    else if (e instanceof VbaError) message = `Ошибка макроса ${e.number}${e.line ? `, строка ${e.line}` : ''}: ${e.message}. Изменения можно отменить: Ctrl+Z.`;
+    else message = `Ошибка макроса: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    try { ctx.end(); } finally {
+      model.mergeUndoSince(mark);
+      window.removeEventListener('keydown', block, true);
+      overlay.remove();
+      stopRequested = null;
+      running = false;
+      host.refresh(ctx.sheet);
+      host.focus();
+    }
+  }
+  host.toast(message || `Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, message ? 15000 : 4000);
+}

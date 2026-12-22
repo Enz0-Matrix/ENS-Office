@@ -18,7 +18,7 @@ export type MacroDecision =
   /** Макросы выключены, полосу не показываем (уровень «отключить все без уведомления»). */
   | { kind: 'off-silent' }
   /** Выключены, показать полосу с кнопками «Включить содержимое / Не включать». */
-  | { kind: 'ask'; note?: string }
+  | { kind: 'ask'; note?: string; canEnable?: false }
   /** Включены: доверенное расположение или уровень «включить все». */
   | { kind: 'on'; why: 'trusted-location' | 'enable-all' };
 
@@ -86,6 +86,6 @@ export function decideMacros(sec: MacroSecurity, filePath: string | undefined): 
   if (sec.level === 'enableAll') return { kind: 'on', why: 'enable-all' };
   if (inTrustedLocation(filePath, sec.trustedLocations)) return { kind: 'on', why: 'trusted-location' };
   if (sec.level === 'disableAll') return { kind: 'off-silent' };
-  if (sec.level === 'signedOnly') return { kind: 'ask', note: 'Включён уровень «только с цифровой подписью»: подпись пока не проверяется, макросы остаются выключенными.' };
+  if (sec.level === 'signedOnly') return { kind: 'ask', canEnable: false, note: 'Включён уровень «только с цифровой подписью»: подпись пока не проверяется, макросы остаются выключенными.' };
   return { kind: 'ask' };
 }
