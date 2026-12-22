@@ -471,6 +471,11 @@ impl UserModel<'_> {
         !self.model.workbook.ens_vba_parts.is_empty()
     }
 
+    /// ENS-Office (макросы): имена модулей листов (codeName) по порядку листов; пусто, если не задано.
+    pub fn sheet_code_names(&self) -> Vec<String> {
+        self.model.workbook.worksheets.iter().map(|w| w.ens_code_name.clone()).collect()
+    }
+
     /// ENS-Office (макросы): английская формула в вид для `set_user_input` этой книги.
     pub fn formula_from_english(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, String> {
         self.model.english_formula_to_input(sheet, row, column, formula, r1c1)

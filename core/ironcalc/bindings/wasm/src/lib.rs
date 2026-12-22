@@ -1947,6 +1947,12 @@ impl Model {
         self.model.has_macros()
     }
 
+    /// ENS-Office (макросы): имена модулей листов (codeName) по порядку листов.
+    #[wasm_bindgen(js_name = "sheetCodeNames")]
+    pub fn sheet_code_names(&self) -> Vec<String> {
+        self.model.sheet_code_names()
+    }
+
     /// ENS-Office (макросы): английская формула в вид для `setUserInput` этой книги.
     #[wasm_bindgen(js_name = "formulaFromEnglish")]
     pub fn formula_from_english(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, JsError> {

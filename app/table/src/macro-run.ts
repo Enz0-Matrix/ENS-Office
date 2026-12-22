@@ -2,7 +2,7 @@
 // Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
 // «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
 import type { Model } from './engine';
-import { ExcelContext, excelHost } from './vba/excel';
+import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect } from './vba/excel';
 import { Interpreter, VbaStop, type Request } from './vba/interpreter';
 import { parseModule } from './vba/parser';
 import { VbaSyntaxError } from './vba/lexer';
@@ -39,6 +39,18 @@ export function listMacros(modules: { name: string; source: string }[]): MacroRe
 }
 
 let running = false;
+
+/** Идёт макрос или событие: изменения, сделанные им самим, событий не вызывают. */
+export const isMacroRunning = (): boolean => running;
+
+/** Аргументы события: лист и диапазон «Target», Me и метка отмены (чтобы объединить с правкой пользователя). */
+export interface EventRun {
+  me: { sheet: number } | 'workbook';
+  target?: { sheet: number; rect: Rect };
+  /** Workbook_SheetChange получает первым аргументом лист. */
+  withSheet?: boolean;
+  undoMark?: number;
+}
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
@@ -105,7 +117,7 @@ function progress(_overlay: HTMLElement): HTMLElement {
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
-export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef): Promise<void> {
+export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun): Promise<void> {
   if (running) return;
   const project = parseProject(modules);
   const model = host.model();
@@ -126,16 +138,29 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   window.addEventListener('keydown', block, true);
   document.body.append(overlay);
   overlay.querySelector('button')?.focus();
-  const mark = model.undoMark();
+  const mark = event?.undoMark ?? model.undoMark();
+  // Событие не должно мигать окном на каждой правке: окно показывается, только если длится долго или спрашивает.
+  const reveal = event ? setTimeout(() => { overlay.hidden = false; }, 400) : 0;
+  if (event) overlay.hidden = true;
   let message = '';
   try {
     ctx.begin();
-    const gen = interpreter.run(`${macro.module}.${macro.name}`);
+    const args: (RangeObj | SheetObj)[] = [];
+    if (event) {
+      ctx.me = event.me === 'workbook' ? new WorkbookObj(ctx) : new SheetObj(ctx, event.me.sheet);
+      if (event.target) {
+        ctx.sheet = event.target.sheet;
+        if (event.withSheet) args.push(new SheetObj(ctx, event.target.sheet));
+        args.push(new RangeObj(ctx, event.target.sheet, event.target.rect));
+      }
+    }
+    const gen = interpreter.run(`${macro.module}.${macro.name}`, args);
     let step = gen.next();
     while (!step.done) {
       const request = step.value;
       if (request.type === 'pause') { await tick(); step = gen.next(undefined); continue; }
       ctx.fresh();
+      overlay.hidden = false;
       step = gen.next(await ask(overlay, request));
     }
   } catch (e) {
@@ -145,6 +170,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   } finally {
     try { ctx.end(); } finally {
       model.mergeUndoSince(mark);
+      clearTimeout(reveal);
       window.removeEventListener('keydown', block, true);
       overlay.remove();
       stopRequested = null;
@@ -153,5 +179,5 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       host.focus();
     }
   }
-  host.toast(message || `Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, message ? 15000 : 4000);
+  if (message || !event) host.toast(message || `Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, message ? 15000 : 4000);
 }

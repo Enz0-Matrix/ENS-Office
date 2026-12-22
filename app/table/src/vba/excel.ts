@@ -84,6 +84,8 @@ export class ExcelContext {
   sheet: number;
   sel: Rect;
   clipboard: { range: RangeObj; cut: boolean } | null = null;
+  /** Что означает Me в модуле листа или книги. */
+  me: VbaObject | null = null;
   settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105 };
   private dirty = false;
   private paused = false;
@@ -707,7 +709,7 @@ class NamesObj extends VbaObject {
   }
 }
 
-class WorkbookObj extends VbaObject {
+export class WorkbookObj extends VbaObject {
   readonly vbaType = 'Workbook';
   private ctx: ExcelContext;
   constructor(ctx: ExcelContext) { super(); this.ctx = ctx; }
@@ -830,6 +832,7 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'worksheets': case 'sheets': return obj(() => new SheetsObj(ctx));
       case 'names': return obj(() => new NamesObj(ctx));
       case 'activesheet': return () => sheet();
+      case 'me': return () => ctx.me ?? appError('Me доступно только в модуле листа или книги');
       case 'activecell': return () => new RangeObj(ctx, ctx.sheet, { r1: ctx.sel.r1, c1: ctx.sel.c1, r2: ctx.sel.r1, c2: ctx.sel.c1 });
       case 'selection': return () => new RangeObj(ctx, ctx.sheet, ctx.sel);
       case 'thisworkbook': case 'activeworkbook': return () => new WorkbookObj(ctx);
