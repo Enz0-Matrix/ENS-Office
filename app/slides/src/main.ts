@@ -884,7 +884,29 @@ async function offerRecovery(): Promise<void> {
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); } });
 // В оболочке Tauri beforeunload не спрашивает: перед закрытием окна с несохранёнными изменениями — свой вопрос.
 // Копия для восстановления после сбоя остаётся в любом случае (scheduleRecovery).
+/** Своя шапка вместо системной (как в ENS-Text и ENS-Table): кнопки «Свернуть», «Развернуть», «Закрыть». */
+async function setupWindowButtons(): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const win = getCurrentWindow();
+  const box = $('window-buttons');
+  box.hidden = false;
+  const max = box.querySelector<HTMLButtonElement>('[data-win="maximize"]')!;
+  const sync = async () => {
+    const on = await win.isMaximized().catch(() => false);
+    max.title = on ? 'Свернуть в окно' : 'Развернуть';
+    max.innerHTML = on
+      ? '<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V0.5h7v7h-2"/></svg>'
+      : '<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg>';
+  };
+  box.querySelector('[data-win="minimize"]')!.addEventListener('click', () => void win.minimize());
+  max.addEventListener('click', () => void win.toggleMaximize());
+  box.querySelector('[data-win="close"]')!.addEventListener('click', () => void win.close());
+  await win.onResized(() => void sync());
+  await sync();
+}
+
 if (platform.isTauri) {
+  void setupWindowButtons();
   void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
     if (!dirty) return;
     if (!(await platform.ask('Есть несохранённые изменения. Закрыть ENS-Slides без сохранения?', 'Закрыть', 'Отмена'))) ev.preventDefault();
