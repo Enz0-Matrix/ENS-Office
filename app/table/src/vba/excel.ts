@@ -3,7 +3,7 @@
 // оформление поверх движка ENS-Table. Только книга в памяти: файлы, сеть и программы недоступны.
 // Пересчёт на паузе, пока макрос только пишет; перед чтением пересчитываем. Отмену одним шагом делает вызывающий.
 import type { Area, Model } from '../engine.ts';
-import type { Request, VbaHost } from './interpreter.ts';
+import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
@@ -89,13 +89,16 @@ export class ExcelContext {
   readonly model: Model;
   readonly opts: Required<ExcelOptions>;
   sheet: number;
+  /** Что искал последний `Find`: для `FindNext`. */
+  lastFind: { needle: string; whole: boolean } | null = null;
   sel: Rect;
   clipboard: { range: RangeObj; cut: boolean } | null = null;
   /** Что означает Me в модуле листа или книги. */
   me: VbaObject | null = null;
   /** Поручение вызывающему после метода книги или листа. */
   request: Request | undefined;
-  settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105 };
+  // Свойства окна программы (Visible и другие) запоминаются, но на окно не влияют: макрос не может спрятать книгу.
+  settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105, visible: true, displayformulabar: true, displaystatusbar: true };
   private dirty = false;
   private paused = false;
 
@@ -306,10 +309,27 @@ export class RangeObj extends VbaObject {
   private find(what: Value, named: Map<string, Value>): Value {
     const needle = s(arg([what], named, 0, 'what')).toLowerCase();
     const whole = n(named.get('lookat') ?? X.part) === X.whole;
+    this.ctx.lastFind = { needle, whole };
+    return this.seek(named.get('after'), 1);
+  }
+
+  /** Следующая (или предыдущая) ячейка с искомым текстом после `after`, по кругу, как `FindNext`. */
+  private seek(after: Value, step: 1 | -1): Value {
+    const last = this.ctx.lastFind;
+    if (!last) return NOTHING;
+    const { needle, whole } = last;
     this.ctx.fresh();
-    for (const [r, c] of this.cellsList()) {
-      const hay = this.ctx.model.getFormattedCellValue(this.sheet, r, c).toLowerCase();
-      if (hay !== '' && (whole ? hay === needle : hay.includes(needle))) return this.sub({ r1: r, c1: c, r2: r, c2: c });
+    const r = this.ctx.clip(this.sheet, this.rect);
+    const width = r.c2 - r.c1 + 1;
+    const total = (r.r2 - r.r1 + 1) * width;
+    if (total > MAX_CELLS) throw new VbaError(7, 'Диапазон слишком велик');
+    const from = after instanceof RangeObj ? (after.rect.r1 - r.r1) * width + (after.rect.c1 - r.c1) : step === 1 ? -1 : total;
+    for (let k = 1; k <= total; k++) {
+      const at = (((from + step * k) % total) + total) % total;
+      const row = r.r1 + Math.floor(at / width);
+      const col = r.c1 + (at % width);
+      const hay = this.ctx.model.getFormattedCellValue(this.sheet, row, col).toLowerCase();
+      if (hay !== '' && (whole ? hay === needle : hay.includes(needle))) return this.sub({ r1: row, c1: col, r2: row, c2: col });
     }
     return NOTHING;
   }
@@ -319,7 +339,9 @@ export class RangeObj extends VbaObject {
     const vertical = dir === X.up || dir === X.down;
     const forward = dir === X.down || dir === X.toRight;
     const limit = vertical ? MAX_ROW : MAX_COL;
-    const filled = new Set<number>(Array.from(vertical ? this.ctx.model.getRowsWithData(this.sheet, c) : this.ctx.model.getColumnsWithData(this.sheet, r)));
+    // Оформленная пустая ячейка для Excel пуста: учитываем только ячейки с содержимым.
+    const found = Array.from(vertical ? this.ctx.model.getRowsWithData(this.sheet, c) : this.ctx.model.getColumnsWithData(this.sheet, r));
+    const filled = new Set<number>(found.filter((k) => this.ctx.model.getCellContent(this.sheet, vertical ? k : r, vertical ? c : k) !== ''));
     let at = vertical ? r : c;
     const step = forward ? 1 : -1;
     const edge = forward ? limit : 1;
@@ -495,11 +517,18 @@ export class RangeObj extends VbaObject {
       case 'text': this.ctx.fresh(); return this.ctx.model.getFormattedCellValue(this.sheet, r1, c1);
       case 'formula': case 'formulalocal': { const t = this.ctx.model.getCellContent(this.sheet, r1, c1); return t; }
       case 'hasformula': return this.ctx.model.getCellContent(this.sheet, r1, c1).startsWith('=');
-      case 'address': return this.address();
+      case 'address': {
+        // Address(RowAbsolute, ColumnAbsolute): по умолчанию обе части с «$».
+        const flag = (i: number, key: string) => b(arg(args, named, i, key) ?? true);
+        const rowAbs = flag(0, 'rowabsolute');
+        const colAbs = flag(1, 'columnabsolute');
+        return this.address().replace(/\$([A-Z]+)/g, colAbs ? '$$$1' : '$1').replace(/\$(\d+)/g, rowAbs ? '$$$1' : '$1');
+      }
       case 'row': return r1;
       case 'column': return c1;
       case 'count': return this.unit === 'rows' ? this.height : this.unit === 'columns' ? this.width : this.height * this.width;
-      case 'cells': return args.length ? this.get('item', args, named) : this.sub(this.rect);
+      // `Rows(5).Cells(1)` это ячейка, а не строка: `Cells` всегда считает ячейки.
+      case 'cells': return args.length ? this.sub(this.rect).get('item', args, named) : this.sub(this.rect);
       case 'rows': { const x = this.sub(this.rect, 'rows'); return args.length ? x.get('item', args, named) : x; }
       case 'columns': { const x = this.sub(this.rect, 'columns'); return args.length ? x.get('item', args, named) : x; }
       case 'range': { const p = parseRef(s(args[0])) ?? appError('Неверная ссылка'); return this.sub({ r1: r1 + p.r1 - 1, c1: c1 + p.c1 - 1, r2: r1 + p.r2 - 1, c2: c1 + p.c2 - 1 }); }
@@ -509,6 +538,9 @@ export class RangeObj extends VbaObject {
       case 'entirecolumn': return this.sub({ r1: 1, c1, r2: MAX_ROW, c2: this.rect.c2 }, 'columns');
       case 'currentregion': return this.currentRegion();
       case 'end': return this.end(n(args[0]));
+      // Соседняя ячейка справа и слева.
+      case 'next': return this.sub({ r1, c1: c1 + 1, r2: r1, c2: c1 + 1 });
+      case 'previous': return this.sub({ r1, c1: c1 - 1, r2: r1, c2: c1 - 1 });
       case 'worksheet': case 'parent': return new SheetObj(this.ctx, this.sheet);
       case 'font': return new FontObj(this);
       case 'interior': return new InteriorObj(this);
@@ -518,6 +550,8 @@ export class RangeObj extends VbaObject {
       case 'columnwidth': return Math.round(((this.ctx.model.getColumnWidth(this.sheet, c1) - 5) / 7) * 100) / 100;
       case 'rowheight': return Math.round(this.ctx.model.getRowHeight(this.sheet, r1) * 0.75 * 100) / 100;
       case 'find': return this.find(args[0], named);
+      case 'findnext': return this.seek(arg(args, named, 0, 'after'), 1);
+      case 'findprevious': return this.seek(arg(args, named, 0, 'before'), -1);
       case 'select': case 'activate': this.ctx.sheet = this.sheet; this.ctx.sel = this.rect; return true;
       case 'clearcontents': this.clearContents(); return true;
       case 'clear': {
@@ -729,7 +763,7 @@ export class SheetObj extends VbaObject {
       case 'showalldata': showAllData(this.ctx.model, this.index); this.ctx.changed(); return true;
       case 'protect': this.ctx.model.setSheetProtected(this.index, true); return true;
       case 'saveas': saveRequest(this.ctx, this.index, args, named); return true;
-      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.index }; return true;
+      case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.index }; return true;
       case 'unprotect': this.ctx.model.setSheetProtected(this.index, false); return true;
       default: return bad(`Worksheet.${name}`);
     }
@@ -839,11 +873,17 @@ export class WorkbookObj extends VbaObject {
       case 'name': return this.ctx.opts.workbookName;
       case 'path': return this.ctx.opts.workbookPath;
       case 'saveas': case 'savecopyas': saveRequest(this.ctx, this.ctx.sheet, args, named); return true;
-      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
-      case 'save': case 'close':
-        throw new VbaError(429, 'Макрос не может сохранять или закрывать открытую книгу: сохраните её сами (или используйте SaveCopyAs)');
+      case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
+      case 'close': return finish();
+      case 'saved': return true;
+      case 'save':
+        throw new VbaError(429, 'Макрос не может сохранять открытую книгу: сохраните её сами (или используйте SaveCopyAs)');
       default: return bad(`Workbook.${name}`);
     }
+  }
+  set(name: string, args: Value[], value: Value): void {
+    if (name === 'saved') return;
+    super.set(name, args, value);
   }
 }
 
@@ -911,6 +951,17 @@ export class FunctionsObj extends VbaObject {
   }
 }
 
+class WorkbooksObj extends VbaObject {
+  readonly vbaType = 'Workbooks';
+  get(name: string): Value {
+    if (name === 'count') return 1;
+    return bad(`Workbooks.${name || 'Item'} (макрос пока работает только с этой книгой)`);
+  }
+}
+
+/** `Application.Quit` и `ThisWorkbook.Close`: программу и книгу макрос не закрывает, только сам завершается. */
+const finish = (): never => { throw new VbaStop('end', 'End'); };
+
 class ApplicationObj extends VbaObject {
   readonly vbaType = 'Application';
   private ctx: ExcelContext;
@@ -921,6 +972,7 @@ class ApplicationObj extends VbaObject {
     switch (name) {
       case 'worksheetfunction': return new FunctionsObj(this.ctx);
       case 'calculate': case 'calculatefull': this.ctx.fresh(); return true;
+      case 'quit': return finish();
       case 'goto': { const t = args[0]; if (t instanceof RangeObj) t.get('select', [], new Map()); return true; }
       case 'cutcopymode': return this.ctx.clipboard ? 1 : false;
       default: {
@@ -960,7 +1012,8 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'thisworkbook': case 'activeworkbook': return () => new WorkbookObj(ctx);
       case 'application': return () => new ApplicationObj(ctx, global);
       case 'worksheetfunction': return () => new FunctionsObj(ctx);
-      case 'workbooks': return () => bad('Workbooks (макрос пока работает только с этой книгой)');
+      // Открыта всегда одна книга; открыть другую макрос пока не может.
+      case 'workbooks': return (a) => (a.length ? new WorkbookObj(ctx) : new WorkbooksObj());
       case 'inchestopoints': return (a) => n(a[0]) * 72;
       case 'centimeterstopoints': return (a) => (n(a[0]) * 72) / 2.54;
       case 'intersect': return (a) => {
@@ -968,7 +1021,11 @@ export function excelHost(ctx: ExcelContext): VbaHost {
         const rect = rs.reduce<Rect | null>((acc, r) => (acc === null ? { ...r.rect } : { r1: Math.max(acc.r1, r.rect.r1), c1: Math.max(acc.c1, r.rect.c1), r2: Math.min(acc.r2, r.rect.r2), c2: Math.min(acc.c2, r.rect.c2) }), null)!;
         return rs.some((r) => r.sheet !== rs[0].sheet) || rect.r1 > rect.r2 || rect.c1 > rect.c2 ? NOTHING : new RangeObj(ctx, rs[0].sheet, rect);
       };
-      default: return undefined;
+      default: {
+        // Кодовые имена листов («Лист6.Range(...)») и книги, как они заданы в проекте VBA.
+        const sheetAt = (ctx.model.sheetCodeNames?.() ?? []).findIndex((x) => x.toLowerCase() === name);
+        return sheetAt < 0 ? undefined : () => new SheetObj(ctx, sheetAt);
+      }
     }
   };
   const takeRequest = () => { const r = ctx.request; ctx.request = undefined; return r; };

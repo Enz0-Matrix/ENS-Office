@@ -52,7 +52,7 @@ function store(m: Model, sheet: number, columns: [number, string[]][]): void {
 /** Последняя строка таблицы: до первой полностью пустой строки. */
 function lastRow(m: Model, sheet: number, header: number, c1: number, c2: number): number {
   const filled = new Set<number>();
-  for (let c = c1; c <= c2; c++) for (const r of m.getRowsWithData(sheet, c)) if (r > header) filled.add(r);
+  for (let c = c1; c <= c2; c++) for (const r of m.getRowsWithData(sheet, c)) if (r > header && m.getCellContent(sheet, r, c) !== '') filled.add(r);
   let r = header + 1;
   while (filled.has(r)) r++;
   return r - 1;

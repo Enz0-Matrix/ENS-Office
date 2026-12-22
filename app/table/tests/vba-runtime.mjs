@@ -28,6 +28,12 @@ const throws = (body, number, extra) => {
 };
 
 // Арифметика и типы
+// Запрещённое действие сообщается, даже если макрос проглатывает ошибку.
+{
+  const told = [];
+  const m = parseModule('Function F()\nOn Error Resume Next\nSet w = CreateObject("Word.Application")\nShell "calc"\nF = 1\nEnd Function', 'T');
+  ok(drive(new Interpreter([m], { refused: (x) => told.push(x) }).run('F')) === 1 && told.join() === 'Word.Application,Shell', `о запрете сообщено: ${told}`);
+}
 eq('Dim c As Цвет, n As Long\nc = Синий\nn = Цвет.Зелёный\nF = c & n & Красный', '1110', 'Private Enum Цвет\n  Красный\n  [Зелёный]\n\n  Синий = 11 \' комментарий\nEnd Enum');
 eq('On Local Error Resume Next\nF = 1 / 0\nF = 7', 7);
 eq('Dim a As New Collection, b As New Collection, c As New Collection\nWith a\nWith b\n.Add 1\nEnd With\n.Add 2\nEnd With\nF = a.Count & b.Count', '11');

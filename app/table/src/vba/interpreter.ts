@@ -4,6 +4,8 @@
 // (генератор), поэтому исполнение можно остановить, спросить пользователя и продолжить.
 // Объектную модель книги подставляет хост (этап 2.3).
 import type { Arg, Expr, Module, Procedure, Stmt, VarDecl } from './ast.ts';
+import { ControlObj, FormObj, type FormEvent, type FormSheets } from './userform.ts';
+import type { UserForm } from './forms.ts';
 import { CONSTANTS, FORBIDDEN, FUNCTIONS, type Env } from './builtins.ts';
 import { compileBody, type Instr } from './compile.ts';
 import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
@@ -21,6 +23,8 @@ export type Request =
   | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number }
   /** Отладка: остановка перед оператором. Ответ: что делать дальше. */
   | { type: 'debug'; module: string; proc: string; line: number; depth: number; locals: DebugVar[] }
+  /** Показать форму и дождаться действия пользователя. Ответ: событие, `close` (крестик) или ничего. */
+  | { type: 'form'; form: FormObj }
   /** Передышка: вызывающий даёт окну обновиться и нажать «Остановить», затем продолжает. */
   | { type: 'pause' };
 
@@ -34,6 +38,11 @@ export interface Debugger {
 }
 
 export interface VbaHost {
+  /** Формы проекта (разобранные) и доступ формы к листу. */
+  forms?: UserForm[];
+  /** Макрос попытался сделать запрещённое: сказать пользователю, даже если код проглотит ошибку. */
+  refused?(what: string): void;
+  formSheets?: FormSheets;
   /** Действие, которое объект книги поручает вызывающему после вызова метода (сохранить, напечатать). */
   takeRequest?(): Request | undefined;
   locale?: Locale;
@@ -75,6 +84,8 @@ interface Frame {
   vars: Map<string, Cell>;
   temps: Map<number, unknown>;
   withStack: Value[];
+  /** Форма, чей код выполняется (`Me`, имена элементов без уточнения). */
+  self?: FormObj;
   handler: { mode: 'off' } | { mode: 'resume_next' } | { mode: 'goto'; to: number };
   inHandler: boolean;
   errStart: number;
@@ -105,6 +116,8 @@ export class Interpreter {
   private initialized = false;
 
   private enums = new Set<string>();
+  private formDefs = new Map<string, UserForm>();
+  private forms = new Map<string, FormObj>();
 
   constructor(modules: Module[], host: VbaHost = {}, limits: Partial<Limits> = {}) {
     this.modules = modules;
@@ -115,13 +128,15 @@ export class Interpreter {
     this.err = new ErrObject(loc);
     // Переменная типа перечисления это Long.
     for (const module of modules) for (const name of module.enums) this.enums.add(low(name));
+    for (const form of host.forms ?? []) this.formDefs.set(low(form.name), form);
     for (const module of modules) {
       for (const proc of module.procedures) {
         for (const p of proc.params) if (p.type && this.enums.has(low(p.type))) p.type = 'Long';
         if (proc.returnType && this.enums.has(low(proc.returnType))) proc.returnType = 'Long';
         const key = low(proc.name);
         // Приватные процедуры разных модулей с одним именем: первая в списке (имя модуля уточняет Модуль.Имя).
-        if (!this.procs.has(key)) this.procs.set(key, { module, proc });
+        // Процедуры формы видны только из неё самой или через имя формы.
+        if (!this.procs.has(key) && !this.formDefs.has(low(module.name))) this.procs.set(key, { module, proc });
         this.procs.set(`${low(module.name)}.${key}`, { module, proc });
       }
     }
@@ -148,6 +163,7 @@ export class Interpreter {
     this.cancelled = false;
     this.depth = 0;
     this.files.clear();
+    this.forms.clear();
     try {
       yield* this.initialize();
       const cells = args.map((v) => ({ v, type: 'variant' }));
@@ -183,9 +199,80 @@ export class Interpreter {
     if (this.initialized) return;
     this.initialized = true;
     for (const module of this.modules) {
-      const frame = this.frame(module, { kind: 'sub', name: '', params: [], isPrivate: false, isStatic: false, body: [], line: 0 });
-      frame.vars = this.globals;
-      for (const s of module.decls) yield* this.exec(s, frame);
+      if (!this.formDefs.has(low(module.name))) yield* this.declarations(module, this.globals);
+    }
+  }
+
+  private *declarations(module: Module, vars: Map<string, Cell>, self?: FormObj): Gen<void> {
+    const frame = this.frame(module, { kind: 'sub', name: '', params: [], isPrivate: false, isStatic: false, body: [], line: 0 });
+    frame.vars = vars;
+    frame.self = self;
+    for (const s of module.decls) yield* this.exec(s, frame);
+  }
+
+  // --- Формы ---
+  private formVars = new WeakMap<FormObj, Map<string, Cell>>();
+
+  /** Загруженная форма (как в VBA, первое обращение по имени создаёт её и вызывает `Initialize`). */
+  private *loadForm(name: string): Gen<FormObj> {
+    const loaded = this.forms.get(name);
+    if (loaded) return loaded;
+    const def = this.formDefs.get(name)!;
+    const sheets = this.host.formSheets ?? { read: () => undefined, write: () => {} };
+    const form = new FormObj(def, this.env.locale, sheets);
+    this.forms.set(name, form);
+    const module = this.modules.find((m) => low(m.name) === name);
+    const vars = new Map<string, Cell>();
+    this.formVars.set(form, vars);
+    if (module) yield* this.declarations(module, vars, form);
+    yield* this.fire(form, 'UserForm', 'Initialize');
+    yield* this.drain(form);
+    return form;
+  }
+
+  /** Вызвать обработчик `Элемент_Событие` формы, если он есть. Возвращает значения его параметров. */
+  private *fire(form: FormObj, control: string, event: string, args: Value[] = []): Gen<Value[]> {
+    const found = this.procs.get(`${low(form.def.name)}.${low(control)}_${low(event)}`);
+    if (!found) return args;
+    const cells = found.proc.params.map((p, i) => ({ v: args[i] ?? 0, type: p.type ?? 'variant' }));
+    yield* this.invoke(found.module, found.proc, cells);
+    return cells.map((c) => c.v);
+  }
+
+  private *drain(form: FormObj): Gen<void> {
+    for (let i = 0; form.pending.length; i++) {
+      if (i > 500) throw new VbaError(28, 'События формы вызывают друг друга без конца');
+      const next = form.pending.shift()!;
+      yield* this.fire(form, next.control, next.event);
+    }
+  }
+
+  private *unloadForm(form: FormObj): Gen<void> {
+    if (!form.loaded) return;
+    form.loaded = false;
+    form.visible = false;
+    yield* this.fire(form, 'UserForm', 'Terminate');
+    if (this.forms.get(low(form.def.name)) === form) this.forms.delete(low(form.def.name));
+  }
+
+  private *closeForm(form: FormObj, mode: number): Gen<void> {
+    const [cancel] = yield* this.fire(form, 'UserForm', 'QueryClose', [0, mode]);
+    if (!cancel || toNumber(cancel, this.env.locale) === 0) yield* this.unloadForm(form);
+  }
+
+  private *showForm(form: FormObj): Gen<void> {
+    if (form.visible) return;
+    form.visible = true;
+    yield* this.fire(form, 'UserForm', 'Activate');
+    yield* this.drain(form);
+    while (form.loaded && form.visible) {
+      const waited = Date.now();
+      const answer = (yield { type: 'form', form }) as unknown as FormEvent | undefined;
+      this.started += Date.now() - waited;
+      if (!answer || answer.event === 'close') { yield* this.closeForm(form, 0); continue; }
+      yield* this.drain(form);
+      if (answer.event && form.loaded) yield* this.fire(form, answer.control, answer.event);
+      yield* this.drain(form);
     }
   }
 
@@ -205,6 +292,7 @@ export class Interpreter {
   private *invoke(module: Module, proc: Procedure, args: (Cell | undefined)[], named = new Map<string, Value>()): Gen {
     if (++this.depth > this.limits.maxDepth) { this.depth = 0; throw new VbaError(28); }
     const frame = this.frame(module, proc);
+    frame.self = this.forms.get(low(module.name));
     this.env.textCompare = module.optionCompareText;
     for (let i = 0; i < proc.params.length; i++) {
       const p = proc.params[i];
@@ -562,11 +650,21 @@ export class Interpreter {
     if (t === 'dictionary') return new Dictionary(this.env.locale);
     const made = this.host.create?.(type);
     if (made) return made;
+    this.host.refused?.(type);
     throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell, FileSystemObject и другие) запрещены из соображений безопасности`);
   }
 
   private lookup(name: string, f: Frame): Cell | undefined {
-    return f.vars.get(low(name)) ?? this.globals.get(low(name));
+    const key = low(name);
+    const own = f.vars.get(key);
+    if (own) return own;
+    if (f.self) {
+      const member = this.formVars.get(f.self)?.get(key);
+      if (member) return member;
+      const control = f.self.byName.get(key);
+      if (control) return { v: control, type: 'variant', constant: true };
+    }
+    return this.globals.get(key);
   }
 
   private *assignEach(target: Expr, v: Value, f: Frame): Gen<void> {
@@ -592,6 +690,8 @@ export class Interpreter {
     };
     if (target.k === 'name') {
       let cell = this.lookup(target.name, f);
+      if (cell?.v instanceof ControlObj && cell.constant && !set) { cell.v.set('', [], deref(value)); yield* this.drain(cell.v.form); return; }
+      if (!cell && f.self?.has(low(target.name))) { f.self.set(low(target.name), [], set ? value : deref(value)); return; }
       if (!cell) {
         const g = this.host.global?.(low(target.name));
         if (g) {
@@ -632,6 +732,8 @@ export class Interpreter {
     if (target.k === 'member') {
       const obj = yield* this.object(target.obj, f);
       obj.set(low(target.name), [], set ? value : deref(value));
+      if (obj instanceof ControlObj) yield* this.drain(obj.form);
+      else if (obj instanceof FormObj) yield* this.drain(obj);
       return;
     }
     if (target.k === 'evaluate') {
@@ -719,8 +821,17 @@ export class Interpreter {
         return yield* this.applicationInputBox(argList, f);
       }
       const obj = yield* this.object(base, f);
+      if (obj instanceof FormObj) {
+        const method = low(fn.name);
+        if (method === 'show') { yield* this.showForm(obj); return undefined; }
+        const own = this.procs.get(`${low(obj.def.name)}.${method}`);
+        if (own) return yield* this.callProc(own, argList, f);
+        const member = this.formVars.get(obj)?.get(method);
+        if (member) return member.v;
+      }
       const { args, named } = yield* this.args(argList, f);
       const out = obj.get(low(fn.name), args, named);
+      if (obj instanceof ControlObj) yield* this.drain(obj.form);
       return out;
     }
     if (fn.k !== 'name') {
@@ -739,8 +850,23 @@ export class Interpreter {
       if (cell.v instanceof VbaObject) return cell.v.get('', args, named);
       throw new VbaError(13);
     }
-    const proc = this.procs.get(name);
+    const local = f.self ? this.procs.get(`${low(f.module.name)}.${name}`) : undefined;
+    const proc = local ?? this.procs.get(name);
     if (proc) return yield* this.callProc(proc, argList, f);
+    if (name === 'me' && f.self) return f.self;
+    if (this.formDefs.has(name)) return yield* this.loadForm(name);
+    if (name === 'load' || name === 'unload') {
+      const [first] = argList;
+      if (!first?.value) throw new VbaError(449);
+      const target = yield* this.value(first.value, f);
+      if (!(target instanceof FormObj)) throw new VbaError(424, `${fn.name}: нужна форма`);
+      if (name === 'unload') yield* this.unloadForm(target);
+      return undefined;
+    }
+    if (f.self?.has(name)) {
+      const { args, named } = yield* this.args(argList, f);
+      return f.self.get(name, args);
+    }
     if (name === 'msgbox' || name === 'inputbox') return yield* this.dialog(name, argList, f);
     if (name === 'createobject') {
       const { args } = yield* this.args(argList, f);
@@ -763,7 +889,10 @@ export class Interpreter {
       if (code) this.fileError(code, path);
       return path.replace(/^.*[\\/]/, '');
     }
-    if (FORBIDDEN.has(name)) throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
+    if (FORBIDDEN.has(name)) {
+      this.host.refused?.(fn.name);
+      throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
+    }
     const host = this.host.global?.(name);
     if (host) {
       const { args, named } = yield* this.args(argList, f);

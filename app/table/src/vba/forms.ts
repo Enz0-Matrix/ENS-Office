@@ -23,6 +23,9 @@ export interface FormControl {
   maxLength?: number;
   columnCount?: number;
   listStyle?: number;
+  multiSelect?: boolean;
+  /** Ширины столбцов списка в пунктах; `-1` не задана, `0` столбец скрыт. */
+  columnWidths?: number[];
   controlSource?: string;
   rowSource?: string;
   backColor?: string;
@@ -244,8 +247,19 @@ function parseObject(data: Uint8Array, type: ControlType): Props {
     if (v.PasswordChar) out.passwordChar = String.fromCharCode(v.PasswordChar);
     if (v.ColumnCount !== undefined) out.columnCount = (v.ColumnCount << 16) >> 16;
     if (v.ListStyle !== undefined) out.listStyle = v.ListStyle;
+    if (v.MultiSelect) out.multiSelect = true;
     pictures(has, ['MouseIcon', 'Picture']);
     out.font = textProps(r);
+    const widths: number[] = [];
+    for (let i = 0; i < Math.min(v.cColumnInfo ?? 0, 256) && r.pos + 8 <= data.length; i++) {
+      r.skip(2);
+      const size = r.u16();
+      const end = r.pos + size;
+      widths.push(r.u32() & 1 ? points(r.i32()) : -1);
+      r.pos = end;
+    }
+    // В потоке столбцы идут от последнего к первому (проверено по снимку окна Excel).
+    if (widths.length) out.columnWidths = widths.reverse();
   } else if (type === 'CommandButton' || type === 'Label') {
     const button = type === 'CommandButton';
     const has = maskOf(button ? 'ForeColor BackColor VariousPropertyBits Caption PicturePosition Size MousePointer Picture Accelerator TakeFocusOnClick MouseIcon'
@@ -346,6 +360,8 @@ function children(files: Map<string, Uint8Array>, prefix: string, parent: Parent
         control.children = pages.length ? pages : control.children.filter((c) => c.type === 'Page');
         control.tabs = strip?.tabs ?? [];
         control.children.forEach((page, i) => {
+          // В файле видима только открытая страница: это положение вкладок, а не свойство Visible.
+          page.visible = true;
           page.caption = control.tabs![i] ?? page.caption;
           page.width = page.width || control.width;
           page.height = page.height || control.height;

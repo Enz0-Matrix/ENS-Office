@@ -107,3 +107,34 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .macro-debug-vars { width: 100%; border-collapse: collapse; font-size: 12px; }
 .macro-debug-vars th, .macro-debug-vars td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-all; }
 .macro-debug-vars tr.global td { color: var(--muted); }
+
+/* Формы VBA (UserForm) */
+/* Сообщения программы видны и поверх формы. */
+body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
+.vba-form-layer { position: fixed; inset: 0; z-index: 58; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.18); }
+.vba-form-layer[hidden], .vba-control[hidden], .vba-page[hidden] { display: none; }
+.vba-form { background: #f0f0f0; color: #000; border: 1px solid #555; border-radius: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: 98vw; max-height: 96vh; overflow: auto; font: 8.25pt Tahoma, "DejaVu Sans", sans-serif; }
+.vba-form-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 10px; background: #e3e3e3; font-size: 9pt; }
+.vba-form-close { border: 0; background: transparent; cursor: pointer; }
+.vba-form-body { position: relative; }
+.vba-control { position: absolute; box-sizing: border-box; overflow: hidden; }
+.vba-control > input:not([type=range]), .vba-control > textarea, .vba-control > select, .vba-commandbutton > button { width: 100%; height: 100%; box-sizing: border-box; font: inherit; color: inherit; margin: 0; }
+.vba-control > input, .vba-control > textarea, .vba-control > select { border: 1px solid #9a9a9a; border-radius: 1px; padding: 0 3px; text-align: inherit; }
+.vba-control > textarea { resize: none; }
+.vba-commandbutton > button { border: 1px solid #8a8a8a; border-radius: 3px; cursor: pointer; padding: 0 2px; }
+.vba-control label { display: flex; align-items: center; gap: 3px; height: 100%; text-align: left; }
+.vba-control label input { margin: 0; }
+.vba-spinbutton { display: flex; flex-direction: column; }
+.vba-spinbutton.vba-flat { flex-direction: row; }
+.vba-spinbutton > button { flex: 1; min-height: 0; padding: 0; font-size: 6pt; line-height: 1; }
+.vba-scrollbar > input { width: 100%; height: 100%; margin: 0; }
+.vba-frame { overflow: visible; }
+.vba-frame > .vba-inner { position: absolute; inset: 0; border: 1px solid #c4c4c4; border-radius: 3px; }
+.vba-frame-caption { position: absolute; top: -0.6em; left: 6px; padding: 0 3px; background: #f0f0f0; z-index: 1; }
+.vba-multipage { display: flex; flex-direction: column; }
+.vba-tabs { display: flex; flex: none; gap: 1px; }
+.vba-tabs > button { border: 1px solid #b8b8b8; border-bottom: 0; border-radius: 3px 3px 0 0; background: #dcdcdc; font: inherit; color: inherit; padding: 2px 8px; }
+.vba-tabs > button.active { background: #f6f6f6; }
+.vba-pages { position: relative; flex: 1; min-height: 0; border: 1px solid #b8b8b8; background: #f6f6f6; }
+.vba-page { position: absolute; inset: 0; }
+.vba-control button:disabled, .vba-control input:disabled, .vba-control select:disabled, .vba-control textarea:disabled, .vba-control input:disabled + span { color: #8a8a8a; cursor: default; }
