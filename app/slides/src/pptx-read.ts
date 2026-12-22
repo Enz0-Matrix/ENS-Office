@@ -7,6 +7,7 @@
 import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
+import { EXTRA_FX } from './anim-fx';
 import { transitionLoss } from './transitions';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -679,7 +680,8 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
-const KNOWN_PRESETS: Record<string, number[]> = { entr: [1, 2, 10, 22, 53], exit: [1, 2, 10, 22, 53], emph: [6, 8, 26], path: [0] };
+const KNOWN_IN_OUT = [1, 2, 10, 22, 53, ...EXTRA_FX.map((f) => f.preset)];
+const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 26], path: [0] };
 
 function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');

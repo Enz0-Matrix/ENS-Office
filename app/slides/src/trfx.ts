@@ -148,6 +148,9 @@ function plan(el: string, args: Record<string, string>, W: number, H: number): P
   }
 }
 
+/** Кадры открытия маской для эффектов анимации: те же рисунки, что у переходов, но в размерах объекта. */
+export const maskFrames = (el: string, args: Record<string, string>, W: number, H: number): Keyframe[] => plan(el, args, W, H).b ?? [];
+
 /**
  * Запускает переход slide.transition: в stage остаются слои с прежним (prevEl) и новым (nextEl) слайдом, в конце — только
  * новый и вызывается done. false — переход не запущен (вызывающий показывает новый слайд сразу).
