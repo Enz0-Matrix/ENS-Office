@@ -28,6 +28,8 @@ const throws = (body, number, extra) => {
 };
 
 // Арифметика и типы
+eq('Dim c As Цвет, n As Long\nc = Синий\nn = Цвет.Зелёный\nF = c & n & Красный', '1110', 'Private Enum Цвет\n  Красный\n  [Зелёный]\n\n  Синий = 11 \' комментарий\nEnd Enum');
+eq('On Local Error Resume Next\nF = 1 / 0\nF = 7', 7);
 eq('Dim a As VbMsgBoxResult\na = vbYes\nF = a', 6);
 eq('F = 1 + 2 * 3', 7);
 eq('F = 7 \\ 2', 3);
