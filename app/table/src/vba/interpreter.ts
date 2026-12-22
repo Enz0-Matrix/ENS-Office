@@ -1,0 +1,639 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Исполнитель VBA (ADR-039, этап 2.2). Код исполняется только по явной команде вызывающего (после проверки
+// уровней безопасности), без доступа к файлам, сети и процессам. Диалоги идут наружу как «запросы»
+// (генератор), поэтому исполнение можно остановить, спросить пользователя и продолжить.
+// Объектную модель книги подставляет хост (этап 2.3).
+import type { Arg, Expr, Module, Procedure, Stmt, VarDecl } from './ast.ts';
+import { CONSTANTS, FORBIDDEN, FUNCTIONS, type Env } from './builtins.ts';
+import { compileBody, type Instr } from './compile.ts';
+import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
+import { binary, compare, deref } from './ops.ts';
+import {
+  NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, partsToSerial, toBool, toNumber, toText, type Locale, type Value,
+} from './values.ts';
+
+export type Request =
+  | { type: 'msgbox'; text: string; buttons: number; title: string }
+  | { type: 'inputbox'; prompt: string; title: string; value: string };
+
+export interface VbaHost {
+  locale?: Locale;
+  /** Текущее время числом Excel (дни от 30.12.1899, местное). */
+  now?(): number;
+  print?(text: string): void;
+  /** Имя книги: `Range`, `Cells`, `ActiveSheet`, `Application`, константы `xl…`. */
+  global?(name: string): ((args: Value[], named: Map<string, Value>) => Value) | undefined;
+  /** Обращение к имени в квадратных скобках [A1]. */
+  evaluate?(text: string): Value;
+  /** `New <тип>` и `CreateObject` сверх Collection и Dictionary (по умолчанию нет). */
+  create?(type: string): VbaObject | undefined;
+}
+
+export interface Limits { maxSteps: number; maxMs: number; maxDepth: number }
+export const DEFAULT_LIMITS: Limits = { maxSteps: 20_000_000, maxMs: 60_000, maxDepth: 300 };
+
+/** Остановка по лимиту или кнопке «Остановить»: обработчики On Error её не перехватывают. */
+export class VbaStop extends Error {
+  reason: 'time' | 'steps' | 'cancel' | 'end';
+  line = 0;
+  constructor(reason: VbaStop['reason'], message: string) { super(message); this.name = 'VbaStop'; this.reason = reason; }
+}
+
+interface Cell { v: Value; type: string; isArray?: boolean; constant?: boolean }
+type Gen<T = Value> = Generator<Request, T, Value>;
+
+interface Frame {
+  module: Module;
+  proc: Procedure;
+  vars: Map<string, Cell>;
+  temps: Map<number, unknown>;
+  withStack: Value[];
+  handler: { mode: 'off' } | { mode: 'resume_next' } | { mode: 'goto'; to: number };
+  inHandler: boolean;
+  errStart: number;
+  errAfter: number;
+}
+
+const low = (s: string) => s.toLowerCase();
+
+export class Interpreter {
+  readonly modules: Module[];
+  private host: VbaHost;
+  private limits: Limits;
+  private env: Env;
+  private err: ErrObject;
+  private globals = new Map<string, Cell>();
+  private statics = new Map<Procedure, Map<string, Cell>>();
+  private code = new Map<Procedure, Instr[]>();
+  private procs = new Map<string, { module: Module; proc: Procedure }>();
+  private steps = 0;
+  private started = 0;
+  private depth = 0;
+  private cancelled = false;
+  private initialized = false;
+
+  constructor(modules: Module[], host: VbaHost = {}, limits: Partial<Limits> = {}) {
+    this.modules = modules;
+    this.host = host;
+    this.limits = { ...DEFAULT_LIMITS, ...limits };
+    const loc = host.locale ?? { decimal: '.' };
+    this.env = { locale: loc, now: host.now ?? localNow, textCompare: false, random: { seed: 327680 } };
+    this.err = new ErrObject(loc);
+    for (const module of modules) {
+      for (const proc of module.procedures) {
+        const key = low(proc.name);
+        // Приватные процедуры разных модулей с одним именем: первая в списке (имя модуля уточняет Модуль.Имя).
+        if (!this.procs.has(key)) this.procs.set(key, { module, proc });
+        this.procs.set(`${low(module.name)}.${key}`, { module, proc });
+      }
+    }
+  }
+
+  cancel(): void { this.cancelled = true; }
+
+  /** Имена процедур без параметров: то, что видно в окне «Макросы». */
+  macros(): { module: string; name: string }[] {
+    return this.modules.flatMap((m) => m.procedures
+      .filter((p) => p.kind === 'sub' && !p.isPrivate && !p.params.some((x) => !x.optional))
+      .map((p) => ({ module: m.name, name: p.name })));
+  }
+
+  /** Запустить процедуру. Генератор отдаёт запросы диалогов; ответ передаётся в next(). */
+  *run(name: string, args: Value[] = []): Gen {
+    const found = this.procs.get(low(name));
+    if (!found) throw new VbaError(35, `Нет процедуры «${name}»`);
+    if (found.module.declares.length) {
+      throw new VbaError(429, `Модуль «${found.module.name}» объявляет внешние функции (Declare): из соображений безопасности они не выполняются`);
+    }
+    this.steps = 0;
+    this.started = Date.now();
+    this.cancelled = false;
+    this.depth = 0;
+    try {
+      yield* this.initialize();
+      const cells = args.map((v) => ({ v, type: 'variant' }));
+      return yield* this.invoke(found.module, found.proc, cells);
+    } catch (e) {
+      if (e instanceof VbaStop && e.reason === 'end') return undefined;
+      throw e;
+    }
+  }
+
+  private *initialize(): Gen<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    for (const module of this.modules) {
+      const frame = this.frame(module, { kind: 'sub', name: '', params: [], isPrivate: false, isStatic: false, body: [], line: 0 });
+      frame.vars = this.globals;
+      for (const s of module.decls) yield* this.exec(s, frame);
+    }
+  }
+
+  private frame(module: Module, proc: Procedure): Frame {
+    return { module, proc, vars: new Map(), temps: new Map(), withStack: [], handler: { mode: 'off' }, inHandler: false, errStart: 0, errAfter: 0 };
+  }
+
+  private tick(line: number): void {
+    this.steps++;
+    if (this.cancelled) throw at(new VbaStop('cancel', 'Макрос остановлен'), line);
+    if (this.steps > this.limits.maxSteps) throw at(new VbaStop('steps', 'Макрос выполняет слишком много действий (возможно, бесконечный цикл)'), line);
+    if ((this.steps & 511) === 0 && Date.now() - this.started > this.limits.maxMs) {
+      throw at(new VbaStop('time', `Макрос выполняется дольше ${Math.round(this.limits.maxMs / 1000)} с`), line);
+    }
+  }
+
+  private *invoke(module: Module, proc: Procedure, args: (Cell | undefined)[], named = new Map<string, Value>()): Gen {
+    if (++this.depth > this.limits.maxDepth) { this.depth = 0; throw new VbaError(28); }
+    const frame = this.frame(module, proc);
+    this.env.textCompare = module.optionCompareText;
+    for (let i = 0; i < proc.params.length; i++) {
+      const p = proc.params[i];
+      const type = p.type ?? 'variant';
+      if (p.paramArray) {
+        frame.vars.set(low(p.name), { v: listArray(args.slice(i).map((c) => c?.v)), type: 'variant', isArray: true });
+        break;
+      }
+      let cell = args[i];
+      if (!cell && named.has(low(p.name))) cell = { v: named.get(low(p.name)), type: 'variant' };
+      if (!cell) {
+        if (!p.optional) throw new VbaError(449, `Не задан аргумент «${p.name}» процедуры «${proc.name}»`);
+        const v = p.def ? yield* this.value(p.def, frame) : p.type ? defaultFor(type) : undefined;
+        cell = { v, type };
+      } else if (p.byVal || (low(cell.type) !== low(type) && low(type) !== 'variant')) {
+        // ByRef с другим типом в VBA ошибка компиляции; передаём копию с приведением.
+        cell = { v: p.isArray ? cell.v : coerce(cell.v, type, this.env.locale), type };
+      }
+      frame.vars.set(low(p.name), cell);
+    }
+    if (args.length > proc.params.length && !proc.params.some((p) => p.paramArray)) throw new VbaError(450);
+    const isFunction = proc.kind === 'function' || proc.kind === 'property-get';
+    const result: Cell = { v: proc.returnType ? defaultFor(proc.returnType) : undefined, type: proc.returnType ?? 'variant' };
+    if (isFunction) frame.vars.set(low(proc.name), result);
+    try {
+      yield* this.execute(frame);
+    } finally {
+      this.depth--;
+    }
+    return isFunction ? result.v : undefined;
+  }
+
+  private *execute(frame: Frame): Gen<void> {
+    let code = this.code.get(frame.proc);
+    if (!code) this.code.set(frame.proc, code = compileBody(frame.proc.body));
+    let pc = 0;
+    while (pc < code.length) {
+      const i = code[pc];
+      this.tick(i.line);
+      if (frame.withStack.length > i.withDepth) frame.withStack.length = i.withDepth;
+      try {
+        switch (i.op) {
+          case 'ret': return;
+          case 'exec': yield* this.exec(i.s, frame); pc++; break;
+          case 'jmp': pc = i.to; break;
+          case 'jf': {
+            const v = deref(yield* this.value(i.cond, frame));
+            const truth = v === null ? false : toBool(v, this.env.locale);
+            pc = truth === i.unless ? i.to : pc + 1;
+            break;
+          }
+          case 'forinit': {
+            const from = toNumber(deref(yield* this.value(i.s.from, frame)), this.env.locale);
+            const to = toNumber(deref(yield* this.value(i.s.to, frame)), this.env.locale);
+            const step = i.s.step ? toNumber(deref(yield* this.value(i.s.step, frame)), this.env.locale) : 1;
+            frame.temps.set(i.id, { to, step });
+            yield* this.assign(i.s.v, from, false, frame);
+            pc = (step >= 0 ? from <= to : from >= to) ? pc + 1 : i.end;
+            break;
+          }
+          case 'fornext': {
+            const t = frame.temps.get(i.id) as { to: number; step: number } | undefined;
+            if (!t) throw new VbaError(92, 'Переход внутрь цикла For не поддерживается');
+            const next = toNumber(deref(yield* this.value(i.s.v, frame)), this.env.locale) + t.step;
+            yield* this.assign(i.s.v, next, false, frame);
+            pc = (t.step >= 0 ? next <= t.to : next >= t.to) ? i.body : pc + 1;
+            break;
+          }
+          case 'eachinit': {
+            const coll = yield* this.value(i.coll, frame);
+            const items = coll instanceof VbaArray ? coll.data.slice() : coll instanceof VbaObject ? coll.iterate() : null;
+            if (!items) throw new VbaError(424);
+            frame.temps.set(i.id, { items, k: 0 });
+            if (!items.length) { pc = i.end; break; }
+            yield* this.assignEach(i.v, items[0], frame);
+            pc++;
+            break;
+          }
+          case 'eachnext': {
+            const t = frame.temps.get(i.id) as { items: Value[]; k: number } | undefined;
+            if (!t) throw new VbaError(92, 'Переход внутрь цикла For Each не поддерживается');
+            if (++t.k >= t.items.length) { pc++; break; }
+            yield* this.assignEach(i.v, t.items[t.k], frame);
+            pc = i.body;
+            break;
+          }
+          case 'select': frame.temps.set(i.id, deref(yield* this.value(i.subject, frame))); pc++; break;
+          case 'case': {
+            const subject = frame.temps.get(i.id) as Value;
+            let hit = false;
+            for (const c of i.clauses) {
+              const a = deref(yield* this.value(c.a, frame));
+              if (c.kind === 'value') hit = toBool(binary('=', subject, a, this.env.textCompare, this.env.locale), this.env.locale);
+              else if (c.kind === 'is') hit = toBool(binary(c.op!, subject, a, this.env.textCompare, this.env.locale), this.env.locale);
+              else {
+                const b = deref(yield* this.value(c.b!, frame));
+                hit = compare(subject, a, this.env.textCompare, this.env.locale) >= 0 && compare(subject, b, this.env.textCompare, this.env.locale) <= 0;
+              }
+              if (hit) break;
+            }
+            pc = hit ? pc + 1 : i.next;
+            break;
+          }
+          case 'withpush': {
+            const obj = yield* this.value(i.obj, frame);
+            if (obj === NOTHING) throw new VbaError(91);
+            frame.withStack.push(obj);
+            pc++;
+            break;
+          }
+          case 'withpop': frame.withStack.pop(); pc++; break;
+          case 'goto': pc = i.to; break;
+          case 'onerror':
+            frame.handler = i.mode === 'goto' ? { mode: 'goto', to: i.to } : i.mode === 'off' ? { mode: 'off' } : { mode: 'resume_next' };
+            frame.inHandler = false;
+            this.err.clear();
+            pc++;
+            break;
+          case 'resume': {
+            if (!frame.inHandler) throw new VbaError(20, 'Resume без ошибки');
+            frame.inHandler = false;
+            this.err.clear();
+            pc = i.label ? i.to : i.next ? frame.errAfter : frame.errStart;
+            break;
+          }
+        }
+      } catch (e) {
+        if (e instanceof VbaStop) throw e;
+        const error = e instanceof VbaError ? e : new VbaError(1004, e instanceof Error ? e.message : String(e));
+        if (!error.line) error.line = i.line;
+        // Переполнение стека и нехватку памяти обработчики не перехватывают: иначе зациклятся.
+        if (error.number === 28 || error.number === 7 || e instanceof RangeError) throw error;
+        const handler = frame.handler;
+        if (handler.mode === 'off' || frame.inHandler) throw error;
+        this.err.number = error.number;
+        this.err.description = error.message;
+        frame.errStart = i.start;
+        frame.errAfter = i.after;
+        if (handler.mode === 'resume_next') pc = i.after;
+        else { frame.inHandler = true; pc = handler.to; }
+      }
+    }
+  }
+
+  // ---------- операторы ----------
+
+  private *exec(s: Stmt, f: Frame): Gen<void> {
+    switch (s.k) {
+      case 'dim': {
+        const isStatic = s.scope === 'static' || f.proc.isStatic;
+        for (const v of s.vars) {
+          if (isStatic) {
+            let store = this.statics.get(f.proc);
+            if (!store) this.statics.set(f.proc, store = new Map());
+            let cell = store.get(low(v.name));
+            if (!cell) store.set(low(v.name), cell = yield* this.declare(v, f));
+            f.vars.set(low(v.name), cell);
+          } else f.vars.set(low(v.name), yield* this.declare(v, f));
+        }
+        return;
+      }
+      case 'constdecl':
+        for (const c of s.items) {
+          const v = deref(yield* this.value(c.value, f));
+          f.vars.set(low(c.name), { v: c.type ? coerce(v, c.type, this.env.locale) : v, type: c.type ?? 'variant', constant: true });
+        }
+        return;
+      case 'redim':
+        for (const v of s.vars) {
+          let cell = this.lookup(v.name, f);
+          if (!cell) f.vars.set(low(v.name), cell = { v: undefined, type: v.type ?? 'variant', isArray: true });
+          const dims = yield* this.bounds(v, f);
+          const prev = cell.v instanceof VbaArray ? cell.v : null;
+          const next = new VbaArray(dims, v.type ?? prev?.elementType ?? (cell.isArray ? cell.type : 'variant'), true);
+          if (s.preserve && prev && prev.data.length) {
+            const same = prev.dims.length === dims.length && dims.slice(0, -1).every((d, k) => d.low === prev.dims[k].low && d.high === prev.dims[k].high) && dims[dims.length - 1].low === prev.dims[dims.length - 1].low;
+            if (!same) throw new VbaError(9, 'ReDim Preserve меняет только последнюю границу');
+            const oldRow = prev.dims[dims.length - 1].high - prev.dims[dims.length - 1].low + 1;
+            const newRow = dims[dims.length - 1].high - dims[dims.length - 1].low + 1;
+            const rows = prev.data.length / oldRow;
+            for (let r = 0; r < rows; r++) for (let c = 0; c < Math.min(oldRow, newRow); c++) next.data[r * newRow + c] = prev.data[r * oldRow + c];
+          }
+          cell.v = next;
+        }
+        return;
+      case 'assign': {
+        const value = yield* this.value(s.value, f);
+        yield* this.assign(s.target, value, s.set, f);
+        return;
+      }
+      case 'callstmt': {
+        yield* this.call(s.call, s.args, f, true);
+        return;
+      }
+      case 'print': {
+        let out = '';
+        for (const it of s.items) {
+          if (it.x) { const v = deref(yield* this.value(it.x, f)); out += v === null ? 'Null' : toText(v, this.env.locale); }
+          if (it.sep === ',') out += '\t';
+          else if (it.sep === ';') out += ' ';
+        }
+        this.host.print?.(out.replace(/\s+$/, ''));
+        return;
+      }
+      case 'erase':
+        for (const x of s.names) {
+          if (x.k !== 'name') throw new VbaError(13);
+          const cell = this.lookup(x.name, f);
+          if (!cell || !(cell.v instanceof VbaArray)) throw new VbaError(13);
+          cell.v = cell.v.dynamic ? new VbaArray([], cell.v.elementType, true) : new VbaArray(cell.v.dims, cell.v.elementType);
+        }
+        return;
+      case 'end': throw new VbaStop('end', 'End');
+      case 'unsupported': throw new VbaError(438, `Оператор «${s.what}» пока не поддерживается (работа с файлами и т. п. выполняется только с разрешения, этап 2.6)`);
+      default: throw new VbaError(5, `Неожиданный оператор ${s.k}`);
+    }
+  }
+
+  private *bounds(v: VarDecl, f: Frame): Gen<{ low: number; high: number }[]> {
+    const dims: { low: number; high: number }[] = [];
+    for (const d of v.dims ?? []) {
+      const lo = d.low ? toNumber(deref(yield* this.value(d.low, f)), this.env.locale) : f.module.optionBase;
+      const hi = toNumber(deref(yield* this.value(d.high, f)), this.env.locale);
+      if (hi < lo - 1) throw new VbaError(9);
+      dims.push({ low: Math.trunc(lo), high: Math.trunc(hi) });
+    }
+    return dims;
+  }
+
+  private *declare(v: VarDecl, f: Frame): Gen<Cell> {
+    const type = v.type ?? 'variant';
+    if (v.dims) {
+      const dims = yield* this.bounds(v, f);
+      return { v: new VbaArray(dims, type, !dims.length), type, isArray: true };
+    }
+    if (v.isNew) return { v: this.create(type), type };
+    return { v: defaultFor(type), type };
+  }
+
+  private create(type: string): VbaObject {
+    const t = low(type).replace(/^(vba\.|scripting\.)/, '');
+    if (t === 'collection') return new Collection(this.env.locale);
+    if (t === 'dictionary') return new Dictionary(this.env.locale);
+    const made = this.host.create?.(type);
+    if (made) return made;
+    throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell, FileSystemObject и другие) запрещены из соображений безопасности`);
+  }
+
+  private lookup(name: string, f: Frame): Cell | undefined {
+    return f.vars.get(low(name)) ?? this.globals.get(low(name));
+  }
+
+  private *assignEach(target: Expr, v: Value, f: Frame): Gen<void> {
+    yield* this.assign(target, v, v instanceof VbaObject, f);
+  }
+
+  private *assign(target: Expr, value: Value, set: boolean, f: Frame): Gen<void> {
+    const loc = this.env.locale;
+    if (set && !(value === NOTHING || value instanceof VbaObject)) throw new VbaError(424);
+    const stored = (cell: Cell): void => {
+      if (cell.constant) throw new VbaError(5, 'Нельзя изменить константу');
+      if (set) { cell.v = value; return; }
+      if (value instanceof VbaObject && low(cell.type) === 'variant') { cell.v = deref(value); return; }
+      if (cell.v instanceof VbaObject && !(value instanceof VbaObject)) { cell.v.set('', [], value); return; }
+      if (cell.isArray) {
+        if (!(value instanceof VbaArray)) throw new VbaError(13);
+        const a = value.clone();
+        a.dynamic = true;
+        cell.v = a;
+        return;
+      }
+      cell.v = coerce(value instanceof VbaObject ? deref(value) : value, cell.type, loc);
+    };
+    if (target.k === 'name') {
+      let cell = this.lookup(target.name, f);
+      if (!cell) {
+        const g = this.host.global?.(low(target.name));
+        if (g) {
+          const obj = g([], new Map());
+          if (obj instanceof VbaObject && !set) { obj.set('', [], value); return; }
+          throw new VbaError(438, `Нельзя присвоить «${target.name}»`);
+        }
+        if (f.module.optionExplicit) throw new VbaError(91, `Переменная «${target.name}» не объявлена`);
+        f.vars.set(low(target.name), cell = { v: undefined, type: 'variant' });
+      }
+      stored(cell);
+      return;
+    }
+    if (target.k === 'call') {
+      const { args } = yield* this.args(target.args, f);
+      if (target.fn.k === 'name') {
+        const cell = this.lookup(target.fn.name, f);
+        if (cell?.v instanceof VbaArray) {
+          const a = cell.v;
+          const off = a.offset(args.map((x) => Math.trunc(toNumber(deref(x), loc))));
+          a.data[off] = set ? value : coerce(value instanceof VbaObject ? deref(value) : value, a.elementType, loc);
+          return;
+        }
+        if (cell?.v instanceof VbaObject) { cell.v.set('', args, set ? value : deref(value)); return; }
+      }
+      if (target.fn.k === 'member') {
+        const obj = yield* this.object(target.fn.obj, f);
+        // `obj.prop(args) = v`: если свойство возвращает объект (Range("A1")), пишем в его значение по умолчанию.
+        const got = args.length ? obj.get(low(target.fn.name), args, new Map()) : undefined;
+        if (got instanceof VbaObject) got.set('', [], set ? value : deref(value));
+        else obj.set(low(target.fn.name), args, set ? value : deref(value));
+        return;
+      }
+      const obj = yield* this.value(target, f);
+      if (obj instanceof VbaObject) { obj.set('', [], set ? value : deref(value)); return; }
+      throw new VbaError(424);
+    }
+    if (target.k === 'member') {
+      const obj = yield* this.object(target.obj, f);
+      obj.set(low(target.name), [], set ? value : deref(value));
+      return;
+    }
+    if (target.k === 'evaluate') {
+      const obj = this.evaluate(target.text);
+      if (obj instanceof VbaObject) { obj.set('', [], deref(value)); return; }
+    }
+    throw new VbaError(424, 'Этому выражению нельзя присвоить значение');
+  }
+
+  // ---------- выражения ----------
+
+  private evaluate(text: string): Value {
+    const v = this.host.evaluate?.(text);
+    if (v === undefined) throw new VbaError(1004, `Не удалось вычислить [${text}]`);
+    return v;
+  }
+
+  private *object(e: Expr | null, f: Frame): Gen<VbaObject> {
+    const v = e ? yield* this.value(e, f) : f.withStack[f.withStack.length - 1];
+    if (v === NOTHING || v === undefined) throw new VbaError(91);
+    if (!(v instanceof VbaObject)) throw new VbaError(424);
+    return v;
+  }
+
+  private *args(list: Arg[], f: Frame): Gen<{ args: Value[]; named: Map<string, Value> }> {
+    const args: Value[] = [];
+    const named = new Map<string, Value>();
+    for (const a of list) {
+      const v = a.value ? yield* this.value(a.value, f) : undefined;
+      if (a.name) named.set(low(a.name), v);
+      else args.push(v);
+    }
+    return { args, named };
+  }
+
+  private *value(e: Expr, f: Frame): Gen {
+    const loc = this.env.locale;
+    switch (e.k) {
+      case 'num': case 'str': case 'bool': return e.v;
+      // Даты #...# в исходном коде VBA всегда в порядке месяц/день/год: так их и читает parseDate.
+      case 'date': return coerce(e.v, 'date', loc);
+      case 'const': return e.v === 'nothing' ? NOTHING : e.v === 'null' ? null : undefined;
+      case 'name': {
+        const cell = this.lookup(e.name, f);
+        if (cell) return cell.v;
+        return yield* this.call(e, [], f, false);
+      }
+      case 'evaluate': return this.evaluate(e.text);
+      case 'member': return yield* this.call(e, [], f, false);
+      case 'call': return yield* this.call(e.fn, e.args, f, false);
+      case 'un': {
+        const x = deref(yield* this.value(e.x, f));
+        if (x === null) return null;
+        if (e.op === 'not') return typeof x === 'boolean' ? !x : ~(toNumber(x, loc) | 0);
+        return e.op === '-' ? -toNumber(x, loc) : toNumber(x, loc);
+      }
+      case 'bin': {
+        if (e.op === 'paren') return deref(yield* this.value(e.a, f));
+        const a = yield* this.value(e.a, f);
+        const b = yield* this.value(e.b, f);
+        return binary(e.op, a, b, this.env.textCompare, loc);
+      }
+      case 'new': return this.create(e.type);
+      case 'typeof': {
+        const x = yield* this.value(e.x, f);
+        if (!(x instanceof VbaObject)) throw new VbaError(424);
+        return low(x.vbaType) === low(e.type).replace(/^.*\./, '');
+      }
+    }
+  }
+
+  /** Вызов по имени или члену объекта; без скобок это тоже вызов (чтение свойства). */
+  private *call(fn: Expr, argList: Arg[], f: Frame, statement: boolean): Gen {
+    if (fn.k === 'member') {
+      const base = fn.obj;
+      if (base?.k === 'name' && !this.lookup(base.name, f)) {
+        const qualified = this.procs.get(`${low(base.name)}.${low(fn.name)}`);
+        if (qualified) return yield* this.callProc(qualified, argList, f);
+        if (low(base.name) === 'vba') return yield* this.call({ k: 'name', name: fn.name, line: fn.line }, argList, f, statement);
+      }
+      const obj = yield* this.object(base, f);
+      const { args, named } = yield* this.args(argList, f);
+      const out = obj.get(low(fn.name), args, named);
+      return out;
+    }
+    if (fn.k !== 'name') {
+      const target = yield* this.value(fn, f);
+      const { args, named } = yield* this.args(argList, f);
+      if (target instanceof VbaArray) return target.data[target.offset(args.map((x) => Math.trunc(toNumber(deref(x), this.env.locale))))];
+      if (target instanceof VbaObject) return target.get('', args, named);
+      throw new VbaError(13);
+    }
+    const name = low(fn.name);
+    const cell = this.lookup(name, f);
+    if (cell && !(f.proc.name && low(f.proc.name) === name && argList.length)) {
+      if (!argList.length) return cell.v;
+      const { args, named } = yield* this.args(argList, f);
+      if (cell.v instanceof VbaArray) return cell.v.data[cell.v.offset(args.map((x) => Math.trunc(toNumber(deref(x), this.env.locale))))];
+      if (cell.v instanceof VbaObject) return cell.v.get('', args, named);
+      throw new VbaError(13);
+    }
+    const proc = this.procs.get(name);
+    if (proc) return yield* this.callProc(proc, argList, f);
+    if (name === 'msgbox' || name === 'inputbox') return yield* this.dialog(name, argList, f);
+    if (name === 'createobject') {
+      const { args } = yield* this.args(argList, f);
+      return this.create(toText(deref(args[0]), this.env.locale));
+    }
+    if (name === 'err') return this.err;
+    if (FORBIDDEN.has(name)) throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
+    const host = this.host.global?.(name);
+    if (host) {
+      const { args, named } = yield* this.args(argList, f);
+      return host(args, named);
+    }
+    const builtin = FUNCTIONS[name];
+    if (builtin) {
+      const { args, named } = yield* this.args(argList, f);
+      // Объект в качестве аргумента функции языка даёт значение по умолчанию (кроме проверок типа).
+      if (named.size) throw new VbaError(448, `«${fn.name}»: именованные аргументы функций языка не поддерживаются`);
+      return builtin(args, this.env);
+    }
+    if (name in CONSTANTS && !argList.length) return CONSTANTS[name];
+    if (statement) throw new VbaError(35, `Нет процедуры или функции «${fn.name}»`);
+    if (!argList.length && !f.module.optionExplicit) {
+      f.vars.set(name, { v: undefined, type: 'variant' });
+      return undefined;
+    }
+    throw new VbaError(91, argList.length ? `Нет функции «${fn.name}»` : `Переменная «${fn.name}» не объявлена`);
+  }
+
+  private *callProc(target: { module: Module; proc: Procedure }, argList: Arg[], f: Frame): Gen {
+    const cells: (Cell | undefined)[] = [];
+    const named = new Map<string, Value>();
+    for (const a of argList) {
+      if (a.name) { named.set(low(a.name), a.value ? yield* this.value(a.value, f) : undefined); continue; }
+      if (!a.value) { cells.push(undefined); continue; }
+      // Простая переменная передаётся по ссылке.
+      const ref = a.value.k === 'name' ? this.lookup(a.value.name, f) : undefined;
+      cells.push(ref && !ref.constant ? ref : { v: yield* this.value(a.value, f), type: 'variant' });
+    }
+    return yield* this.invoke(target.module, target.proc, cells, named);
+  }
+
+  private *dialog(kind: 'msgbox' | 'inputbox', argList: Arg[], f: Frame): Gen {
+    const { args, named } = yield* this.args(argList, f);
+    const pick = (i: number, name: string): Value => args[i] ?? named.get(name);
+    const text = (v: Value, def = '') => (v === undefined ? def : toText(deref(v), this.env.locale));
+    const waited = Date.now();
+    let answer: Value;
+    if (kind === 'msgbox') {
+      answer = yield { type: 'msgbox', text: text(pick(0, 'prompt')), buttons: toNumber(deref(pick(1, 'buttons') ?? 0), this.env.locale), title: text(pick(2, 'title'), 'ENS-Table') };
+    } else {
+      answer = yield { type: 'inputbox', prompt: text(pick(0, 'prompt')), title: text(pick(1, 'title'), 'ENS-Table'), value: text(pick(2, 'default')) };
+    }
+    // Время, пока пользователь читает окно, в лимит не входит.
+    this.started += Date.now() - waited;
+    return kind === 'msgbox' ? toNumber(answer ?? 1, this.env.locale) : text(answer);
+  }
+}
+
+function at<T extends VbaStop>(e: T, line: number): T { e.line = line; return e; }
+
+/** Местное время числом Excel. */
+export function localNow(): number {
+  const d = new Date();
+  return partsToSerial(d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+}
+
+/** Для тестов и простых случаев: выполнить до конца, отвечая на диалоги функцией. */
+export function drive(gen: Generator<Request, Value, Value>, answer: (r: Request) => Value = () => 1): Value {
+  let step = gen.next();
+  while (!step.done) step = gen.next(answer(step.value));
+  return step.value;
+}
+
+export { VbaDate };
