@@ -100,7 +100,7 @@ ok(run('F = InputBox("имя", "t", "Иван")', '', { answer: (r) => r.value +
 // Безопасность
 for (const bad of ['Shell "calc.exe"', 'Set o = CreateObject("Outlook.Application")', 'Set o = CreateObject("WScript.Shell")', 'Set o = CreateObject("Scripting.FileSystemObject")', 'x = Dir("c:\\")', 'Kill "a.txt"', 'x = Environ("PATH")']) throws(bad, 429);
 throws('F = 1', 429, 'Private Declare Function GetTickCount Lib "kernel32" () As Long');
-throws('Open "a" For Input As #1', 438);
+throws('Open "a" For Binary As #1', 438);
 // Лимиты: бесконечный цикл и время
 const stops = (body, extra, limits, reason) => {
   try { run(body, extra, { limits }); ok(false, `нет остановки: ${body}`); }

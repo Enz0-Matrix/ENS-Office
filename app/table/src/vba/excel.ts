@@ -71,6 +71,8 @@ export interface ExcelOptions {
   /** Слова «истина» и «ложь» на языке книги. */
   booleans?: [string, string];
   workbookName?: string;
+  /** Папка файла книги (ThisWorkbook.Path). */
+  workbookPath?: string;
   /** Активный лист и ячейка на начало. */
   sheet?: number;
   row?: number;
@@ -92,7 +94,7 @@ export class ExcelContext {
 
   constructor(model: Model, opts: ExcelOptions = {}) {
     this.model = model;
-    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', sheet: 0, row: 1, column: 1, ...opts };
+    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', workbookPath: '', sheet: 0, row: 1, column: 1, ...opts };
     this.sheet = this.opts.sheet;
     this.sel = { r1: this.opts.row, c1: this.opts.column, r2: this.opts.row, c2: this.opts.column };
   }
@@ -719,7 +721,7 @@ export class WorkbookObj extends VbaObject {
       case 'activesheet': return new SheetObj(this.ctx, this.ctx.sheet);
       case 'names': return new NamesObj(this.ctx);
       case 'name': return this.ctx.opts.workbookName;
-      case 'path': return '';
+      case 'path': return this.ctx.opts.workbookPath;
       case 'save': case 'saveas': case 'savecopyas': case 'close': case 'exportasfixedformat':
         throw new VbaError(429, 'Сохранение и закрытие файлов из макроса пока запрещено (этап 2.6, с разрешения)');
       default: return bad(`Workbook.${name}`);

@@ -24,7 +24,7 @@ export const CONSTANTS: Record<string, Value> = {
 };
 
 /** Внешние операции: пока всегда запрещены, этап 2.6 добавит разрешения для файлов. */
-export const FORBIDDEN = new Set(['shell', 'environ', 'kill', 'dir', 'mkdir', 'rmdir', 'filecopy', 'getattr', 'setattr', 'filelen', 'freefile', 'sendkeys', 'getobject', 'getsetting', 'savesetting', 'deletesetting', 'curdir', 'chdir']);
+export const FORBIDDEN = new Set(['shell', 'environ', 'kill', 'mkdir', 'rmdir', 'filecopy', 'getattr', 'setattr', 'filelen', 'sendkeys', 'getobject', 'getsetting', 'savesetting', 'deletesetting', 'curdir', 'chdir']);
 
 type Fn = (a: Value[], env: Env) => Value;
 const n = (v: Value, e: Env) => toNumber(deref(v), e.locale);

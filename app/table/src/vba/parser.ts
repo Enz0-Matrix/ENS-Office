@@ -267,7 +267,9 @@ class Parser {
       while (this.eatOp(',')) names.push(this.expr());
       return { k: 'erase', names, line };
     }
-    // Файловые операторы и прочее, что не исполняется.
+    const file = this.fileStatement(line);
+    if (file) return file;
+    // Прочие файловые операторы и то, что не исполняется.
     for (const w of ['open', 'close', 'print', 'write', 'input', 'line', 'put', 'get', 'seek', 'lset', 'rset', 'mid', 'name', 'raiseevent', 'gosub', 'return', 'stop']) {
       if (this.isKw(w) && !this.isOp('=', 1) && !this.isOp('.', 1) && !(this.isOp('(', 1) && !this.peek().space && w !== 'mid')) {
         if (w === 'name' && !/^[\p{L}"]/u.test(this.peek().text)) continue;
@@ -276,6 +278,48 @@ class Parser {
       }
     }
     return this.assignOrCall(line);
+  }
+
+  /** Текстовые файлы: Open, Close, Print #, Write #, Line Input #, Input #. */
+  private fileStatement(line: number): Stmt | null {
+    if (this.isKw('open') && !this.isOp('=', 1) && !this.isOp('.', 1) && !this.isOp('(', 1)) {
+      this.pos++;
+      const path = this.expr();
+      this.kw('for');
+      const word = this.ident().toLowerCase();
+      if (word !== 'input' && word !== 'output' && word !== 'append') { this.skipLine(); return { k: 'unsupported', what: `Open For ${word}`, line }; }
+      while (!this.isKw('as') && !this.atEnd()) this.pos++;
+      this.kw('as');
+      this.eatOp('#');
+      const num = this.expr();
+      this.skipLine();
+      return { k: 'fopen', path, mode: word, num, line };
+    }
+    if (this.isKw('close') && (this.peek().kind === 'eol' || this.peek().kind === 'eof' || this.isOp('#', 1) || this.peek().kind === 'num')) {
+      this.pos++;
+      const nums: Expr[] = [];
+      while (!this.atEnd()) { this.eatOp('#'); nums.push(this.expr()); if (!this.eatOp(',')) break; }
+      return { k: 'fclose', nums, line };
+    }
+    if ((this.isKw('print') || this.isKw('write')) && this.isOp('#', 1)) {
+      const write = this.next().text.toLowerCase() === 'write';
+      this.pos++;
+      const num = this.expr();
+      if (!this.eatOp(',')) this.err('после номера файла ожидалась запятая');
+      const items = (this.printStmt(line) as Extract<Stmt, { k: 'print' }>).items;
+      return { k: 'fprint', num, items, write, line };
+    }
+    const wholeLine = this.isKw('line') && this.isKw('input', 1);
+    if (wholeLine || (this.isKw('input') && this.isOp('#', 1))) {
+      this.pos += wholeLine ? 2 : 1;
+      this.op('#');
+      const num = this.expr();
+      this.op(',');
+      const vars = [this.expr()];
+      while (this.eatOp(',')) vars.push(this.expr());
+      return { k: 'finput', num, vars, wholeLine, line };
+    }
+    return null;
   }
 
   private labelName(): string { return this.tok.kind === 'num' ? this.next().text : this.ident(); }

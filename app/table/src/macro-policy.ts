@@ -18,9 +18,14 @@ export interface Policy {
   allowEnableAll: boolean;
   allowUserLocations: boolean;
   trustedLocations: TrustedLocation[];
+  /** Чтение и запись файлов макросом: по умолчанию спрашивать пользователя. */
+  fileRead: Permission;
+  fileWrite: Permission;
 }
 
-export const NO_POLICY: Policy = { source: '', strict: false, lockLevel: false, allowEnableAll: true, allowUserLocations: true, trustedLocations: [] };
+export type Permission = 'deny' | 'ask' | 'allow';
+
+export const NO_POLICY: Policy = { source: '', strict: false, lockLevel: false, allowEnableAll: true, allowUserLocations: true, trustedLocations: [], fileRead: 'ask', fileWrite: 'ask' };
 
 /** От самого строгого к самому мягкому. */
 const STRICTNESS: MacroLevel[] = ['disableAll', 'signedOnly', 'disableNotify', 'enableAll'];
@@ -31,7 +36,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Разобрать ответ оболочки. Неизвестные поля пропускаются; неверное значение известного поля — строгий режим. */
 export function parsePolicy(reply: { policy: unknown; source?: string; problem?: string; untrusted?: boolean }): Policy {
   const source = reply.source ?? '';
-  const strict = (problem: string): Policy => ({ ...NO_POLICY, source, strict: true, problem, lockLevel: true, allowEnableAll: false, allowUserLocations: false });
+  const strict = (problem: string): Policy => ({ ...NO_POLICY, source, strict: true, problem, lockLevel: true, allowEnableAll: false, allowUserLocations: false, fileRead: 'deny', fileWrite: 'deny' });
   if (reply.untrusted || (reply.problem && !reply.policy)) return strict(reply.problem ?? 'файл политики не принят');
   if (!reply.policy) return NO_POLICY;
   if (!isObj(reply.policy) || reply.policy.version !== 1) return strict('неверный формат политики');
@@ -48,6 +53,15 @@ export function parsePolicy(reply: { policy: unknown; source?: string; problem?:
     if (v === undefined) continue;
     if (typeof v !== 'boolean') return strict(`поле «${key}» должно быть true или false`);
     out[key] = v;
+  }
+  if (m.permissions !== undefined) {
+    if (!isObj(m.permissions)) return strict('«permissions» должно быть объектом');
+    for (const key of ['fileRead', 'fileWrite'] as const) {
+      const v = m.permissions[key];
+      if (v === undefined) continue;
+      if (v !== 'deny' && v !== 'ask' && v !== 'allow') return strict(`поле «permissions.${key}» должно быть deny, ask или allow`);
+      out[key] = v;
+    }
   }
   if (m.trustedLocations !== undefined) {
     if (!Array.isArray(m.trustedLocations)) return strict('«trustedLocations» должно быть списком');

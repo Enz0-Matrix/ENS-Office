@@ -9,12 +9,14 @@ import { compileBody, type Instr } from './compile.ts';
 import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
 import { binary, compare, deref } from './ops.ts';
 import {
-  NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, partsToSerial, toBool, toNumber, toText, type Locale, type Value,
+  NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, MAX_STRING, partsToSerial, toBool, toNumber, toText, type Locale, type Value,
 } from './values.ts';
 
 export type Request =
   | { type: 'msgbox'; text: string; buttons: number; title: string }
   | { type: 'inputbox'; prompt: string; title: string; value: string }
+  /** Доступ к файлу: разрешение и само действие делает вызывающий. Ответ: текст (чтение) или номер ошибки VBA (0 — успех). */
+  | { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
   /** Передышка: вызывающий даёт окну обновиться и нажать «Остановить», затем продолжает. */
   | { type: 'pause' };
 
@@ -41,6 +43,13 @@ export class VbaStop extends Error {
   line = 0;
   constructor(reason: VbaStop['reason'], message: string) { super(message); this.name = 'VbaStop'; this.reason = reason; }
 }
+
+interface OpenFile { path: string; mode: 'input' | 'output' | 'append'; text: string; pos: number }
+
+const FILE_ERRORS: Record<number, string> = {
+  52: 'Неверный номер файла', 53: 'Файл не найден', 54: 'Неверный режим файла', 55: 'Файл уже открыт', 62: 'Чтение за концом файла',
+  70: 'Доступ запрещён', 75: 'Ошибка пути или доступа к файлу', 429: 'Работа с файлами здесь недоступна',
+};
 
 interface Cell { v: Value; type: string; isArray?: boolean; constant?: boolean }
 type Gen<T = Value> = Generator<Request, T, Value>;
@@ -74,6 +83,7 @@ export class Interpreter {
   private lastPause = 0;
   private depth = 0;
   private cancelled = false;
+  private files = new Map<number, OpenFile>();
   private initialized = false;
 
   constructor(modules: Module[], host: VbaHost = {}, limits: Partial<Limits> = {}) {
@@ -113,14 +123,36 @@ export class Interpreter {
     this.started = this.lastPause = Date.now();
     this.cancelled = false;
     this.depth = 0;
+    this.files.clear();
     try {
       yield* this.initialize();
       const cells = args.map((v) => ({ v, type: 'variant' }));
-      return yield* this.invoke(found.module, found.proc, cells);
+      const result = yield* this.invoke(found.module, found.proc, cells);
+      // Незакрытые файлы закрываются по окончании макроса (после ошибки недописанное не сохраняется).
+      for (const n of [...this.files.keys()]) yield* this.closeFile(n);
+      return result;
     } catch (e) {
-      if (e instanceof VbaStop && e.reason === 'end') return undefined;
+      if (e instanceof VbaStop && e.reason === 'end') {
+        for (const n of [...this.files.keys()]) yield* this.closeFile(n);
+        return undefined;
+      }
       throw e;
     }
+  }
+
+  private fileError(code: number, path = ''): never {
+    throw new VbaError(code, `${FILE_ERRORS[code] ?? 'Ошибка файла'}${path ? `: ${path}` : ''}`);
+  }
+
+  private fileNumber(v: Value): number { return Math.trunc(toNumber(deref(v), this.env.locale)); }
+
+  private *closeFile(n: number): Gen<void> {
+    const file = this.files.get(n);
+    if (!file) return;
+    this.files.delete(n);
+    if (file.mode === 'input') return;
+    const code = toNumber(yield { type: 'file', op: 'write', path: file.path, data: file.text, append: file.mode === 'append' }, this.env.locale);
+    if (code) this.fileError(code, file.path);
   }
 
   private *initialize(): Gen<void> {
@@ -365,6 +397,71 @@ export class Interpreter {
           cell.v = cell.v.dynamic ? new VbaArray([], cell.v.elementType, true) : new VbaArray(cell.v.dims, cell.v.elementType);
         }
         return;
+      case 'fopen': {
+        const path = toText(deref(yield* this.value(s.path, f)), this.env.locale);
+        const n = this.fileNumber(yield* this.value(s.num, f));
+        if (n < 1 || n > 511) this.fileError(52);
+        if (this.files.has(n)) this.fileError(55);
+        const waited = Date.now();
+        const answer = yield { type: 'file', op: s.mode === 'input' ? 'read' : 'write-open', path, append: s.mode === 'append' };
+        this.started += Date.now() - waited;
+        if (s.mode === 'input') {
+          if (typeof answer !== 'string') this.fileError(toNumber(answer, this.env.locale), path);
+          this.files.set(n, { path, mode: s.mode, text: answer as string, pos: 0 });
+        } else {
+          const code = toNumber(answer, this.env.locale);
+          if (code) this.fileError(code, path);
+          this.files.set(n, { path, mode: s.mode, text: '', pos: 0 });
+        }
+        return;
+      }
+      case 'fclose': {
+        const list = s.nums.length ? [] as number[] : [...this.files.keys()];
+        for (const x of s.nums) list.push(this.fileNumber(yield* this.value(x, f)));
+        for (const n of list) yield* this.closeFile(n);
+        return;
+      }
+      case 'fprint': {
+        const file = this.files.get(this.fileNumber(yield* this.value(s.num, f))) ?? this.fileError(52);
+        if (file.mode === 'input') this.fileError(54);
+        let out = '';
+        for (const [i, it] of s.items.entries()) {
+          if (it.x) {
+            const v = deref(yield* this.value(it.x, f));
+            if (s.write) out += v === null ? '#NULL#' : typeof v === 'string' ? `"${v.replace(/"/g, '""')}"` : typeof v === 'boolean' ? `#${v ? 'TRUE' : 'FALSE'}#` : typeof v === 'number' ? String(v) : `"${toText(v, this.env.locale)}"`;
+            else out += v === null ? 'Null' : toText(v, this.env.locale);
+          }
+          if (s.write && i < s.items.length - 1) out += ',';
+          else if (!s.write && it.sep === ',') out += '\t';
+        }
+        const open = !s.write && s.items.length && s.items[s.items.length - 1].sep !== '';
+        file.text += open ? out : `${out}\r\n`;
+        if (file.text.length > MAX_STRING) throw new VbaError(7, 'Файл слишком велик');
+        return;
+      }
+      case 'finput': {
+        const file = this.files.get(this.fileNumber(yield* this.value(s.num, f))) ?? this.fileError(52);
+        if (file.mode !== 'input') this.fileError(54);
+        for (const target of s.vars) {
+          if (file.pos >= file.text.length) this.fileError(62);
+          let value: string;
+          if (s.wholeLine) {
+            const m = /\r\n|\r|\n/g;
+            m.lastIndex = file.pos;
+            const hit = m.exec(file.text);
+            value = file.text.slice(file.pos, hit?.index ?? file.text.length);
+            file.pos = hit ? hit.index + hit[0].length : file.text.length;
+          } else {
+            const m = /[ \t]*(?:"((?:[^"]|"")*)"|([^,\r\n]*))[ \t]*(\r\n|\r|\n|,|$)/y;
+            m.lastIndex = file.pos;
+            const hit = m.exec(file.text);
+            value = hit ? (hit[1] !== undefined ? hit[1].replace(/""/g, '"') : hit[2].trim()) : '';
+            file.pos = hit ? m.lastIndex : file.text.length;
+          }
+          yield* this.assign(target, value, false, f);
+        }
+        return;
+      }
       case 'end': throw new VbaStop('end', 'End');
       case 'unsupported': throw new VbaError(438, `Оператор «${s.what}» пока не поддерживается (работа с файлами и т. п. выполняется только с разрешения, этап 2.6)`);
       default: throw new VbaError(5, `Неожиданный оператор ${s.k}`);
@@ -577,6 +674,22 @@ export class Interpreter {
       return this.create(toText(deref(args[0]), this.env.locale));
     }
     if (name === 'err') return this.err;
+    if (name === 'freefile') { let n = 1; while (this.files.has(n)) n++; return n; }
+    if (name === 'eof' || name === 'lof') {
+      const { args } = yield* this.args(argList, f);
+      const file = this.files.get(this.fileNumber(args[0])) ?? this.fileError(52);
+      return name === 'eof' ? file.pos >= file.text.length : file.text.length;
+    }
+    if (name === 'dir') {
+      // Только проверка «есть ли файл»: перечень папок макросу не выдаётся.
+      const { args } = yield* this.args(argList, f);
+      const path = toText(deref(args[0]), this.env.locale);
+      if (!path || /[*?]/.test(path) || /[\\/]$/.test(path)) throw new VbaError(429, 'Dir с маской или без пути недоступен: макрос не может просматривать папки');
+      const code = toNumber(yield { type: 'file', op: 'exists', path }, this.env.locale);
+      if (code === 53) return '';
+      if (code) this.fileError(code, path);
+      return path.replace(/^.*[\\/]/, '');
+    }
     if (FORBIDDEN.has(name)) throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
     const host = this.host.global?.(name);
     if (host) {
