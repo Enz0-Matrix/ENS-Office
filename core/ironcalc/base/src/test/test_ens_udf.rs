@@ -6,7 +6,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::test::util::new_empty_model;
-use crate::udf::{UdfArg, UdfValue};
+use crate::udf::{UdfArg, UdfOutcome, UdfValue};
+
+fn done(value: UdfValue) -> Option<UdfOutcome> {
+    Some(UdfOutcome { value, volatile: false })
+}
 
 fn sum_args(args: &[UdfArg]) -> f64 {
     let mut total = 0.0;
@@ -35,10 +39,10 @@ fn user_function_is_called_and_recalculates_incrementally() {
     let seen = Rc::clone(&calls);
     model.set_user_functions(
         &["МояСумма".to_string()],
-        Rc::new(move |name, args| {
+        Rc::new(move |name, args, _, _| {
             assert_eq!(name, "моясумма");
             *seen.borrow_mut() += 1;
-            Some(UdfValue::Number(sum_args(args)))
+            done(UdfValue::Number(sum_args(args)))
         }),
     );
     model._set("A1", "1");
@@ -64,9 +68,9 @@ fn errors_arrays_and_unavailable_handler() {
     let mut model = new_empty_model();
     model.set_user_functions(
         &["Ряд".to_string(), "Сбой".to_string(), "Нет".to_string()],
-        Rc::new(|name, _| match name {
-            "ряд" => Some(UdfValue::Array(vec![vec![UdfValue::Number(1.0), UdfValue::Number(2.0)]])),
-            "сбой" => Some(UdfValue::Error { error: "ошибка в макросе".to_string() }),
+        Rc::new(|name, _, _, _| match name {
+            "ряд" => done(UdfValue::Array(vec![vec![UdfValue::Number(1.0), UdfValue::Number(2.0)]])),
+            "сбой" => done(UdfValue::Error { error: "ошибка в макросе".to_string() }),
             _ => None,
         }),
     );
@@ -83,4 +87,39 @@ fn errors_arrays_and_unavailable_handler() {
     model.clear_user_functions();
     model.evaluate();
     assert_eq!(model._get_text("A2"), "#NAME?");
+}
+
+/// Функция читает ячейку мимо аргументов: как в Excel, это не зависимость, если она не изменчивая.
+#[test]
+fn reads_outside_arguments_follow_excel_recalculation() {
+    let mut model = new_empty_model();
+    model.set_user_functions(
+        &["Ставка".to_string(), "Живая".to_string(), "Себя".to_string()],
+        Rc::new(|name, _, context, read| {
+            if name == "себя" {
+                let v = read(context.sheet, context.row, context.column, context.row, context.column)?;
+                return done(v[0][0].clone());
+            }
+            let v = read(context.sheet, 1, 1, 1, 1)?;
+            Some(UdfOutcome { value: v[0][0].clone(), volatile: name == "живая" })
+        }),
+    );
+    // A1 — формула ниже по порядку обхода: читается вычисленной по требованию.
+    model._set("B1", "=Ставка()");
+    model._set("C1", "=Живая()");
+    model._set("A1", "=A2*2");
+    model._set("A2", "10");
+    model.evaluate();
+    assert_eq!(model._get_text("B1"), "20");
+    assert_eq!(model._get_text("C1"), "20");
+    model._set("A2", "50");
+    model.evaluate_incremental();
+    assert_eq!(model._get_text("A1"), "100");
+    assert_eq!(model._get_text("C1"), "100", "изменчивая пересчитана");
+    assert_eq!(model._get_text("B1"), "20", "неизменчивая без изменения аргументов не пересчитывается");
+    model.evaluate();
+    assert_eq!(model._get_text("B1"), "100", "полный пересчёт берёт новое");
+    model._set("D1", "=Себя()");
+    model.evaluate();
+    assert!(model._get_text("D1").starts_with('#'), "чтение своей ячейки: ошибка, а не зависание: {}", model._get_text("D1"));
 }

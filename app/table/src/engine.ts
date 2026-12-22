@@ -322,7 +322,7 @@ export interface Model {
   /** Формула ячейки по-английски (для записи макроса). */
   formulaEnglish?(sheet: number, row: number, column: number, r1c1: boolean): string | undefined;
   /** Функции VBA в формулах; пустой список отключает. */
-  setUserFunctions?(names: string[], handler: (name: string, args: unknown[]) => unknown): void;
+  setUserFunctions?(names: string[], handler: (name: string, args: unknown[], context: unknown, read: (sheet: number, r1: number, c1: number, r2: number, c2: number) => unknown[][] | null) => unknown): void;
   /** Имена модулей листов (codeName) по порядку листов: для событий макросов. */
   sheetCodeNames?(): string[];
   /** Английская формула (A1 или R1C1) в вид для setUserInput этой книги (макросы). */
