@@ -2,6 +2,7 @@
 // Правка анимаций слайда: каталог эффектов, плоский список эффектов (как в области анимации PowerPoint) и сборка шагов обратно.
 // Чистые функции над `Slide`, без DOM. Правленый слайд теряет исходный `timingRaw`: анимации пишутся заново из эффектов (anim-xml.ts).
 
+import { EXTRA_FX, extraFx, type FxDir } from './anim-fx';
 import type { AnimClass, AnimEffect, Slide, Step } from './model';
 
 export interface PresetInfo {
@@ -12,6 +13,8 @@ export interface PresetInfo {
   dur: number;
   /** Есть выбор стороны (presetSubtype: 1 сверху, 2 справа, 4 снизу, 8 слева) и сторона по умолчанию. */
   dir?: number;
+  /** Свои варианты «Параметров эффектов» (иначе четыре стороны). */
+  dirs?: FxDir[];
   /** Путь движения: доли размера слайда (dx, dy). */
   move?: [number, number];
 }
@@ -19,12 +22,15 @@ export interface PresetInfo {
 export const CLASS_NAME: Record<AnimClass, string> = { entr: 'Вход', emph: 'Выделение', exit: 'Выход', path: 'Пути' };
 export const CLASS_ORDER: AnimClass[] = ['entr', 'emph', 'exit', 'path'];
 
+const extra = (cls: 'entr' | 'exit'): PresetInfo[] => EXTRA_FX.map((f) => ({ cls, preset: f.preset, name: cls === 'exit' ? f.exitName ?? f.name : f.name, dur: f.dur, dir: f.dir, dirs: f.dirs }));
+
 export const PRESETS: PresetInfo[] = [
   { cls: 'entr', preset: 1, name: 'Появление', dur: 0 },
   { cls: 'entr', preset: 10, name: 'Выцветание', dur: 500 },
   { cls: 'entr', preset: 2, name: 'Вылет', dur: 500, dir: 4 },
   { cls: 'entr', preset: 22, name: 'Развёртка', dur: 500, dir: 8 },
   { cls: 'entr', preset: 53, name: 'Увеличение', dur: 500 },
+  ...extra('entr'),
   { cls: 'emph', preset: 26, name: 'Пульсация', dur: 500 },
   { cls: 'emph', preset: 8, name: 'Вращение', dur: 1000 },
   { cls: 'emph', preset: 6, name: 'Увеличение и уменьшение', dur: 500 },
@@ -33,6 +39,7 @@ export const PRESETS: PresetInfo[] = [
   { cls: 'exit', preset: 2, name: 'Вылет', dur: 500, dir: 4 },
   { cls: 'exit', preset: 22, name: 'Развёртка', dur: 500, dir: 8 },
   { cls: 'exit', preset: 53, name: 'Уменьшение', dur: 500 },
+  ...extra('exit'),
   { cls: 'path', preset: 0, name: 'Линия вправо', dur: 1000, move: [0.25, 0] },
   { cls: 'path', preset: 0, name: 'Линия влево', dur: 1000, move: [-0.25, 0] },
   { cls: 'path', preset: 0, name: 'Линия вверх', dur: 1000, move: [0, -0.25] },
@@ -40,6 +47,7 @@ export const PRESETS: PresetInfo[] = [
 ];
 
 export const DIRS: { value: number; label: string }[] = [{ value: 4, label: 'Снизу' }, { value: 8, label: 'Слева' }, { value: 2, label: 'Справа' }, { value: 1, label: 'Сверху' }];
+export const dirsOf = (p?: PresetInfo): FxDir[] => (p?.dir ? p.dirs ?? extraFx(p.preset)?.dirs ?? DIRS : []);
 export const START_NAME: Record<AnimEffect['start'], string> = { click: 'По щелчку', with: 'С предыдущим', after: 'После предыдущего' };
 
 const pathOf = (m: [number, number]) => `M 0 0 L ${m[0]} ${m[1]} E`;

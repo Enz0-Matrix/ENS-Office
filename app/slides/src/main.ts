@@ -1000,7 +1000,7 @@ const TABS: RibbonTab[] = [
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 90 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 190 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
@@ -1051,6 +1051,9 @@ function refreshRibbon(): void {
   setAnim('anim.start', av?.start ?? null);
   setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
   setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
+  const dirs = ap.currentDirs();
+  const dirSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.dir"]');
+  if (dirSel && dirs.length) dirSel.replaceChildren(...dirs.map((d) => new Option(d.label, String(d.value))));
   setAnim('anim.dir', av?.dir || null);
   for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
   refreshTransitionTab();

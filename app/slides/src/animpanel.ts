@@ -3,7 +3,7 @@
 // просмотр на слайде. Данные правит anim-edit.ts через `host.edit` (один эффект = один шаг отмены).
 
 import { playEffect } from './anim';
-import { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME, effectName, move, newEffect, presetOf, rows, setRows, type FxRow, type PresetInfo } from './anim-edit';
+import { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME, dirsOf, effectName, move, newEffect, presetOf, rows, setRows, type FxRow, type PresetInfo } from './anim-edit';
 import type { AnimEffect, Obj, Slide } from './model';
 
 export interface AnimHost {
@@ -230,6 +230,9 @@ export function preview(): void {
   }
   timers.push(window.setTimeout(() => { timers = []; host.redraw(); }, at + 400));
 }
+
+/** Варианты «Параметров эффектов» выбранного эффекта. */
+export const currentDirs = (): { value: number; label: string }[] => { const r = selectedRow(); return r ? dirsOf(presetOf(r.fx)) : []; };
 
 export { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME };
 export type { Obj };

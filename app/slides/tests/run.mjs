@@ -646,6 +646,40 @@ await test('правка анимаций не теряет незнакомые
   eq(ids.length, new Set(ids).size, 'номера узлов времени не повторяются');
 });
 
+await test('эффекты входа и выхода: каждый из галереи пишется, читается без предупреждений и проигрывается со всеми параметрами', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => +document.querySelector('.canvas .slide > .obj').dataset.id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.click('#tabs >> text=Анимация');
+  const count = await p.evaluate(async () => {
+    const bad = [];
+    let n = 0;
+    for (let i = 0; i < 60; i++) {
+      window.ens.run(`anim.set.${i}`);
+      const fx = window.ens.pres().slides[0].steps?.[0]?.fx?.[0];
+      if (!fx || (fx.cls !== 'entr' && fx.cls !== 'exit')) continue;
+      const sel = document.querySelector('select[data-command="anim.dir"]');
+      const dirs = sel.disabled ? [null] : [...sel.options].map((o) => o.value);
+      for (const d of dirs) {
+        if (d) window.ens.run('anim.dir', d);
+        const now = window.ens.pres().slides[0].steps[0].fx[0];
+        const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+        const back = r.slides[0].steps[0].fx[0];
+        const same = ['cls', 'preset', 'sub', 'dur'].every((k) => back[k] === now[k]);
+        if (!same || r.meta.lossy.some((x) => x.includes('анимации'))) bad.push(`${now.cls} ${now.preset}/${now.sub}: ${JSON.stringify(back.cls + ' ' + back.preset + '/' + back.sub)}`);
+        window.ens.run('anim.preview');
+        await new Promise((res) => setTimeout(res, 330));
+        const el = document.querySelector('.canvas .slide > .obj');
+        if (now.dur && !el.getAnimations().length) bad.push(`${now.cls} ${now.preset}/${d}: не проигрывается`);
+        n++;
+      }
+    }
+    return { n, bad };
+  });
+  eq(count.bad, [], 'все эффекты');
+  ok(count.n > 60, `проверено вариантов: ${count.n}`);
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

@@ -2,6 +2,7 @@
 // Анимации объектов в показе: пресеты PowerPoint (вход, выход, выделение, путь) через Web Animations API (Chromium 84+).
 // Что не распознано, показывается выцветанием (вход и выход) или пульсацией (выделение): предупреждение даёт чтение файла.
 
+import { extraFx } from './anim-fx';
 import type { AnimEffect } from './model';
 import { reducedMotion } from './transitions';
 
@@ -42,6 +43,16 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
   const noMove = reducedMotion();
   const opts: KeyframeAnimationOptions = { duration: dur, delay: fx.delay, fill: 'both', easing: 'ease-in-out' };
   const hide = () => { el.style.visibility = 'hidden'; };
+  const more = fx.cls === 'entr' || fx.cls === 'exit' ? extraFx(fx.preset) : undefined;
+  if (more) {
+    const out = fx.cls === 'exit';
+    if (!out) el.style.visibility = '';
+    const k = noMove ? [{ opacity: 0 }, { opacity: 1 }] : more.frames(fx.sub || more.dir || 0, el.offsetWidth, el.offsetHeight, h);
+    const a = el.animate(k, { ...opts, direction: out ? 'reverse' : 'normal' });
+    if (out) a.onfinish = hide;
+    else a.onfinish = () => a.cancel();
+    return;
+  }
   if (fx.cls === 'entr') {
     el.style.visibility = '';
     let k: Keyframe[];
@@ -51,7 +62,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
     else if (fx.preset === 1) k = [{ opacity: 0 }, { opacity: 1 }];
     else k = [{ opacity: 0 }, { opacity: 1 }];
     const a = el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts);
-    a.onfinish = () => a.commitStyles?.();
+    a.onfinish = () => { if (el.isConnected) a.commitStyles?.(); };
     return;
   }
   if (fx.cls === 'exit') {

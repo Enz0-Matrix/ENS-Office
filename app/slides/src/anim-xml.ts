@@ -3,6 +3,7 @@
 // эффект с пресетом (presetID, presetClass, presetSubtype). Поддержаны пресеты anim-edit.ts; остальные эффекты пишутся простым
 // появлением или исчезновением. Читает это же `readSteps` (pptx-read.ts): круг «записать, прочитать» без потерь.
 
+import { extraBody, extraFx } from './anim-fx';
 import type { AnimEffect, Step } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -51,6 +52,12 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
 
   const body = (fx: AnimEffect): string => {
     const d = Math.max(fx.dur, 1);
+    const more = fx.cls === 'entr' || fx.cls === 'exit' ? extraFx(fx.preset) : undefined;
+    if (more) {
+      const out = fx.cls === 'exit';
+      const what = extraBody(more, fx.sub || more.dir || 0, out, d, tgt(fx.id), nid);
+      return out ? what + setVis(fx.id, 'hidden', Math.max(fx.dur - 1, 0)) : setVis(fx.id, 'visible') + what;
+    }
     if (fx.cls === 'entr') {
       if (fx.preset === 10) return setVis(fx.id, 'visible') + filter(fx.id, d, 'fade', 'in');
       if (fx.preset === 22) return setVis(fx.id, 'visible') + filter(fx.id, d, wipe(fx.sub), 'in');
