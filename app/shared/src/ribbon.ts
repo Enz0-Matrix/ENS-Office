@@ -168,11 +168,12 @@ export const TABS: RibbonTab[] = [
       },
       {
         name: 'Буфер обмена',
+        // Две мелкие кнопки колонкой по центру: кисть переехала в «Шрифт», пустой третьей строки нет.
+        rows: 2,
         items: [
           { type: 'large', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить' },
           { type: 'small', command: 'clipboard.cut', icon: 'cut' },
           { type: 'small', command: 'clipboard.copy', icon: 'copy' },
-          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
         ],
       },
       {
@@ -182,6 +183,7 @@ export const TABS: RibbonTab[] = [
           { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 },
           { type: 'small', command: 'format.fontGrow', icon: 'font_increase' },
           { type: 'small', command: 'format.fontShrink', icon: 'font_decrease' },
+          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
           { type: 'small', command: 'format.bold', icon: 'text_bold' },
           { type: 'small', command: 'format.italic', icon: 'text_italic' },
           { type: 'small', command: 'format.underline', icon: 'text_underline' },
