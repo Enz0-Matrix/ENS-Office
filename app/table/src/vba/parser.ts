@@ -40,7 +40,7 @@ class Parser {
   // ---------- модуль ----------
 
   module(name: string): Module {
-    const m: Module = { name, optionExplicit: false, optionBase: 0, optionCompareText: false, decls: [], enums: [], procedures: [], declares: [] };
+    const m: Module = { name, optionExplicit: false, optionBase: 0, optionCompareText: false, decls: [], enums: [], types: [], procedures: [], declares: [] };
     this.skipEol();
     while (this.tok.kind !== 'eof') {
       this.moduleItem(m);
@@ -69,12 +69,24 @@ class Parser {
     }
     if (this.isKw('declare')) { m.declares.push(this.declareLine()); return; }
     if (this.isKw('sub') || this.isKw('function') || this.isKw('property')) { m.procedures.push(this.procedure(isPrivate, isStatic)); return; }
-    if (this.isKw('type')) { this.err('пользовательские типы Type пока не поддерживаются'); }
+    if (this.eatKw('type')) { this.typeDecl(m); return; }
     if (this.eatKw('enum')) { this.enumDecl(m); return; }
     const line = this.tok.line;
     if (this.eatKw('const')) { m.decls.push(this.constDecl(line)); return; }
     if (this.eatKw('dim') || declared || isStatic) { m.decls.push({ k: 'dim', scope: 'dim', vars: this.varList(), line }); return; }
     this.err(`вне процедуры допустимы только объявления, а встречено «${this.tok.text}»`);
+  }
+
+  /** `Type Имя … End Type`: поля как в `Dim`. */
+  private typeDecl(m: Module): void {
+    const name = this.ident();
+    const fields: VarDecl[] = [];
+    for (;;) {
+      this.skipEol();
+      if (this.eatKw('end')) { this.kw('type'); break; }
+      fields.push(...this.varList());
+    }
+    m.types.push({ name, fields });
   }
 
   /** `Enum Имя … End Enum`: участники становятся константами, без значения это предыдущий плюс один. */

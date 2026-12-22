@@ -12,6 +12,7 @@ import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
 import { binary, compare, deref } from './ops.ts';
 import {
   NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, MAX_STRING, partsToSerial, toBool, toNumber, toText, typeName, type Locale, type Value,
+  UdtObj,
 } from './values.ts';
 
 export type Request =
@@ -116,6 +117,7 @@ export class Interpreter {
   private initialized = false;
 
   private enums = new Set<string>();
+  private types = new Map<string, VarDecl[]>();
   private formDefs = new Map<string, UserForm>();
   private forms = new Map<string, FormObj>();
 
@@ -128,6 +130,7 @@ export class Interpreter {
     this.err = new ErrObject(loc);
     // Переменная типа перечисления это Long.
     for (const module of modules) for (const name of module.enums) this.enums.add(low(name));
+    for (const module of modules) for (const t of module.types) this.types.set(low(t.name), t.fields);
     for (const form of host.forms ?? []) this.formDefs.set(low(form.name), form);
     for (const module of modules) {
       for (const proc of module.procedures) {
@@ -515,6 +518,7 @@ export class Interpreter {
             const rows = prev.data.length / oldRow;
             for (let r = 0; r < rows; r++) for (let c = 0; c < Math.min(oldRow, newRow); c++) next.data[r * newRow + c] = prev.data[r * oldRow + c];
           }
+          yield* this.records(next, next.elementType, f);
           cell.v = next;
         }
         return;
@@ -638,10 +642,35 @@ export class Interpreter {
     const type = v.type && this.enums.has(low(v.type)) ? 'Long' : v.type ?? 'variant';
     if (v.dims) {
       const dims = yield* this.bounds(v, f);
-      return { v: new VbaArray(dims, type, !dims.length), type, isArray: true };
+      const array = new VbaArray(dims, type, !dims.length);
+      yield* this.records(array, type, f);
+      return { v: array, type, isArray: true };
     }
     if (v.isNew) return { v: this.create(type), type };
+    if (this.types.has(low(type))) return { v: yield* this.record(type, f), type };
     return { v: defaultFor(type), type };
+  }
+
+  /** Новое значение пользовательского типа. */
+  private *record(type: string, f: Frame, depth = 0): Gen<UdtObj> {
+    if (depth > 16) throw new VbaError(28, `Тип «${type}» содержит сам себя`);
+    const fields = new Map<string, { v: Value; type: string }>();
+    for (const d of this.types.get(low(type))!) {
+      const kind = d.type && this.enums.has(low(d.type)) ? 'Long' : d.type ?? 'variant';
+      if (d.dims) {
+        const dims = yield* this.bounds(d, f);
+        const array = new VbaArray(dims, kind, !dims.length);
+        yield* this.records(array, kind, f, depth);
+        fields.set(low(d.name), { v: array, type: 'variant' });
+      } else fields.set(low(d.name), { v: this.types.has(low(kind)) ? yield* this.record(kind, f, depth + 1) : d.isNew ? this.create(kind) : defaultFor(kind), type: kind });
+    }
+    return new UdtObj(type, fields, this.env.locale);
+  }
+
+  /** Заполнить пустые элементы массива пользовательского типа. */
+  private *records(array: VbaArray, type: string, f: Frame, depth = 0): Gen<void> {
+    if (!this.types.has(low(type))) return;
+    for (let i = 0; i < array.data.length; i++) if (!(array.data[i] instanceof UdtObj)) array.data[i] = yield* this.record(type, f, depth + 1);
   }
 
   private create(type: string): VbaObject {
@@ -673,6 +702,16 @@ export class Interpreter {
 
   private *assign(target: Expr, value: Value, set: boolean, f: Frame): Gen<void> {
     const loc = this.env.locale;
+    if (!set && value instanceof UdtObj) {
+      const copy = value.copy();
+      if (target.k === 'name') { const cell = this.lookup(target.name, f); if (cell) { cell.v = copy; return; } f.vars.set(low(target.name), { v: copy, type: 'variant' }); return; }
+      if (target.k === 'call' && target.fn.k === 'name') {
+        const cell = this.lookup(target.fn.name, f);
+        if (cell?.v instanceof VbaArray) { const { args } = yield* this.args(target.args, f); cell.v.data[cell.v.offset(args.map((x) => Math.trunc(toNumber(deref(x), loc))))] = copy; return; }
+      }
+      if (target.k === 'member') { const obj = yield* this.object(target.obj, f); if (obj instanceof UdtObj) { obj.set(low(target.name), [], copy); return; } }
+      throw new VbaError(13);
+    }
     if (set && !(value === NOTHING || value instanceof VbaObject)) throw new VbaError(424);
     const stored = (cell: Cell): void => {
       if (cell.constant) throw new VbaError(5, 'Нельзя изменить константу');
