@@ -41,16 +41,25 @@ export function pathPoints(path: string): [number, number][] {
 export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number): void {
   const dur = Math.max(fx.dur, 1);
   const noMove = reducedMotion();
-  const opts: KeyframeAnimationOptions = { duration: dur, delay: fx.delay, fill: 'both', easing: 'ease-in-out' };
+  const easing = fx.accel || fx.decel ? `cubic-bezier(${(fx.accel ?? 0) * 0.67},0,${1 - (fx.decel ?? 0) * 0.67},1)` : 'linear';
+  const times = fx.repeat && fx.repeat > 0 ? fx.repeat : fx.repeat ? Infinity : 1;
+  const opts: KeyframeAnimationOptions = { duration: dur, delay: fx.delay, fill: 'both', easing, iterations: times * (fx.autoRev ? 2 : 1), direction: fx.autoRev ? 'alternate' : 'normal' };
   const hide = () => { el.style.visibility = 'hidden'; };
+  /** Конец эффекта: перемотка возвращает начальный вид, автореверс тоже кончается в начале. */
+  const settle = (a: Animation) => {
+    a.onfinish = () => {
+      const back = !!fx.rewind || !!fx.autoRev;
+      if (fx.cls === 'entr') { if (back) hide(); a.cancel(); }
+      else if (fx.cls === 'exit') { if (!back) hide(); a.cancel(); }
+      else if (back) a.cancel();
+    };
+  };
   const more = fx.cls === 'entr' || fx.cls === 'exit' ? extraFx(fx.preset) : undefined;
   if (more) {
     const out = fx.cls === 'exit';
     if (!out) el.style.visibility = '';
     const k = noMove ? [{ opacity: 0 }, { opacity: 1 }] : more.frames(fx.sub || more.dir || 0, el.offsetWidth, el.offsetHeight, h);
-    const a = el.animate(k, { ...opts, direction: out ? 'reverse' : 'normal' });
-    if (out) a.onfinish = hide;
-    else a.onfinish = () => a.cancel();
+    settle(el.animate(k, { ...opts, direction: out ? (fx.autoRev ? 'alternate-reverse' : 'reverse') : opts.direction }));
     return;
   }
   if (fx.cls === 'entr') {
@@ -61,8 +70,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
     else if (fx.preset === 53 && !noMove) k = [{ transform: 'scale(.01)', opacity: 0 }, { transform: 'none', opacity: 1 }];
     else if (fx.preset === 1) k = [{ opacity: 0 }, { opacity: 1 }];
     else k = [{ opacity: 0 }, { opacity: 1 }];
-    const a = el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts);
-    a.onfinish = () => { if (el.isConnected) a.commitStyles?.(); };
+    settle(el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts));
     return;
   }
   if (fx.cls === 'exit') {
@@ -71,8 +79,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
     else if (fx.preset === 22 && !noMove) k = [{ clipPath: 'inset(0 0 0 0)' }, { clipPath: wipeFrom(fx.sub, true) }];
     else if (fx.preset === 53 && !noMove) k = [{ transform: 'none', opacity: 1 }, { transform: 'scale(.01)', opacity: 0 }];
     else k = [{ opacity: 1 }, { opacity: 0 }];
-    const a = el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts);
-    a.onfinish = hide;
+    settle(el.animate(k, fx.preset === 1 ? { ...opts, duration: 1 } : opts));
     return;
   }
   if (fx.cls === 'emph') {
@@ -80,7 +87,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
     const k: Keyframe[] = fx.preset === 8 ? [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }]
       : fx.preset === 6 ? [{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }]
       : [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }];
-    el.animate(k, { ...opts, fill: fx.preset === 8 || fx.preset === 26 ? 'none' : 'both' });
+    settle(el.animate(k, { ...opts, fill: fx.preset === 8 || fx.preset === 26 ? 'none' : 'both' }));
     return;
   }
   // путь движения
@@ -88,7 +95,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
   const pts = pathPoints(fx.path);
   if (!pts.length) return;
   const k: Keyframe[] = [{ transform: 'translate(0,0)' }, ...pts.map(([x, y]) => ({ transform: `translate(${x * w}px,${y * h}px)` }))];
-  el.animate(k, { ...opts, easing: 'linear' });
+  settle(el.animate(k, opts));
 }
 
 /** Начало «Развертки»: с какой стороны открывается объект (маска сторон как у вылета; по умолчанию слева). */

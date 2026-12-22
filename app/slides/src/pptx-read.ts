@@ -713,6 +713,12 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
       if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      const accel = num(ctn.getAttribute('accel'), 0), decel = num(ctn.getAttribute('decel'), 0), repeat = ctn.getAttribute('repeatCount');
+      if (accel) fx.accel = accel / 100000;
+      if (decel) fx.decel = decel / 100000;
+      if (ctn.getAttribute('autoRev') === '1' || ctn.getAttribute('autoRev') === 'true') fx.autoRev = true;
+      if (repeat) { const n = repeat === 'indefinite' ? -1 : num(repeat, 1000) / 1000; if (n !== 1) fx.repeat = n; }
+      if (ctn.getAttribute('fill') === 'remove') fx.rewind = true;
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }

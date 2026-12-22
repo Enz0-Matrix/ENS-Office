@@ -3,6 +3,7 @@
 // Чистые функции над `Slide`, без DOM. Правленый слайд теряет исходный `timingRaw`: анимации пишутся заново из эффектов (anim-xml.ts).
 
 import { EXTRA_FX, extraFx, type FxDir } from './anim-fx';
+import { fxLength } from './model';
 import type { AnimClass, AnimEffect, Slide, Step } from './model';
 
 export interface PresetInfo {
@@ -65,7 +66,8 @@ export const effectName = (fx: AnimEffect): string => presetOf(fx)?.name ?? (fx.
 
 export function newEffect(id: number, p: PresetInfo, start: AnimEffect['start'] = 'click'): AnimEffect {
   const fx: AnimEffect = { id, cls: p.cls, preset: p.preset, sub: p.dir ?? 0, start, delay: 0, dur: p.dur };
-  if (p.move) fx.path = pathOf(p.move);
+  // Пути в PowerPoint по умолчанию идут с мягким началом и окончанием.
+  if (p.move) Object.assign(fx, { path: pathOf(p.move), accel: 0.5, decel: 0.5 });
   return fx;
 }
 
@@ -81,7 +83,7 @@ export function rows(slide: Slide): FxRow[] {
       const base = i === 0 || fx.start === 'click' ? 0 : fx.start === 'with' ? prevStart : prevStart + prevDur;
       out.push({ fx, own: Math.max(0, fx.delay - base), step: si });
       prevStart = fx.delay;
-      prevDur = fx.dur;
+      prevDur = fxLength(fx);
     });
   });
   return out;
@@ -103,7 +105,7 @@ export function setRows(slide: Slide, list: FxRow[]): void {
     const base = first || fx.start === 'click' ? 0 : fx.start === 'with' ? prevStart : prevStart + prevDur;
     fx.delay = base + r.own;
     st.fx!.push(fx);
-    prevStart = fx.delay; prevDur = fx.dur;
+    prevStart = fx.delay; prevDur = fxLength(fx);
     if (fx.cls === 'entr' && !st.show.includes(fx.id)) st.show.push(fx.id);
     if (fx.cls === 'exit' && !st.hide.includes(fx.id)) st.hide.push(fx.id);
   }

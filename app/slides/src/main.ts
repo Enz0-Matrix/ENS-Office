@@ -970,6 +970,10 @@ register(
   { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
   { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
+  { id: 'anim.smooth', label: 'Сглаживание анимации', run: (v) => ap.setSmooth(v ?? 'none') },
+  { id: 'anim.repeat', label: 'Повторение анимации', run: (v) => { const n = Number(v); if (n) ap.setRepeat(n); } },
+  { id: 'anim.autoRev', label: 'Анимация в обратном порядке', run: (v) => ap.setAutoRev(v === '1') },
+  { id: 'anim.rewind', label: 'Перемотка анимации назад', run: (v) => ap.setRewind(v === '1') },
   ...ap.PRESETS.map((p, i) => ({ id: `anim.set.${i}`, label: p.name, keywords: ['анимация', ap.CLASS_NAME[p.cls].toLowerCase()], run: () => ap.applyPreset(p) })),
   ...ap.PRESETS.map((p, i) => ({ id: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}`, keywords: ['анимация', 'добавить'], run: () => ap.applyPreset(p, true) })),
   ...TRANSITION_COMMANDS,
@@ -1005,6 +1009,12 @@ const TABS: RibbonTab[] = [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
       { type: 'select', command: 'anim.delay', options: [0, 250, 500, 1000, 2000, 3000].map((v) => ({ value: String(v), label: `Задержка ${secs(v)}` })), width: 150 },
+    ] },
+    { name: 'Повторение и сглаживание', items: [
+      { type: 'select', command: 'anim.smooth', options: [{ value: 'none', label: 'Без сглаживания' }, { value: 'in', label: 'Мягкое начало' }, { value: 'out', label: 'Мягкое окончание' }, { value: 'both', label: 'Мягко с обеих сторон' }], width: 175 },
+      { type: 'select', command: 'anim.repeat', options: [{ value: '1', label: 'Без повтора' }, ...[2, 3, 4, 5, 10].map((n) => ({ value: String(n), label: `Повторов: ${n}` })), { value: '-1', label: 'До конца слайда' }], width: 175 },
+      { type: 'select', command: 'anim.autoRev', options: [{ value: '0', label: 'Только вперёд' }, { value: '1', label: 'И в обратном порядке' }], width: 175 },
+      { type: 'select', command: 'anim.rewind', options: [{ value: '0', label: 'Оставить как есть' }, { value: '1', label: 'Перемотать назад' }], width: 175 },
     ] },
     { name: 'Порядок', items: [{ type: 'small', command: 'anim.up', icon: 'up' }, { type: 'small', command: 'anim.down', icon: 'down' }, { type: 'small', command: 'anim.remove', icon: 'delete' }] },
     { name: 'Расширенная анимация', items: [
@@ -1048,6 +1058,11 @@ function refreshRibbon(): void {
     if (![...s.options].some((x) => x.value === value)) s.add(new Option(label ? label(value) : value, value));
     s.value = value;
   };
+  const st = ap.currentSettings();
+  for (const k of ['smooth', 'repeat', 'autoRev', 'rewind'] as const) {
+    setAnim(`anim.${k}`, st?.[k] ?? null, (v) => (k === 'repeat' ? `Повторов: ${v}` : v));
+    document.querySelector<HTMLSelectElement>(`select[data-command="anim.${k}"]`)?.toggleAttribute('disabled', !st);
+  }
   setAnim('anim.start', av?.start ?? null);
   setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
   setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
