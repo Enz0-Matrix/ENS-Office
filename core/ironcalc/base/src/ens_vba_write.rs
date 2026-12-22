@@ -119,6 +119,79 @@ fn record(id: u16, data: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(data);
 }
 
+/// Открыть проект для изменения: защищённый паролем или от просмотра не меняется.
+fn open_writable(project: &[u8]) -> Result<Cfb, String> {
+    let mut f = cfb::CompoundFile::open(Cursor::new(project.to_vec())).map_err(|e| format!("проект не открывается: {e}"))?;
+    let text = read_stream(&mut f, "/PROJECT")?;
+    if is_protected(&String::from_utf8_lossy(&text)) {
+        return Err("проект VBA защищён паролем".to_string());
+    }
+    Ok(f)
+}
+
+/// Сбросить кэш компиляции (Excel пересоберёт проект из текстов), записать и вернуть байты.
+fn finish(mut f: Cfb) -> Result<Vec<u8>, String> {
+    write_stream(&mut f, "/VBA/_VBA_PROJECT", &[0xCC, 0x61, 0xFF, 0xFF, 0x00, 0x00, 0x00])?;
+    let caches: Vec<String> = f
+        .walk()
+        .filter(|e| e.is_stream() && e.name().starts_with("__SRP_"))
+        .map(|e| e.path().to_string_lossy().into_owned())
+        .collect();
+    for path in caches {
+        f.remove_stream(&path).map_err(|e| e.to_string())?;
+    }
+    f.flush().map_err(|e| e.to_string())?;
+    Ok(f.into_inner().into_inner())
+}
+
+/// Заменить текст существующего модуля. `source` — полный текст модуля вместе со строками `Attribute`.
+/// Меняются поток этого модуля и его смещение в `dir`; прочие модули, формы и ссылки не переписываются.
+pub fn replace_module(project: &[u8], name: &str, source: &str) -> Result<Vec<u8>, String> {
+    let existing = read_vba_project(project)?;
+    if !existing.iter().any(|m| m.name == name) {
+        return Err(format!("модуля «{name}» нет в проекте"));
+    }
+    let mut f = open_writable(project)?;
+    let dir = decompress(&read_stream(&mut f, "/VBA/dir")?)?;
+    let (mut codepage, mut current, mut stream, mut offset_at) = (1252u16, false, None::<Vec<u8>>, None);
+    let mut pos = 0;
+    while pos + 6 <= dir.len() {
+        let id = u16_at(&dir, pos).ok_or("dir")?;
+        let size = u32::from_le_bytes(dir[pos + 2..pos + 6].try_into().map_err(|_| "dir")?) as usize;
+        let body = dir.get(pos + 6..pos + 6 + size).ok_or("запись dir вне потока")?;
+        match id {
+            0x03 if size == 2 => codepage = u16_at(&dir, pos + 6).ok_or("dir")?,
+            0x19 => current = crate::ens_vba::decode_text(body, codepage) == name,
+            0x1A if current => stream = Some(body.to_vec()),
+            0x31 if current && size == 4 => offset_at = Some(pos + 6),
+            0x10 => break,
+            _ => {}
+        }
+        pos += 6 + size + if id == 0x09 { 2 } else { 0 };
+    }
+    let stream = crate::ens_vba::decode_text(&stream.ok_or("в dir нет потока модуля")?, codepage);
+    let offset_at = offset_at.ok_or("в dir нет смещения модуля")?;
+    let body = encode_text(&source.replace("\r\n", "\n").replace('\n', "\r\n"), codepage)
+        .ok_or("в тексте макроса есть знаки, которых нет в кодировке проекта")?;
+    let mut new_dir = dir.clone();
+    new_dir[offset_at..offset_at + 4].copy_from_slice(&0u32.to_le_bytes());
+    let path = format!("/VBA/{stream}");
+    if !f.exists(&path) {
+        return Err(format!("нет потока модуля «{stream}»"));
+    }
+    write_stream(&mut f, &path, &compress(&body)?)?;
+    write_stream(&mut f, "/VBA/dir", &compress(&new_dir)?)?;
+    let result = finish(f)?;
+    let after = read_vba_project(&result)?;
+    let wanted = source.replace("\r\n", "\n");
+    let same = after.len() == existing.len()
+        && existing.iter().zip(&after).all(|(a, b)| if a.name == name { b.name == name && b.source == wanted && b.kind == a.kind } else { a == b });
+    if !same {
+        return Err("проверка записанного проекта не прошла, проект не изменён".to_string());
+    }
+    Ok(result)
+}
+
 /// Добавить стандартный модуль `name` с текстом `source` в проект.
 pub fn add_module(project: &[u8], name: &str, source: &str) -> Result<Vec<u8>, String> {
     let valid = name.chars().next().is_some_and(char::is_alphabetic)
@@ -131,13 +204,8 @@ pub fn add_module(project: &[u8], name: &str, source: &str) -> Result<Vec<u8>, S
     if existing.iter().any(|m| m.name.to_lowercase() == name.to_lowercase()) {
         return Err(format!("модуль «{name}» уже есть"));
     }
-    let mut f = cfb::CompoundFile::open(Cursor::new(project.to_vec())).map_err(|e| format!("проект не открывается: {e}"))?;
-
+    let mut f = open_writable(project)?;
     let text_stream = read_stream(&mut f, "/PROJECT")?;
-    let ascii = String::from_utf8_lossy(&text_stream);
-    if is_protected(&ascii) {
-        return Err("проект VBA защищён паролем".to_string());
-    }
 
     let dir = decompress(&read_stream(&mut f, "/VBA/dir")?)?;
     // Разбор записей dir: кодовая страница, число модулей и место терминатора.
@@ -209,18 +277,7 @@ pub fn add_module(project: &[u8], name: &str, source: &str) -> Result<Vec<u8>, S
         map.extend_from_slice(&[0, 0, 0, 0]);
         write_stream(&mut f, "/PROJECTwm", &map)?;
     }
-    // Кэш компиляции устарел: Excel пересоберёт проект из исходных текстов.
-    write_stream(&mut f, "/VBA/_VBA_PROJECT", &[0xCC, 0x61, 0xFF, 0xFF, 0x00, 0x00, 0x00])?;
-    let caches: Vec<String> = f
-        .walk()
-        .filter(|e| e.is_stream() && e.name().starts_with("__SRP_"))
-        .map(|e| e.path().to_string_lossy().into_owned())
-        .collect();
-    for path in caches {
-        f.remove_stream(&path).map_err(|e| e.to_string())?;
-    }
-    f.flush().map_err(|e| e.to_string())?;
-    let result = f.into_inner().into_inner();
+    let result = finish(f)?;
 
     // Проверка результата: все прежние модули на месте и без изменений, новый читается.
     let after = read_vba_project(&result)?;

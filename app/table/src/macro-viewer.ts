@@ -3,6 +3,9 @@
 // Только чтение: код не исполняется и не меняется, файл остаётся прежним. Разбор vbaProject.bin делает движок.
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
+import { mergeAttributes, visibleSource } from './vba/attributes';
+import { parseModule } from './vba/parser';
+import { setRecordedSource } from './macro-record';
 import { assignKey, describeKey, effectiveKey, keyAllowed } from './macro-keys';
 import { canSaveToBook, downloadModule, isRecordedModule, ownMacrosAllowed, recordedModules, saveToBook } from './macro-record';
 
@@ -34,6 +37,8 @@ export interface ViewerRun {
   book: string;
   /** Книга изменена вне истории правок (добавлен модуль): отметить несохранённой и сообщить. */
   changed(message: string): void;
+  /** Текст макросов изменён: обновить функции, события и сочетания. */
+  codeChanged(inFile: boolean): void;
 }
 
 export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun): void {
@@ -45,7 +50,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
   const h = document.createElement('h2');
   h.textContent = 'Макросы: просмотр кода';
   const note = document.createElement('p');
-  note.textContent = 'Код только для чтения, в файле остаётся без изменений.';
+  note.textContent = runner ? 'Код можно изменить: «Изменить». Файл меняется только по «Сохранить».' : 'Код только для чтения, в файле остаётся без изменений.';
   box.append(h, note);
   if (error && !modules.length) {
     const p = document.createElement('p');
@@ -65,10 +70,14 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
     const code = document.createElement('pre');
     code.className = 'macro-viewer-code';
     code.tabIndex = 0;
+    let selected = 0;
+    let editing: HTMLTextAreaElement | null = null;
     const show = (i: number) => {
+      if (editing) return; // пока идёт правка, модуль не переключается
+      selected = i;
       [...list.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
       // Служебные строки Attribute Excel в редакторе не показывает.
-      code.textContent = modules[i].source.replace(/^[ \t]*Attribute [^\n]*\n?/gm, '');
+      code.textContent = visibleSource(modules[i].source);
       code.scrollTop = 0;
     };
     modules.forEach((mod, i) => {
@@ -85,6 +94,82 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
     wrap.append(list, code);
     box.append(wrap);
     show(0);
+    if (runner) {
+      const tools = document.createElement('div');
+      tools.className = 'macro-run-row';
+      const button = (id: string, text: string) => Object.assign(document.createElement('button'), { type: 'button', id, textContent: text });
+      const edit = button('macro-edit', 'Изменить');
+      const apply = button('macro-edit-save', 'Сохранить изменения');
+      const cancel = button('macro-edit-cancel', 'Отмена');
+      const revert = button('macro-edit-revert', 'Вернуть прежний текст');
+      const bas = button('macro-edit-bas', 'Скачать .bas');
+      const status = document.createElement('span');
+      status.className = 'macro-edit-status';
+      let previous: { index: number; source: string } | null = null;
+      let force = false;
+      const mode = () => { edit.hidden = !!editing; apply.hidden = cancel.hidden = bas.hidden = !editing; revert.hidden = !!editing || !previous; };
+      const finish = () => { editing?.replaceWith(code); editing = null; force = false; mode(); show(selected); };
+      /** Записать полный текст модуля; возвращает причину отказа. */
+      const store = (index: number, source: string): string | null => {
+        const mod = modules[index];
+        if (isRecordedModule(m, mod.name)) setRecordedSource(m, mod.name, source);
+        else {
+          if (!m.setVbaModule) return 'эта версия движка не умеет менять проект';
+          try { m.setVbaModule(mod.name, source); } catch (e) { return e instanceof Error ? e.message : String(e); }
+        }
+        modules[index] = { ...mod, source };
+        runner.codeChanged(!isRecordedModule(m, mod.name));
+        return null;
+      };
+      edit.addEventListener('click', () => {
+        const area = document.createElement('textarea');
+        area.className = 'macro-viewer-code macro-editor';
+        area.spellcheck = false;
+        area.setAttribute('aria-label', `Текст модуля ${modules[selected].name}`);
+        area.value = visibleSource(modules[selected].source);
+        area.addEventListener('input', () => { force = false; status.textContent = ''; });
+        area.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Tab') { e.preventDefault(); area.setRangeText('    ', area.selectionStart, area.selectionEnd, 'end'); }
+        });
+        code.replaceWith(area);
+        editing = area;
+        status.textContent = '';
+        mode();
+        area.focus();
+      });
+      apply.addEventListener('click', () => {
+        if (!editing) return;
+        const old = modules[selected].source;
+        const next = mergeAttributes(old, editing.value.replace(/\r\n/g, '\n'));
+        if (!force) {
+          try { parseModule(next, modules[selected].name); }
+          catch (e) { force = true; status.textContent = `${e instanceof Error ? e.message : String(e)}. Нажмите «Сохранить изменения» ещё раз, чтобы сохранить с ошибкой.`; return; }
+        }
+        const why = store(selected, next);
+        if (why) { status.textContent = `Не сохранено: ${why}. Книга не изменена, скачайте .bas.`; return; }
+        previous = { index: selected, source: old };
+        finish();
+        status.textContent = isRecordedModule(m, modules[selected].name) ? 'Изменения сохранены в программе.' : 'Изменения внесены в книгу: сохраните её, чтобы они остались в файле.';
+      });
+      cancel.addEventListener('click', () => { status.textContent = ''; finish(); });
+      revert.addEventListener('click', () => {
+        if (!previous) return;
+        const why = store(previous.index, previous.source);
+        if (why) { status.textContent = why; return; }
+        selected = previous.index;
+        previous = null;
+        mode();
+        show(selected);
+        status.textContent = 'Прежний текст возвращён.';
+      });
+      bas.addEventListener('click', () => { if (editing) downloadModule({ name: modules[selected].name, kind: modules[selected].kind, source: editing.value }); });
+      tools.append(edit, apply, cancel, revert, bas, status);
+      box.append(tools);
+      mode();
+      // Esc во время правки не должен молча выбросить набранное.
+      box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing) { e.stopPropagation(); status.textContent = 'Идёт правка: «Сохранить изменения» или «Отмена».'; } });
+    }
     if (runner) {
       const macros = listMacros(modules);
       const pick = document.createElement('select');
@@ -169,7 +254,10 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
   ok.className = 'primary';
   ok.id = 'macro-viewer-close';
   ok.textContent = 'Закрыть';
-  ok.addEventListener('click', close);
+  ok.addEventListener('click', () => {
+    if (box.querySelector('.macro-editor') && !window.confirm('Закрыть без сохранения изменений?')) return;
+    close();
+  });
   row.append(ok);
   box.append(row);
   overlay.replaceChildren(box);

@@ -29,6 +29,13 @@ try { again.addVbaModule('Запись2', source); ok(false, 'повтор им�
 const plain = new Model('b', 'ru', 'Europe/Moscow', 'ru');
 try { plain.addVbaModule('Запись1', source); ok(false, 'книга без проекта'); } catch (e) { ok(/нет проекта VBA/.test(e.message), e.message); }
 ok(Buffer.compare(readFileSync(new URL('./macros/samples.xlsm', import.meta.url)), original) === 0, 'исходный файл не изменён');
-if (process.env.ENS_OUT) writeFileSync(process.env.ENS_OUT, saved);
+// Редактор: замена текста модуля переживает сохранение.
+const edited = load(original);
+const target = edited.vbaModules().find((x) => x.name === 'ErrorHandling');
+edited.setVbaModule('ErrorHandling', target.source.replace('Sub Safe', 'Sub Изменено'));
+const reloaded = load(edited.toXlsx()).vbaModules();
+ok(reloaded.find((x) => x.name === 'ErrorHandling').source.includes('Sub Изменено'), 'текст модуля изменён и читается');
+ok(reloaded.length === before.length && reloaded.every((x, i) => x.name === 'ErrorHandling' || x.source === before[i].source), 'остальные модули прежние');
+if (process.env.ENS_OUT) writeFileSync(process.env.ENS_OUT, edited.toXlsx());
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

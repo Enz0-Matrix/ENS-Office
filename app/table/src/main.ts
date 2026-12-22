@@ -7,8 +7,8 @@ import { macrosAllowed, updateMacroBar } from './macro-bar';
 import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
 import { macroForKey } from './macro-keys';
 import { ownMacrosAllowed, recordedModules, toggleRecording, toggleRelative, type RecordHost } from './macro-record';
-import { bookOpened, type EventHost } from './macro-events';
-import { syncUserFunctions, type UdfHost } from './macro-udf';
+import { bookOpened, forgetHandlers, type EventHost } from './macro-events';
+import { reloadUserFunctions, syncUserFunctions, type UdfHost } from './macro-udf';
 import { readFileModules, readModules, type VbaModule } from './macro-viewer';
 import { findAssigned, openAssignMacro } from './macro-assign';
 import { openMacroSecurity } from './macro-security-ui';
@@ -4520,6 +4520,14 @@ register(
       allowed: macrosAllowed(model, doc.path),
       run: (modules, macro) => { void runMacro(macroHost, modules, macro); },
       book: doc.title,
+      codeChanged: (inFile) => {
+        hotkeyMacros.delete(model);
+        forgetHandlers(model);
+        reloadUserFunctions(model, udfHost);
+        if (!inFile) return;
+        if (isDesktop) desk.markChanged(); else doc.dirty = true;
+        syncDocTitle();
+      },
       changed: (message) => {
         hotkeyMacros.delete(model);
         if (isDesktop) desk.markChanged(); else doc.dirty = true;
