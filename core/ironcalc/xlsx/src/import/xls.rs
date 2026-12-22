@@ -727,6 +727,7 @@ pub(crate) fn load<'a>(
     let mut sst: Vec<String> = Vec::new();
     let mut table = XfTable { palette: PALETTE.to_vec(), ..Default::default() };
     let mut date1904 = false;
+    let mut book_code_name = String::new();
     let mut supbooks: Vec<bool> = Vec::new();
     let mut extnames: Vec<Vec<String>> = Vec::new();
     let mut xti: Vec<(u16, i16, i16)> = Vec::new();
@@ -747,6 +748,8 @@ pub(crate) fn load<'a>(
             0x0A => break, // EOF книги
             0x2F => return Err(XlsError::Encrypted),
             0x22 => date1904 = u16_at(d, 0) == Some(1),
+            // CODENAME: имя книги для макросов («ЭтаКнига»)
+            0x01BA => book_code_name = unicode_string(d, 0).unwrap_or_default(),
             0x85 => {
                 let offset = u32_at(d, 0).unwrap_or(0) as usize;
                 let nm = short_string(d, 6).unwrap_or_default();
@@ -894,6 +897,12 @@ pub(crate) fn load<'a>(
             let _ = m.set_sheet_state(h, SheetState::Hidden);
         }
     }
+    m.workbook.ens_code_name = book_code_name;
+    match ironcalc_base::ens_vba_write::project_from_xls(bytes) {
+        Ok(Some(data)) => m.workbook.ens_vba_parts.push(ironcalc_base::types::RawPart { path: "xl/vbaProject.bin".to_string(), data }),
+        Ok(None) => {}
+        Err(_) => lose(&mut losses, "макросы (проект VBA не читается)"),
+    }
     Ok((m.workbook, losses))
 }
 
@@ -956,6 +965,11 @@ fn read_sheet(
         let d = &wb[r.start..r.start + r.len];
         match r.id {
             0x0809 => depth += 1,
+            0x01BA if depth <= 1 => {
+                if let Ok(ws) = m.workbook.worksheet_mut(sheet) {
+                    ws.ens_code_name = unicode_string(d, 0).unwrap_or_default();
+                }
+            }
             0x000A => {
                 depth -= 1;
                 if depth <= 0 {

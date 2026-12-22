@@ -119,6 +119,44 @@ fn record(id: u16, data: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(data);
 }
 
+/// Проект VBA из книги `.xls`: хранилище `_VBA_PROJECT_CUR` переносится целиком (модули, формы,
+/// ссылки) в отдельный `vbaProject.bin`. `None`, если макросов нет. Код не выполняется.
+pub fn project_from_xls(book: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    const ROOT: &str = "/_VBA_PROJECT_CUR";
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    const MAX_ENTRIES: usize = 10_000;
+    let mut src = cfb::CompoundFile::open(Cursor::new(book)).map_err(|e| format!("книга не открывается: {e}"))?;
+    if !src.is_storage(ROOT) {
+        return Ok(None);
+    }
+    let entries: Vec<_> = src
+        .walk_storage(ROOT)
+        .map_err(|e| e.to_string())?
+        .skip(1)
+        .take(MAX_ENTRIES + 1)
+        .map(|e| (e.path().to_path_buf(), e.is_storage(), *e.clsid(), e.len()))
+        .collect();
+    if entries.len() > MAX_ENTRIES || entries.iter().map(|e| e.3).fold(0u64, u64::saturating_add) > LIMIT {
+        return Err("проект VBA слишком велик".to_string());
+    }
+    let mut out = cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new())).map_err(|e| e.to_string())?;
+    for (path, storage, clsid, _) in entries {
+        let inner = path.strip_prefix(ROOT).map_err(|e| e.to_string())?;
+        let target = std::path::Path::new("/").join(inner);
+        if storage {
+            out.create_storage(&target).map_err(|e| e.to_string())?;
+            out.set_storage_clsid(&target, clsid).map_err(|e| e.to_string())?;
+        } else {
+            let mut data = Vec::new();
+            src.open_stream(&path).and_then(|mut s| s.read_to_end(&mut data)).map_err(|e| e.to_string())?;
+            let mut s = out.create_stream(&target).map_err(|e| e.to_string())?;
+            s.write_all(&data).and_then(|()| s.flush()).map_err(|e| e.to_string())?;
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    Ok(Some(out.into_inner().into_inner()))
+}
+
 /// Открыть проект для изменения: защищённый паролем или от просмотра не меняется.
 fn open_writable(project: &[u8]) -> Result<Cfb, String> {
     let mut f = cfb::CompoundFile::open(Cursor::new(project.to_vec())).map_err(|e| format!("проект не открывается: {e}"))?;
