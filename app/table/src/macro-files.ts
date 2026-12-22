@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Доступ макроса к текстовым файлам (ADR-039, этап 2.6): только с разрешения пользователя (или политики
+// организации). Нельзя: писать программы и сценарии, скрытые файлы, системные папки, саму открытую книгу,
+// перечислять и удалять. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
+import type { Permission } from './macro-policy';
+
+export interface FileRequest { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
+
+export type Answer = 'allow' | 'folder' | 'deny';
+
+export interface FileDeps {
+  /** Есть доступ к файлам по пути (установленная программа), а не только «скачать». */
+  desktop: boolean;
+  bookPath?: string;
+  policy(): { fileRead: Permission; fileWrite: Permission };
+  ask(question: { op: 'read' | 'write'; path: string; overwrite: boolean; download: boolean }): Promise<Answer>;
+  exists(path: string): Promise<boolean>;
+  read(path: string): Promise<Uint8Array>;
+  write(path: string, bytes: Uint8Array): Promise<void>;
+  download(name: string, bytes: Uint8Array): void;
+}
+
+/** Файлы, которые макрос писать не может никогда: запускаемые и те, что исполняются сами. */
+const EXECUTABLE = /\.(exe|bat|cmd|com|scr|msi|msp|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|reg|inf|dll|sys|cpl|jar|sh|bash|zsh|py|pl|rb|desktop|so|appimage|deb|rpm|xlsm|xlam|xla|docm|pptm)$/i;
+const SYSTEM = /^([a-z]:\/(windows|program files|program files \(x86\)|programdata)(\/|$)|\/(etc|usr|bin|sbin|lib|lib64|boot|proc|sys|dev|var|opt|root)(\/|$))/i;
+
+const winLike = (p: string) => /^([a-z]:[\\/]|\\\\)/i.test(p);
+const norm = (p: string) => {
+  const s = p.replace(/\\/g, '/').replace(/(?!^)\/{2,}/g, '/');
+  return winLike(p) ? s.toLowerCase() : s;
+};
+const folderOf = (p: string) => norm(p).replace(/\/[^/]*$/, '');
+const baseName = (p: string) => p.replace(/^.*[\\/]/, '');
+
+/** Почему по этому пути нельзя; `null` — можно спрашивать дальше. Код ошибки VBA. */
+export function forbiddenPath(path: string, write: boolean, bookPath?: string): number | null {
+  if (!/^([a-z]:[\\/]|\/|\\\\)/i.test(path) || /(^|[\\/])\.\.([\\/]|$)/.test(path) || /[\0-\x1f*?<>|"]/.test(path) || /[\\/]$/.test(path)) return 75;
+  const n = norm(path);
+  if (!write) return null;
+  const name = baseName(path);
+  // Скрытые файлы и папки (настройки оболочки, автозапуск) и двоеточие в имени (потоки NTFS).
+  if (n.split('/').some((part) => part.length > 1 && part.startsWith('.')) || name.includes(':') || /[. ]$/.test(name)) return 70;
+  if (EXECUTABLE.test(name) || SYSTEM.test(n) || /\/(startup|автозагрузка|autostart)(\/|$)/i.test(n)) return 70;
+  if (bookPath && norm(bookPath) === n) return 70;
+  return null;
+}
+
+const CP1251 = new TextDecoder('windows-1251');
+const TABLE = new Map<string, number>();
+for (let i = 128; i < 256; i++) TABLE.set(CP1251.decode(new Uint8Array([i])), i);
+
+export function decodeFile(bytes: Uint8Array): string {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder().decode(bytes.subarray(3));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return CP1251.decode(bytes); }
+}
+
+/** Windows-1251; если знаки в неё не помещаются, UTF-8 с BOM. */
+export function encodeFile(text: string): Uint8Array {
+  const out: number[] = [];
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!;
+    const b = c < 128 ? c : TABLE.get(ch);
+    if (b === undefined) return new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)]);
+    out.push(b);
+  }
+  return new Uint8Array(out);
+}
+
+const MAX_BYTES = 20_000_000;
+
+export class FileAccess {
+  private deps: FileDeps;
+  /** Разрешённое на этот запуск: файлы и папки по отдельности для чтения и записи. */
+  private granted = new Set<string>();
+  constructor(deps: FileDeps) { this.deps = deps; }
+
+  private async permit(op: 'read' | 'write', path: string): Promise<boolean> {
+    const policy = this.deps.policy();
+    const rule = op === 'read' ? policy.fileRead : policy.fileWrite;
+    if (rule === 'deny') return false;
+    if (rule === 'allow' || this.granted.has(`${op}:${norm(path)}`) || this.granted.has(`${op}:dir:${folderOf(path)}`)) return true;
+    const overwrite = op === 'write' && this.deps.desktop && (await this.deps.exists(path));
+    const answer = await this.deps.ask({ op, path, overwrite, download: !this.deps.desktop });
+    if (answer === 'deny') return false;
+    this.granted.add(answer === 'folder' ? `${op}:dir:${folderOf(path)}` : `${op}:${norm(path)}`);
+    return true;
+  }
+
+  /** Ответ исполнителю: текст файла (чтение) или код ошибки VBA (0 — успех). */
+  async handle(r: FileRequest): Promise<string | number> {
+    const write = r.op === 'write' || r.op === 'write-open';
+    const bad = forbiddenPath(r.path, write, this.deps.bookPath);
+    if (bad) return bad;
+    try {
+      if (!this.deps.desktop && !write) return 429;
+      if (!(await this.permit(write ? 'write' : 'read', r.path))) return 70;
+      if (r.op === 'exists') return (await this.deps.exists(r.path)) ? 0 : 53;
+      if (r.op === 'write-open') return 0;
+      if (r.op === 'read') {
+        if (!(await this.deps.exists(r.path))) return 53;
+        const bytes = await this.deps.read(r.path);
+        return bytes.length > MAX_BYTES ? 7 : decodeFile(bytes);
+      }
+      let text = r.data ?? '';
+      if (r.append && this.deps.desktop && (await this.deps.exists(r.path))) {
+        const old = await this.deps.read(r.path);
+        if (old.length > MAX_BYTES) return 7;
+        text = decodeFile(old) + text;
+      }
+      if (this.deps.desktop) await this.deps.write(r.path, encodeFile(text));
+      else this.deps.download(baseName(r.path), encodeFile(text));
+      return 0;
+    } catch {
+      return 75;
+    }
+  }
+}

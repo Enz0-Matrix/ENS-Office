@@ -90,3 +90,4 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-recording button { font: inherit; padding: 3px 10px; cursor: pointer; }
 .macro-record-note { color: var(--muted); font-size: 12px; }
 .macro-record-error { color: #a4262c; min-height: 1em; }
+.macro-file-path { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; word-break: break-all; background: #f3f3f3; color: #222; padding: 6px 8px; border-radius: 4px; }

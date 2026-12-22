@@ -2,6 +2,9 @@
 // Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
 // «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
 import type { Model } from './engine';
+import { inspectFile, isDesktop, readFile, saveFile } from '../../shared/src/platform';
+import { FileAccess, type Answer, type FileDeps } from './macro-files';
+import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect } from './vba/excel';
 import { Interpreter, VbaStop, type Request } from './vba/interpreter';
 import { parseModule } from './vba/parser';
@@ -14,6 +17,8 @@ export interface RunHost {
   /** Активный лист и выделение на начало запуска. */
   position(): { sheet: number; row: number; column: number };
   workbookName(): string;
+  /** Полный путь файла книги, если есть. */
+  path?(): string | undefined;
   decimal(): string;
   /** Перерисовать после макроса; ему передают лист, на котором он остановился. */
   refresh(sheet: number): void;
@@ -116,6 +121,37 @@ function progress(_overlay: HTMLElement): HTMLElement {
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
+/** Вопрос о доступе макроса к файлу. */
+function askFile(overlay: HTMLElement, q: Parameters<FileDeps['ask']>[0]): Promise<Answer> {
+  const what = q.op === 'read' ? 'прочитать файл' : q.download ? 'сохранить файл (он будет скачан)' : q.overwrite ? 'ПЕРЕЗАПИСАТЬ существующий файл' : 'создать файл';
+  return dialog<Answer>(overlay, 'Макрос просит доступ к файлу', [
+    el('p', { textContent: `Макрос хочет ${what}:` }),
+    el('p', { className: 'macro-file-path', textContent: q.path }),
+    el('p', { textContent: 'Разрешайте, только если доверяете этой книге.' }),
+  ], [
+    { text: 'Разрешить', value: () => 'allow' },
+    ...(q.overwrite || q.download ? [] : [{ text: 'Разрешить для этой папки', value: (): Answer => 'folder' }]),
+    { text: 'Отказать', value: () => 'deny', primary: true },
+  ], () => 'deny');
+}
+
+const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new FileAccess({
+  desktop: isDesktop,
+  bookPath: host.path?.(),
+  policy: () => currentPolicy() ?? NO_POLICY,
+  ask: (q) => { overlay.hidden = false; return askFile(overlay, q); },
+  exists: (p) => inspectFile(p).then(() => true, () => false),
+  read: (p) => readFile(p),
+  write: (p, bytes) => saveFile(p, bytes, 0, true).then(() => undefined),
+  download: (name, bytes) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+});
+
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
 export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun): Promise<void> {
   if (running) return;
@@ -129,7 +165,9 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   const overlay = el('div', { className: 'overlay' });
   overlay.id = 'macro-run';
   const at = host.position();
-  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), decimal: host.decimal() });
+  const bookPath = host.path?.() ?? '';
+  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), decimal: host.decimal() });
+  const files = fileAccess(host, overlay);
   const interpreter = new Interpreter(project.modules, excelHost(ctx));
   stopRequested = () => interpreter.cancel();
   overlay.append(progress(overlay));
@@ -160,6 +198,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       const request = step.value;
       if (request.type === 'pause') { await tick(); step = gen.next(undefined); continue; }
       ctx.fresh();
+      if (request.type === 'file') { step = gen.next(await files.handle(request)); continue; }
       overlay.hidden = false;
       step = gen.next(await ask(overlay, request));
     }

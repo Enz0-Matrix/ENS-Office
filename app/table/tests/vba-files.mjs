@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// ADR-039, этап 2.6: текстовые файлы из макроса только с разрешения. Запуск: node tests/vba-files.mjs
+import { FileAccess, decodeFile, encodeFile, forbiddenPath } from '../src/macro-files.ts';
+import { parseModule } from '../src/vba/parser.ts';
+import { Interpreter } from '../src/vba/interpreter.ts';
+
+let fails = 0;
+let count = 0;
+const ok = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${what}`); } };
+
+// Запреты путей.
+for (const p of ['C:\\Data\\a.txt', '/home/u/отчёт.csv', '\\\\server\\share\\a.txt']) ok(forbiddenPath(p, true) === null, `можно: ${p}`);
+for (const [p, code] of [['a.txt', 75], ['/home/u/../x.txt', 75], ['C:\\d\\*.txt', 75], ['/home/u/.bashrc', 70], ['/home/u/.config/x.txt', 70], ['C:\\d\\a.exe', 70], ['/home/u/run.sh', 70], ['C:\\d\\a.txt:stream', 70], ['C:\\Windows\\a.txt', 70], ['/etc/passwd', 70], ['C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\a.txt', 70], ['C:\\d\\a.exe.', 70], ['C:\\b\\КНИГА.xlsx', 70]]) {
+  ok(forbiddenPath(p, true, 'c:\\b\\книга.xlsx') === code, `нельзя ${p}: ${forbiddenPath(p, true, 'c:\\b\\книга.xlsx')}`);
+}
+ok(forbiddenPath('/etc/hosts', false) === null, 'чтение системного файла только спрашивается');
+ok(decodeFile(encodeFile('Привет, мир')) === 'Привет, мир' && encodeFile('Привет')[0] === 0xcf, '1251');
+ok(decodeFile(encodeFile('漢')) === '漢', 'UTF-8 с BOM');
+
+/** Мир в памяти и ответы пользователя. */
+function world(files, answers, { desktop = true, policy = { fileRead: 'ask', fileWrite: 'ask' } } = {}) {
+  const asked = [];
+  const downloads = [];
+  const deps = {
+    desktop, bookPath: '/b/book.xlsm', policy: () => policy,
+    ask: async (q) => { asked.push(q); return answers.shift() ?? 'deny'; },
+    exists: async (p) => p in files, read: async (p) => files[p], write: async (p, b) => { files[p] = b; },
+    download: (n, b) => downloads.push([n, decodeFile(b)]),
+  };
+  return { files, asked, downloads, access: new FileAccess(deps) };
+}
+
+async function run(body, w) {
+  const out = [];
+  const it = new Interpreter([parseModule(`Sub T()\n${body}\nEnd Sub`)], { print: (t) => out.push(t) });
+  const gen = it.run('T');
+  let step = gen.next();
+  while (!step.done) step = gen.next(step.value.type === 'file' ? await w.access.handle(step.value) : 1);
+  return out;
+}
+const fails_with = async (body, w, number) => {
+  try { await run(body, w); ok(false, `нет ошибки ${number}: ${body}`); } catch (e) { ok(e.number === number, `${body}: ${e.number} ${e.message}`); }
+};
+const text = (w, p) => decodeFile(w.files[p] ?? new Uint8Array());
+
+let w = world({}, ['allow', 'allow']);
+await run('Open "/d/out.txt" For Output As #1\nPrint #1, "строка"; 5\nPrint #1, "a", "b"\nWrite #1, "x", 3, True\nClose #1\nOpen "/d/out.txt" For Input As #2\nDo Until EOF(2)\nLine Input #2, s\nDebug.Print s\nLoop\nClose', w);
+ok(text(w, '/d/out.txt') === 'строка5\r\na\tb\r\n"x",3,#TRUE#\r\n', `запись: ${JSON.stringify(text(w, '/d/out.txt'))}`);
+ok(w.asked.length === 2 && w.asked[0].op === 'write' && !w.asked[0].overwrite && w.asked[1].op === 'read', `спрошено дважды: ${w.asked.length}`);
+
+w = world({ '/d/in.csv': encodeFile('"Иванов",10\r\nПетров , 20\r\n') }, ['allow']);
+const out = await run('Open "/d/in.csv" For Input As #1\nDo While Not EOF(1)\nInput #1, n, q\nDebug.Print n & "=" & q\nLoop\nClose #1', w);
+ok(out.join(';') === 'Иванов=10;Петров=20', `Input #: ${out}`);
+
+w = world({ '/d/a.txt': encodeFile('1\r\n') }, ['allow']);
+await run('Open "/d/a.txt" For Append As #1\nPrint #1, "2"', w);
+ok(text(w, '/d/a.txt') === '1\r\n2\r\n' && w.asked[0].overwrite, `Append без Close и признак перезаписи: ${JSON.stringify(text(w, '/d/a.txt'))}`);
+
+await fails_with('Open "/d/x.txt" For Output As #1', world({}, ['deny']), 70);
+await fails_with('Open "/d/no.txt" For Input As #1', world({}, ['allow']), 53);
+await fails_with('Open "/b/book.xlsm" For Output As #1', world({}, ['allow']), 70);
+await fails_with('Open "/d/x.sh" For Output As #1', world({}, ['allow']), 70);
+await fails_with('Open "x.txt" For Output As #1', world({}, ['allow']), 75);
+await fails_with('Open "/d/a.txt" For Output As #1\nOpen "/d/b.txt" For Output As #1', world({}, ['allow', 'allow']), 55);
+await fails_with('Print #3, "x"', world({}, []), 52);
+await fails_with('Kill "/d/a.txt"', world({}, []), 429);
+await fails_with('x = Dir("/d/*.txt")', world({}, []), 429);
+
+w = world({}, ['folder', 'allow']);
+await run('Open "/d/1.txt" For Output As #1\nClose\nOpen "/d/2.txt" For Output As #1\nClose\nDebug.Print Dir("/d/2.txt")', { ...w, access: w.access });
+ok(w.asked.length === 2, `разрешение на папку действует на запись, чтение спрашивается отдельно: ${w.asked.length}`);
+
+w = world({}, [], { policy: { fileRead: 'deny', fileWrite: 'deny' } });
+await fails_with('Open "/d/a.txt" For Output As #1', w, 70);
+ok(w.asked.length === 0, 'запрет политики: не спрашиваем');
+w = world({}, [], { policy: { fileRead: 'allow', fileWrite: 'allow' } });
+await run('Open "/d/a.txt" For Output As #1\nPrint #1, "x"', w);
+ok(w.asked.length === 0 && text(w, '/d/a.txt') === 'x\r\n', 'разрешение политики: без вопросов');
+
+w = world({}, ['allow'], { desktop: false });
+await run('Open "/d/a.txt" For Output As #1\nPrint #1, "x"', w);
+ok(w.downloads[0]?.[0] === 'a.txt' && w.downloads[0][1] === 'x\r\n' && w.asked[0].download, 'в браузере: скачивание');
+await fails_with('Open "/d/a.txt" For Input As #1', world({}, ['allow'], { desktop: false }), 429);
+
+console.log(`${count - fails} из ${count} проверок пройдено`);
+process.exit(fails ? 1 : 0);

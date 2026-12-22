@@ -71,6 +71,13 @@ export type Stmt =
   | { k: 'end'; line: number }
   | { k: 'print'; items: { x: Expr | null; sep: ';' | ',' | '' }[]; line: number }
   | { k: 'erase'; names: Expr[]; line: number }
+  /** `Open путь For режим As #n`. */
+  | { k: 'fopen'; path: Expr; mode: 'input' | 'output' | 'append'; num: Expr; line: number }
+  | { k: 'fclose'; nums: Expr[]; line: number }
+  /** `Print #n, …` и `Write #n, …`. */
+  | { k: 'fprint'; num: Expr; items: { x: Expr | null; sep: ';' | ',' | '' }[]; write: boolean; line: number }
+  /** `Line Input #n, v` (вся строка) и `Input #n, a, b` (значения через запятую). */
+  | { k: 'finput'; num: Expr; vars: Expr[]; wholeLine: boolean; line: number }
   /** Конструкция, которую не исполняем (файловые операторы и т. п.): ошибка при выполнении, а не при разборе. */
   | { k: 'unsupported'; what: string; line: number };
 

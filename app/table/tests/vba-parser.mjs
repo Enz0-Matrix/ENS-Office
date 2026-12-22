@@ -72,7 +72,7 @@ ok(one('With r.Font\n.Bold = True\nEnd With').body[0].target.obj === null, 'With
 ok(stmt('On Error GoTo Fail\nExit Sub\nFail:\nResume Next').map((s) => s.k).join() === 'onerror,exit,label,resume', 'обработка ошибок');
 ok(stmt('a = 1 _\n  + 2\nDebug.Print a; b, c').map((s) => s.k).join() === 'assign,print', 'продолжение строки и Debug.Print');
 ok(stmt("Rem комментарий\nx = 1 ' ещё\n").length === 1, 'комментарии');
-ok(one('Open "f.txt" For Input As #1').k === 'unsupported', 'файловый оператор помечается');
+ok(one('Open "f.txt" For Input As #1').k === 'fopen' && one('Open "f.bin" For Binary As #1').k === 'unsupported', 'файловые операторы: текстовые разбираются, двоичные помечаются');
 ok(parseModule('Private Declare PtrSafe Function GetTickCount Lib "kernel32" () As Long\nSub A()\nEnd Sub').declares[0].name === 'GetTickCount', 'Declare отмечается');
 ok(parseModule('Function Сумма(ByVal a As Double, Optional b = 2) As Double\nСумма = a + b\nEnd Function').procedures[0].params[1].optional, 'русские имена и Optional');
 ok(tokenize('x$ = "a" & y&').filter((t) => t.suffix).map((t) => t.suffix).join('') === '$&', 'суффиксы типов');
