@@ -120,6 +120,8 @@ export async function ask(message: string, ok: string, cancel: string): Promise<
 export interface PolicyReply { policy: unknown | null; source: string; problem?: string }
 export const readPolicy = (): Promise<PolicyReply> =>
   isDesktop ? call<PolicyReply>('read_policy').catch((e) => ({ policy: null, source: '', problem: String(e) })) : Promise.resolve({ policy: null, source: '' });
+/** Настоящий путь (символические ссылки раскрыты) для проверок доступа макросов (ADR-039). */
+export const resolvePath = (path: string): Promise<string> => call<string>('resolve_path', { path });
 export const openTarget = (target: string) => call<void>('open_target', { target });
 export const osUserName = () => (isDesktop ? call<string>('user_name').catch(() => '') : Promise.resolve(''));
 export const startupFile = () => (isTauri ? invoke<string | null>('startup_file') : Promise.resolve(null));
