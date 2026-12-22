@@ -16,14 +16,15 @@ const ok = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${
 
 /** Ожидаемый исход: 'ok', 'security' (отказ намеренный) или 'todo' (ещё не поддерживается). */
 const EXPECT = {
-  '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'security',
-  10: 'security', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'todo', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
-  21: 'ok', 22: 'security', 23: 'todo', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
+  '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'todo',
+  10: 'ok', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'todo', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
+  21: 'ok', 22: 'todo', 23: 'todo', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
 };
 
-function book(rows) {
+function book(rows, withReport) {
   const m = new Model('Книга', 'ru', 'Europe/Moscow', 'ru');
   m.renameSheet(0, 'Данные');
+  if (withReport) { m.newSheet(); m.renameSheet(1, 'Отчёт'); }
   rows.forEach((row, i) => row.forEach((v, j) => v !== '' && m.setUserInput(0, i + 1, j + 1, v)));
   return m;
 }
@@ -33,7 +34,7 @@ const BOOKS = { 13: NUMBERS, 17: NUMBERS };
 const INPUT = { '06': (q) => (q.prompt.includes('диапазон') ? 'B2:B3' : 'Иванов') };
 
 function run(module, proc, id) {
-  const m = book(BOOKS[id] ?? TEXT);
+  const m = book(BOOKS[id] ?? TEXT, id === '09');
   const ctx = new ExcelContext(m);
   const it = new Interpreter([module], excelHost(ctx), { maxMs: 5000 });
   ctx.begin();
@@ -43,6 +44,8 @@ function run(module, proc, id) {
     for (let i = 0; !step.done && i < 1000; i++) {
       const q = step.value;
       ctx.fresh();
+      // Папка с одним файлом: перечень не должен быть пустым, иначе цикл по файлам не проверяется.
+      if (q.type === 'file' && q.op === 'list') q.entries?.([{ name: 'a.xlsx', dir: false, size: 1, modified_ms: 0 }]);
       const answer = q.type === 'msgbox' ? 6 : q.type === 'inputbox' ? (INPUT[id]?.(q) ?? (q.value || '1')) : q.type === 'file' ? (q.op === 'read' ? 'a;b\n' : 0) : q.type === 'save' ? 0 : undefined;
       step = gen.next(answer);
     }
