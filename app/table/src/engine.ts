@@ -29,6 +29,8 @@ export interface Chart { kind: number; title: string; range: string; row: number
 export interface Shape {
   kind: number; text: string; fill: string; line_color: string; line_width: number; text_color: string; font_size: number;
   bold: boolean; align: number; flip: boolean; flip_h?: boolean; flip_v?: boolean; rotation: number; row: number; column: number; dx: number; dy: number; width: number; height: number;
+  /** Назначенный макрос, как в Excel («[0]!Макрос1»). */
+  macro?: string;
 }
 
 /** Раскрывающийся список: ячейки (как в xlsx, «B2:B10 D4») и источник (`"Да,Нет"` или диапазон `Лист1!$A$1:$A$5`). */

@@ -581,6 +581,7 @@ fn load_shape(anchor: &XmlNode, node: &XmlNode) -> Option<Shape> {
         (width, height) = (120, 60);
     }
     Some(Shape {
+        ens_macro: node.attribute("macro").unwrap_or("").to_string(),
         kind,
         text: text.join("\n").trim_end_matches('\n').to_string(),
         fill,
