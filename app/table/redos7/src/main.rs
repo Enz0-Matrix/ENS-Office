@@ -58,6 +58,8 @@ mod ident {
 mod files;
 #[path = "../../src-tauri/src/resolve.rs"]
 mod resolve;
+#[path = "../../src-tauri/src/dirs.rs"]
+mod dirs;
 #[path = "../../src-tauri/src/policy.rs"]
 mod policy;
 #[path = "../../src-tauri/src/history.rs"]
@@ -314,6 +316,8 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
         "user_name" => json_reply(json!(files::user_name())),
         "read_policy" => json_reply(json!(policy::read_policy())),
         "resolve_path" => json_reply(json!(resolve::resolve_path(arg(&j(), "path")?)?)),
+        "list_dir" => json_reply(json!(dirs::list_dir(arg(&j(), "path")?)?)),
+        "make_dir" => json_reply(json!(dirs::make_dir(arg(&j(), "path")?)?)),
         "open_target" => {
             files::open_target(arg(&j(), "target")?)?;
             json_reply(json!(null))
