@@ -181,3 +181,56 @@ fn test_ens_xlsm_samples_double_round_trip() {
     assert_eq!(v2, orig, "после второго сохранения макросы изменились");
     assert!(ct.contains("macroEnabled.main+xml"), "{ct}");
 }
+
+/// Значение функции VBA из файла переживает «открыть → изменить → сохранить → открыть» (ADR-039).
+#[test]
+fn test_ens_udf_cached_value_survives_save() {
+    let mut model = load_from_xlsx("tests/ens/macros.xlsm", "en", "UTC", "en").unwrap();
+    model.set_user_input(0, 20, 1, "2".to_string()).unwrap();
+    model.set_user_input(0, 20, 2, "=MyUdf(A20)".to_string()).unwrap();
+    model.set_user_input(0, 20, 3, "=B20+1".to_string()).unwrap();
+    model.evaluate();
+    let (out1, out2) = ("temp_ens_udf1.xlsm", "temp_ens_udf2.xlsm");
+    save_to_xlsx(&model, out1).unwrap();
+    // Подставляем в файл значение 40 вместо ошибки имени, как будто книгу сохранил Excel.
+    patch_cached(out1, "B20", "40");
+    let mut back = load_from_xlsx(out1, "en", "UTC", "en").unwrap();
+    back.set_user_input(0, 20, 1, "3".to_string()).unwrap();
+    back.evaluate();
+    assert_eq!(back.get_formatted_cell_value(0, 20, 2).unwrap(), "40");
+    assert_eq!(back.get_formatted_cell_value(0, 20, 3).unwrap(), "41");
+    save_to_xlsx(&back, out2).unwrap();
+    let again = load_from_xlsx(out2, "en", "UTC", "en").unwrap();
+    std::fs::remove_file(out1).unwrap();
+    std::fs::remove_file(out2).unwrap();
+    assert_eq!(again.get_formatted_cell_value(0, 20, 2).unwrap(), "40");
+    // Движок пишет незнакомое имя строчными буквами (как и раньше); Excel и VBA к регистру не чувствительны.
+    assert!(again.get_cell_formula(0, 20, 2).unwrap().unwrap().eq_ignore_ascii_case("=MyUdf(A20)"));
+}
+
+/// Заменить в пакете значение ячейки `addr` на число `value` (тип ошибки убирается).
+fn patch_cached(path: &str, addr: &str, value: &str) {
+    use std::io::Write;
+    let sheet = String::from_utf8(part(path, "xl/worksheets/sheet1.xml")).unwrap();
+    let start = sheet.find(&format!("<c r=\"{addr}\"")).unwrap();
+    let end = start + sheet[start..].find("</c>").unwrap() + 4;
+    let cell = &sheet[start..end];
+    let f0 = cell.find("<f").unwrap();
+    let f1 = cell.find("</f>").unwrap() + 4;
+    let patched = format!("<c r=\"{addr}\">{}<v>{value}</v></c>", &cell[f0..f1]);
+    let new_sheet = format!("{}{}{}", &sheet[..start], patched, &sheet[end..]);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut files = Vec::new();
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).unwrap();
+        let mut data = Vec::new();
+        f.read_to_end(&mut data).unwrap();
+        files.push((f.name().to_string(), data));
+    }
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, data) in files {
+        writer.start_file(name.clone(), zip::write::FileOptions::default()).unwrap();
+        writer.write_all(if name == "xl/worksheets/sheet1.xml" { new_sheet.as_bytes() } else { &data }).unwrap();
+    }
+    writer.finish().unwrap();
+}

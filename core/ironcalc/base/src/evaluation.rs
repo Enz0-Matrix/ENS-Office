@@ -47,7 +47,7 @@ use crate::constants::{LAST_COLUMN, LAST_ROW};
 use crate::expressions::token::Error;
 use crate::expressions::types::CellReferenceIndex;
 use crate::model::Model;
-use crate::types::{ArrayKind, Cell, Worksheet};
+use crate::types::{ArrayKind, Cell, FormulaValue, Worksheet};
 
 /// The hasher of the maps the evaluation keeps about positions. Their keys are
 /// three small integers and every formula looks several of them up, which
@@ -373,6 +373,9 @@ impl RestartLog {
 
 /// Everything the evaluation needs besides the workbook itself.
 pub(crate) struct Evaluation {
+    /// ENS-Office: вычисляемая сейчас формула обратилась к функции, которой у программы нет (функция VBA или
+    /// надстройки): её значение, сохранённое в файле, не заменяется на `#NAME?`.
+    pub(crate) unknown_function: bool,
     /// The dynamic anchors, in the order in which they are evaluated. Kept
     /// across evaluations: the order the restarts arrived at stays, so the
     /// next evaluation needs no restart. New anchors are appended in natural
@@ -471,6 +474,7 @@ fn default_max_depth() -> usize {
 impl Default for Evaluation {
     fn default() -> Self {
         Evaluation {
+            unknown_function: false,
             anchor_order: Vec::new(),
             cells: HashMap::default(),
             stack: Vec::new(),
@@ -960,12 +964,15 @@ impl<'a> Model<'a> {
         }
         self.reset_reads(key);
         self.evaluation.depth += 1;
+        // ENS-Office: признак «неизвестная функция» относится только к этой формуле, не к читаемым ею.
+        let outer_unknown = std::mem::take(&mut self.evaluation.unknown_function);
         let result = if self.evaluation.circular.contains(&key) {
             circular_reference(cell_reference)
         } else {
             self.compute_formula(cell_reference, cell.f)
         };
         self.evaluation.depth -= 1;
+        let unknown = std::mem::replace(&mut self.evaluation.unknown_function, outer_unknown);
         if self.evaluation.unwinding {
             return CalcResult::EmptyCell;
         }
@@ -981,6 +988,9 @@ impl<'a> Model<'a> {
         };
         let stored = if self.evaluation.restart.is_some() {
             // Abandoned pass: store nothing.
+            Ok(())
+        } else if unknown && self.has_cached_value(cell_reference) {
+            // ENS-Office (ADR-039): значение из файла остаётся, иначе после правки и «Сохранить» оно пропало бы.
             Ok(())
         } else {
             self.set_cells_with_result(cell_reference, cell, &result)
@@ -1036,6 +1046,19 @@ impl<'a> Model<'a> {
     }
 
     /// The value currently stored at a position, empty if there is no cell.
+    /// ENS-Office: у формулы есть посчитанное раньше (обычно сохранённое в файле) значение, не ошибка имени.
+    fn has_cached_value(&self, cell_reference: CellReferenceIndex) -> bool {
+        let Some(cell) = self.fetch_cell(cell_reference) else {
+            return false;
+        };
+        let value = match &*cell {
+            Cell::CellFormula { v, .. } => v,
+            Cell::ArrayFormula { v, r, .. } if *r == (1, 1) => v,
+            _ => return false,
+        };
+        !matches!(value, FormulaValue::Unevaluated | FormulaValue::Error { ei: Error::NAME, .. })
+    }
+
     fn stored_value(&self, cell_reference: CellReferenceIndex) -> CalcResult {
         match self.fetch_cell(cell_reference) {
             Some(cell) => self.get_cell_value(&cell, cell_reference),
