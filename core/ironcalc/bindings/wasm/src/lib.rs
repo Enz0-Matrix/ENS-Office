@@ -130,6 +130,19 @@ pub struct Model {
     model: BaseModel<'static>,
 }
 
+// ENS-Office: вызов функции пользователя с чтением ячеек. Замыкание Rust живёт только на время вызова.
+#[wasm_bindgen(inline_js = "export function ensCallUdf(f, name, args, context, read) { return f(name, args, context, read); }")]
+extern "C" {
+    #[wasm_bindgen(js_name = ensCallUdf, catch)]
+    fn ens_call_udf(
+        f: &js_sys::Function,
+        name: &str,
+        args: JsValue,
+        context: JsValue,
+        read: &mut dyn FnMut(u32, i32, i32, i32, i32) -> JsValue,
+    ) -> Result<JsValue, JsValue>;
+}
+
 #[wasm_bindgen]
 impl Model {
     #[wasm_bindgen(constructor)]
@@ -1947,18 +1960,28 @@ impl Model {
         self.model.has_macros()
     }
 
-    /// ENS-Office (макросы): функции VBA в формулах. `handler(name, args)` возвращает значение или `undefined`
-    /// (посчитать нечем: остаётся значение из файла). Пустой список имён отключает функции.
+    /// ENS-Office (макросы): функции VBA в формулах. `handler(name, args, context, read)` возвращает
+    /// `{ value, volatile }` или `undefined` (посчитать нечем: остаётся значение из файла).
+    /// `read(sheet, r1, c1, r2, c2)` читает ячейки, пока обработчик выполняется. Пустой список отключает.
     #[wasm_bindgen(js_name = "setUserFunctions")]
     pub fn set_user_functions(&mut self, names: Vec<String>, handler: js_sys::Function) {
-        let call = move |name: &str, args: &[ironcalc_base::udf::UdfArg]| -> Option<ironcalc_base::udf::UdfValue> {
+        use ironcalc_base::udf::{UdfArg, UdfContext, UdfOutcome, UdfReader};
+        let call = move |name: &str, args: &[UdfArg], context: &UdfContext, read: &mut UdfReader<'_>| -> Option<UdfOutcome> {
             let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
             let js_args = serde::Serialize::serialize(args, &serializer).ok()?;
-            let result = handler.call2(&JsValue::NULL, &JsValue::from_str(name), &js_args).ok()?;
+            let js_context = serde::Serialize::serialize(context, &serializer).ok()?;
+            let mut reader = |sheet: u32, r1: i32, c1: i32, r2: i32, c2: i32| -> JsValue {
+                read(sheet, r1, c1, r2, c2)
+                    .and_then(|rows| serde::Serialize::serialize(&rows, &serializer).ok())
+                    .unwrap_or(JsValue::NULL)
+            };
+            let result = ens_call_udf(&handler, name, js_args, js_context, &mut reader).ok()?;
             if result.is_undefined() {
                 return None;
             }
-            serde_wasm_bindgen::from_value(result).ok()
+            let value = js_sys::Reflect::get(&result, &JsValue::from_str("value")).ok()?;
+            let volatile = js_sys::Reflect::get(&result, &JsValue::from_str("volatile")).ok()?.is_truthy();
+            Some(UdfOutcome { value: serde_wasm_bindgen::from_value(value).ok()?, volatile })
         };
         self.model.set_user_functions(&names, std::rc::Rc::new(call));
     }

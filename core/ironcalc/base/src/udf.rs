@@ -39,9 +39,32 @@ pub enum UdfArg {
     Value { value: UdfValue },
 }
 
-/// Обработчик: имя функции (как в формуле, строчными) и аргументы. `None`: посчитать нечем
-/// (макросы выключены, лимит исчерпан), тогда остаётся значение из файла.
-pub type UdfHandler = Rc<dyn Fn(&str, &[UdfArg]) -> Option<UdfValue>>;
+/// Откуда вызвана функция и что в книге есть: чтобы `Range("A1")` внутри неё понимал листы.
+#[derive(Serialize, Debug, Clone)]
+pub struct UdfContext {
+    /// Ячейка с формулой (`Application.Caller`).
+    pub sheet: u32,
+    pub row: i32,
+    pub column: i32,
+    /// Активный лист: на него, как в Excel, ссылается `Range` без листа.
+    pub active: u32,
+    pub sheets: Vec<String>,
+}
+
+/// Чтение ячеек из функции: лист, левый верх, правый низ. Формулы вычисляются по требованию.
+/// `None`: такого листа нет или диапазон слишком велик.
+pub type UdfReader<'r> = dyn FnMut(u32, i32, i32, i32, i32) -> Option<Vec<Vec<UdfValue>>> + 'r;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UdfOutcome {
+    pub value: UdfValue,
+    /// Функция объявила себя изменчивой (`Application.Volatile`): считать при каждом пересчёте.
+    pub volatile: bool,
+}
+
+/// Обработчик: имя функции (как в формуле, строчными), аргументы, место вызова и чтение ячеек.
+/// `None`: посчитать нечем (макросы выключены, лимит исчерпан), тогда остаётся значение из файла.
+pub type UdfHandler = Rc<dyn Fn(&str, &[UdfArg], &UdfContext, &mut UdfReader<'_>) -> Option<UdfOutcome>>;
 
 #[derive(Clone)]
 pub(crate) struct Udfs {
@@ -95,7 +118,12 @@ impl<'a> Model<'a> {
         };
         let mut values = Vec::with_capacity(args.len());
         for node in args {
-            let value = match self.evaluate_node_in_context(node, cell) {
+            // Ссылка на одну ячейку передаётся диапазоном, как в Excel (`r As Range`, `r.Offset`).
+            let evaluated = match node {
+                Node::ReferenceKind { .. } => self.evaluate_node_with_reference(node, cell),
+                _ => self.evaluate_node_in_context(node, cell),
+            };
+            let value = match evaluated {
                 CalcResult::Number(n) => UdfValue::Number(n),
                 CalcResult::String(s) => UdfValue::Text(s),
                 CalcResult::Boolean(b) => UdfValue::Boolean(b),
@@ -114,7 +142,18 @@ impl<'a> Model<'a> {
             };
             values.push(UdfArg::Value { value });
         }
-        let result = handler(&lower, &values)?;
+        let context = UdfContext {
+            sheet: cell.sheet,
+            row: cell.row,
+            column: cell.column,
+            active: self.workbook.views.values().next().map_or(0, |v| v.sheet),
+            sheets: self.workbook.worksheets.iter().map(|w| w.name.clone()).collect(),
+        };
+        let outcome = handler(&lower, &values, &context, &mut |sheet, r1, c1, r2, c2| self.udf_read(sheet, r1, c1, r2, c2))?;
+        if outcome.volatile {
+            self.record_volatile();
+        }
+        let result = outcome.value;
         Some(match result {
             UdfValue::Empty => CalcResult::Number(0.0),
             UdfValue::Number(n) if n.is_finite() => CalcResult::Number(n),
@@ -124,6 +163,22 @@ impl<'a> Model<'a> {
             UdfValue::Error { error } => CalcResult::new_error(Error::VALUE, cell, error),
             UdfValue::Array(rows) => CalcResult::Array(rows.iter().map(|r| r.iter().map(to_node).collect()).collect()),
         })
+    }
+
+    fn udf_read(&mut self, sheet: u32, r1: i32, c1: i32, r2: i32, c2: i32) -> Option<Vec<Vec<UdfValue>>> {
+        if self.workbook.worksheet(sheet).is_err() || r1 < 1 || c1 < 1 || r2 < r1 || c2 < c1 || r2 > LAST_ROW || c2 > LAST_COLUMN {
+            return None;
+        }
+        if (r2 - r1 + 1) as usize * (c2 - c1 + 1) as usize > MAX_CELLS {
+            return None;
+        }
+        let before = self.begin_untracked();
+        let rows = self.evaluate_range(
+            CellReferenceIndex { sheet, row: r1, column: c1 },
+            CellReferenceIndex { sheet, row: r2, column: c2 },
+        );
+        self.end_untracked(before);
+        Some(rows.iter().map(|r| r.iter().map(from_node).collect()).collect())
     }
 
     fn udf_range(&mut self, left: CellReferenceIndex, right: CellReferenceIndex, cell: CellReferenceIndex) -> Result<UdfArg, CalcResult> {

@@ -27,6 +27,28 @@ End Function
 Function Ряд(n)
     Ряд = Array(n, n + 1, n + 2)
 End Function
+Function Курс(x)
+    Курс = x * Range("F1").Value
+End Function
+Function КурсВсегда(x)
+    Application.Volatile
+    КурсВсегда = x * Cells(1, 6).Value
+End Function
+Function СДругогоЛиста()
+    СДругогоЛиста = Worksheets("Курсы").Range("A1").Value
+End Function
+Function Слева()
+    Слева = Application.Caller.Offset(0, -1).Value
+End Function
+Function Вид(x)
+    Вид = TypeName(x) & " " & VarType(x) & " " & IsEmpty(x) & " " & IsNumeric(x) & " " & (x + 1) & " " & x
+End Function
+Function Выше(r As Range)
+    Выше = r.Offset(-1, 0).Value
+End Function
+Function Вложенная(x)
+    Вложенная = Range("H1").Value + x
+End Function
 Function Окно()
     MsgBox "x"
 End Function
@@ -43,7 +65,7 @@ End Function
 `;
 const project = [parseModule(code, 'Udf')];
 const names = udfNames(project);
-ok(names.map((f) => f.name).join() === 'Двойное,Склей,Сумма,Ряд,Окно,Пиши,Долго', `имена: ${names.map((f) => f.name)}`);
+ok(names.map((f) => f.name).join() === 'Двойное,Склей,Сумма,Ряд,Курс,КурсВсегда,СДругогоЛиста,Слева,Вид,Выше,Вложенная,Окно,Пиши,Долго', `имена: ${names.map((f) => f.name)}`);
 let disabled = '';
 const handler = udfHandler(project, names, ',', (why) => { disabled = why; }, { perCallMs: 200, totalMs: 5000 });
 
@@ -63,6 +85,29 @@ set(1, 1, '50');
 ok(get(1, 2) === '100' && get(4, 2) === '101' && get(2, 2) === '50-б-4', `пересчёт после правки: ${get(1, 2)} ${get(2, 2)}`);
 set(7, 2, '=Окно()'); set(8, 2, '=Пиши(1)');
 ok(/VALUE|ЗНАЧ/.test(get(7, 2)) && /VALUE|ЗНАЧ/.test(get(8, 2)) && get(1, 1) === '50', `окна и запись запрещены: ${get(7, 2)} ${get(8, 2)}`);
+// Чтение ячеек, не переданных аргументами (как в Excel).
+m.newSheet();
+m.renameSheet(1, 'Курсы');
+m.setSelectedSheet(0);
+m.setUserInput(1, 1, 1, '95');
+set(1, 6, '2');
+set(1, 3, '=Курс(10)'); set(2, 3, '=КурсВсегда(10)'); set(3, 3, '=СДругогоЛиста()'); set(4, 3, '=Слева()'); set(5, 3, '=Выше(A2)');
+ok(get(1, 3) === '20' && get(2, 3) === '20', `Range и Cells: ${get(1, 3)} ${get(2, 3)}`);
+ok(get(3, 3) === '95', `другой лист: ${get(3, 3)}`);
+ok(get(4, 3) === get(4, 2), `Application.Caller: ${get(4, 3)} ${get(4, 2)}`);
+ok(get(5, 3) === '50', `Offset от аргумента: ${get(5, 3)}`);
+set(1, 6, '3');
+ok(get(2, 3) === '30', `с Volatile пересчитывает: ${get(2, 3)}`);
+// Без Volatile правка ячейки, не переданной аргументом, формулу не пересчитывает (как в Excel).
+const plain = new Model('b', 'ru', 'Europe/Moscow', 'ru');
+plain.setUserFunctions(names.map((f) => f.name), handler);
+plain.setUserInput(0, 1, 6, '2'); plain.setUserInput(0, 1, 3, '=Курс(10)'); plain.setUserInput(0, 1, 6, '3');
+ok(plain.getFormattedCellValue(0, 1, 3) === '20', `без Volatile: ${plain.getFormattedCellValue(0, 1, 3)}`);
+// Чтение ячейки, где ещё не посчитана другая функция.
+set(1, 8, '=Двойное(7)'); set(1, 9, '=Вложенная(1)');
+ok(get(1, 9) === '15', `вложенный расчёт: ${get(1, 9)}`);
+set(7, 3, '=Вид(A1)');
+ok(get(7, 3) === 'Range 2 False True 51 50', `ссылка на ячейку как аргумент: ${get(7, 3)}`);
 set(9, 2, '=Долго()');
 ok(/слишком долго/.test(disabled), `бесконечный цикл отключает функции: ${disabled}`);
 ok(get(1, 2) === '100', `прежние значения остаются: ${get(1, 2)}`);

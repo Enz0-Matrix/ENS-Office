@@ -69,6 +69,9 @@ pub(crate) struct DepGraph {
     /// прямоугольник, который обходит (SUMIFS по столбцу из тысяч ячеек иначе даёт
     /// миллионы записей и сотни мегабайт). Чтения вложенных формул пишутся как обычно.
     pub(crate) rect_covered: Option<CellKey>,
+    /// Формула, сейчас читающая ячейки из функции пользователя (VBA): эти чтения не становятся её
+    /// зависимостями (как в Excel: пересчёт по аргументам, иначе `Application.Volatile`).
+    pub(crate) untracked: Option<CellKey>,
     /// `(reader, run, read)`, in the order the reads were made. A formula
     /// that runs again gets a new run number; only its last run counts.
     edges: Vec<(CellKey, u32, Read)>,
@@ -217,7 +220,7 @@ impl Model<'_> {
             return;
         }
         if let Some(top) = self.top_formula() {
-            if self.deps.rect_covered == Some(top) {
+            if self.deps.rect_covered == Some(top) || self.deps.untracked == Some(top) {
                 return;
             }
             let read = Read::Cell((position.sheet, position.row, position.column));
@@ -231,8 +234,21 @@ impl Model<'_> {
             return;
         }
         if let Some(top) = self.top_formula() {
-            self.deps.push(top, Read::Rect(rect));
+            if self.deps.untracked != Some(top) {
+                self.deps.push(top, Read::Rect(rect));
+            }
         }
+    }
+
+    /// Начать чтения, не становящиеся зависимостями формулы; вернуть прежнее состояние для `end_untracked`.
+    pub(crate) fn begin_untracked(&mut self) -> Option<CellKey> {
+        let previous = self.deps.untracked;
+        self.deps.untracked = self.top_formula();
+        previous
+    }
+
+    pub(crate) fn end_untracked(&mut self, previous: Option<CellKey>) {
+        self.deps.untracked = previous;
     }
 
     /// Формула на вершине стека читает прямоугольник целиком: записывается он один, а чтения
