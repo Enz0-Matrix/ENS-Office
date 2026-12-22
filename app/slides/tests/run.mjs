@@ -307,7 +307,7 @@ await test('переходы p14: «Призма» читается и пише�
   const s = await pres(p);
   eq(s.slides.map((x) => x.transition), ['prism', 'flip', 'vortex', 'fade'], 'виды переходов (p14 из Choice, не запасное выцветание)');
   eq([s.slides[0].trDur, s.slides[0].trArgs.dir, s.slides[0].advTm, s.slides[0].advClick], [600, 'r', 700, false], 'длительность, направление, автопереход, запрет щелчка');
-  ok(s.meta.lossy.includes('переход «Водоворот» (в показе заменён плавной сменой)'), 'предупреждение о замене «Водоворота»');
+  ok(s.meta.lossy.includes('переход «Вихрь» (в показе повторяется приближённо)'), 'предупреждение о приближённом «Вихре»');
   ok(!s.meta.lossy.some((x) => x.includes('Призма')), '«Призма» без предупреждения');
   const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.map((x) => [x.transition, x.trDur, x.trArgs?.dir, x.advTm, x.advClick]));
   eq(back, [['prism', 600, 'r', 700, false], ['flip', 600, 'l', undefined, undefined], ['vortex', 600, 'r', undefined, undefined], ['fade', undefined, undefined, undefined, undefined]].map((r) => r.map((v) => v ?? null)), 'после «сохранить → открыть» переходы те же');
@@ -525,6 +525,41 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 1, null, { timeout: 6000 });
   ok(true, 'после перехода остался один слайд');
   await p.keyboard.press('Escape');
+});
+
+await test('вкладка «Переходы»: галерея, параметры эффектов, время, «Применить ко всем», отмена, запись p15 и p14:dur, все переходы проигрываются', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('slide.new'));
+  await p.click('#tabs >> text=Переходы');
+  const trip = () => p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.map((s) => [s.transition ?? null, s.trArgs ?? null, s.trDur ?? null, s.advClick ?? null, s.advTm ?? null]));
+  const last = async () => (await pres(p)).slides.at(-1);
+  await p.evaluate(() => window.ens.run('tr.set.fallOver'));
+  ok(await p.evaluate(() => !!document.querySelector('.tr-preview')), 'после выбора сразу идёт просмотр');
+  eq([(await last()).transition, (await last()).trArgs, (await last()).trDur], ['prstTrans', { prst: 'fallOver' }, 1600], '«Опрокидывание» (p15)');
+  await p.evaluate(() => window.ens.run('tr.opt', '1'));
+  eq(await p.$eval('select[data-command="tr.opt"]', (e) => e.options[e.selectedIndex].textContent), 'Вправо', 'параметры эффектов');
+  await p.evaluate(() => { window.ens.run('tr.dur', '2000'); window.ens.run('tr.onClick'); window.ens.run('tr.adv', '3000'); });
+  eq((await trip()).at(-1), ['prstTrans', { prst: 'fallOver', invX: '1' }, 2000, false, 3000], 'после записи и чтения то же');
+  await p.evaluate(() => window.ens.run('tr.set.push'));
+  await p.evaluate(() => window.ens.run('tr.opt', '1'));
+  eq((await trip()).at(-1).slice(0, 3), ['push', { dir: 'u' }, 1000], 'обычный переход с точной длительностью');
+  await p.evaluate(() => window.ens.run('tr.all'));
+  const all = await trip();
+  eq(all[0], all.at(-1), '«Применить ко всем»');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await pres(p)).slides[0].transition ?? null, null, 'отмена');
+  // каждый переход из галереи проигрывается на холсте без ошибок и убирает за собой
+  const ids = await p.$$eval('select[data-command="tr.kind"] option', (os) => os.map((o) => o.value).filter((v) => v !== 'none' && v !== 'other'));
+  for (const id of ids) {
+    await p.evaluate((i) => window.ens.run(`tr.set.${i}`), id);
+    await p.evaluate(() => document.querySelector('.tr-preview')?.getAnimations({ subtree: true }).forEach((a) => a.finish()));
+    await p.waitForSelector('.tr-preview', { state: 'detached', timeout: 3000 });
+    const back = (await trip()).at(-1);
+    const now = await last();
+    eq(back.slice(0, 2), [now.transition, now.trArgs ?? null], `${id}: запись и чтение`);
+  }
+  await p.evaluate(() => window.ens.run('tr.none'));
+  eq((await last()).transition ?? null, null, '«Нет»');
 });
 
 await test('темы оформления (общий набор): окно «Вид → Тема», все темы включаются, фон под слайдом следует за темой, меню «Файл» доступно под гирляндой', async () => {
