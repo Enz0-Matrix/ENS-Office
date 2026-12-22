@@ -25,8 +25,15 @@ import eyeOff24 from '@fluentui/svg-icons/icons/eye_off_24_regular.svg?raw';
 import arrowMove24 from '@fluentui/svg-icons/icons/arrow_move_24_regular.svg?raw';
 import panelRight24 from '@fluentui/svg-icons/icons/panel_right_24_regular.svg?raw';
 import wand24 from '@fluentui/svg-icons/icons/wand_24_regular.svg?raw';
+import none24 from '@fluentui/svg-icons/icons/prohibited_24_regular.svg?raw';
+import subtle24 from '@fluentui/svg-icons/icons/slide_transition_24_regular.svg?raw';
+import exciting24 from '@fluentui/svg-icons/icons/cube_24_regular.svg?raw';
+import dynamic24 from '@fluentui/svg-icons/icons/arrow_sync_24_regular.svg?raw';
+import click20 from '@fluentui/svg-icons/icons/cursor_click_24_regular.svg?raw';
+import all24 from '@fluentui/svg-icons/icons/square_multiple_24_regular.svg?raw';
 
 Object.assign(ICONS, {
+  tr_none_24: none24, tr_subtle_24: subtle24, tr_exciting_24: exciting24, tr_dynamic_24: dynamic24, tr_click_24: click20, tr_all_24: all24,
   anim_entr_24: sparkle24, anim_emph_24: flash24, anim_exit_24: eyeOff24, anim_path_24: arrowMove24, anim_pane_24: panelRight24, anim_24: wand24,
   slide_add_24: slideAdd24, slide_dup_24: slideMultiple24, play_24: play24, presenter_24: presenter24,
   bullets_20: bullets20, numbers_20: numbers20, table_24: table24, delete_24: delete24, up_24: arrowUp24, down_24: arrowDown24,

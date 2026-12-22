@@ -85,17 +85,20 @@
 .show[data-cover="black"]::after { background: #000; }
 .show[data-cover="white"]::after { background: #fff; }
 .show-end { position: absolute; top: 12px; left: 0; right: 0; text-align: center; color: #fff; font: 16px "Segoe UI", Carlito, sans-serif; }
-.tr-fade { animation: ens-fade .5s ease-out; }
-.tr-push { animation: ens-push .5s ease-out; }
+/* Плоские переходы: два слоя во всю сцену (прежний и новый слайд). */
+.tr-box { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.tr-layer { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.tr-white { background: #fff; pointer-events: none; }
+/* Просмотр перехода в редакторе: поверх слайда на холсте. */
+.tr-preview { position: absolute; z-index: 5; overflow: hidden; pointer-events: none; }
 .fx-in { animation: ens-fade .5s ease-out; }
 .fx-out { animation: ens-fade .5s ease-in reverse forwards; }
 @keyframes ens-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes ens-push { from { margin-top: 720px; } to { margin-top: 0; } }
 /* Объёмные переходы (p14:prism, flip, switch): две грани куба или карточки. */
 .tr3d { position: absolute; inset: 0; overflow: hidden; }
 .tr3d-box { position: absolute; inset: 0; transform-style: preserve-3d; }
 .tr3d-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; background: #000; }
-@media (prefers-reduced-motion: reduce) { .tr-fade, .tr-push, .fx-in, .fx-out { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fx-in, .fx-out { animation: none; } }
 
 /* Окно докладчика. */
 body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlito, sans-serif; display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; }

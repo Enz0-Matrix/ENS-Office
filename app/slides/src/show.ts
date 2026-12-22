@@ -6,8 +6,7 @@
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
 import { playEffect } from './anim';
-import { playMorph } from './morph';
-import { durationOf, P14, play3d } from './transitions';
+import { playTransition } from './trfx';
 
 export const CHANNEL = 'ens-slides-show';
 export type ShowMsg =
@@ -66,18 +65,9 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step) });
       el.classList.add('show-slide');
       fit(el);
-      const how: 'cube' | 'flip' | 'slide' | 'fade' | 'morph' | null = slide.transition ? (P14[slide.transition]?.how ?? (slide.transition === 'push' ? 'slide' : 'fade')) : null;
-      const ms = durationOf(slide.trDur, slide.trSpd);
       const before = lastIndex >= 0 && lastIndex < index ? pres.slides[lastIndex] : null;
-      if (transition && prev && how === 'morph' && before && playMorph(stage, prev, el, before, slide, durationOf(slide.trDur, slide.trSpd) === 750 ? 2000 : ms, armAdvance)) {
-        // трансформация запущена
-      } else if (transition && prev && how && slide.transition !== 'cut' && (how === 'cube' || how === 'flip') && play3d(stage, prev, el, how, slide.trArgs?.dir, ms, armAdvance)) {
-        // объёмный переход запущен; автопереход отсчитывается после него (armAdvance)
-      } else {
-        if (transition && prev && how && slide.transition !== 'cut') {
-          el.classList.add(how === 'slide' ? 'tr-push' : 'tr-fade');
-          el.style.animationDuration = `${ms}ms`;
-        }
+      // Переход запущен — автопереход отсчитывается после него (armAdvance).
+      if (!(transition && prev && playTransition(stage, prev, el, before, slide, armAdvance))) {
         stage.append(el);
         armAdvance();
       }

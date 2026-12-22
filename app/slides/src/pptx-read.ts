@@ -7,7 +7,7 @@
 import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
-import { p14Loss } from './transitions';
+import { transitionLoss } from './transitions';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -806,7 +806,9 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
     slide.bg = readBg(sctx, kid(d, 'cSld')) ?? layout.bg ?? master.bg;
     // Сначала вариант PowerPoint 2010+ (Choice, p14:prism и др.), иначе обычный или запасной (Fallback).
     const tr = path(d, 'AlternateContent', 'Choice', 'transition') ?? kid(d, 'transition') ?? path(d, 'AlternateContent', 'Fallback', 'transition');
-    const kind = kids(tr)[0]?.localName;
+    const effect = kids(tr).find((c) => c.localName !== 'sndAc' && c.localName !== 'extLst');
+    const kind = effect?.localName;
+    if (kids(tr).some((c) => c.localName === 'sndAc')) lose(sctx, 'звук перехода');
     if (tr && kind) {
       slide.transition = kind;
       const spd = tr.getAttribute('spd');
@@ -817,9 +819,9 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
       const adv = tr.getAttribute('advTm');
       if (adv && !isNaN(+adv)) slide.advTm = +adv;
       const args: Record<string, string> = {};
-      for (const a of kids(tr)[0] ? [...kids(tr)[0].attributes] : []) args[a.localName] = a.value;
+      for (const a of effect ? [...effect.attributes] : []) args[a.localName] = a.value;
       if (Object.keys(args).length) slide.trArgs = args;
-      const loss = p14Loss(kind);
+      const loss = transitionLoss(kind, args);
       if (loss) lose(sctx, loss);
     } else {
       // Без перехода, но с автопереходом (<p:transition advTm=…/> без вложенного элемента).

@@ -2,6 +2,7 @@
 
 Состояние: версия 0.1.0 (пробная). Стек: TypeScript + Vite, ProseMirror в надписях, PPTX своим кодом (`fflate`), общий код
 из `app/shared` (ADR-016), решения — ADR-018. Модули: `model.ts`, `render.ts`, `geometry.ts`, `charts.ts`, `textedit.ts`,
+`transitions.ts` (перечень переходов), `trfx.ts` (их показ), `trtab.ts` (вкладка «Переходы»),
 `pptx-read.ts`, `pptx-write.ts`, `show.ts`, `main.ts`, `anim.ts` (анимации объектов), `transitions.ts` и `morph.ts` (переходы), `desktop.ts` (помощник РЕД ОС 7), `logo.ts` (заставка). Тесты: `npm test` (`tests/run.mjs`), демо для эталонов — `npm run demo`.
 
 ## Известные ограничения 0.1.0
