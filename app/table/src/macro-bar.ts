@@ -27,6 +27,8 @@ export interface MacroBarHost {
   toast(text: string, ms?: number): void;
   /** Макросы книги стали разрешены: пора запустить Workbook_Open и следить за изменениями. */
   onAllowed?(m: Model): void;
+  /** Разрешение могло измениться (настройки безопасности). */
+  onSecurity?(m: Model): void;
 }
 
 /** В книге есть макросы (части vbaProject.bin). Старый движок: нет. */
@@ -48,6 +50,7 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
     void initPolicy().then(() => { if (lastBook === m) updateMacroBar(m, host, filePath); });
     return;
   }
+  host.onSecurity?.(m);
   if (!bookHasMacros(m) || answered.has(m)) { bar.hidden = true; return; }
   const decision = decideMacros(activeSecurity(), filePath);
   if (decision.kind !== 'ask') {

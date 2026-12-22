@@ -1947,6 +1947,22 @@ impl Model {
         self.model.has_macros()
     }
 
+    /// ENS-Office (макросы): функции VBA в формулах. `handler(name, args)` возвращает значение или `undefined`
+    /// (посчитать нечем: остаётся значение из файла). Пустой список имён отключает функции.
+    #[wasm_bindgen(js_name = "setUserFunctions")]
+    pub fn set_user_functions(&mut self, names: Vec<String>, handler: js_sys::Function) {
+        let call = move |name: &str, args: &[ironcalc_base::udf::UdfArg]| -> Option<ironcalc_base::udf::UdfValue> {
+            let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+            let js_args = serde::Serialize::serialize(args, &serializer).ok()?;
+            let result = handler.call2(&JsValue::NULL, &JsValue::from_str(name), &js_args).ok()?;
+            if result.is_undefined() {
+                return None;
+            }
+            serde_wasm_bindgen::from_value(result).ok()
+        };
+        self.model.set_user_functions(&names, std::rc::Rc::new(call));
+    }
+
     /// ENS-Office (макросы): имена модулей листов (codeName) по порядку листов.
     #[wasm_bindgen(js_name = "sheetCodeNames")]
     pub fn sheet_code_names(&self) -> Vec<String> {

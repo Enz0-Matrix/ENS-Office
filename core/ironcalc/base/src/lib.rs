@@ -45,6 +45,7 @@ pub mod number_format;
 pub mod sheet_data;
 pub mod themes;
 pub mod types;
+pub mod udf;
 pub mod worksheet;
 
 pub use crate::constants::COLUMN_WIDTH_FACTOR;
