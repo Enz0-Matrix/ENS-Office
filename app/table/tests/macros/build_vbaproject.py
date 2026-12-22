@@ -159,4 +159,5 @@ def main():
     shutil.move(tmp, xlsm)
     print('vbaProject.bin:', len(blob), 'байт, модулей', len(mods))
 
-main()
+if __name__ == '__main__':
+    main()

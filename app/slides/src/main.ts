@@ -9,6 +9,7 @@ import { allCommands, handleKey, matchScore, register, run } from '../../shared/
 import { configureEggs, confetti, showCredits } from '../../shared/src/eggs';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { loadFonts } from '../../shared/src/fonts';
+import { caseRuns, caseText, clearRuns, clearText, flagActive, hasText, runsOf, sizeRuns, sizeText, toggleFlag, toggleFlagRuns, type CaseMode, type Flag } from './textformat';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { showStartupSplash } from '../../shared/src/splash';
@@ -414,6 +415,77 @@ function toggleWhole(o: Obj, key: 'b' | 'i' | 'u'): void {
   if (!runs.length && o.text) { if (key === 'b') o.text.defBold = !o.text.defBold; }
 }
 
+// ---------- «Шрифт» и специальная вставка ----------
+
+/** Команда шрифта: в тексте — по выделению, иначе по всему тексту выделенных объектов. */
+function fontCmd(inEdit: (v: TextSession['view']) => void, whole: (o: Obj) => void): void {
+  if (editing) { inEdit(editing.session.view); return; }
+  const list = slide().objs.filter((o) => sel.has(o.id) && hasText(o));
+  if (!list.length) { toast('Выделите текст или объект с текстом.'); return; }
+  edit(() => list.forEach(whole));
+}
+const flagCmd = (f: Flag): void => fontCmd((v) => toggleFlag(v, f), (o) => toggleFlagRuns(runsOf(o), f));
+const sizeCmd = (dir: 1 | -1): void => fontCmd((v) => sizeText(v, dir, findObj(editing!.id)?.text?.defSize ?? 18), (o) => sizeRuns(o, dir));
+const caseCmd = (m: CaseMode): void => fontCmd((v) => caseText(v, m), (o) => caseRuns(o, m));
+
+function fontDialog(): void {
+  const view0 = editing?.session.view;
+  const first = view0 ? undefined : slide().objs.filter((o) => sel.has(o.id)).flatMap(runsOf)[0];
+  const cur = view0 ? currentStyle(view0) : { font: first?.font ?? null, size: first?.size ?? null };
+  const has = (f: Flag) => (view0 ? flagActive(view0, f) : f === 'strike' ? !!first?.strike : first?.base === f);
+  dialog((box, close) => {
+    box.innerHTML = `<h3>Шрифт</h3><div class="dlg-row"><label for="f-name">Шрифт</label><select id="f-name"><option value="">(не менять)</option></select></div>
+      <div class="dlg-row"><label for="f-size">Размер</label><input id="f-size" type="number" min="1" max="400"></div>
+      <div class="dlg-row"><label><input id="f-strike" type="checkbox"> Зачёркнутый</label><label><input id="f-sup" type="checkbox"> Надстрочный</label><label><input id="f-sub" type="checkbox"> Подстрочный</label></div>
+      <div class="dlg-actions"><button class="primary">ОК</button><button>Отмена</button></div>`;
+    const q = <T extends HTMLElement>(id: string) => box.querySelector<T>(id)!;
+    const name = q<HTMLSelectElement>('#f-name'), size = q<HTMLInputElement>('#f-size');
+    for (const f of FONTS) name.add(new Option(f.label, f.value));
+    name.value = cur.font ?? '';
+    size.value = cur.size ? String(cur.size) : '';
+    const flags = (['strike', 'sup', 'sub'] as const).map((f) => { const el = q<HTMLInputElement>(`#f-${f}`); el.checked = has(f); return { f, el, was: el.checked }; });
+    for (const x of flags) x.el.onchange = () => { if (x.el.checked && x.f !== 'strike') for (const y of flags) if (y.f !== x.f && y.f !== 'strike') y.el.checked = false; };
+    const [ok, cancel] = box.querySelectorAll('button');
+    ok.onclick = () => {
+      close();
+      const n = name.value && name.value !== cur.font ? name.value : '';
+      const s = Number(size.value) > 0 && Number(size.value) !== cur.size ? Number(size.value) : 0;
+      if (n) run('format.fontName', n);
+      if (s) run('format.fontSize', String(s));
+      // Сначала снимаем, потом ставим: над- и подстрочный исключают друг друга.
+      for (const x of [...flags].sort((a, b) => Number(a.el.checked) - Number(b.el.checked))) {
+        const now = editing ? flagActive(editing.session.view, x.f) : runsOf(slide().objs.find((o) => sel.has(o.id))!).every((r) => (x.f === 'strike' ? !!r.strike : r.base === x.f));
+        if (x.el.checked !== x.was && x.el.checked !== now) flagCmd(x.f);
+      }
+    };
+    cancel.onclick = close;
+  });
+}
+
+/** Специальная вставка: объекты как есть или только текст из буфера обмена. */
+async function pasteText(): Promise<void> {
+  let text = '';
+  try { text = await platform.readText(); } catch { /* буфер недоступен */ }
+  if (!text) { toast('В буфере обмена нет текста.'); return; }
+  if (editing) { const v = editing.session.view; v.dispatch(v.state.tr.insertText(text.replace(/\r?\n/g, ' '))); v.focus(); return; }
+  edit(() => {
+    const id = nextObjId(slide());
+    slide().objs.push({ id, kind: 'text', name: `Надпись ${id}`, x: pres.w / 8, y: pres.h / 3, w: (pres.w * 3) / 4, h: pres.h / 4, text: { paras: text.split(/\r?\n/).map((line) => para(line)), anchor: 't', defSize: 18, autofit: 'shape' } });
+    sel.clear();
+    sel.add(id);
+  });
+}
+function pasteSpecialDialog(): void {
+  if (editing) { void pasteText(); return; }
+  dialog((box, close) => {
+    box.innerHTML = `<h3>Специальная вставка</h3><div class="dlg-actions"><button class="primary">Объекты как есть</button><button>Только текст</button><button>Отмена</button></div>`;
+    const [objects, plain, cancel] = box.querySelectorAll('button');
+    objects.onclick = () => { close(); paste(); };
+    plain.onclick = () => { close(); void pasteText(); };
+    cancel.onclick = close;
+  });
+}
+
 // ---------- мышь на слайде ----------
 
 function slidePoint(e: { clientX: number; clientY: number }): { x: number; y: number } {
@@ -588,7 +660,7 @@ document.addEventListener('keydown', (e) => {
     if (k === 'KeyY' || (k === 'KeyZ' && e.shiftKey)) { e.preventDefault(); redo(); return; }
   }
   // В тексте и полях ввода Ctrl+A/C/X/V/Z/Y работают как обычно (текст, а не объекты слайда).
-  const textKey = (e.ctrlKey || e.metaKey) && ['KeyA', 'KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY', 'KeyD'].includes(e.code);
+  const textKey = (e.ctrlKey || e.metaKey) && !e.altKey && ['KeyA', 'KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY', 'KeyD'].includes(e.code);
   if (inField && textKey) return;
   if (t.matches('input, textarea, select') && !e.ctrlKey && !e.metaKey && !/^F\d+$/.test(e.key)) return;
   if (handleKey(e)) return;
@@ -812,7 +884,29 @@ async function offerRecovery(): Promise<void> {
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); } });
 // В оболочке Tauri beforeunload не спрашивает: перед закрытием окна с несохранёнными изменениями — свой вопрос.
 // Копия для восстановления после сбоя остаётся в любом случае (scheduleRecovery).
+/** Своя шапка вместо системной (как в ENS-Text и ENS-Table): кнопки «Свернуть», «Развернуть», «Закрыть». */
+async function setupWindowButtons(): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const win = getCurrentWindow();
+  const box = $('window-buttons');
+  box.hidden = false;
+  const max = box.querySelector<HTMLButtonElement>('[data-win="maximize"]')!;
+  const sync = async () => {
+    const on = await win.isMaximized().catch(() => false);
+    max.title = on ? 'Свернуть в окно' : 'Развернуть';
+    max.innerHTML = on
+      ? '<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V0.5h7v7h-2"/></svg>'
+      : '<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg>';
+  };
+  box.querySelector('[data-win="minimize"]')!.addEventListener('click', () => void win.minimize());
+  max.addEventListener('click', () => void win.toggleMaximize());
+  box.querySelector('[data-win="close"]')!.addEventListener('click', () => void win.close());
+  await win.onResized(() => void sync());
+  await sync();
+}
+
 if (platform.isTauri) {
+  void setupWindowButtons();
   void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
     if (!dirty) return;
     if (!(await platform.ask('Есть несохранённые изменения. Закрыть ENS-Slides без сохранения?', 'Закрыть', 'Отмена'))) ev.preventDefault();
@@ -945,6 +1039,16 @@ register(
   { id: 'file.print', label: 'Печать и PDF', keywords: ['pdf', 'экспорт'], keys: ['Ctrl+KeyP'], run: printPdf },
   { id: 'help.about', label: 'О программе', run: aboutDialog },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
+  { id: 'format.strike', label: 'Зачёркнутый', keywords: ['зачеркнуть'], run: () => flagCmd('strike'), checked: () => !!view() && flagActive(view()!, 'strike') },
+  { id: 'format.superscript', label: 'Надстрочный', keys: ['Ctrl+Shift+Equal'], run: () => flagCmd('sup'), checked: () => !!view() && flagActive(view()!, 'sup') },
+  { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => flagCmd('sub'), checked: () => !!view() && flagActive(view()!, 'sub') },
+  { id: 'format.highlight', label: 'Цвет выделения', keywords: ['маркер'], run: (c) => fontCmd((v) => setStyle(v, { hl: c || null }), (o) => runsOf(o).forEach((r) => { if (c) r.hl = c; else delete r.hl; })) },
+  { id: 'format.clear', label: 'Очистить форматирование', keys: ['Ctrl+Space'], run: () => fontCmd(clearText, clearRuns) },
+  { id: 'format.sizeUp', label: 'Увеличить размер шрифта', keys: ['Ctrl+Shift+Period'], run: () => sizeCmd(1) },
+  { id: 'format.sizeDown', label: 'Уменьшить размер шрифта', keys: ['Ctrl+Shift+Comma'], run: () => sizeCmd(-1) },
+  { id: 'format.case', label: 'Регистр: следующий вариант', keywords: ['регистр', 'прописные', 'строчные', 'капс'], keys: ['Shift+F3'], run: (m) => caseCmd((m || 'cycle') as CaseMode) },
+  { id: 'format.fontDialog', label: 'Шрифт…', keys: ['Ctrl+KeyT'], run: () => fontDialog() },
+  { id: 'edit.pasteSpecial', label: 'Специальная вставка…', keywords: ['только текст', 'без форматирования'], keys: ['Ctrl+Alt+KeyV'], run: () => pasteSpecialDialog() },
   { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painterOn(), run: () => togglePainter(() => {
     const v = view();
     if (v) return sampleText(v);

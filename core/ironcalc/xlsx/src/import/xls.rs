@@ -18,6 +18,7 @@ use ironcalc_base::types::{
 use ironcalc_base::Model;
 
 use super::other_formats::excel_date_format;
+use super::xls_drawing;
 use super::xls_formula::{convert, Ctx};
 
 pub(crate) enum XlsError {
@@ -877,6 +878,21 @@ pub(crate) fn load<'a>(
     if lost_names > 0 {
         lose(&mut losses, "именованные диапазоны, которые не удалось перенести");
     }
+    // MSODRAWINGGROUP: картинки книги (длинные продолжаются записями CONTINUE или повтором той же)
+    let mut group = Vec::new();
+    let mut in_group = false;
+    for r in &recs {
+        match r.id {
+            0x0A => break,
+            0xEB => in_group = true,
+            0x3C => {}
+            _ => in_group = false,
+        }
+        if in_group {
+            group.extend_from_slice(&wb[r.start..r.start + r.len]);
+        }
+    }
+    let pictures = xls_drawing::blips(&group);
     for (sheet, offset) in to_read {
         read_sheet(
             &wb,
@@ -889,6 +905,8 @@ pub(crate) fn load<'a>(
             &base_style,
             &mut style_cache,
             &ctx,
+            &pictures,
+            &name_list,
             &mut losses,
         )?;
     }
@@ -918,6 +936,8 @@ fn read_sheet(
     base_style: &Style,
     style_cache: &mut HashMap<usize, (Option<Style>, bool)>,
     ctx: &Ctx,
+    pictures: &[Option<(&'static str, &[u8])>],
+    names: &[String],
     losses: &mut Vec<String>,
 ) -> Result<(), XlsError> {
     let recs = records(wb, offset);
@@ -958,11 +978,23 @@ fn read_sheet(
     let mut frozen = false;
     let mut pane: Option<(i32, i32)> = None;
     let mut cur_obj: Option<u16> = None;
-    let mut note_objects = 0usize;
+    // Рисунки: склеенные MSODRAWING и записи OBJ в том же порядке.
+    let mut drawing: Vec<u8> = Vec::new();
+    let mut in_drawing = false;
+    let mut objects: Vec<xls_drawing::Obj> = Vec::new();
+    let mut awaits_text = false;
     let mut note_text: HashMap<u16, String> = HashMap::new();
     let mut notes: Vec<(u16, u16, u16, String)> = Vec::new();
     for (ri, r) in recs.iter().enumerate() {
         let d = &wb[r.start..r.start + r.len];
+        // CONTINUE после MSODRAWING продолжает рисунок (после TXO это текст).
+        if depth == 1 && r.id != 0x003C {
+            in_drawing = r.id == 0x00EC;
+        }
+        if depth == 1 && in_drawing {
+            drawing.extend_from_slice(d);
+            continue;
+        }
         match r.id {
             0x0809 => depth += 1,
             0x01BA if depth <= 1 => {
@@ -1097,23 +1129,27 @@ fn read_sheet(
             0x0041 => pane = Some((u16_at(d, 0).unwrap_or(0) as i32, u16_at(d, 2).unwrap_or(0) as i32)),
             // OBJ: номер объекта-примечания; TXO: текст примечания (в следующих CONTINUE)
             0x005D => {
-                lose(losses, "рисунки, фигуры и диаграммы");
                 let ot = u16_at(d, 4);
                 cur_obj = if u16_at(d, 0) == Some(0x15) && ot == Some(0x19) { u16_at(d, 6) } else { None };
-                if cur_obj.is_some() {
-                    // примечание — не рисунок
-                    note_objects += 1;
-                }
+                objects.push(xls_drawing::parse_obj(d));
+                awaits_text = true;
             }
             0x01B6 => {
-                if let Some(id) = cur_obj.take() {
+                let note = cur_obj.take();
+                if std::mem::take(&mut awaits_text) {
                     let cch = u16_at(d, 10).unwrap_or(0) as usize;
                     if let Some(next) = recs.get(ri + 1).filter(|n| n.id == 0x3C) {
                         let t = &wb[next.start..next.start + next.len];
                         if let Some(&flag) = t.first() {
                             let mut c = Chunks { parts: vec![&t[1..]], part: 0, pos: 0 };
                             if let Some(text) = c.chars(cch, flag & 1 == 1) {
-                                note_text.insert(id, text);
+                                match (note, objects.last_mut()) {
+                                    (Some(id), _) => {
+                                        note_text.insert(id, text);
+                                    }
+                                    (None, Some(obj)) => obj.text = text,
+                                    _ => {}
+                                }
                             }
                         }
                     }
@@ -1154,7 +1190,6 @@ fn read_sheet(
                     }
                 }
             }
-            0x00EC => lose(losses, "рисунки, фигуры и диаграммы"),
             0x01B0 => lose(losses, "условное форматирование"),
             0x01BE => lose(losses, "проверка данных"),
             _ => {}
@@ -1199,7 +1234,9 @@ fn read_sheet(
             let _ = m.set_frozen_columns(sheet, cols);
         }
     }
-    let _ = note_objects;
+    if xls_drawing::add(m, sheet, &drawing, &objects, pictures, names) > 0 {
+        lose(losses, "диаграммы, ActiveX и часть рисунков");
+    }
     for (row, col, obj, author) in notes {
         if let (Some(text), Some(cn)) = (
             note_text.get(&obj),
@@ -1306,6 +1343,26 @@ mod tests {
         assert_eq!(v(2, 2), "Товар № 2, «позиция»  & <тест>");
     }
 
+    /// Образец макросов (обезличенный): стартовая кнопка это картинка с макросом.
+    #[test]
+    fn picture_button_from_sample() {
+        let zip = include_bytes!("../../../../../app/text/tests/fixtures/Vba/entrant_0.zip");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&zip[..])).unwrap();
+        let index = (0..archive.len()).find(|&i| archive.by_index(i).unwrap().name().ends_with(".xls")).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut archive.by_index(index).unwrap(), &mut bytes).unwrap();
+        let m = open(Box::leak(bytes.into_boxed_slice()));
+        let ws = m.workbook.worksheets.iter().find(|w| w.name == "Стартовая страница").unwrap();
+        assert_eq!(ws.ens_images.len(), 1);
+        assert_eq!(ws.ens_images[0].ext, "jpeg");
+        assert_eq!(ws.ens_shapes.len(), 1);
+        let (image, button) = (&ws.ens_images[0], &ws.ens_shapes[0]);
+        assert!(button.ens_macro.starts_with("[0]!"), "{}", button.ens_macro);
+        assert_eq!((button.row, button.column, button.width, button.height), (image.row, image.column, image.width, image.height));
+        assert!(image.width > 100 && image.height > 50);
+        println!("{} {}x{}", button.ens_macro, button.width, button.height);
+    }
+
     #[test]
     fn broken_input() {
         assert!(load(b"not an xls", "t", "UTC").is_err());
@@ -1352,7 +1409,7 @@ mod tests {
         let mut cache = HashMap::new();
         let mut losses = Vec::new();
         let ctx = Ctx { sheets: &[], xti: &[], internal: &[], names: &[], extnames: &[] };
-        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &ctx, &mut losses)
+        read_sheet(&wb, 0, 0, &mut m, &[], &table, false, &base, &mut cache, &ctx, &[], &[], &mut losses)
             .map_err(|_| ())
             .unwrap();
         let ws = m.workbook.worksheet(0).unwrap();
@@ -1363,7 +1420,7 @@ mod tests {
         wb2.extend(rec(0x023E, &[0; 18]));
         wb2.extend(rec(0x000A, &[]));
         let mut m2 = Model::new_empty("t", "en", "UTC", "en").unwrap();
-        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &ctx, &mut losses)
+        read_sheet(&wb2, 0, 0, &mut m2, &[], &table, false, &base, &mut HashMap::new(), &ctx, &[], &[], &mut losses)
             .map_err(|_| ())
             .unwrap();
         let ws2 = m2.workbook.worksheet(0).unwrap();

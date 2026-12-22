@@ -2,7 +2,7 @@
 ; ENS-Office: установка в общую папку ENS-Office, внутри папка приложения (ENS-Office\ENS-Slides).
 ; Хуки установщика Tauri (bundle.windows.nsis.installerHooks). Правила:
 ;  - новая установка идёт в «Program Files\ENS-Office\ENS-Slides» (для установки на пользователя: «%LOCALAPPDATA%\Programs\ENS-Office\ENS-Slides»);
-;  - если найдена установка в «...\ENS-Slides» (до общей папки; у Slides таких выпусков не было, правило на случай ручной установки), предлагаем удалить её и поставить в новую папку;
+;  - если найдена установка в «...\ENS-Slides» (до общей папки; так ставилась 0.1.0 «только для меня»: %LOCALAPPDATA%\ENS-Slides), предлагаем удалить её и поставить в новую папку;
 ;    ответ «Нет» оставляет программу на прежнем месте и обновляет её там (ничего не переносится молча);
 ;  - документы, настройки и копии (%APPDATA%) установка не трогает: тихое удаление старой версии их не стирает.
 ; НЕ ПРОВЕРЕНО на живой Windows: написано по шаблону установщика Tauri 2, нужна проверка чистой установки, обновления и удаления.
@@ -15,6 +15,10 @@
     StrCpy $R9 "$PROGRAMFILES64\ENS-Office\ENS-Slides"
   ${ElseIf} $INSTDIR == "$LOCALAPPDATA\Programs\ENS-Slides"
     StrCpy $R8 "$LOCALAPPDATA\Programs\ENS-Slides"
+    StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Slides"
+  ${ElseIf} $INSTDIR == "$LOCALAPPDATA\ENS-Slides"
+    ; так шаблон Tauri называет папку при установке «только для меня»
+    StrCpy $R8 "$LOCALAPPDATA\ENS-Slides"
     StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Slides"
   ${Else}
     ; папку выбрал пользователь (или уже стоит общая): не трогаем

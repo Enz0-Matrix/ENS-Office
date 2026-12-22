@@ -345,6 +345,12 @@ function readRun(ctx: Ctx, r: Element, hrefs: Rels): Run | null {
     if (rPr.getAttribute('i') === '1') run.i = true;
     const u = rPr.getAttribute('u');
     if (u && u !== 'none') run.u = true;
+    const strike = rPr.getAttribute('strike');
+    if (strike && strike !== 'noStrike') run.strike = true;
+    const base = num(rPr.getAttribute('baseline'), 0);
+    if (base) run.base = base > 0 ? 'sup' : 'sub';
+    const hl = color(ctx, kid(rPr, 'highlight'));
+    if (hl) run.hl = hl;
     const c = color(ctx, kid(rPr, 'solidFill'));
     if (c) run.color = c;
     const f = typeface(ctx, kid(rPr, 'latin')?.getAttribute('typeface') ?? kid(rPr, 'cs')?.getAttribute('typeface'));
