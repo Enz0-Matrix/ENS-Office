@@ -4,7 +4,12 @@
 // перечислять и удалять. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
 import type { Permission } from './macro-policy';
 
-export interface FileRequest { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean; bytes?: Uint8Array }
+export interface FileRequest {
+  type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists' | 'load'; path: string; data?: string; append?: boolean; bytes?: Uint8Array;
+  /** Документы из макроса: получатель байтов шаблона и отметка об удачной записи. */
+  deliver?(bytes: Uint8Array): void;
+  done?(): void;
+}
 
 export type Answer = 'allow' | 'folder' | 'deny';
 
@@ -105,6 +110,13 @@ export class FileAccess {
       if (!(await this.permit(write ? 'write' : 'read', path, r.path))) return 70;
       if (r.op === 'exists') return (await this.deps.exists(path)) ? 0 : 53;
       if (r.op === 'write-open') return 0;
+      if (r.op === 'load') {
+        if (!(await this.deps.exists(path))) return 53;
+        const bytes = await this.deps.read(path);
+        if (bytes.length > MAX_BYTES) return 7;
+        r.deliver?.(bytes);
+        return 0;
+      }
       if (r.op === 'read') {
         if (!(await this.deps.exists(path))) return 53;
         const bytes = await this.deps.read(path);
@@ -114,6 +126,7 @@ export class FileAccess {
       if (r.bytes) {
         if (this.deps.desktop) await this.deps.write(path, r.bytes);
         else this.deps.download(baseName(path), r.bytes);
+        r.done?.();
         return 0;
       }
       let text = r.data ?? '';

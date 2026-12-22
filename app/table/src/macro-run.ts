@@ -174,7 +174,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   overlay.id = 'macro-run';
   const at = host.position();
   const bookPath = host.path?.() ?? '';
-  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), decimal: host.decimal() });
+  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), bookPath, notify: (text) => host.toast(text, 12000), decimal: host.decimal() });
   const files = fileAccess(host, overlay);
   const forms: UserForm[] = [];
   try {

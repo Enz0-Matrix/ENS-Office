@@ -33,7 +33,7 @@ ENS-Office использует свободные компоненты с ра�
 | prosemirror-tables | 1.8.5 | таблицы в тексте | MIT | Marijn Haverbeke, Atlassian и участники |
 | prosemirror-dropcursor | 1.8.2 | курсор перетаскивания | MIT | Marijn Haverbeke и участники |
 | prosemirror-gapcursor | 1.4.0 | курсор в пустых местах | MIT | Marijn Haverbeke и участники |
-| fflate | 0.8.3 | упаковка ZIP для docx | MIT | Arjun Barrett |
+| fflate | 0.8.3, в ENS-Table 0.8.4 | упаковка ZIP для docx (в ENS-Table: документы из макросов) | MIT | Arjun Barrett |
 | @fontsource/roboto-condensed | 5.3.0 | инженерный шрифт (аналог Bahnschrift) | OFL-1.1 (шрифт), MIT (упаковка) | Google Inc.; Fontsource |
 
 ## Шрифты, вложенные в редакторы (добавлено 23.11.2026)

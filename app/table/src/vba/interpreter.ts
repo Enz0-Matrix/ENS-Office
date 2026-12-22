@@ -19,6 +19,9 @@ export type Request =
   | { type: 'inputbox'; prompt: string; title: string; value: string }
   /** Доступ к файлу: разрешение и само действие делает вызывающий. Ответ: текст (чтение) или номер ошибки VBA (0 — успех). */
   | { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
+  /** Документ из макроса: прочитать байты шаблона или записать готовую копию. */
+  | { type: 'file'; op: 'load'; path: string; deliver(bytes: Uint8Array): void; failed(code: number): void }
+  | { type: 'file'; op: 'write'; path: string; bytes: Uint8Array; done(): void }
   /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
   | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number }
   /** Отладка: остановка перед оператором. Ответ: что делать дальше. */
@@ -525,13 +528,7 @@ export class Interpreter {
       }
       case 'callstmt': {
         yield* this.call(s.call, s.args, f, true);
-        const request = this.host.takeRequest?.();
-        if (request) {
-          const waited = Date.now();
-          const code = toNumber(yield request, this.env.locale);
-          this.started += Date.now() - waited;
-          if (code) this.fileError(code, request.type === 'save' ? request.path : '');
-        }
+        yield* this.pending();
         return;
       }
       case 'print': {
@@ -831,6 +828,7 @@ export class Interpreter {
       }
       const { args, named } = yield* this.args(argList, f);
       const out = obj.get(low(fn.name), args, named);
+      yield* this.pending();
       if (obj instanceof ControlObj) yield* this.drain(obj.form);
       return out;
     }
@@ -912,6 +910,18 @@ export class Interpreter {
       return undefined;
     }
     throw new VbaError(91, argList.length ? `Нет функции «${fn.name}»` : `Переменная «${fn.name}» не объявлена`);
+  }
+
+  /** Действие, которое объект поручил вызывающему во время обращения к нему (сохранить, прочитать файл). */
+  private *pending(): Gen<void> {
+    const request = this.host.takeRequest?.();
+    if (!request) return;
+    const waited = Date.now();
+    const code = toNumber(yield request, this.env.locale);
+    this.started += Date.now() - waited;
+    if (!code) return;
+    if (request.type === 'file' && request.op === 'load') request.failed(code);
+    this.fileError(code, request.type === 'save' || request.type === 'file' ? request.path : '');
   }
 
   private *callProc(target: { module: Module; proc: Procedure }, argList: Arg[], f: Frame): Gen {
