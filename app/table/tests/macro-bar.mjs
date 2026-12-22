@@ -45,7 +45,7 @@ await open(samples, 'samples.xlsm');
 ok(await barVisible(), 'повторное открытие: полоса снова на новой книге');
 await page.click('#macro-bar-enable');
 ok(!(await barVisible()), '«Включить содержимое» скрывает полосу');
-ok(/исполнитель макросов ещё не готов/.test(await page.textContent('#toast')), 'честная подсказка: исполнителя ещё нет');
+ok(/Макросы книги включены/.test(await page.textContent('#toast')), 'подсказка, где запускать макросы');
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 await browser.close();
 process.exit(fails ? 1 : 0);

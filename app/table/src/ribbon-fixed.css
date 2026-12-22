@@ -76,3 +76,11 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-sec-add input[type="text"] { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
 .macro-sec-msg { color: #a4262c; margin: 4px 0 0; min-height: 1em; }
 .macro-sec-policy { background: #fff4ce; color: #3b2f00; border: 1px solid #e0c875; border-radius: 4px; padding: 6px 10px; }
+
+/* Запуск макроса (ADR-039) */
+.macro-run-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.macro-run-row select { font: inherit; padding: 4px; max-width: 340px; }
+.macro-run-hint { color: var(--muted); }
+#macro-run { z-index: 60; }
+.macro-msg { white-space: pre-wrap; color: inherit; }
+.macro-input { width: 100%; box-sizing: border-box; padding: 5px 8px; font: inherit; border: 1px solid var(--border); border-radius: 4px; }

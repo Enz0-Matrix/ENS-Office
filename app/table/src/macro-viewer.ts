@@ -2,6 +2,7 @@
 // Окно «Макросы: просмотр кода» (ADR-039, этап 0.1): список модулей VBA книги и их исходный текст.
 // Только чтение: код не исполняется и не меняется, файл остаётся прежним. Разбор vbaProject.bin делает движок.
 import type { Model } from './engine';
+import { listMacros, type MacroRef } from './macro-run';
 
 export interface VbaModule { name: string; kind: string; source: string }
 
@@ -17,7 +18,13 @@ export function readModules(m: Model): { modules: VbaModule[]; error?: string } 
   }
 }
 
-export function openMacroViewer(m: Model, focus: () => void): void {
+export interface ViewerRun {
+  /** Можно ли исполнять, и если нет, то почему. */
+  allowed: { ok: true } | { ok: false; why: string };
+  run(modules: VbaModule[], macro: MacroRef): void;
+}
+
+export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun): void {
   const overlay = document.getElementById('recovery')!;
   const close = () => { overlay.hidden = true; overlay.replaceChildren(); focus(); };
   const { modules, error } = readModules(m);
@@ -26,7 +33,7 @@ export function openMacroViewer(m: Model, focus: () => void): void {
   const h = document.createElement('h2');
   h.textContent = 'Макросы: просмотр кода';
   const note = document.createElement('p');
-  note.textContent = 'Только чтение. Макросы не выполняются, в файле остаются без изменений.';
+  note.textContent = 'Код только для чтения, в файле остаётся без изменений.';
   box.append(h, note);
   if (error) {
     const p = document.createElement('p');
@@ -65,6 +72,28 @@ export function openMacroViewer(m: Model, focus: () => void): void {
     wrap.append(list, code);
     box.append(wrap);
     show(0);
+    if (runner) {
+      const macros = listMacros(modules);
+      const pick = document.createElement('select');
+      pick.id = 'macro-pick';
+      macros.forEach((x, i) => pick.append(Object.assign(document.createElement('option'), { value: String(i), textContent: `${x.module}.${x.name}` })));
+      const run = document.createElement('button');
+      run.id = 'macro-run-button';
+      run.type = 'button';
+      run.textContent = 'Выполнить';
+      const hint = document.createElement('span');
+      hint.className = 'macro-run-hint';
+      if (!runner.allowed.ok) hint.textContent = runner.allowed.why;
+      else if (!macros.length) hint.textContent = 'Нет макросов без параметров для запуска.';
+      run.disabled = !runner.allowed.ok || !macros.length;
+      run.addEventListener('click', () => { close(); runner.run(modules, macros[Number(pick.value)]); });
+      // Выбор макроса показывает его модуль.
+      pick.addEventListener('change', () => show(modules.findIndex((x) => x.name === macros[Number(pick.value)].module)));
+      const bar = document.createElement('div');
+      bar.className = 'macro-run-row';
+      bar.append(pick, run, hint);
+      box.append(bar);
+    }
   }
   const row = document.createElement('div');
   row.className = 'modal-actions';

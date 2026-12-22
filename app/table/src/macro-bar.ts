@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Жёлтая полоса о макросах (ADR-039, этап 0.1): как в Microsoft Office, макросы по умолчанию выключены.
-// Пока исполнителя VBA нет (этап 2), «Включить содержимое» только запоминает выбор на сеанс: макросы
-// сохраняются в файле без изменений, но не выполняются. Исходный файл не трогаем.
+// «Включить содержимое» разрешает запуск макросов книги на время сеанса (`macrosAllowed`): сами по себе,
+// при открытии, макросы не выполняются. Исходный файл не трогаем.
 import type { Model } from './engine';
 import { decideMacros } from './macro-security';
 import { activeSecurity, currentPolicy, initPolicy } from './macro-policy';
@@ -9,6 +9,18 @@ import { openMacroSecurity } from './macro-security-ui';
 
 /** Книги, для которых пользователь уже ответил на сеансе (включил или отказался). */
 const answered = new WeakSet<Model>();
+/** Книги, для которых пользователь нажал «Включить содержимое». */
+const enabled = new WeakSet<Model>();
+
+/** Можно ли сейчас исполнять макросы книги: по уровням, политике и ответу пользователя. */
+export function macrosAllowed(m: Model, filePath?: string): { ok: true } | { ok: false; why: string } {
+  if (!currentPolicy()) return { ok: false, why: 'Политика организации ещё не прочитана.' };
+  const d = decideMacros(activeSecurity(), filePath);
+  if (d.kind === 'on') return { ok: true };
+  if (d.kind === 'off-silent') return { ok: false, why: 'Макросы отключены параметрами безопасности.' };
+  if (d.canEnable === false) return { ok: false, why: 'Разрешены только подписанные макросы, а подпись пока не проверяется.' };
+  return enabled.has(m) ? { ok: true } : { ok: false, why: 'Макросы выключены. Нажмите «Включить содержимое» в жёлтой полосе.' };
+}
 
 export interface MacroBarHost {
   /** Подсказка внизу экрана. */
@@ -38,7 +50,7 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
   const decision = decideMacros(activeSecurity(), filePath);
   if (decision.kind !== 'ask') {
     bar.hidden = true;
-    if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены (исполнитель макросов ещё не готов, они только сохраняются).' : 'Включены все макросы (исполнитель макросов ещё не готов, они только сохраняются).', 6000);
+    if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены.' : 'Включены все макросы.', 6000);
     return;
   }
   bar.replaceChildren();
@@ -60,8 +72,9 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
   off.title = 'Оставить макросы выключенными и скрыть полосу';
   on.addEventListener('click', () => {
     answered.add(m);
+    enabled.add(m);
     bar.hidden = true;
-    host.toast('Содержимое включено, но исполнитель макросов ещё не готов: макросы только сохраняются в файле.', 6000);
+    host.toast('Макросы книги включены на время сеанса. Запуск: вкладка «Разработчик», «Макросы».', 6000);
   });
   off.addEventListener('click', () => { answered.add(m); bar.hidden = true; });
   const opts = document.createElement('button');
@@ -69,6 +82,6 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
   opts.textContent = 'Параметры…';
   opts.title = 'Центр управления безопасностью: уровни макросов и доверенные расположения';
   opts.addEventListener('click', () => openMacroSecurity(() => {}, () => updateMacroBar(m, host, filePath)));
-  bar.append(icon, text, on, off, opts);
+  bar.append(icon, text, ...(decision.canEnable === false ? [] : [on]), off, opts);
   bar.hidden = false;
 }

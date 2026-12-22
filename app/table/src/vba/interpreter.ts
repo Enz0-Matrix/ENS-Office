@@ -14,7 +14,9 @@ import {
 
 export type Request =
   | { type: 'msgbox'; text: string; buttons: number; title: string }
-  | { type: 'inputbox'; prompt: string; title: string; value: string };
+  | { type: 'inputbox'; prompt: string; title: string; value: string }
+  /** Передышка: вызывающий даёт окну обновиться и нажать «Остановить», затем продолжает. */
+  | { type: 'pause' };
 
 export interface VbaHost {
   locale?: Locale;
@@ -30,7 +32,8 @@ export interface VbaHost {
 }
 
 export interface Limits { maxSteps: number; maxMs: number; maxDepth: number }
-export const DEFAULT_LIMITS: Limits = { maxSteps: 20_000_000, maxMs: 60_000, maxDepth: 300 };
+// Основная защита от зацикливания это время и кнопка «Остановить»; счётчик шагов запасной.
+export const DEFAULT_LIMITS: Limits = { maxSteps: 2_000_000_000, maxMs: 60_000, maxDepth: 300 };
 
 /** Остановка по лимиту или кнопке «Остановить»: обработчики On Error её не перехватывают. */
 export class VbaStop extends Error {
@@ -68,6 +71,7 @@ export class Interpreter {
   private procs = new Map<string, { module: Module; proc: Procedure }>();
   private steps = 0;
   private started = 0;
+  private lastPause = 0;
   private depth = 0;
   private cancelled = false;
   private initialized = false;
@@ -106,7 +110,7 @@ export class Interpreter {
       throw new VbaError(429, `Модуль «${found.module.name}» объявляет внешние функции (Declare): из соображений безопасности они не выполняются`);
     }
     this.steps = 0;
-    this.started = Date.now();
+    this.started = this.lastPause = Date.now();
     this.cancelled = false;
     this.depth = 0;
     try {
@@ -184,6 +188,10 @@ export class Interpreter {
     while (pc < code.length) {
       const i = code[pc];
       this.tick(i.line);
+      if ((this.steps & 127) === 0 && Date.now() - this.lastPause > 80) {
+        yield { type: 'pause' };
+        this.lastPause = Date.now();
+      }
       if (frame.withStack.length > i.withDepth) frame.withStack.length = i.withDepth;
       try {
         switch (i.op) {
@@ -632,7 +640,7 @@ export function localNow(): number {
 /** Для тестов и простых случаев: выполнить до конца, отвечая на диалоги функцией. */
 export function drive(gen: Generator<Request, Value, Value>, answer: (r: Request) => Value = () => 1): Value {
   let step = gen.next();
-  while (!step.done) step = gen.next(answer(step.value));
+  while (!step.done) step = gen.next(step.value.type === 'pause' ? undefined : answer(step.value));
   return step.value;
 }
 

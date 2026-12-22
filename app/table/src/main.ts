@@ -3,7 +3,8 @@ import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { openMacroViewer } from './macro-viewer';
-import { updateMacroBar } from './macro-bar';
+import { macrosAllowed, updateMacroBar } from './macro-bar';
+import { runMacro, type RunHost } from './macro-run';
 import { openMacroSecurity } from './macro-security-ui';
 import { initPolicy } from './macro-policy';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
@@ -4470,7 +4471,10 @@ register(
   { id: 'developer.macroSecurity', label: 'Безопасность макросов', keywords: ['macro security', 'безопасность макросов', 'центр управления безопасностью', 'доверенные расположения', 'уровень макросов'],
     run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, { toast: showToast }, doc.path)) },
   { id: 'developer.macros', label: 'Макросы: просмотр кода', keywords: ['macros', 'макросы', 'vba', 'код', 'разработчик', 'просмотр макросов'],
-    run: () => openMacroViewer(model, focusGrid) },
+    run: () => openMacroViewer(model, focusGrid, {
+      allowed: macrosAllowed(model, doc.path),
+      run: (modules, macro) => { void runMacro(macroHost, modules, macro); },
+    }) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({
       model: () => model, title: () => doc.title.replace(/\.(xlsx|xlsm)$/i, ''),
@@ -4776,6 +4780,15 @@ const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
   ] }),
 }), developerTab];
 void initPolicy(); // политика организации для макросов (ADR-039)
+const macroHost: RunHost = {
+  model: () => model,
+  position: () => ({ sheet: grid.sheet, row: grid.sel.row, column: grid.sel.column }),
+  workbookName: () => doc.title,
+  decimal: () => (localeId().startsWith('en') ? '.' : ','),
+  refresh: (sheet) => { setSheet(Math.min(sheet, model.getWorksheetsProperties().length - 1), false); grid.render(); updateFormulaBar(); updateStatus(); },
+  toast: showToast,
+  focus: focusGrid,
+};
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).
