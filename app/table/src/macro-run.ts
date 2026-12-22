@@ -5,8 +5,9 @@ import { FormView } from './macro-form';
 import { parseForm, type UserForm } from './vba/forms';
 import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
-import { inspectFile, isDesktop, listDir, makeDir, readFile, resolvePath, saveFile } from '../../shared/src/platform';
+import { inspectFile, isDesktop, listDir, makeDir, readFile, resolvePath, runProgram, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
+import { ProgramAccess } from './macro-shell';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect, rangeFrom } from './vba/excel';
@@ -162,6 +163,25 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
   },
 });
 
+/** Вопрос о запуске программы: команда целиком, по умолчанию отказ. */
+export function askProgram(overlay: HTMLElement, command: string): Promise<boolean> {
+  return dialog<boolean>(overlay, 'Макрос хочет запустить программу', [
+    el('p', { textContent: 'Команда целиком:' }),
+    el('p', { className: 'macro-file-path macro-command', textContent: command }),
+    el('p', { textContent: 'Программа получит все ваши права: она может менять и удалять файлы, и это нельзя отменить. Разрешайте, только если понимаете команду и доверяете этой книге.' }),
+  ], [
+    { text: 'Запустить', value: () => true },
+    { text: 'Отказать', value: () => false, primary: true },
+  ], () => false);
+}
+
+const programAccess = (overlay: HTMLElement): ProgramAccess => new ProgramAccess({
+  desktop: isDesktop,
+  policy: () => currentPolicy() ?? NO_POLICY,
+  ask: (command) => { overlay.hidden = false; return askProgram(overlay, command); },
+  run: (command) => runProgram(command),
+});
+
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
 export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun, step?: boolean): Promise<void> {
   if (running) return;
@@ -178,6 +198,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   const bookPath = host.path?.() ?? '';
   const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), bookPath, notify: (text) => host.toast(text, 12000), decimal: host.decimal() });
   const files = fileAccess(host, overlay);
+  const programs = programAccess(overlay);
   const forms: UserForm[] = [];
   try {
     for (const raw of model.vbaForms?.() ?? []) {
@@ -255,6 +276,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
         continue;
       }
       if (request.type === 'file') { state = gen.next(await files.handle(request)); continue; }
+      if (request.type === 'run') { state = gen.next(await programs.handle(request.command)); continue; }
       if (request.type === 'save') {
         if (request.format === 'print') { printRequested = true; ctx.sheet = request.sheet; state = gen.next(0); continue; }
         // Копия книги всегда без макросов: макрос не может размножать себя в другие файлы.

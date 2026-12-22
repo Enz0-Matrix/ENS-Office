@@ -91,6 +91,7 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-record-note { color: var(--muted); font-size: 12px; }
 .macro-record-error { color: #a4262c; min-height: 1em; }
 .macro-file-path { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; word-break: break-all; background: #f3f3f3; color: #222; padding: 6px 8px; border-radius: 4px; }
+.macro-command { max-height: 30vh; overflow: auto; white-space: pre-wrap; }
 textarea.macro-editor { resize: none; outline: 2px solid var(--accent); background: #fff; }
 
 /* Отладка макроса: панель справа, лист виден и не затемнён. */
