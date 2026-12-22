@@ -495,6 +495,15 @@ impl UserModel<'_> {
     /// ENS-Office (запись макроса): добавить модуль в проект VBA книги. Подписанный или защищённый проект,
     /// а также книга без проекта не меняются (ошибка с причиной). Отмены нет: файл пока не тронут.
     pub fn add_vba_module(&mut self, name: &str, source: &str) -> Result<(), String> {
+        self.change_vba_project(|data| crate::ens_vba_write::add_module(data, name, source))
+    }
+
+    /// ENS-Office (редактор макросов): заменить текст модуля (с теми же предосторожностями).
+    pub fn set_vba_module(&mut self, name: &str, source: &str) -> Result<(), String> {
+        self.change_vba_project(|data| crate::ens_vba_write::replace_module(data, name, source))
+    }
+
+    fn change_vba_project(&mut self, change: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>) -> Result<(), String> {
         let parts = &mut self.model.workbook.ens_vba_parts;
         if parts.iter().any(|p| p.path.to_ascii_lowercase().contains("signature")) {
             return Err("проект VBA подписан: изменение нарушило бы подпись".to_string());
@@ -503,7 +512,7 @@ impl UserModel<'_> {
             .iter_mut()
             .find(|p| p.path.eq_ignore_ascii_case("xl/vbaProject.bin"))
             .ok_or("в книге ещё нет проекта VBA")?;
-        part.data = crate::ens_vba_write::add_module(&part.data, name, source)?;
+        part.data = change(&part.data)?;
         Ok(())
     }
 

@@ -28,6 +28,9 @@ const cache = new WeakMap<Model, Handlers>();
 const watched = new WeakSet<Model>();
 const opened = new WeakSet<Model>();
 
+/** Код книги изменён: обработчики найти заново. */
+export const forgetHandlers = (m: Model): void => { cache.delete(m); };
+
 const proc = (m: Module, name: string) => m.procedures.find((p) => p.name.toLowerCase() === name.toLowerCase());
 
 /** Найти обработчики в проекте: модуль книги по процедурам Workbook_*, модули листов по codeName. */
@@ -105,6 +108,7 @@ function watch(m: Model, host: EventHost): void {
     const bySheet = new Map<number, Rect>();
     for (const c of changes) { const r = bySheet.get(c.sheet); bySheet.set(c.sheet, r ? union(r, c.rect) : c.rect); }
     void (async () => {
+      const h = handlers(m);
       for (const [sheet, rect] of bySheet) {
         const own = h.bySheet.get(sheet);
         if (own) await runMacro(host.run, h.modules, own, { me: { sheet }, target: { sheet, rect }, undoMark: from });

@@ -109,6 +109,11 @@ export function toggleRecording(host: RecordHost, taken: string[]): void {
   name.select();
 }
 
+/** Изменить текст записанного модуля (он живёт только в программе). */
+export function setRecordedSource(m: Model, name: string, source: string): void {
+  recorded.set(m, recordedModules(m).map((x) => (x.name === name ? { ...x, source } : x)));
+}
+
 /** Можно ли пытаться добавить макрос в книгу: нужен проект VBA в ней. */
 export function canSaveToBook(m: Model): { ok: true } | { ok: false; why: string } {
   if (!m.addVbaModule || !m.hasMacros?.()) return { ok: false, why: 'В книге ещё нет проекта VBA (её сохраняли без макросов): добавить макрос в неё пока нельзя, скачайте .bas.' };

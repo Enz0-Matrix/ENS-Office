@@ -46,7 +46,7 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 
 /* Окно просмотра макросов (ADR-039): список модулей слева, текст справа, моноширинный. */
 .macro-viewer { width: min(920px, 94vw); }
-.macro-viewer-body { display: flex; gap: 10px; height: min(60vh, 520px); }
+.macro-viewer-body { display: flex; gap: 10px; height: min(46vh, 480px); min-height: 200px; }
 .macro-viewer-list { list-style: none; margin: 0; padding: 4px; width: 210px; flex: none; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
 .macro-viewer-list li { padding: 4px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .macro-viewer-list li:hover { background: #ececec; }
@@ -80,7 +80,7 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 /* Запуск макроса (ADR-039) */
 .macro-run-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .macro-run-row select { font: inherit; padding: 4px; max-width: 340px; }
-.macro-run-hint { color: var(--muted); }
+.macro-run-hint, .macro-edit-status { color: var(--muted); }
 #macro-run { z-index: 60; }
 .macro-msg { white-space: pre-wrap; color: inherit; }
 .macro-input { width: 100%; box-sizing: border-box; padding: 5px 8px; font: inherit; border: 1px solid var(--border); border-radius: 4px; }
@@ -91,3 +91,4 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-record-note { color: var(--muted); font-size: 12px; }
 .macro-record-error { color: #a4262c; min-height: 1em; }
 .macro-file-path { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; word-break: break-all; background: #f3f3f3; color: #222; padding: 6px 8px; border-radius: 4px; }
+textarea.macro-editor { resize: none; outline: 2px solid var(--accent); background: #fff; }
