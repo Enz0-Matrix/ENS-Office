@@ -5015,6 +5015,22 @@ await test('формат по образцу: один щелчок = один �
   await p.evaluate(() => window.ens.view.dispatch(window.ens.view.state.tr.setSelection(window.ens.pm.TextSelection.create(window.ens.view.state.doc, 2, 4))));
 });
 
+await test('палитра «Другие цвета…»: окно выбора цвета ставится у кнопки, а не в углу окна (скрытое поле цвета у ленты)', async () => {
+  const p = await page();
+  for (const [w, h, dpr] of [[1280, 720, 1.1], [1000, 600, 1.25]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(300);
+    const a = await p.$eval('button[title="Цвет текста: выбрать цвет"]', (e) => { const r = e.closest('.split').getBoundingClientRect(); return { l: r.left, b: r.bottom }; });
+    await p.evaluate(() => { window.__col = null; HTMLInputElement.prototype.click = function () { if (this.type === 'color') { const r = this.getBoundingClientRect(); window.__col = { l: r.left, t: r.top }; } }; });
+    await p.locator('button[title="Цвет текста: выбрать цвет"]').dispatchEvent('mousedown');
+    await p.waitForSelector('.palette:not([hidden])');
+    await p.click('.palette .palette-none:has-text("Другие цвета")');
+    const c = await p.evaluate(() => window.__col);
+    ok(c && Math.abs(c.l - Math.round(a.l)) <= 1.5 && Math.abs(c.t - Math.round(a.b)) <= 1.5, `${w}x${h}: поле цвета у кнопки (${JSON.stringify(c)} против ${Math.round(a.l)},${Math.round(a.b)})`);
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');

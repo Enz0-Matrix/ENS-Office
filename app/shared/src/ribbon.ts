@@ -99,11 +99,15 @@ document.addEventListener('mousedown', (e) => {
 });
 
 /** «Другие цвета…»: окно выбора любого цвета системы; результат — #RRGGBB. */
-export function pickColor(initial: string, done: (color: string) => void): void {
+/** Системное окно выбора цвета. Оно встаёт у скрытого поля: поле ставим у кнопки (at), а не за краем окна,
+ *  иначе окно выбора появлялось в углу экрана, далеко от ленты. */
+export function pickColor(initial: string, done: (color: string) => void, at?: { left: number; bottom: number }): void {
   const input = document.createElement('input');
   input.type = 'color';
   input.value = /^#[0-9a-f]{6}$/i.test(initial) ? initial : '#2b7a6b';
-  input.style.cssText = 'position:fixed;left:-100px;top:-100px;opacity:0';
+  const x = Math.max(0, Math.min(at?.left ?? window.innerWidth / 2, window.innerWidth - 2));
+  const y = Math.max(0, Math.min(at?.bottom ?? 120, window.innerHeight - 2));
+  input.style.cssText = `position:fixed;left:${Math.round(x)}px;top:${Math.round(y)}px;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none`;
   document.body.append(input);
   input.addEventListener('change', () => { done(input.value.toUpperCase()); input.remove(); });
   input.addEventListener('blur', () => setTimeout(() => input.remove(), 500));
@@ -133,13 +137,14 @@ function openPalette(anchor: HTMLElement, kind: 'fill' | 'font', pick: (color: s
   const std = document.createElement('div');
   std.className = 'palette-grid';
   for (const c of STANDARD) std.append(swatch(c));
+  const r0 = anchor.getBoundingClientRect();
   const custom = document.createElement('button');
   custom.className = 'palette-none';
   custom.textContent = 'Другие цвета…';
   custom.addEventListener('mousedown', (e) => {
     e.preventDefault();
     palette.hidden = true;
-    pickColor(kind === 'fill' ? lastColor.fill : lastColor.font, pick);
+    pickColor(kind === 'fill' ? lastColor.fill : lastColor.font, pick, { left: r0.left, bottom: r0.bottom });
   });
   palette.append(none, title('Цвета темы'), grid, title('Стандартные цвета'), std, custom);
   const r = anchor.getBoundingClientRect();

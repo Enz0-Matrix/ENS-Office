@@ -1223,7 +1223,7 @@ function appendTabColors(menu: HTMLElement, sheets: number[]): void {
   more.className = 'swatch';
   more.textContent = '…';
   more.title = 'Другие цвета…';
-  more.addEventListener('click', () => { menu.hidden = true; pickColor('#2B7A6B', paint); });
+  more.addEventListener('click', () => { const r = more.getBoundingClientRect(); menu.hidden = true; pickColor('#2B7A6B', paint, { left: r.left, bottom: r.bottom }); });
   colors.append(more);
   const label = document.createElement('div');
   label.className = 'menu-label';
