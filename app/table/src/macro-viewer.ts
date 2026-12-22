@@ -3,6 +3,7 @@
 // Только чтение: код не исполняется и не меняется, файл остаётся прежним. Разбор vbaProject.bin делает движок.
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
+import { assignKey, describeKey, effectiveKey, keyAllowed } from './macro-keys';
 
 export interface VbaModule { name: string; kind: string; source: string }
 
@@ -22,6 +23,8 @@ export interface ViewerRun {
   /** Можно ли исполнять, и если нет, то почему. */
   allowed: { ok: true } | { ok: false; why: string };
   run(modules: VbaModule[], macro: MacroRef): void;
+  /** Имя книги: по нему запоминаются назначенные сочетания клавиш. */
+  book: string;
 }
 
 export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun): void {
@@ -55,7 +58,8 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
     code.tabIndex = 0;
     const show = (i: number) => {
       [...list.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
-      code.textContent = modules[i].source;
+      // Служебные строки Attribute Excel в редакторе не показывает.
+      code.textContent = modules[i].source.replace(/^[ \t]*Attribute [^\n]*\n?/gm, '');
       code.scrollTop = 0;
     };
     modules.forEach((mod, i) => {
@@ -93,6 +97,32 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       bar.className = 'macro-run-row';
       bar.append(pick, run, hint);
       box.append(bar);
+      if (macros.length) {
+        const keyRow = document.createElement('div');
+        keyRow.className = 'macro-run-row macro-key-row';
+        const input = document.createElement('input');
+        input.id = 'macro-key';
+        input.maxLength = 1;
+        input.size = 2;
+        input.autocomplete = 'off';
+        const shown = document.createElement('span');
+        shown.className = 'macro-run-hint';
+        const sync = () => {
+          const k = effectiveKey(runner.book, macros[Number(pick.value)]);
+          input.value = k;
+          shown.textContent = k ? describeKey(k) : 'не задано';
+        };
+        input.addEventListener('input', () => {
+          const k = input.value;
+          if (k && !keyAllowed(k)) { shown.textContent = 'Это сочетание занято программой или недопустимо.'; return; }
+          assignKey(runner.book, macros[Number(pick.value)], k);
+          shown.textContent = k ? describeKey(k) : 'не задано';
+        });
+        pick.addEventListener('change', sync);
+        sync();
+        keyRow.append(Object.assign(document.createElement('label'), { textContent: 'Сочетание клавиш: Ctrl +', htmlFor: 'macro-key' }), input, shown);
+        box.append(keyRow);
+      }
     }
   }
   const row = document.createElement('div');

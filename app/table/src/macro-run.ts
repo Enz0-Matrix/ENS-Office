@@ -21,7 +21,7 @@ export interface RunHost {
   focus(): void;
 }
 
-export interface MacroRef { module: string; name: string }
+export interface MacroRef { module: string; name: string; hotkey?: string }
 
 export function parseProject(modules: { name: string; source: string }[]): { modules: Module[]; errors: string[] } {
   const out: Module[] = [];

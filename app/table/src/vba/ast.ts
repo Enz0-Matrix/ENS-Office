@@ -83,6 +83,10 @@ export interface Procedure {
   isStatic: boolean;
   body: Stmt[];
   line: number;
+  /** Сочетание клавиш из Excel (`Attribute ...VB_Invoke_Func`): буква, верхний регистр означает Ctrl+Shift. */
+  hotkey?: string;
+  /** Описание из `Attribute ...VB_Description`. */
+  description?: string;
 }
 
 export interface Module {
