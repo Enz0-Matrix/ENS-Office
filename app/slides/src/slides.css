@@ -169,3 +169,5 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 .ap-bar { grid-column: 3 / 5; position: relative; height: 4px; background: color-mix(in srgb, var(--border) 70%, transparent); border-radius: 2px; }
 .ap-bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
 .ap-foot { color: var(--muted); font-size: 11px; line-height: 1.35; }
+/* Формат по образцу: над холстом вместо стрелки — «копирование». */
+body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }

@@ -27,6 +27,8 @@ import { renderObj, renderSlide } from './render';
 import { presenterView, startShow, type Show } from './show';
 import { currentStyle, markActive, marks, paragraphAttr, pmRedo, pmUndo, setParagraph, setStyle, startEditing, toggle, type TextSession } from './textedit';
 import { APP_VERSION } from './version';
+import { done as painterDone, initPainter, paintObject, paintText, painterOn, sampleObject, sampleText, togglePainter } from './painter';
+import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -434,6 +436,15 @@ canvas.addEventListener('pointerdown', (e) => {
   if (handle) { e.preventDefault(); dragResize(e, handle.dataset.h!, start); return; }
   const o = topObjAt(target);
   finishEditing();
+  if (o && painterOn()) {
+    e.preventDefault();
+    edit(() => { const it = findObj(o.id); if (it) paintObject(it); });
+    painterDone();
+    sel.clear(); sel.add(o.id);
+    drawSelection();
+    renderStatus();
+    return;
+  }
   if (!o) {
     if (!e.shiftKey && !e.ctrlKey) sel.clear();
     drawSelection();
@@ -898,7 +909,7 @@ function fileMenu(): void {
   if (old) { old.remove(); return; }
   const m = document.createElement('div');
   m.className = 'file-menu';
-  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.about', 'О программе']];
+  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
   for (const [id, label] of items) {
     if (!id) { m.append(document.createElement('hr')); continue; }
     const b = document.createElement('button');
@@ -909,6 +920,14 @@ function fileMenu(): void {
   document.body.append(m);
   setTimeout(() => document.addEventListener('mousedown', (e) => { if (!m.contains(e.target as Node)) m.remove(); }, { once: true }), 0);
 }
+
+// Кисть в тексте: отпустили мышь после выделения — формат применяется.
+document.addEventListener('mouseup', (e) => {
+  if (!painterOn() || !editing || !(e.target instanceof Node) || !editing.session.view.dom.contains(e.target)) return;
+  setTimeout(() => { if (editing) paintText(editing.session.view); }, 0);
+});
+
+const WHATS_NEW: WhatsNewConfig = { app: 'slides', title: 'ENS-Slides', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/slides-v[0-9]*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
 
 // ---------- команды и лента ----------
 
@@ -924,6 +943,13 @@ register(
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
   { id: 'file.print', label: 'Печать и PDF', keywords: ['pdf', 'экспорт'], keys: ['Ctrl+KeyP'], run: printPdf },
   { id: 'help.about', label: 'О программе', run: aboutDialog },
+  { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
+  { id: 'format.painter', label: 'Формат по образцу', keywords: ['painter', 'кисть', 'копировать формат'], checked: () => painterOn(), run: () => togglePainter(() => {
+    const v = view();
+    if (v) return sampleText(v);
+    const o = sel.size === 1 ? findObj([...sel][0]) : undefined;
+    return o ? sampleObject(o) : null;
+  }) },
   { id: 'edit.undo', label: 'Отменить', run: () => { const v = view(); if (v && pmUndo(v.state, v.dispatch)) return; undo(); } },
   { id: 'edit.redo', label: 'Повторить', run: () => { const v = view(); if (v && pmRedo(v.state, v.dispatch)) return; redo(); } },
   { id: 'edit.copy', label: 'Копировать', keys: ['Ctrl+KeyC'], run: () => copySelection() },
@@ -988,7 +1014,7 @@ const secs = (ms: number): string => `${(ms / 1000).toLocaleString('ru-RU')} с`
 
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
-    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
+    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }, { type: 'small', command: 'format.painter', icon: 'paint_brush' }] },
     { name: 'Слайды', items: [{ type: 'large', command: 'slide.new', icon: 'slide_add', label: 'Создать слайд' }, { type: 'small', command: 'slide.duplicate', icon: 'slide_dup' }, { type: 'small', command: 'slide.delete', icon: 'delete' }, { type: 'small', command: 'slide.up', icon: 'up' }, { type: 'small', command: 'slide.down', icon: 'down' }] },
     { name: 'Шрифт', items: [{ type: 'select', command: 'format.fontName', options: FONTS, width: 150 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 }, { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' }] },
     { name: 'Абзац', items: [{ type: 'small', command: 'para.bullets', icon: 'bullets' }, { type: 'small', command: 'para.numbers', icon: 'numbers' }, { type: 'small', command: 'para.align.l', icon: 'text_align_left' }, { type: 'small', command: 'para.align.ctr', icon: 'text_align_center' }, { type: 'small', command: 'para.align.r', icon: 'text_align_right' }, { type: 'small', command: 'para.align.just', icon: 'text_align_justify' }] },
@@ -1079,6 +1105,9 @@ function refreshRibbon(): void {
   setSel('format.fontName', font);
   setSel('format.fontSize', size != null ? String(Math.round(size * 10) / 10) : null);
 }
+
+initPainter(() => refreshRibbon(), (t) => toast(t));
+initWhatsNew(WHATS_NEW);
 
 ap.initAnimPanel({
   slide: () => slide(),
