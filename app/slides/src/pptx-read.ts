@@ -687,16 +687,19 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
   const timing = kid(slide, 'timing');
   if (!timing) return {};
   const main = [...timing.getElementsByTagName('*')].find((e) => e.localName === 'cTn' && e.getAttribute('nodeType') === 'mainSeq');
-  if (!main) return {};
+  // Бывает слайд с одними триггерами — без главной последовательности.
+  const rootList = kid(kid(kid(kid(timing, 'tnLst'), 'par'), 'cTn'), 'childTnLst');
+  if (!main && !rootList) return {};
   const attrNum = (e: Element | undefined, n: string) => num(e?.getAttribute(n), 0);
   const condDelay = (ctn: Element | undefined) => num(kid(kid(ctn, 'stCondLst'), 'cond')?.getAttribute('delay'), 0);
   const steps: Step[] = [];
   const unknown = new Set<string>();
-  for (const par of kids(kid(main, 'childTnLst'), 'par')) {
-    const step: Step = { show: [], hide: [], fx: [] };
+  const readSeq = (seq: Element | undefined, trigger?: number) => {
+  for (const par of kids(kid(seq, 'childTnLst'), 'par')) {
+    const step: Step = { show: [], hide: [], fx: [], ...(trigger == null ? {} : { trigger }) };
     const outer = kid(par, 'cTn');
     const conds = kids(kid(outer, 'stCondLst'), 'cond');
-    if (conds.length && !conds.some((c) => c.getAttribute('delay') === 'indefinite')) step.auto = true;
+    if (trigger == null && conds.length && !conds.some((c) => c.getAttribute('delay') === 'indefinite')) step.auto = true;
     for (const ctn of [...par.getElementsByTagName('*')].filter((e) => e.localName === 'cTn' && e.getAttribute('presetClass'))) {
       const cls = ctn.getAttribute('presetClass') as AnimClass;
       if (!['entr', 'exit', 'emph', 'path'].includes(cls)) continue;
@@ -726,6 +729,7 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
       fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para };
+      if (trigger != null) fx.trigger = trigger;
       step.fx!.push(fx);
       if (fx.para == null && cls === 'entr' && !step.show.includes(id)) step.show.push(id);
       if (fx.para == null && cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
@@ -733,10 +737,23 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
     }
     if (step.fx!.length) steps.push(step);
   }
+  };
+  readSeq(main);
   const xml = (e: Element) => new XMLSerializer().serializeToString(e);
-  const root = kid(main.parentElement?.parentElement ?? undefined, 'seq') ? main.parentElement!.parentElement! : undefined;
+  const root = rootList;
+  // Триггеры (щелчок по объекту) разбираются в шаги; непонятные последовательности сохраняются как есть.
+  const other: Element[] = [];
+  for (const q of kids(root, 'seq')) {
+    const head = kid(q, 'cTn');
+    if (head === main) continue;
+    const cond = kids(kid(head, 'stCondLst'), 'cond').find((c) => c.getAttribute('evt') === 'onClick');
+    const on = num([...(cond?.getElementsByTagName('*') ?? [])].find((e) => e.localName === 'spTgt')?.getAttribute('spid'), NaN);
+    const before = steps.length;
+    if (!isNaN(on)) readSeq(head, on);
+    if (steps.length === before) other.push(q);
+  }
   const extra = {
-    seqs: kids(root, 'seq').filter((q) => kid(q, 'cTn') !== main).map(xml),
+    seqs: other.map(xml),
     bld: kids(kid(timing, 'bldLst')).map(xml),
   };
   if (unknown.size) lose(ctx, `анимации (${[...unknown].join(', ')}): в показе заменены простым выцветанием или пульсацией`);

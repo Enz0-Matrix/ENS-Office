@@ -13,13 +13,25 @@ export function fxTarget(slideEl: Element, fx: AnimEffect): HTMLElement | null {
 }
 
 /** Абзацы, которых к этому щелчку ещё нет (появятся позже) или уже нет, — прячутся на отрисованном слайде. */
-export function hideParagraphs(slideEl: Element, steps: Step[] | undefined, step: number): void {
+export function hideParagraphs(slideEl: Element, steps: Step[] | undefined, step: number, fired?: Map<number, number>): void {
+  const done = doneSteps(steps ?? [], step, fired);
   (steps ?? []).forEach((st, i) => {
     for (const fx of st.fx ?? []) {
-      if (fx.para == null || !(fx.cls === 'entr' ? i >= step : fx.cls === 'exit' && i < step)) continue;
+      if (fx.para == null || !(fx.cls === 'entr' ? !done[i] : fx.cls === 'exit' && done[i])) continue;
       const el = fxTarget(slideEl, fx);
       if (el) el.style.visibility = 'hidden';
     }
+  });
+}
+
+/** Какие шаги уже сыграны: обычные — до step, триггерные — по числу щелчков на их объекте. */
+export function doneSteps(steps: Step[], step: number, fired: Map<number, number> = new Map()): boolean[] {
+  const seen = new Map<number, number>();
+  return steps.map((st, i) => {
+    if (st.trigger == null) return i < step;
+    const k = seen.get(st.trigger) ?? 0;
+    seen.set(st.trigger, k + 1);
+    return k < (fired.get(st.trigger) ?? 0);
   });
 }
 

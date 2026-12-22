@@ -143,6 +143,8 @@ export interface AnimEffect {
   repeat?: number;
   /** «Перемотать назад по завершении». */
   rewind?: boolean;
+  /** Триггер: эффект запускается не по порядку слайда, а щелчком по этому объекту. */
+  trigger?: number;
   /** Эффект только одного абзаца надписи (номер с нуля); без него — весь объект. */
   para?: number;
   /** Путь движения (animMotion): строка PowerPoint «M 0 0 L 0.2 0.1 E» в долях размера слайда. */
@@ -156,7 +158,7 @@ export interface AnimEffect {
 /** Сколько эффект занимает на шкале времени: с учётом автореверса и повторов (бесконечный считается за один раз). */
 export const fxLength = (f: AnimEffect): number => f.dur * (f.autoRev ? 2 : 1) * (f.repeat && f.repeat > 0 ? f.repeat : 1);
 /** Один щелчок: кого показать и скрыть (для начального вида) и сами эффекты с временем. */
-export interface Step { show: number[]; hide: number[]; fx?: AnimEffect[]; /** Шаг стартует сам при показе слайда (первый эффект «после/вместе с предыдущим»). */ auto?: boolean }
+export interface Step { show: number[]; hide: number[]; /** Щелчок по объекту-триггеру; такие шаги идут после обычных. */ trigger?: number; fx?: AnimEffect[]; /** Шаг стартует сам при показе слайда (первый эффект «после/вместе с предыдущим»). */ auto?: boolean }
 
 export interface Slide {
   id: string;
