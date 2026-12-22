@@ -767,6 +767,27 @@ await test('выделение и фигурные пути: пишутся и �
   await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj').getAnimations().some((a) => a.effect.getKeyframes().length > 60), null, { timeout: 4000 });
 });
 
+await test('«Формат по образцу»: с объекта на объект и из текста в текст, отмена, Esc; «Что нового» из меню', async () => {
+  const p = await page();
+  const [a, b] = await p.$$eval('.canvas .slide > .obj', (els) => els.map((e) => +e.dataset.id));
+  await p.evaluate(() => { const o = window.ens.pres().slides[0].objs; o[0].fill = '#FF0000'; o[0].text.paras = [{ align: 'r', runs: [{ text: 'Образец', b: true, color: '#00FF00' }] }]; o[1].text.paras = [{ runs: [{ text: 'Цель' }] }]; window.ens.goSlide(0); });
+  const click = (id) => p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await click(a);
+  await p.evaluate(() => window.ens.run('format.painter'));
+  await click(b);
+  const target = () => p.evaluate(() => { const o = window.ens.pres().slides[0].objs[1]; return [o.fill ?? null, o.text.paras[0].align ?? null, o.text.paras[0].runs[0].b ?? null, o.text.paras[0].runs[0].color ?? null, o.text.paras[0].runs[0].text]; });
+  eq(await target(), ['#FF0000', 'r', true, '#00FF00', 'Цель'], 'оформление и шрифт перенесены, текст на месте');
+  ok(!(await p.evaluate(() => document.body.classList.contains('painter-on'))), 'один раз');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq(await target(), [null, null, null, null, 'Цель'], 'отмена');
+  await click(a);
+  await p.evaluate(() => window.ens.run('format.painter'));
+  await p.keyboard.press('Escape');
+  ok(!(await p.evaluate(() => document.body.classList.contains('painter-on'))), 'Esc выключает');
+  await p.evaluate(() => window.ens.run('help.whatsNew'));
+  await p.waitForFunction(() => document.body.textContent.includes('Что нового'));
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

@@ -27,6 +27,11 @@ export interface FormControl {
   /** Ширины столбцов списка в пунктах; `-1` не задана, `0` столбец скрыт. */
   columnWidths?: number[];
   controlSource?: string;
+  /** Картинка элемента как `data:` адрес; `pictureSize`: 0 как есть, 1 растянуть, 3 вписать. */
+  picture?: string;
+  pictureSize?: number;
+  /** 0 слева сверху, 1 справа сверху, 2 по центру, 3 слева снизу, 4 справа снизу. */
+  pictureAlign?: number;
   rowSource?: string;
   backColor?: string;
   foreColor?: string;
@@ -38,7 +43,7 @@ export interface FormControl {
 }
 export type ControlType = 'CommandButton' | 'Label' | 'TextBox' | 'ListBox' | 'ComboBox' | 'CheckBox' | 'OptionButton' | 'ToggleButton'
   | 'Frame' | 'MultiPage' | 'Page' | 'TabStrip' | 'Image' | 'ScrollBar' | 'SpinButton' | 'Unknown';
-export interface UserForm { name: string; caption: string; width: number; height: number; backColor?: string; foreColor?: string; font?: FormFont; controls: FormControl[] }
+export interface UserForm { picture?: string; pictureSize?: number; pictureAlign?: number; name: string; caption: string; width: number; height: number; backColor?: string; foreColor?: string; font?: FormFont; controls: FormControl[] }
 /** Потоки одной формы: путь внутри хранилища (`f`, `o`, `i03/f`) → байты. */
 export interface FormFiles { name: string; files: { path: string; data: Uint8Array | number[] }[] }
 
@@ -131,10 +136,28 @@ function textProps(r: Reader): FormFont {
 const GUID_STD_FONT = '0352e30b918fce119de300aa004bb851';
 const hexOf = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-function skipPicture(r: Reader): void {
+const MAX_PICTURE = 4 * 1024 * 1024;
+
+/** Вид картинки по первым байтам; метафайлы (WMF, EMF) браузер не покажет. */
+function mime(b: Uint8Array): string | undefined {
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif';
+  if (b[0] === 0x42 && b[1] === 0x4d) return 'image/bmp';
+  if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'image/x-icon';
+  return undefined;
+}
+
+/** `StdPicture`: возвращает `data:` адрес, если картинку можно показать. */
+function readPicture(r: Reader): string | undefined {
   r.skip(16); // CLSID StdPicture
   r.skip(4);
-  r.skip(r.u32());
+  const bytes = r.bytes(r.u32());
+  const type = mime(bytes);
+  if (!type || bytes.length > MAX_PICTURE) return undefined;
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(text)}`;
 }
 function formFont(r: Reader): FormFont {
   const guid = hexOf(r.bytes(16));
@@ -149,7 +172,7 @@ function formFont(r: Reader): FormFont {
 }
 
 interface Site { name: string; tag?: string; tip?: string; id: number; flags: number; objectSize: number; tabIndex: number; type: number; left: number; top: number; controlSource?: string; rowSource?: string }
-interface Parent { caption: string; width: number; height: number; backColor?: string; foreColor?: string; font?: FormFont; sites: Site[] }
+interface Parent { picture?: string; pictureSize?: number; pictureAlign?: number; caption: string; width: number; height: number; backColor?: string; foreColor?: string; font?: FormFont; sites: Site[] }
 
 /** Поток `f`: свойства самой формы (рамки, страницы) и список её элементов. */
 function parseParent(data: Uint8Array): Parent {
@@ -167,9 +190,9 @@ function parseParent(data: Uint8Array): Parent {
   if (has('ScrollPosition')) r.skip(8);
   const caption = v.Caption === undefined ? '' : r.str(v.Caption, 0);
   r.pos = extraEnd;
-  if (has('MouseIcon')) skipPicture(r);
+  if (has('MouseIcon')) readPicture(r);
   const font = has('Font') ? formFont(r) : undefined;
-  if (has('Picture')) skipPicture(r);
+  const picture = has('Picture') ? readPicture(r) : undefined;
 
   const flags = v.BooleanProperties ?? 4;
   if (!(flags & 0x8000)) {
@@ -208,7 +231,7 @@ function parseParent(data: Uint8Array): Parent {
     r.pos = end;
     sites.push({ name, tag, tip, id: s.ID ?? 0, flags: s.BitFlags ?? 0x33, objectSize: s.ObjectStreamSize ?? 0, tabIndex: (s.TabIndex ?? 0) << 16 >> 16, type: s.ClsidCacheIndex ?? 0x7fff, left, top, controlSource, rowSource });
   }
-  return { caption, width, height, backColor: color(v.BackColor), foreColor: color(v.ForeColor), font, sites };
+  return { picture, pictureSize: v.PictureSizeMode, pictureAlign: v.PictureAlignment, caption, width, height, backColor: color(v.BackColor), foreColor: color(v.ForeColor), font, sites };
 }
 
 type Props = Partial<FormControl>;
@@ -233,7 +256,11 @@ function parseObject(data: Uint8Array, type: ControlType): Props {
   const size = () => { out.width = points(r.i32()); out.height = points(r.i32()); };
   const pictures = (has: (n: string) => boolean, order: string[]) => {
     r.pos = extraEnd;
-    for (const k of order) if (has(k)) skipPicture(r);
+    for (const k of order) {
+      if (!has(k)) continue;
+      const picture = readPicture(r);
+      if (k === 'Picture' && picture) out.picture = picture;
+    }
   };
   if (morph) {
     const has = maskOf('VariousPropertyBits BackColor ForeColor MaxLength BorderStyle ScrollBars DisplayStyle MousePointer Size PasswordChar ListWidth BoundColumn TextColumn ColumnCount ListRows cColumnInfo MatchEntry ListStyle ShowDropButtonWhen unused1 DropButtonStyle MultiSelect Value Caption PicturePosition BorderColor SpecialEffect MouseIcon Picture Accelerator unused2 reserved GroupName', low, high);
@@ -277,7 +304,8 @@ function parseObject(data: Uint8Array, type: ControlType): Props {
     const has = maskOf('unused0 unused1 AutoSize BorderColor BackColor BorderStyle MousePointer PictureSizeMode SpecialEffect Size Picture PictureAlignment PictureTiling VariousPropertyBits MouseIcon', low);
     const v = dataBlock(r, 0, has, [['BorderColor', 4], ['BackColor', 4], ['BorderStyle', 1], ['MousePointer', 1], ['PictureSizeMode', 1], ['SpecialEffect', 1], ['Picture', 2], ['PictureAlignment', 1], ['VariousPropertyBits', 4], ['MouseIcon', 2]]);
     if (has('Size')) size();
-    Object.assign(out, bits(v.VariousPropertyBits, type), { backColor: color(v.BackColor) });
+    Object.assign(out, bits(v.VariousPropertyBits, type), { backColor: color(v.BackColor), pictureSize: v.PictureSizeMode, pictureAlign: v.PictureAlignment });
+    pictures(has, ['Picture', 'MouseIcon']);
   } else if (type === 'ScrollBar' || type === 'SpinButton') {
     const scroll = type === 'ScrollBar';
     const has = maskOf(scroll ? 'ForeColor BackColor VariousPropertyBits Size MousePointer Min Max Position unused PrevEnabled NextEnabled SmallChange LargeChange Orientation ProportionalThumb Delay MouseIcon'
@@ -349,7 +377,7 @@ function children(files: Map<string, Uint8Array>, prefix: string, parent: Parent
       const f = files.get(`${sub}f`);
       if (!f) return control;
       const own = parseParent(f);
-      Object.assign(control, { width: own.width, height: own.height, caption: own.caption, backColor: own.backColor, foreColor: own.foreColor, font: own.font });
+      Object.assign(control, { picture: own.picture, pictureSize: own.pictureSize, pictureAlign: own.pictureAlign, width: own.width, height: own.height, caption: own.caption, backColor: own.backColor, foreColor: own.foreColor, font: own.font });
       control.children = children(files, sub, own, depth + 1, budget);
       if (type === 'MultiPage') {
         // Внутри MultiPage лежат полоса вкладок и страницы: вкладки дают подписи страницам.
@@ -400,6 +428,7 @@ export function parseForm(raw: FormFiles, codepage = 'windows-1251'): UserForm {
     caption: frame.caption ?? root.caption,
     width: frame.width ?? root.width,
     height: frame.height ?? root.height,
+    picture: root.picture, pictureSize: root.pictureSize, pictureAlign: root.pictureAlign,
     backColor: root.backColor, foreColor: root.foreColor, font: root.font,
     controls: children(files, '', root, 0, { left: MAX_CONTROLS }),
   };

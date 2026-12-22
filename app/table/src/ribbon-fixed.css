@@ -138,3 +138,4 @@ body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
 .vba-pages { position: relative; flex: 1; min-height: 0; border: 1px solid #b8b8b8; background: #f6f6f6; }
 .vba-page { position: absolute; inset: 0; }
 .vba-control button:disabled, .vba-control input:disabled, .vba-control select:disabled, .vba-control textarea:disabled, .vba-control input:disabled + span { color: #8a8a8a; cursor: default; }
+.vba-commandbutton > button img { max-width: 100%; max-height: calc(100% - 1.2em); display: block; margin: 0 auto; object-fit: contain; }

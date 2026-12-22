@@ -36,6 +36,16 @@ function measure(text: string, size: number): number {
   return ruler.measureText(text).width * 0.75;
 }
 
+/** Картинка фоном: как есть (по центру), растянутая или вписанная. */
+const ALIGN = ['left top', 'right top', 'center', 'left bottom', 'right bottom'];
+
+function picture(target: HTMLElement, url: string, mode: number | undefined, align: number | undefined): void {
+  Object.assign(target.style, {
+    backgroundImage: `url("${url}")`, backgroundRepeat: 'no-repeat', backgroundPosition: ALIGN[align ?? 2] ?? 'center',
+    backgroundSize: mode === 1 ? '100% 100%' : mode === 3 ? 'contain' : 'auto',
+  });
+}
+
 export class FormView {
   readonly element: HTMLElement;
   private form: FormObj;
@@ -61,7 +71,8 @@ export class FormView {
       caption.textContent = form.caption;
       body.style.width = `${form.width}pt`;
       body.style.height = `${form.height}pt`;
-      body.style.background = color(form.backColor, '#f0f0f0');
+      body.style.backgroundColor = color(form.backColor, '#f0f0f0');
+      if (form.def.picture) picture(body, form.def.picture, form.def.pictureSize, form.def.pictureAlign);
     });
     for (const c of form.controls) body.append(this.build(c));
     this.element = el('div', 'vba-form-layer');
@@ -109,14 +120,18 @@ export class FormView {
       if (c.align) box.style.textAlign = c.align;
       if (font) Object.assign(box.style, { fontFamily: `"${font.name}", Tahoma, sans-serif`, fontSize: `${font.size}pt`, fontWeight: font.bold ? 'bold' : 'normal', fontStyle: font.italic ? 'italic' : 'normal', textAlign: c.align ?? font.align ?? '' });
     });
-    const paint = (target: HTMLElement, fallback: string) => this.updates.push(() => { target.style.background = c.transparent ? 'transparent' : color(c.backColor, fallback); });
+    const paint = (target: HTMLElement, fallback: string) => this.updates.push(() => { target.style.backgroundColor = c.transparent ? 'transparent' : color(c.backColor, fallback); });
+    // Картинка элемента: у кнопки над подписью, у остальных фоном.
+    if (c.def.picture && c.vbaType !== 'CommandButton') this.updates.push(() => picture(box, c.def.picture!, c.def.pictureSize, c.def.pictureAlign));
     const off = (target: HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement) => this.updates.push(() => { target.disabled = !c.enabled; });
     switch (c.vbaType) {
       case 'CommandButton': {
         const button = el('button');
         button.type = 'button';
         button.addEventListener('click', () => this.emit({ control: c.def.name, event: 'Click' }));
-        this.updates.push(() => { button.textContent = c.caption; });
+        const image = c.def.picture ? el('img') : null;
+        if (image) { image.src = c.def.picture!; image.alt = ''; }
+        this.updates.push(() => { button.replaceChildren(...(image ? [image] : []), c.caption); });
         paint(button, '#e8e8e8');
         off(button);
         box.append(button);
