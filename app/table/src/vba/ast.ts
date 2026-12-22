@@ -102,6 +102,8 @@ export interface Module {
   optionBase: 0 | 1;
   optionCompareText: boolean;
   decls: Stmt[];
+  /** Имена перечислений `Enum`: их значения объявлены константами в `decls`. */
+  enums: string[];
   procedures: Procedure[];
   /** `Declare ...`: внешние функции системы, запрещены (см. ADR-039). */
   declares: { name: string; line: number }[];
