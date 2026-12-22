@@ -317,6 +317,8 @@ export interface Model {
   hasMacros?(): boolean;
   /** Модули макросов с исходным текстом (только чтение, код не выполняется). */
   vbaModules?(): { name: string; kind: string; source: string }[];
+  /** Функции VBA в формулах; пустой список отключает. */
+  setUserFunctions?(names: string[], handler: (name: string, args: unknown[]) => unknown): void;
   /** Имена модулей листов (codeName) по порядку листов: для событий макросов. */
   sheetCodeNames?(): string[];
   /** Английская формула (A1 или R1C1) в вид для setUserInput этой книги (макросы). */

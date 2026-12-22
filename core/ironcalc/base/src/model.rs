@@ -224,6 +224,8 @@ pub struct Model<'a> {
     pub(crate) evaluation: Evaluation,
     /// ENS-Office: dependency graph for incremental recalculation. See `incremental.rs`.
     pub(crate) deps: crate::incremental::DepGraph,
+    /// ENS-Office: функции пользователя (VBA), см. `udf.rs`.
+    pub(crate) udfs: Option<crate::udf::Udfs>,
     /// ENS-Office: recognize dates typed into cells with the General format
     /// ("22.08" → a date). See `set_user_input`.
     pub(crate) ens_recognize_dates: bool,
@@ -841,6 +843,9 @@ impl<'a> Model<'a> {
                             CalcResult::Lambda(lambda_id)
                         }
                         _ => {
+                            if let Some(result) = self.call_user_function(name, args, cell) {
+                                return result;
+                            }
                             // ENS-Office (ADR-039): функция VBA книги с макросами или надстройки (`_xll.`, `_xludf.`).
                             let lower = name.to_ascii_lowercase();
                             if !self.workbook.ens_vba_parts.is_empty()
@@ -1952,6 +1957,7 @@ impl<'a> Model<'a> {
             last_lambda_id: 0,
             evaluation: Evaluation::default(),
             deps: Default::default(),
+            udfs: None,
             ens_recognize_dates: true,
             cf_cache: HashMap::new(),
             links: HashMap::new(),

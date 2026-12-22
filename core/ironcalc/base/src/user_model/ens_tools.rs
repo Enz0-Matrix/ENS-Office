@@ -471,6 +471,12 @@ impl UserModel<'_> {
         !self.model.workbook.ens_vba_parts.is_empty()
     }
 
+    /// ENS-Office (макросы): подключить или отключить (пустой список) функции пользователя и пересчитать.
+    pub fn set_user_functions(&mut self, names: &[String], handler: crate::udf::UdfHandler) {
+        self.model.set_user_functions(names, handler);
+        self.evaluate_if_not_paused();
+    }
+
     /// ENS-Office (макросы): имена модулей листов (codeName) по порядку листов; пусто, если не задано.
     pub fn sheet_code_names(&self) -> Vec<String> {
         self.model.workbook.worksheets.iter().map(|w| w.ens_code_name.clone()).collect()

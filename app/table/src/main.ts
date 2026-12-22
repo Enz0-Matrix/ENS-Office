@@ -7,6 +7,7 @@ import { macrosAllowed, updateMacroBar } from './macro-bar';
 import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
 import { macroForKey } from './macro-keys';
 import { bookOpened, type EventHost } from './macro-events';
+import { syncUserFunctions, type UdfHost } from './macro-udf';
 import { readModules, type VbaModule } from './macro-viewer';
 import { findAssigned, openAssignMacro } from './macro-assign';
 import { openMacroSecurity } from './macro-security-ui';
@@ -4832,7 +4833,20 @@ const eventHost: EventHost = {
   path: () => doc.path,
   selection: () => ({ sheet: grid.sheet, r1: grid.sel.r1, c1: grid.sel.c1, r2: grid.sel.r2, c2: grid.sel.c2 }),
 };
-const macroBarHost = { toast: showToast, onAllowed: (m: Model) => bookOpened(m, eventHost) };
+const udfHost: UdfHost = {
+  model: () => model,
+  path: () => doc.path,
+  decimal: () => macroHost.decimal(),
+  refresh: () => { grid.render(); updateFormulaBar(); updateStatus(); },
+  toast: showToast,
+};
+// Сначала функции в формулах (чтобы Workbook_Open видел посчитанное), затем события.
+const macroBarHost = {
+  toast: showToast,
+  onAllowed: (m: Model) => { syncUserFunctions(m, udfHost); bookOpened(m, eventHost); },
+  // Отложенно: настройки уже сохранены, а документ окна обновлён.
+  onSecurity: (m: Model) => { setTimeout(() => syncUserFunctions(m, udfHost), 0); },
+};
 /** Макросы книги для сочетаний клавиш: разбор один раз на книгу. */
 const hotkeyMacros = new WeakMap<Model, { modules: VbaModule[]; macros: MacroRef[] }>();
 window.addEventListener('keydown', (e) => {

@@ -728,7 +728,7 @@ export class WorkbookObj extends VbaObject {
 }
 
 /** Функции листа для Application.WorksheetFunction. */
-class FunctionsObj extends VbaObject {
+export class FunctionsObj extends VbaObject {
   readonly vbaType = 'WorksheetFunction';
   private ctx: ExcelContext;
   constructor(ctx: ExcelContext) { super(); this.ctx = ctx; }
@@ -737,6 +737,7 @@ class FunctionsObj extends VbaObject {
     const add = (v: Value, fromRange: boolean) => {
       if (v instanceof RangeObj) { for (const [r, c] of v.cellsList()) add(this.ctx.read(v.sheet, r, c), true); return; }
       if (v instanceof VbaArray) { v.data.forEach((x) => add(x, fromRange)); return; }
+      if (v instanceof VbaObject) { v.iterate().forEach((x) => add(x instanceof VbaObject ? x.get('value', [], new Map()) : x, true)); return; }
       if (typeof v === 'number') out.push(v);
       else if (v instanceof VbaDate) out.push(v.serial);
       else if (!fromRange && v !== undefined) out.push(n(v));
@@ -746,7 +747,8 @@ class FunctionsObj extends VbaObject {
   }
   private all(v: Value): Value[] {
     if (v instanceof RangeObj) return [...v.cellsList()].map(([r, c]) => this.ctx.read(v.sheet, r, c));
-    return v instanceof VbaArray ? v.data : [v];
+    if (v instanceof VbaArray) return v.data;
+    return v instanceof VbaObject ? v.iterate().map((x) => (x instanceof VbaObject ? x.get('value', [], new Map()) : x)) : [v];
   }
   get(name: string, args: Value[]): Value {
     switch (name) {
