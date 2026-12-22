@@ -7,7 +7,34 @@ import type { AnimEffect, Step } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function timingFromSteps(steps: Step[], have: Set<number>): string {
+/** Атрибут внутри открывающего тега (заменить или добавить). */
+const attr = (tag: string, name: string, value: string): string =>
+  new RegExp(` ${name}="[^"]*"`).test(tag) ? tag.replace(new RegExp(` ${name}="[^"]*"`), ` ${name}="${value}"`) : tag.replace(/\/?>$/, (end) => ` ${name}="${value}"${end}`);
+
+/** Эффект из файла годится, пока его вид, сторона и путь не меняли (длительность, запуск и задержку подставляем). */
+export const rawFits = (fx: AnimEffect): boolean =>
+  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path;
+
+/** Исходный p:cTn эффекта с новыми номерами, объектом, запуском, задержкой и (пропорционально) длительностью. */
+function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number): string {
+  const { xml, dur } = fx.raw!;
+  const k = dur > 1 && fx.dur > 1 && fx.dur !== dur ? fx.dur / dur : 1;
+  let own = true, ownCond = true;
+  const out = xml.replace(/<(?:[\w-]+:)?(cTn|cond|spTgt)\b[^>]*>/g, (tag, name: string) => {
+    if (name === 'spTgt') return attr(tag, 'spid', String(fx.id));
+    if (name === 'cond') {
+      if (ownCond) { ownCond = false; return attr(tag, 'delay', String(Math.round(delay))); }
+      return k === 1 ? tag : tag.replace(/ delay="(\d+)"/, (_, v) => ` delay="${Math.round(+v * k)}"`);
+    }
+    let t = attr(tag, 'id', String(nid()));
+    if (own) { own = false; return attr(t, 'nodeType', node); }
+    if (k !== 1) t = t.replace(/ dur="(\d+)"/, (m, v) => (+v > 1 ? ` dur="${Math.round(+v * k)}"` : m));
+    return t;
+  });
+  return `<p:par>${out}</p:par>`;
+}
+
+export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs: string[]; bld: string[] }): string {
   let id = 2;
   const nid = () => ++id;
   const tgt = (spid: number) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
@@ -49,7 +76,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>): string {
   };
 
   const effect = (fx: AnimEffect, node: string, delay: number): string =>
-    `<p:par><p:cTn id="${nid()}" presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}" fill="hold" nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
+    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}" presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}" fill="hold" nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
   const clicks = steps.map((st) => {
     const list = (st.fx ?? []).filter((f) => have.has(f.id));
@@ -72,7 +99,13 @@ export function timingFromSteps(steps: Step[], have: Set<number>): string {
     const inner = groups.map((g) => `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(g.start)}"/></p:stCondLst><p:childTnLst>${g.items.join('')}</p:childTnLst></p:cTn></p:par>`).join('');
     return `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst>${outerCond}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
   }).join('');
-  if (!clicks) return '';
-  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>`
-    + '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
+  // Триггеры и список сборки — только для объектов, которые остались на слайде.
+  const alive = (x: string) => [...x.matchAll(/spid="(\d+)"/g)].every((m) => have.has(+m[1]));
+  const seqs = (extra?.seqs ?? []).filter(alive).map((q) => q.replace(/<(?:[\w-]+:)?cTn\b[^>]*>/g, (tag) => attr(tag, 'id', String(nid())))).join('');
+  const used = new Set(steps.flatMap((st) => (st.fx ?? []).filter(rawFits).map((f) => f.id)));
+  const bld = (extra?.bld ?? []).filter((x) => alive(x) && [...x.matchAll(/spid="(\d+)"/g)].some((m) => used.has(+m[1]) || seqs.includes(`spid="${m[1]}"`))).join('');
+  if (!clicks && !seqs) return '';
+  const main = clicks ? `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>`
+    + '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>' : '';
+  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${main}${seqs}</p:childTnLst></p:cTn></p:par></p:tnLst>${bld ? `<p:bldLst>${bld}</p:bldLst>` : ''}</p:timing>`;
 }

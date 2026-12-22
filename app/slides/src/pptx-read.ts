@@ -681,7 +681,7 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
 const KNOWN_PRESETS: Record<string, number[]> = { entr: [1, 2, 10, 22, 53], exit: [1, 2, 10, 22, 53], emph: [6, 8, 26], path: [0] };
 
-function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
+function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');
   if (!timing) return {};
   const main = [...timing.getElementsByTagName('*')].find((e) => e.localName === 'cTn' && e.getAttribute('nodeType') === 'mainSeq');
@@ -711,6 +711,10 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
       if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
+      const copy = ctn.cloneNode(true) as Element;
+      for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path };
       step.fx!.push(fx);
       if (cls === 'entr' && !step.show.includes(id)) step.show.push(id);
       if (cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
@@ -718,8 +722,18 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
     }
     if (step.fx!.length) steps.push(step);
   }
+  const xml = (e: Element) => new XMLSerializer().serializeToString(e);
+  const root = kid(main.parentElement?.parentElement ?? undefined, 'seq') ? main.parentElement!.parentElement! : undefined;
+  const extra = {
+    seqs: kids(root, 'seq').filter((q) => kid(q, 'cTn') !== main).map(xml),
+    bld: kids(kid(timing, 'bldLst')).map(xml),
+  };
   if (unknown.size) lose(ctx, `анимации (${[...unknown].join(', ')}): в показе заменены простым выцветанием или пульсацией`);
-  return { steps: steps.length ? steps : undefined, raw: steps.length ? new XMLSerializer().serializeToString(timing) : undefined };
+  return {
+    steps: steps.length ? steps : undefined,
+    raw: steps.length ? xml(timing) : undefined,
+    extra: extra.seqs.length || extra.bld.length ? extra : undefined,
+  };
 }
 
 export interface Imported { pres: Pres }
@@ -833,6 +847,7 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
     const anim = readSteps(d, sctx);
     slide.steps = anim.steps;
     slide.timingRaw = anim.raw;
+    if (anim.extra) slide.timingExtra = anim.extra;
     const notesPart = relOfType(sr, 'notesSlide')?.target;
     const nx = notesPart && readText(files, notesPart);
     if (nx) {

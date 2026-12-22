@@ -136,6 +136,11 @@ export interface AnimEffect {
   dur: number;
   /** Путь движения (animMotion): строка PowerPoint «M 0 0 L 0.2 0.1 E» в долях размера слайда. */
   path?: string;
+  /**
+   * Эффект как в файле (p:cTn с поведением) и то, каким он был при чтении. Пока вид, сторона и путь не менялись, пишется
+   * именно он: незнакомые эффекты, повторы, сглаживание и «по абзацам / словам» не теряются после правки списка.
+   */
+  raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string };
 }
 /** Один щелчок: кого показать и скрыть (для начального вида) и сами эффекты с временем. */
 export interface Step { show: number[]; hide: number[]; fx?: AnimEffect[]; /** Шаг стартует сам при показе слайда (первый эффект «после/вместе с предыдущим»). */ auto?: boolean }
@@ -156,6 +161,8 @@ export interface Slide {
   steps?: Step[];
   /** Анимации как в файле (p:timing, XML-текст): пишутся обратно без изменений, пока их не правили и все объекты на месте. */
   timingRaw?: string;
+  /** Из исходного p:timing то, что не входит в главную последовательность: триггеры (interactiveSeq) и список сборки текста. */
+  timingExtra?: { seqs: string[]; bld: string[] };
 }
 
 export interface Pres {
