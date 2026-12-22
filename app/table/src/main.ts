@@ -4811,7 +4811,7 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
-const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'medium' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
+const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
 const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
   ...t,
   groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
