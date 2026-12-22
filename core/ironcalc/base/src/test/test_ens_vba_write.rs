@@ -116,3 +116,31 @@ fn protected_project_is_not_changed() {
 fn text_outside_project_codepage_is_rejected() {
     assert!(add_module(SAMPLE, "Запись1", "' 漢字\nSub A()\nEnd Sub").is_err());
 }
+
+#[test]
+fn module_text_is_replaced_and_everything_else_is_kept() {
+    use crate::ens_vba_write::replace_module;
+    let source = with_extra("");
+    let before = crate::ens_vba::read_vba_project(&source).unwrap();
+    let new_text = "Attribute VB_Name = \"FormatRange\"\nSub Новая()\n    Range(\"A1\").Value = \"правка\"\nEnd Sub\n";
+    let result = replace_module(&source, "FormatRange", new_text).unwrap();
+    let after = crate::ens_vba::read_vba_project(&result).unwrap();
+    assert_eq!(after.len(), before.len());
+    for (a, b) in before.iter().zip(&after) {
+        if a.name == "FormatRange" {
+            assert_eq!(b.source, new_text);
+        } else {
+            assert_eq!(a, b);
+        }
+    }
+    let new = streams(&result);
+    for (path, data) in streams(&source) {
+        if !["/VBA/dir", "/VBA/FormatRange", "/VBA/_VBA_PROJECT", "/VBA/__SRP_0"].contains(&path.as_str()) {
+            assert_eq!(new.iter().find(|(p, _)| *p == path).map(|(_, d)| d), Some(&data), "поток {path} не изменён");
+        }
+    }
+    assert!(replace_module(&source, "Нет", new_text).is_err());
+    assert!(replace_module(&source, "FormatRange", "' 漢").is_err());
+    let protected = with_extra(&format!("DPB=\"{}\"\r\n", encrypt(b"\xffsecret", 0x21, 0x33)));
+    assert!(replace_module(&protected, "FormatRange", new_text).unwrap_err().contains("паролем"));
+}

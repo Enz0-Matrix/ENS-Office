@@ -76,7 +76,7 @@ run(m, 'Range("A1") = 2\nRange("B1").Formula = "=A1*10"\nRange("C1") = Range("B1
 ok(cell(m, 1, 3) === '20' && cell(m, 1, 4) === '30', `пересчёт по ходу: ${cell(m, 1, 3)} ${cell(m, 1, 4)}`);
 
 // Запреты.
-for (const [body, n] of [['ThisWorkbook.SaveAs "c:\\x.xlsx"', 429], ['Shell "cmd"', 429], ['Range("A1").SpecialCells(xlCellTypeBlanks).Delete', 438], ['x = Range("Нет такого")', 1004]]) {
+for (const [body, n] of [['ThisWorkbook.Save', 429], ['Shell "cmd"', 429], ['Range("A1").SpecialCells(xlCellTypeBlanks).Delete', 438], ['x = Range("Нет такого")', 1004]]) {
   try { run(newBook(), body); ok(false, `нет ошибки: ${body}`); } catch (e) { ok(e.number === n, `${body}: ${e.number} ${e.message}`); }
 }
 

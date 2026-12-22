@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// ADR-039: редактор кода макросов. Запуск: npm run engine, npx vite --port 5173; node tests/macro-editor.mjs
+import { chromium } from 'playwright';
+import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
+const samples = fileURLToPath(new globalThis.URL('./macros/samples.xlsm', import.meta.url));
+const tmp = mkdtempSync(join(tmpdir(), 'ens-'));
+const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 800 } })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(URL);
+await page.waitForFunction(() => window.__ens?.model);
+await page.waitForFunction(() => !document.querySelector('.ens-splash'), null, { timeout: 8000 }).catch(() => {});
+let fails = 0;
+let count = 0;
+const ok = (cond, what) => { count++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
+const value = (r, c) => page.evaluate(([r, c]) => window.__ens.model().getFormattedCellValue(0, r, c), [r, c]);
+const source = () => page.evaluate(() => window.__ens.model().vbaModules().find((m) => m.name === 'ErrorHandling').source);
+
+const f = join(tmp, 'samples.xlsm');
+copyFileSync(samples, f);
+const originalFile = readFileSync(f);
+await page.setInputFiles('#file-input', f);
+await page.waitForFunction(() => document.title.includes('samples'), null, { timeout: 60000 }).catch(() => {});
+await page.waitForSelector('#macro-bar-enable');
+await page.click('#macro-bar-enable');
+const open = async () => {
+  await page.locator('#tabs >> text=Разработчик').click();
+  await page.locator('#ribbon >> text=Макросы').first().click();
+  await page.waitForSelector('.macro-viewer');
+  await page.locator('.macro-viewer-list li[data-module="ErrorHandling"]').click();
+};
+await open();
+const before = await source();
+await page.click('#macro-edit');
+const text = await page.inputValue('.macro-editor');
+ok(/Sub Safe/.test(text) && !/Attribute/.test(text), 'в редакторе код без служебных строк');
+await page.fill('.macro-editor', text.replace('Range("B1").Value = x', 'Range("B1").Value = x * 100'));
+if (process.env.ENS_SHOT) await page.screenshot({ path: `${process.env.ENS_SHOT}/macro-editor.png` });
+await page.click('#macro-edit-save');
+ok(/сохраните/.test(await page.textContent('.macro-edit-status')), 'сохранено в книгу');
+ok((await source()).includes('x * 100') && (await source()).startsWith('Attribute VB_Name = "ErrorHandling"'), 'текст и заголовок в проекте');
+await page.click('#macro-viewer-close');
+await page.evaluate(() => window.__ens.model().setUserInput(0, 1, 1, '4'));
+await open();
+await page.selectOption('#macro-pick', { label: 'ErrorHandling.Safe' });
+await page.click('#macro-run-button');
+await page.waitForTimeout(800);
+ok(await value(1, 2) === '25', `выполняется новый код: ${await value(1, 2)}`);
+await open();
+await page.click('#macro-edit');
+await page.fill('.macro-editor', 'Sub Safe()\n  x = (\nEnd Sub\n');
+await page.click('#macro-edit-save');
+ok(/ещё раз/.test(await page.textContent('.macro-edit-status')) && (await source()).includes('x * 100'), 'ошибка разбора: переспрашивает, не сохраняет');
+await page.keyboard.press('Escape');
+ok(await page.locator('.macro-editor').count() === 1, 'Esc не выбрасывает правку');
+await page.click('#macro-edit-cancel');
+ok(/x \* 100/.test(await page.textContent('.macro-viewer-code')), 'отмена возвращает сохранённый текст');
+// Знаки вне кодировки: книга не меняется, предлагается .bas.
+await page.click('#macro-edit');
+await page.fill('.macro-editor', "' 漢字\nSub Safe()\nEnd Sub\n");
+await page.click('#macro-edit-save');
+ok(/кодировке/.test(await page.textContent('.macro-edit-status')) && (await source()).includes('x * 100'), 'чужие знаки: отказ, книга не изменена');
+await page.click('#macro-edit-cancel');
+await page.click('#macro-viewer-close');
+ok(Buffer.compare(readFileSync(f), originalFile) === 0, 'исходный файл не изменён');
+ok(before !== (await source()), 'книга в памяти изменена');
+ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
+console.log(`${count - fails} из ${count}`);
+await browser.close();
+process.exit(fails ? 1 : 0);

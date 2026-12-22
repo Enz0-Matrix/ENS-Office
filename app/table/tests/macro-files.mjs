@@ -38,6 +38,13 @@ const download = page.waitForEvent('download');
 await page.click('[data-macro-button="Разрешить"]');
 const bytes = readFileSync(await (await download).path());
 ok(new TextDecoder('windows-1251').decode(bytes) === 'Итого: 5\r\n', 'файл скачан в Windows-1251');
+// SaveCopyAs: копия книги скачивается после разрешения.
+await start('Sub S()\nActiveWorkbook.SaveCopyAs "/home/u/копия.xlsx"\nEnd Sub');
+await page.waitForSelector('.macro-file-path');
+const copy = page.waitForEvent('download');
+await page.click('[data-macro-button="Разрешить"]');
+const zip = readFileSync(await (await copy).path());
+ok(zip[0] === 0x50 && zip[1] === 0x4b, 'копия книги это xlsx');
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 console.log(`${count - fails} из ${count}`);
 await browser.close();

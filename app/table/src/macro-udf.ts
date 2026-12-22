@@ -16,6 +16,12 @@ export interface UdfHost {
 
 const registered = new WeakSet<Model>();
 
+/** Код книги изменён: подключить функции заново. */
+export function reloadUserFunctions(m: Model, host: UdfHost): void {
+  if (registered.delete(m)) m.setUserFunctions?.([], () => undefined);
+  syncUserFunctions(m, host);
+}
+
 /** Привести подключение функций в соответствие с тем, разрешены ли макросы книги сейчас. */
 export function syncUserFunctions(m: Model, host: UdfHost): void {
   if (!m.setUserFunctions || host.model() !== m) return;

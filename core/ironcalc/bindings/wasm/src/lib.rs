@@ -2010,6 +2010,12 @@ impl Model {
         self.model.add_vba_module(name, source).map_err(|e| JsError::new(&e))
     }
 
+    /// ENS-Office (редактор макросов): заменить текст модуля проекта VBA.
+    #[wasm_bindgen(js_name = "setVbaModule")]
+    pub fn set_vba_module(&mut self, name: &str, source: &str) -> Result<(), JsError> {
+        self.model.set_vba_module(name, source).map_err(|e| JsError::new(&e))
+    }
+
     /// ENS-Office: модули макросов `[{ name, kind, source }]` только для чтения (код не выполняется).
     #[wasm_bindgen(js_name = "vbaModules")]
     pub fn vba_modules(&self) -> Result<JsValue, JsError> {

@@ -3,7 +3,7 @@
 // оформление поверх движка ENS-Table. Только книга в памяти: файлы, сеть и программы недоступны.
 // Пересчёт на паузе, пока макрос только пишет; перед чтением пересчитываем. Отмену одним шагом делает вызывающий.
 import type { Area, Model } from '../engine.ts';
-import type { VbaHost } from './interpreter.ts';
+import type { Request, VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
 
@@ -24,7 +24,7 @@ export const XL_CONSTANTS: Record<string, number> = {
   xlwhole: X.whole, xlyes: X.yes, xlno: 2, xlguess: 0, xlascending: 1, xldescending: X.descending, xlpastevalues: X.pasteValues,
   xlpasteall: X.pasteAll, xlpasteformulas: X.pasteFormulas, xlthin: 2, xlmedium: -4138, xlthick: 4, xlhairline: 1,
   xlcalculationmanual: -4135, xlcalculationautomatic: -4105, xlsheetvisible: X.shown, xlsheethidden: X.hidden,
-  xlsheetveryhidden: X.veryHidden, xlcelltypeblanks: X.blanks, xlcelltypevisible: X.visible, xlsolid: 1, xlautomatic: -4105,
+  xlsheetveryhidden: X.veryHidden, xlcsv: 6, xlcsvutf8: 62, xlopenxmlworkbook: 51, xlopenxmlworkbookmacroenabled: 52, xltypepdf: 0, xlcelltypeblanks: X.blanks, xlcelltypevisible: X.visible, xlsolid: 1, xlautomatic: -4105,
 };
 
 const COLOR_INDEX = ['#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF', '#800000', '#008000',
@@ -88,6 +88,8 @@ export class ExcelContext {
   clipboard: { range: RangeObj; cut: boolean } | null = null;
   /** Что означает Me в модуле листа или книги. */
   me: VbaObject | null = null;
+  /** Поручение вызывающему после метода книги или листа. */
+  request: Request | undefined;
   settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105 };
   private dirty = false;
   private paused = false;
@@ -600,6 +602,18 @@ class BordersObj extends VbaObject {
   }
 }
 
+/** `SaveAs путь, формат`: сохраняется копия, открытая книга и её файл не меняются. */
+function saveRequest(ctx: ExcelContext, sheet: number, args: Value[], named: Map<string, Value>): void {
+  const name = s(arg(args, named, 0, 'filename')).trim();
+  if (!name) appError('Не задано имя файла');
+  const format = arg(args, named, 1, 'fileformat');
+  const code = format === undefined ? undefined : int(format);
+  const ext = /\.([^.\\/]+)$/.exec(name)?.[1].toLowerCase();
+  const csv = code === 6 || code === 62 || (code === undefined && ext === 'csv');
+  if (!csv && code !== undefined && code !== 51) throw new VbaError(429, 'Макрос может сохранить только копию в .xlsx или лист в CSV');
+  ctx.request = { type: 'save', format: csv ? 'csv' : 'xlsx', path: ext ? name : `${name}.${csv ? 'csv' : 'xlsx'}`, sheet };
+}
+
 export class SheetObj extends VbaObject {
   readonly vbaType = 'Worksheet';
   private ctx: ExcelContext;
@@ -620,6 +634,8 @@ export class SheetObj extends VbaObject {
       case 'visible': return this.ctx.model.getWorksheetsProperties()[this.index].state === 'visible' ? X.shown : X.hidden;
       case 'delete': if (this.ctx.sheetNames().length < 2) appError('Нельзя удалить единственный лист'); this.ctx.model.deleteSheet(this.index); this.ctx.sheet = Math.max(0, Math.min(this.ctx.sheet, this.ctx.sheetNames().length - 1)); this.ctx.changed(); return true;
       case 'protect': this.ctx.model.setSheetProtected(this.index, true); return true;
+      case 'saveas': saveRequest(this.ctx, this.index, args, named); return true;
+      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.index }; return true;
       case 'unprotect': this.ctx.model.setSheetProtected(this.index, false); return true;
       default: return bad(`Worksheet.${name}`);
     }
@@ -722,8 +738,10 @@ export class WorkbookObj extends VbaObject {
       case 'names': return new NamesObj(this.ctx);
       case 'name': return this.ctx.opts.workbookName;
       case 'path': return this.ctx.opts.workbookPath;
-      case 'save': case 'saveas': case 'savecopyas': case 'close': case 'exportasfixedformat':
-        throw new VbaError(429, 'Сохранение и закрытие файлов из макроса пока запрещено (этап 2.6, с разрешения)');
+      case 'saveas': case 'savecopyas': saveRequest(this.ctx, this.ctx.sheet, args, named); return true;
+      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
+      case 'save': case 'close':
+        throw new VbaError(429, 'Макрос не может сохранять или закрывать открытую книгу: сохраните её сами (или используйте SaveCopyAs)');
       default: return bad(`Workbook.${name}`);
     }
   }
@@ -850,6 +868,7 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       default: return undefined;
     }
   };
-  return { locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text) };
+  const takeRequest = () => { const r = ctx.request; ctx.request = undefined; return r; };
+  return { locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
 }
 
