@@ -254,3 +254,31 @@ export function typeName(v: Value): string {
   if (v instanceof VbaArray) return 'Variant()';
   return (v as VbaObject).vbaType;
 }
+
+/** Значение пользовательского типа. Присваивание копирует его целиком. */
+export class UdtObj extends VbaObject {
+  readonly vbaType: string;
+  readonly fields: Map<string, { v: Value; type: string }>;
+  private loc: Locale;
+  constructor(type: string, fields: Map<string, { v: Value; type: string }>, loc: Locale) { super(); this.vbaType = type; this.fields = fields; this.loc = loc; }
+  private field(name: string) {
+    const f = this.fields.get(name);
+    if (!f) throw new VbaError(438, `В типе ${this.vbaType} нет поля «${name}»`);
+    return f;
+  }
+  get(name: string, args: Value[]): Value {
+    const v = this.field(name).v;
+    if (!args.length) return v;
+    if (v instanceof VbaArray) return v.data[v.offset(args.map((x) => Math.trunc(Number(x))))];
+    throw new VbaError(13);
+  }
+  set(name: string, args: Value[], value: Value): void {
+    const f = this.field(name);
+    if (args.length && f.v instanceof VbaArray) { f.v.data[f.v.offset(args.map((x) => Math.trunc(Number(x))))] = coerce(value, f.v.elementType, this.loc); return; }
+    f.v = value instanceof UdtObj ? value.copy() : coerce(value, f.type, this.loc);
+  }
+  copy(): UdtObj {
+    const one = (v: Value): Value => (v instanceof UdtObj ? v.copy() : v instanceof VbaArray ? v.clone() : v);
+    return new UdtObj(this.vbaType, new Map([...this.fields].map(([k, f]) => [k, { v: one(f.v), type: f.type }])), this.loc);
+  }
+}
