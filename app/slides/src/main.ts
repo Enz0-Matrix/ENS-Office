@@ -12,6 +12,7 @@ import { loadFonts } from '../../shared/src/fonts';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { showStartupSplash } from '../../shared/src/splash';
+import { TRANSITION_COMMANDS, TRANSITION_TAB, initTransitionTab, refreshTransitionTab } from './trtab';
 import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
@@ -126,7 +127,10 @@ function renderCanvas(): void {
   el.style.transform = `scale(${scale})`;
   canvas.style.width = `${(pres.w / EMU_PER_PX) * scale}px`;
   canvas.style.height = `${(pres.h / EMU_PER_PX) * scale}px`;
+  // Идущий просмотр перехода этого же слайда переживает перерисовку холста (смена размера окна и ленты).
+  const running = canvas.querySelector<HTMLElement>(':scope > .tr-preview');
   canvas.replaceChildren(el);
+  if (running?.dataset.slide === slide().id) canvas.append(running);
   if (editing) {
     const o = findObj(editing.id);
     const host = el.querySelector<HTMLElement>(`:scope > .obj[data-id="${editing.id}"]`);
@@ -968,6 +972,7 @@ register(
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
   ...ap.PRESETS.map((p, i) => ({ id: `anim.set.${i}`, label: p.name, keywords: ['анимация', ap.CLASS_NAME[p.cls].toLowerCase()], run: () => ap.applyPreset(p) })),
   ...ap.PRESETS.map((p, i) => ({ id: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}`, keywords: ['анимация', 'добавить'], run: () => ap.applyPreset(p, true) })),
+  ...TRANSITION_COMMANDS,
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'сезон', 'гирлянда'], run: () => themeDialog() },
   { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
   { id: 'view.zoomOut', label: 'Уменьшить', run: () => { zoom = Math.max(0.1, (zoom === 'fit' ? scale : zoom) / 1.2); renderCanvas(); } },
@@ -991,10 +996,11 @@ const TABS: RibbonTab[] = [
     { name: 'Иллюстрации', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }] },
     { name: 'Текст', items: [{ type: 'large', command: 'insert.text', icon: 'text_box', label: 'Надпись' }] },
   ] },
+  TRANSITION_TAB,
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 90 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 190 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
@@ -1045,8 +1051,12 @@ function refreshRibbon(): void {
   setAnim('anim.start', av?.start ?? null);
   setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
   setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
+  const dirs = ap.currentDirs();
+  const dirSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.dir"]');
+  if (dirSel && dirs.length) dirSel.replaceChildren(...dirs.map((d) => new Option(d.label, String(d.value))));
   setAnim('anim.dir', av?.dir || null);
   for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
+  refreshTransitionTab();
   setSel('format.fontName', font);
   setSel('format.fontSize', size != null ? String(Math.round(size * 10) / 10) : null);
 }
@@ -1062,6 +1072,7 @@ ap.initAnimPanel({
   refreshUi: () => refreshRibbon(),
   toast: (t) => toast(t),
 });
+initTransitionTab({ pres: () => pres, index: () => cur, edit: (fn) => edit(fn), canvas: () => canvas, toast: (t) => toast(t) });
 refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
 onRibbonDrawn(() => { refreshRibbon(); attachFontPicker({ recentKey: 'ens-slides.recentFonts' }); });
 document.addEventListener('selectionchange', () => { if (editing) refreshRibbon(); });

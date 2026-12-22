@@ -7,7 +7,8 @@
 import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
-import { p14Loss } from './transitions';
+import { EXTRA_FX } from './anim-fx';
+import { transitionLoss } from './transitions';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -679,9 +680,10 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
-const KNOWN_PRESETS: Record<string, number[]> = { entr: [1, 2, 10, 22, 53], exit: [1, 2, 10, 22, 53], emph: [6, 8, 26], path: [0] };
+const KNOWN_IN_OUT = [1, 2, 10, 22, 53, ...EXTRA_FX.map((f) => f.preset)];
+const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 26], path: [0] };
 
-function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
+function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');
   if (!timing) return {};
   const main = [...timing.getElementsByTagName('*')].find((e) => e.localName === 'cTn' && e.getAttribute('nodeType') === 'mainSeq');
@@ -711,6 +713,10 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
       if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
+      const copy = ctn.cloneNode(true) as Element;
+      for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path };
       step.fx!.push(fx);
       if (cls === 'entr' && !step.show.includes(id)) step.show.push(id);
       if (cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
@@ -718,8 +724,18 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string } {
     }
     if (step.fx!.length) steps.push(step);
   }
+  const xml = (e: Element) => new XMLSerializer().serializeToString(e);
+  const root = kid(main.parentElement?.parentElement ?? undefined, 'seq') ? main.parentElement!.parentElement! : undefined;
+  const extra = {
+    seqs: kids(root, 'seq').filter((q) => kid(q, 'cTn') !== main).map(xml),
+    bld: kids(kid(timing, 'bldLst')).map(xml),
+  };
   if (unknown.size) lose(ctx, `анимации (${[...unknown].join(', ')}): в показе заменены простым выцветанием или пульсацией`);
-  return { steps: steps.length ? steps : undefined, raw: steps.length ? new XMLSerializer().serializeToString(timing) : undefined };
+  return {
+    steps: steps.length ? steps : undefined,
+    raw: steps.length ? xml(timing) : undefined,
+    extra: extra.seqs.length || extra.bld.length ? extra : undefined,
+  };
 }
 
 export interface Imported { pres: Pres }
@@ -806,7 +822,9 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
     slide.bg = readBg(sctx, kid(d, 'cSld')) ?? layout.bg ?? master.bg;
     // Сначала вариант PowerPoint 2010+ (Choice, p14:prism и др.), иначе обычный или запасной (Fallback).
     const tr = path(d, 'AlternateContent', 'Choice', 'transition') ?? kid(d, 'transition') ?? path(d, 'AlternateContent', 'Fallback', 'transition');
-    const kind = kids(tr)[0]?.localName;
+    const effect = kids(tr).find((c) => c.localName !== 'sndAc' && c.localName !== 'extLst');
+    const kind = effect?.localName;
+    if (kids(tr).some((c) => c.localName === 'sndAc')) lose(sctx, 'звук перехода');
     if (tr && kind) {
       slide.transition = kind;
       const spd = tr.getAttribute('spd');
@@ -817,9 +835,9 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
       const adv = tr.getAttribute('advTm');
       if (adv && !isNaN(+adv)) slide.advTm = +adv;
       const args: Record<string, string> = {};
-      for (const a of kids(tr)[0] ? [...kids(tr)[0].attributes] : []) args[a.localName] = a.value;
+      for (const a of effect ? [...effect.attributes] : []) args[a.localName] = a.value;
       if (Object.keys(args).length) slide.trArgs = args;
-      const loss = p14Loss(kind);
+      const loss = transitionLoss(kind, args);
       if (loss) lose(sctx, loss);
     } else {
       // Без перехода, но с автопереходом (<p:transition advTm=…/> без вложенного элемента).
@@ -831,6 +849,7 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
     const anim = readSteps(d, sctx);
     slide.steps = anim.steps;
     slide.timingRaw = anim.raw;
+    if (anim.extra) slide.timingExtra = anim.extra;
     const notesPart = relOfType(sr, 'notesSlide')?.target;
     const nx = notesPart && readText(files, notesPart);
     if (nx) {

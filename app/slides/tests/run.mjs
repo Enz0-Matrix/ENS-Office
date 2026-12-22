@@ -307,7 +307,7 @@ await test('переходы p14: «Призма» читается и пише�
   const s = await pres(p);
   eq(s.slides.map((x) => x.transition), ['prism', 'flip', 'vortex', 'fade'], 'виды переходов (p14 из Choice, не запасное выцветание)');
   eq([s.slides[0].trDur, s.slides[0].trArgs.dir, s.slides[0].advTm, s.slides[0].advClick], [600, 'r', 700, false], 'длительность, направление, автопереход, запрет щелчка');
-  ok(s.meta.lossy.includes('переход «Водоворот» (в показе заменён плавной сменой)'), 'предупреждение о замене «Водоворота»');
+  ok(s.meta.lossy.includes('переход «Вихрь» (в показе повторяется приближённо)'), 'предупреждение о приближённом «Вихре»');
   ok(!s.meta.lossy.some((x) => x.includes('Призма')), '«Призма» без предупреждения');
   const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.map((x) => [x.transition, x.trDur, x.trArgs?.dir, x.advTm, x.advClick]));
   eq(back, [['prism', 600, 'r', 700, false], ['flip', 600, 'l', undefined, undefined], ['vortex', 600, 'r', undefined, undefined], ['fade', undefined, undefined, undefined, undefined]].map((r) => r.map((v) => v ?? null)), 'после «сохранить → открыть» переходы те же');
@@ -527,6 +527,41 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.keyboard.press('Escape');
 });
 
+await test('вкладка «Переходы»: галерея, параметры эффектов, время, «Применить ко всем», отмена, запись p15 и p14:dur, все переходы проигрываются', async () => {
+  const p = await page();
+  await p.evaluate(() => window.ens.run('slide.new'));
+  await p.click('#tabs >> text=Переходы');
+  const trip = () => p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.map((s) => [s.transition ?? null, s.trArgs ?? null, s.trDur ?? null, s.advClick ?? null, s.advTm ?? null]));
+  const last = async () => (await pres(p)).slides.at(-1);
+  await p.evaluate(() => window.ens.run('tr.set.fallOver'));
+  ok(await p.evaluate(() => !!document.querySelector('.tr-preview')), 'после выбора сразу идёт просмотр');
+  eq([(await last()).transition, (await last()).trArgs, (await last()).trDur], ['prstTrans', { prst: 'fallOver' }, 1600], '«Опрокидывание» (p15)');
+  await p.evaluate(() => window.ens.run('tr.opt', '1'));
+  eq(await p.$eval('select[data-command="tr.opt"]', (e) => e.options[e.selectedIndex].textContent), 'Вправо', 'параметры эффектов');
+  await p.evaluate(() => { window.ens.run('tr.dur', '2000'); window.ens.run('tr.onClick'); window.ens.run('tr.adv', '3000'); });
+  eq((await trip()).at(-1), ['prstTrans', { prst: 'fallOver', invX: '1' }, 2000, false, 3000], 'после записи и чтения то же');
+  await p.evaluate(() => window.ens.run('tr.set.push'));
+  await p.evaluate(() => window.ens.run('tr.opt', '1'));
+  eq((await trip()).at(-1).slice(0, 3), ['push', { dir: 'u' }, 1000], 'обычный переход с точной длительностью');
+  await p.evaluate(() => window.ens.run('tr.all'));
+  const all = await trip();
+  eq(all[0], all.at(-1), '«Применить ко всем»');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await pres(p)).slides[0].transition ?? null, null, 'отмена');
+  // каждый переход из галереи проигрывается на холсте без ошибок и убирает за собой
+  const ids = await p.$$eval('select[data-command="tr.kind"] option', (os) => os.map((o) => o.value).filter((v) => v !== 'none' && v !== 'other'));
+  for (const id of ids) {
+    await p.evaluate((i) => window.ens.run(`tr.set.${i}`), id);
+    await p.evaluate(() => document.querySelector('.tr-preview')?.getAnimations({ subtree: true }).forEach((a) => a.finish()));
+    await p.waitForSelector('.tr-preview', { state: 'detached', timeout: 3000 });
+    const back = (await trip()).at(-1);
+    const now = await last();
+    eq(back.slice(0, 2), [now.transition, now.trArgs ?? null], `${id}: запись и чтение`);
+  }
+  await p.evaluate(() => window.ens.run('tr.none'));
+  eq((await last()).transition ?? null, null, '«Нет»');
+});
+
 await test('темы оформления (общий набор): окно «Вид → Тема», все темы включаются, фон под слайдом следует за темой, меню «Файл» доступно под гирляндой', async () => {
   const p = await page();
   await p.evaluate(() => window.ens.run('view.theme'));
@@ -592,6 +627,57 @@ await test('панель анимаций: добавить эффекты об�
   ok(true, 'просмотр запустил анимации на слайде');
   await p.waitForFunction(() => ![...document.querySelectorAll('.canvas .slide > .obj')].some((o) => o.getAnimations().length), null, { timeout: 8000 });
   ok(true, 'после просмотра слайд вернулся в прежний вид');
+});
+
+await test('правка анимаций не теряет незнакомые эффекты, «по буквам», абзацы, триггеры и повторы', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim-raw.pptx'));
+  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).length === 2);
+  const [a] = await p.evaluate(() => window.ens.pres().slides[0].steps.map((st) => st.fx[0].id));
+  // правка: выбрать первый эффект, удлинить вдвое и переставить вниз
+  await p.click(`.canvas .slide > .obj[data-id="${a}"]`);
+  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '500'); window.ens.run('anim.down'); });
+  eq(await p.evaluate(() => window.ens.pres().slides[0].timingRaw ?? null), null, 'список правили: пишется заново');
+  const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return { raw: s.timingRaw, fx: s.steps.map((st) => [st.fx[0].preset, st.fx[0].dur, st.fx[0].delay]), extra: s.timingExtra }; });
+  eq(r.fx, [[10, 500, 0], [34, 500, 0]], 'порядок и длительности');
+  for (const part of ['presetID="34"', 'repeatCount="2000"', 'type="lt"', 'animRot by="1500000"', 'delay="200"', 'pRg st="0"', 'interactiveSeq', 'evt="onClick"', 'bldP']) ok(r.raw.includes(part), `сохранено: ${part}`);
+  eq(r.extra.seqs.length, 1, 'триггер читается снова');
+  const ids = [...r.raw.matchAll(/<(?:\w+:)?cTn\b[^>]*?\sid="(\d+)"/g)].map((m) => m[1]);
+  eq(ids.length, new Set(ids).size, 'номера узлов времени не повторяются');
+});
+
+await test('эффекты входа и выхода: каждый из галереи пишется, читается без предупреждений и проигрывается со всеми параметрами', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => +document.querySelector('.canvas .slide > .obj').dataset.id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.click('#tabs >> text=Анимация');
+  const count = await p.evaluate(async () => {
+    const bad = [];
+    let n = 0;
+    for (let i = 0; i < 60; i++) {
+      window.ens.run(`anim.set.${i}`);
+      const fx = window.ens.pres().slides[0].steps?.[0]?.fx?.[0];
+      if (!fx || (fx.cls !== 'entr' && fx.cls !== 'exit')) continue;
+      const sel = document.querySelector('select[data-command="anim.dir"]');
+      const dirs = sel.disabled ? [null] : [...sel.options].map((o) => o.value);
+      for (const d of dirs) {
+        if (d) window.ens.run('anim.dir', d);
+        const now = window.ens.pres().slides[0].steps[0].fx[0];
+        const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+        const back = r.slides[0].steps[0].fx[0];
+        const same = ['cls', 'preset', 'sub', 'dur'].every((k) => back[k] === now[k]);
+        if (!same || r.meta.lossy.some((x) => x.includes('анимации'))) bad.push(`${now.cls} ${now.preset}/${now.sub}: ${JSON.stringify(back.cls + ' ' + back.preset + '/' + back.sub)}`);
+        window.ens.run('anim.preview');
+        await new Promise((res) => setTimeout(res, 330));
+        const el = document.querySelector('.canvas .slide > .obj');
+        if (now.dur && !el.getAnimations().length) bad.push(`${now.cls} ${now.preset}/${d}: не проигрывается`);
+        n++;
+      }
+    }
+    return { n, bad };
+  });
+  eq(count.bad, [], 'все эффекты');
+  ok(count.n > 60, `проверено вариантов: ${count.n}`);
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {

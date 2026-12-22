@@ -94,17 +94,22 @@ const PH: Record<string, string> = { ctrTitle: 'ctrTitle', title: 'title', subTi
 /** Переход слайда. Переходы PowerPoint 2010+ (p14) пишутся как AlternateContent: Choice с p14 и запасной «Выцветание». */
 function transitionXml(s: Slide): string {
   const base = s.transition && TRANSITIONS.has(s.transition) ? s.transition : null;
-  const p14 = s.transition && P14[s.transition] ? s.transition : null;
-  if (!base && !p14 && s.advTm == null && s.advClick !== false) return '';
+  const p14 = s.transition && P14.has(s.transition) ? s.transition : null;
+  const p15 = s.transition === 'prstTrans' && !!s.trArgs?.prst;
+  if (!base && !p14 && !p15 && s.advTm == null && s.advClick !== false) return '';
   const adv = `${s.advClick === false ? ' advClick="0"' : ''}${s.advTm != null ? ` advTm="${Math.round(s.advTm)}"` : ''}`;
-  const spd = s.trSpd ? ` spd="${esc(s.trSpd)}"` : base || p14 ? ' spd="med"' : '';
+  const spd = s.trSpd ? ` spd="${esc(s.trSpd)}"` : base || p14 || p15 ? ' spd="med"' : '';
   const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
-  if (p14) {
-    const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
-    // «Трансформация» (Morph) — пространство p159 (PowerPoint 2016+); остальные — p14 (2010+). Запасной вариант у всех: выцветание.
-    const morph = p14 === 'morph';
-    const choice = morph ? 'xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p159"' : 'xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"';
-    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${choice}><p:transition${spd}${dur}${adv}><${morph ? 'p159' : 'p14'}:${p14}${args}/></p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+  const dur = s.trDur != null ? ` p14:dur="${Math.round(s.trDur)}"` : '';
+  // «Трансформация» — p159 (PowerPoint 2016+), prstTrans — p15 (2013+), остальные новые — p14 (2010+); обычный переход
+  // с точной длительностью тоже требует p14. Запасной вариант для старых программ: тот же обычный или выцветание.
+  if (p14 || p15 || (base && dur)) {
+    const ns = p14 === 'morph' ? 'p159' : p15 ? 'p15' : p14 ? 'p14' : null;
+    const URI: Record<string, string> = { p14: 'http://schemas.microsoft.com/office/powerpoint/2010/main', p15: 'http://schemas.microsoft.com/office/powerpoint/2012/main', p159: 'http://schemas.microsoft.com/office/powerpoint/2015/09/main' };
+    const xmlns = [...new Set([ns ?? 'p14', 'p14'])].map((n) => `xmlns:${n}="${URI[n]}"`).join(' ');
+    const inner = `<${ns ?? 'p'}:${s.transition}${args}/>`;
+    const fallback = base ? inner : '<p:fade/>';
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${xmlns} Requires="${ns ?? 'p14'}"><p:transition${spd}${dur}${adv}>${inner}</p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}>${fallback}</p:transition></mc:Fallback></mc:AlternateContent>`;
   }
   return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
 }
@@ -224,10 +229,10 @@ function chartXml(c: Chart): string {
 
 // ---------- анимации и переходы ----------
 
-const TRANSITIONS = new Set(['fade', 'push', 'wipe', 'cut', 'cover', 'pull', 'split', 'zoom', 'dissolve', 'randomBar', 'blinds', 'checker', 'circle', 'diamond', 'plus', 'wedge', 'wheel', 'strips', 'newsflash', 'random']);
+const TRANSITIONS = new Set(['fade', 'push', 'wipe', 'cut', 'cover', 'pull', 'split', 'zoom', 'dissolve', 'randomBar', 'blinds', 'checker', 'circle', 'diamond', 'plus', 'wedge', 'wheel', 'strips', 'newsflash', 'random', 'comb']);
 
 function timingXml(slide: Slide): string {
-  if (!slide.steps?.length) return '';
+  if (!slide.steps?.length && !slide.timingExtra?.seqs.length) return '';
   // Исходные анимации пишем как были, если все объекты, на которые они ссылаются, на месте (иначе PowerPoint «восстанавливает» файл).
   if (slide.timingRaw) {
     const have = new Set<number>();
@@ -240,11 +245,11 @@ function timingXml(slide: Slide): string {
   const walk = (list: Obj[]) => list.forEach((o) => { ids.add(o.id); if (o.children) walk(o.children); });
   walk(slide.objs);
   // Шаги без эффектов (старые копии для восстановления): простое появление и исчезновение по спискам show и hide.
-  const steps = slide.steps.map((st): Step => st.fx?.length ? st : {
+  const steps = (slide.steps ?? []).map((st): Step => st.fx?.length ? st : {
     ...st,
     fx: [...st.show.map((id, i): AnimEffect => ({ id, cls: 'entr', preset: 1, sub: 0, start: i === 0 ? 'click' : 'with', delay: 0, dur: 0 })), ...st.hide.map((id, i): AnimEffect => ({ id, cls: 'exit', preset: 1, sub: 0, start: !st.show.length && i === 0 ? 'click' : 'with', delay: 0, dur: 0 }))],
   });
-  return timingFromSteps(steps, ids);
+  return timingFromSteps(steps, ids, slide.timingExtra);
 }
 
 // ---------- части пакета ----------

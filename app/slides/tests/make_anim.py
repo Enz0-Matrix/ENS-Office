@@ -96,3 +96,21 @@ s3 = prs.slides.add_slide(prs.slide_layouts[6])
 g, = shapes(s3, 1)
 s3._element.append(timing(click(group(0, effect(g, 'entr', 17, 0, 'clickEffect', 0, 500, setvis(g, 'visible') + f'<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="{nid()}" dur="500"/>{tgt(g)}</p:cBhvr></p:animEffect>')))))
 prs.save(OUT)
+
+# anim-raw.pptx: то, чего редактор сам не строит, и что правка не должна терять — незнакомый эффект «по буквам» с повтором,
+# эффект по абзацу, триггер (щелчок по объекту B) и список сборки текста.
+prs = Presentation()
+prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+_id[0] = 2
+s = prs.slides.add_slide(prs.slide_layouts[6])
+a, b, c = shapes(s, 3)
+wave = (f'<p:par><p:cTn id="{nid()}" presetID="34" presetClass="emph" presetSubtype="0" repeatCount="2000" grpId="0" fill="hold" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+        f'<p:iterate type="lt"><p:tmPct val="10000"/></p:iterate><p:childTnLst><p:animRot by="1500000"><p:cBhvr><p:cTn id="{nid()}" dur="250" autoRev="1" fill="hold"><p:stCondLst><p:cond delay="100"/></p:stCondLst></p:cTn>{tgt(a)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot></p:childTnLst></p:cTn></p:par>')
+para = fade_in(c, 'clickEffect', 0, 500).replace(f'<p:spTgt spid="{c}"/>', f'<p:spTgt spid="{c}"><p:txEl><p:pRg st="0" end="0"/></p:txEl></p:spTgt>')
+t = timing(click(group(0, wave)) + click(group(0, para)))
+trig = (f'<p:seq xmlns:p="{P}" concurrent="1" nextAc="seek"><p:cTn id="{nid()}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">'
+        f'<p:stCondLst><p:cond evt="onClick" delay="0">{tgt(b)}</p:cond></p:stCondLst><p:childTnLst>{group(0, group(0, fade_in(a, "clickEffect", 0, 700)))}</p:childTnLst></p:cTn></p:seq>')
+t[0][0][0][0].append(etree.fromstring(trig))  # tnLst/par/cTn/childTnLst
+t.append(etree.fromstring(f'<p:bldLst xmlns:p="{P}"><p:bldP spid="{a}" grpId="0" animBg="1"/></p:bldLst>'))
+s._element.append(t)
+prs.save(os.path.join(os.path.dirname(OUT), 'anim-raw.pptx'))
