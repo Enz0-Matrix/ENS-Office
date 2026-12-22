@@ -24,6 +24,8 @@ export type Request =
   /** Документ из макроса: прочитать байты шаблона или записать готовую копию. */
   | { type: 'file'; op: 'load'; path: string; deliver(bytes: Uint8Array): void; failed(code: number): void }
   | { type: 'file'; op: 'write'; path: string; bytes: Uint8Array; done(): void }
+  /** `Shell`: спросить и запустить. Ответ: номер процесса или код ошибки VBA со знаком минус. */
+  | { type: 'run'; command: string }
   /** Папки: перечень, проверка и создание. */
   | FolderRequest
   /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
@@ -940,6 +942,19 @@ export class Interpreter {
       const path = toText(deref(args[0]), this.env.locale);
       const folders = !!(toNumber(deref(args[1] ?? 0), this.env.locale) & 16);
       return yield* this.io(this.dir(path, folders));
+    }
+    if (name === 'shell') {
+      const { args, named } = yield* this.args(argList, f);
+      const given = args[0] ?? named.get('pathname');
+      if (given === undefined) throw new VbaError(449);
+      const command = toText(deref(given), this.env.locale);
+      const waited = Date.now();
+      const answer = toNumber(yield { type: 'run', command }, this.env.locale);
+      this.started += Date.now() - waited;
+      if (answer > 0) return answer;
+      const code = -answer || 70;
+      const why = code === 70 ? 'не разрешён' : code === 53 ? 'не удался: программа не найдена или не запускается' : code === 429 ? 'возможен только в установленной программе' : 'невозможен: команда пустая или в ней скрытые знаки';
+      throw new VbaError(code, `Запуск «${command.slice(0, 200)}» ${why}`);
     }
     if (name === 'mkdir') {
       const { args } = yield* this.args(argList, f);

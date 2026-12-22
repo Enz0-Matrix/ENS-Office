@@ -31,8 +31,8 @@ const throws = (body, number, extra) => {
 // Запрещённое действие сообщается, даже если макрос проглатывает ошибку.
 {
   const told = [];
-  const m = parseModule('Function F()\nOn Error Resume Next\nSet w = CreateObject("Word.Application")\nShell "calc"\nF = 1\nEnd Function', 'T');
-  ok(drive(new Interpreter([m], { refused: (x) => told.push(x) }).run('F')) === 1 && told.join() === 'Word.Application,Shell', `о запрете сообщено: ${told}`);
+  const m = parseModule('Function F()\nOn Error Resume Next\nSet w = CreateObject("Word.Application")\nKill "x"\nF = 1\nEnd Function', 'T');
+  ok(drive(new Interpreter([m], { refused: (x) => told.push(x) }).run('F')) === 1 && told.join() === 'Word.Application,Kill', `о запрете сообщено: ${told}`);
 }
 eq('Dim c As Цвет, n As Long\nc = Синий\nn = Цвет.Зелёный\nF = c & n & Красный', '1110', 'Private Enum Цвет\n  Красный\n  [Зелёный]\n\n  Синий = 11 \' комментарий\nEnd Enum');
 eq('On Local Error Resume Next\nF = 1 / 0\nF = 7', 7);
@@ -108,7 +108,7 @@ eq('On Error GoTo H\nBad\nF = "нет"\nExit Function\nH:\nF = "поймано "
 ok(run('F = MsgBox("да?", vbYesNo) = vbYes', '', { answer: () => 6 }) === true, 'MsgBox возвращает ответ');
 ok(run('F = InputBox("имя", "t", "Иван")', '', { answer: (r) => r.value + '!' }) === 'Иван!', 'InputBox');
 // Безопасность
-for (const bad of ['Shell "calc.exe"', 'Set o = CreateObject("Outlook.Application")', 'Set o = CreateObject("WScript.Shell")', 'RmDir "c:\\x"', 'Kill "a.txt"', 'x = Environ("PATH")']) throws(bad, 429);
+for (const bad of ['Set o = CreateObject("Outlook.Application")', 'Set o = CreateObject("WScript.Shell")', 'RmDir "c:\\x"', 'Kill "a.txt"', 'x = Environ("PATH")']) throws(bad, 429);
 throws('F = 1', 429, 'Private Declare Function GetTickCount Lib "kernel32" () As Long');
 throws('Open "a" For Binary As #1', 438);
 // Лимиты: бесконечный цикл и время
