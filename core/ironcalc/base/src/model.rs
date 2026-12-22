@@ -841,11 +841,19 @@ impl<'a> Model<'a> {
                             CalcResult::Lambda(lambda_id)
                         }
                         _ => {
+                            // ENS-Office (ADR-039): функция VBA книги с макросами или надстройки (`_xll.`, `_xludf.`).
+                            let lower = name.to_ascii_lowercase();
+                            if !self.workbook.ens_vba_parts.is_empty()
+                                || lower.starts_with("_xll.")
+                                || lower.starts_with("_xludf.")
+                            {
+                                self.evaluation.unknown_function = true;
+                            }
                             return CalcResult::new_error(
                                 Error::NAME,
                                 cell,
                                 format!("Invalid function: {name}"),
-                            )
+                            );
                         }
                     }
                 };
