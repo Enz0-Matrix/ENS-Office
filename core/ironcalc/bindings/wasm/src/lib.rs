@@ -1947,6 +1947,12 @@ impl Model {
         self.model.has_macros()
     }
 
+    /// ENS-Office (макросы): английская формула в вид для `setUserInput` этой книги.
+    #[wasm_bindgen(js_name = "formulaFromEnglish")]
+    pub fn formula_from_english(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, JsError> {
+        self.model.formula_from_english(sheet, row, column, formula, r1c1).map_err(|e| JsError::new(&e))
+    }
+
     /// ENS-Office: модули макросов `[{ name, kind, source }]` только для чтения (код не выполняется).
     #[wasm_bindgen(js_name = "vbaModules")]
     pub fn vba_modules(&self) -> Result<JsValue, JsError> {

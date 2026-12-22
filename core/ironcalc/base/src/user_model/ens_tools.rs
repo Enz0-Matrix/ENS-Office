@@ -471,6 +471,11 @@ impl UserModel<'_> {
         !self.model.workbook.ens_vba_parts.is_empty()
     }
 
+    /// ENS-Office (макросы): английская формула в вид для `set_user_input` этой книги.
+    pub fn formula_from_english(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, String> {
+        self.model.english_formula_to_input(sheet, row, column, formula, r1c1)
+    }
+
     /// ENS-Office: модули макросов с исходным текстом, только для чтения (код не выполняется).
     pub fn vba_modules(&self) -> Result<Vec<crate::ens_vba::VbaModule>, String> {
         let mut all = Vec::new();
