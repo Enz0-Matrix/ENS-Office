@@ -25,7 +25,7 @@ const withSettings = (tag: string, fx: AnimEffect): string =>
 
 /** Эффект из файла годится, пока его вид, сторона и путь не меняли (длительность, запуск и задержку подставляем). */
 export const rawFits = (fx: AnimEffect): boolean =>
-  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path;
+  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path && fx.raw.para === fx.para;
 
 /** Исходный p:cTn эффекта с новыми номерами, объектом, запуском, задержкой и (пропорционально) длительностью. */
 function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number): string {
@@ -49,7 +49,9 @@ function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number)
 export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs: string[]; bld: string[] }): string {
   let id = 2;
   const nid = () => ++id;
-  const tgt = (spid: number) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
+  /** Абзац текущего эффекта: цель поведения — он, а не вся фигура. */
+  let para: number | undefined;
+  const tgt = (spid: number) => `<p:tgtEl><p:spTgt spid="${spid}"${para == null ? '/>' : `><p:txEl><p:pRg st="${para}" end="${para}"/></p:txEl></p:spTgt>`}</p:tgtEl>`;
   const setVis = (spid: number, vis: 'visible' | 'hidden', delay = 0) =>
     `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn>${tgt(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${vis}"/></p:to></p:set>`;
   const filter = (spid: number, dur: number, f: string, trans: 'in' | 'out') =>
@@ -62,6 +64,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
     sub & 1 ? ['ppt_y', '0-#ppt_h/2', '#ppt_y'] : sub & 2 ? ['ppt_x', '1+#ppt_w/2', '#ppt_x'] : sub & 8 ? ['ppt_x', '0-#ppt_w/2', '#ppt_x'] : ['ppt_y', '1+#ppt_h/2', '#ppt_y'];
 
   const body = (fx: AnimEffect): string => {
+    para = fx.para;
     const d = Math.max(fx.dur, 1);
     const more = fx.cls === 'entr' || fx.cls === 'exit' ? extraFx(fx.preset) : undefined;
     if (more) {
@@ -94,7 +97,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
   };
 
   const effect = (fx: AnimEffect, node: string, delay: number): string =>
-    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}" presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
+    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}"${fx.para == null ? '' : ' grpId="0"'} presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
   const clicks = steps.map((st) => {
     const list = (st.fx ?? []).filter((f) => have.has(f.id));
@@ -122,8 +125,11 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
   const seqs = (extra?.seqs ?? []).filter(alive).map((q) => q.replace(/<(?:[\w-]+:)?cTn\b[^>]*>/g, (tag) => attr(tag, 'id', String(nid())))).join('');
   const used = new Set(steps.flatMap((st) => (st.fx ?? []).filter(rawFits).map((f) => f.id)));
   const bld = (extra?.bld ?? []).filter((x) => alive(x) && [...x.matchAll(/spid="(\d+)"/g)].some((m) => used.has(+m[1]) || seqs.includes(`spid="${m[1]}"`))).join('');
+  // Сборка по абзацам: PowerPoint требует запись bldP build="p" на каждую такую фигуру.
+  const byPara = [...new Set(steps.flatMap((st) => (st.fx ?? []).filter((f) => f.para != null && !rawFits(f) && have.has(f.id)).map((f) => f.id)))]
+    .filter((id) => !bld.includes(`spid="${id}"`)).map((id) => `<p:bldP spid="${id}" grpId="0" build="p"/>`).join('');
   if (!clicks && !seqs) return '';
   const main = clicks ? `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>`
     + '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>' : '';
-  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${main}${seqs}</p:childTnLst></p:cTn></p:par></p:tnLst>${bld ? `<p:bldLst>${bld}</p:bldLst>` : ''}</p:timing>`;
+  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${main}${seqs}</p:childTnLst></p:cTn></p:par></p:tnLst>${bld || byPara ? `<p:bldLst>${bld}${byPara}</p:bldLst>` : ''}</p:timing>`;
 }

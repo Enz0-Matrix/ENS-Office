@@ -3,8 +3,25 @@
 // Что не распознано, показывается выцветанием (вход и выход) или пульсацией (выделение): предупреждение даёт чтение файла.
 
 import { extraFx } from './anim-fx';
-import type { AnimEffect } from './model';
+import type { AnimEffect, Step } from './model';
 import { reducedMotion } from './transitions';
+
+/** Что анимируется на отрисованном слайде: объект или один его абзац. */
+export function fxTarget(slideEl: Element, fx: AnimEffect): HTMLElement | null {
+  const obj = slideEl.querySelector<HTMLElement>(`:scope > .obj[data-id="${fx.id}"]`);
+  return fx.para == null || !obj ? obj : (obj.querySelector('.paras')?.children[fx.para] as HTMLElement | undefined) ?? null;
+}
+
+/** Абзацы, которых к этому щелчку ещё нет (появятся позже) или уже нет, — прячутся на отрисованном слайде. */
+export function hideParagraphs(slideEl: Element, steps: Step[] | undefined, step: number): void {
+  (steps ?? []).forEach((st, i) => {
+    for (const fx of st.fx ?? []) {
+      if (fx.para == null || !(fx.cls === 'entr' ? i >= step : fx.cls === 'exit' && i < step)) continue;
+      const el = fxTarget(slideEl, fx);
+      if (el) el.style.visibility = 'hidden';
+    }
+  });
+}
 
 /** Смещение «Вылета» и «Волны» по битовой маске сторон presetSubtype (1 сверху, 2 справа, 4 снизу, 8 слева). */
 function fromSide(sub: number, w: number, h: number): [number, number] {

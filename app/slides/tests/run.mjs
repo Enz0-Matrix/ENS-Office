@@ -706,6 +706,36 @@ await test('настройки эффекта: сглаживание, повт�
   ok(!raw.includes('repeatCount') && raw.includes('decel="100000"') && raw.includes('animRot by="1500000"'), 'повтор снят, сглаживание записано, поведение на месте');
 });
 
+await test('анимация по абзацам: пункты списка появляются по щелчку, сохраняются (txEl, build="p"), «Весь объект» возвращает', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    window.ens.run('slide.new');
+    const pr = window.ens.pres();
+    pr.slides[1].objs[1].text.paras = ['Первый', 'Второй', 'Третий'].map((t) => ({ bullet: '•', runs: [{ text: t }] }));
+    window.ens.goSlide(0); window.ens.goSlide(1);
+  });
+  await p.click('.canvas .slide > .obj[data-id="3"]', { position: { x: 5, y: 5 } });
+  await p.click('#tabs >> text=Анимация');
+  await p.evaluate(() => { window.ens.run('anim.set.1'); window.ens.run('anim.build', 'para'); });
+  const fx = () => p.evaluate(() => window.ens.pres().slides[1].steps.map((st) => [st.show.length, ...st.fx.map((f) => f.para ?? null)]));
+  eq(await fx(), [[0, 0], [0, 1], [0, 2]], 'три щелчка по абзацу, объект целиком не прячется');
+  const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[1]; return { fx: s.steps.map((st) => [st.show.length, ...st.fx.map((f) => f.para ?? null)]), raw: s.timingRaw }; });
+  eq(r.fx, [[0, 0], [0, 1], [0, 2]], 'после записи и чтения');
+  ok(r.raw.includes('build="p"') && r.raw.includes('pRg st="2" end="2"'), 'формат PowerPoint');
+  await p.keyboard.press('F5');
+  await p.waitForSelector('.show .show-slide');
+  const vis = () => p.$$eval('.show-slide .obj[data-id="3"] .paras > *', (els) => els.map((e) => getComputedStyle(e).visibility));
+  await p.keyboard.press('ArrowRight');
+  await p.waitForFunction(() => document.querySelector('.show-slide .obj[data-id="3"]') && !document.querySelector('.tr-box'));
+  eq(await vis(), ['hidden', 'hidden', 'hidden'], 'до щелчков пунктов нет');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('.show-slide .obj[data-id="3"] .paras > *')).visibility === 'visible');
+  eq(await vis(), ['visible', 'hidden', 'hidden'], 'первый пункт');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => window.ens.run('anim.build', 'all'));
+  eq(await fx(), [[1, null]], '«Весь объект» — один эффект');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

@@ -5,7 +5,7 @@
 
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
-import { playEffect } from './anim';
+import { playEffect, fxTarget, hideParagraphs } from './anim';
 import { playTransition } from './trfx';
 
 export const CHANNEL = 'ens-slides-show';
@@ -64,6 +64,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       const slide = pres.slides[index];
       const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step) });
       el.classList.add('show-slide');
+      hideParagraphs(el, slide.steps, step);
       fit(el);
       const before = lastIndex >= 0 && lastIndex < index ? pres.slides[lastIndex] : null;
       // Переход запущен — автопереход отсчитывается после него (armAdvance).
@@ -102,7 +103,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
     if (s.fx?.length) {
       // Эффекты с настоящими временами (пресеты PowerPoint): каждый на своём объекте.
       for (const f of s.fx) {
-        const o = el.querySelector<HTMLElement>(`:scope > .obj[data-id="${f.id}"]`);
+        const o = fxTarget(el, f);
         if (o) playEffect(o, f, pres.w / 9525, pres.h / 9525);
       }
       chan?.postMessage({ t: 'state', index, step, ended } satisfies ShowMsg);
@@ -211,6 +212,7 @@ export function presenterView(): void {
     const k = host.clientWidth / (pres.w / 9525);
     el.style.transform = `scale(${k})`;
     el.style.transformOrigin = '0 0';
+    hideParagraphs(el, pres.slides[i].steps, st);
     host.style.height = `${(pres.h / 9525) * k}px`;
     host.append(el);
   };

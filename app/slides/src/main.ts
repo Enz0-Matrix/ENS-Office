@@ -970,6 +970,7 @@ register(
   { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
   { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
+  { id: 'anim.build', label: 'Анимация по абзацам', keywords: ['анимация', 'абзацы', 'по пунктам'], run: (v) => ap.setBuild(v === 'para') },
   { id: 'anim.smooth', label: 'Сглаживание анимации', run: (v) => ap.setSmooth(v ?? 'none') },
   { id: 'anim.repeat', label: 'Повторение анимации', run: (v) => { const n = Number(v); if (n) ap.setRepeat(n); } },
   { id: 'anim.autoRev', label: 'Анимация в обратном порядке', run: (v) => ap.setAutoRev(v === '1') },
@@ -1004,7 +1005,7 @@ const TABS: RibbonTab[] = [
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 190 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 190 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 190 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
@@ -1063,6 +1064,9 @@ function refreshRibbon(): void {
     setAnim(`anim.${k}`, st?.[k] ?? null, (v) => (k === 'repeat' ? `Повторов: ${v}` : v));
     document.querySelector<HTMLSelectElement>(`select[data-command="anim.${k}"]`)?.toggleAttribute('disabled', !st);
   }
+  const build = ap.currentBuild();
+  setAnim('anim.build', build);
+  document.querySelector<HTMLSelectElement>('select[data-command="anim.build"]')?.toggleAttribute('disabled', !build);
   setAnim('anim.start', av?.start ?? null);
   setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
   setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
@@ -1080,6 +1084,7 @@ ap.initAnimPanel({
   slide: () => slide(),
   selection: () => [...sel],
   selectObj: (id) => { sel.clear(); sel.add(id); drawSelection(); },
+  paragraphs: (id) => findObj(id)?.text?.paras.flatMap((p, i) => (p.runs.some((r) => r.text) ? [i] : [])) ?? [],
   objName: (id) => { const o = findObj(id); return o?.name ?? (o?.kind === 'pic' ? `Рисунок ${id}` : o?.kind === 'table' ? `Таблица ${id}` : o?.kind === 'text' ? `Надпись ${id}` : `Объект ${id}`); },
   edit: (fn) => edit(fn),
   canvasSlide: () => { const el = canvas.querySelector<HTMLElement>(':scope > .slide'); return el ? { el, w: pres.w / EMU_PER_PX, h: pres.h / EMU_PER_PX } : null; },

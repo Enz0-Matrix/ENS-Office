@@ -106,8 +106,8 @@ export function setRows(slide: Slide, list: FxRow[]): void {
     fx.delay = base + r.own;
     st.fx!.push(fx);
     prevStart = fx.delay; prevDur = fxLength(fx);
-    if (fx.cls === 'entr' && !st.show.includes(fx.id)) st.show.push(fx.id);
-    if (fx.cls === 'exit' && !st.hide.includes(fx.id)) st.hide.push(fx.id);
+    if (fx.para == null && fx.cls === 'entr' && !st.show.includes(fx.id)) st.show.push(fx.id);
+    if (fx.para == null && fx.cls === 'exit' && !st.hide.includes(fx.id)) st.hide.push(fx.id);
   }
   for (const s of steps) if (s.auto === undefined) delete s.auto;
   slide.steps = steps.length ? steps : undefined;
