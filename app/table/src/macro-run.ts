@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
 // «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
+import { FormView } from './macro-form';
+import { parseForm, type UserForm } from './vba/forms';
+import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
 import { inspectFile, isDesktop, readFile, resolvePath, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
-import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect } from './vba/excel';
+import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect, rangeFrom } from './vba/excel';
 import { Interpreter, VbaStop, type Request } from './vba/interpreter';
 import { parseModule } from './vba/parser';
 import { VbaSyntaxError } from './vba/lexer';
@@ -173,19 +176,33 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   const bookPath = host.path?.() ?? '';
   const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), decimal: host.decimal() });
   const files = fileAccess(host, overlay);
-  const interpreter = new Interpreter(project.modules, excelHost(ctx));
+  const forms: UserForm[] = [];
+  try {
+    for (const raw of model.vbaForms?.() ?? []) {
+      try { forms.push(parseForm(raw)); } catch (e) { host.toast(`Форма «${raw.name}» не прочитана: ${e instanceof Error ? e.message : String(e)}`, 8000); }
+    }
+  } catch { /* старый движок или книга без проекта */ }
+  const views = new Map<FormObj, FormView>();
+  const interpreter = new Interpreter(project.modules, {
+    ...excelHost(ctx),
+    forms,
+    formSheets: {
+      read: (ref) => { ctx.fresh(); return rangeFrom(ctx, ctx.sheet, ref).values(); },
+      write: (ref, value) => rangeFrom(ctx, ctx.sheet, ref).setValue(value),
+    },
+  });
   stopRequested = () => interpreter.cancel();
   // Отладчик включён, если запрошен пошаговый запуск или есть точки останова.
   if (step || breakpoints().size) interpreter.debugger = { breakpoints: breakpoints(), mode: step ? 'into' : 'continue' };
   overlay.append(progress(overlay));
   // Пока макрос идёт, клавиши не должны попадать в таблицу.
-  const block = (e: KeyboardEvent) => { if (!overlay.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); } };
+  const block = (e: KeyboardEvent) => { if (!overlay.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.vba-form-layer')) { e.preventDefault(); e.stopPropagation(); } };
   window.addEventListener('keydown', block, true);
   document.body.append(overlay);
   overlay.querySelector('button')?.focus();
   const mark = event?.undoMark ?? model.undoMark();
   // Событие не должно мигать окном на каждой правке: окно показывается, только если длится долго или спрашивает.
-  const reveal = event ? setTimeout(() => { overlay.hidden = false; }, 400) : 0;
+  const reveal = event ? setTimeout(() => { if (![...views.keys()].some((f) => f.visible)) overlay.hidden = false; }, 400) : 0;
   if (event) overlay.hidden = true;
   let message = '';
   let printRequested = false;
@@ -206,6 +223,20 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       const request = state.value;
       if (request.type === 'pause') { await tick(); state = gen.next(undefined); continue; }
       ctx.fresh();
+      if (request.type === 'form') {
+        host.refresh(ctx.sheet);
+        let view = views.get(request.form);
+        if (!view) { view = new FormView(request.form); views.set(request.form, view); }
+        // Последняя показанная форма сверху.
+        document.body.append(view.element);
+        for (const [form, other] of views) if (!form.loaded || !form.visible) other.element.hidden = true;
+        overlay.hidden = true;
+        state = gen.next(await view.next() as never);
+        for (const [form, other] of views) {
+          if (!form.loaded) { other.element.remove(); views.delete(form); } else other.sync();
+        }
+        continue;
+      }
       if (request.type === 'debug') {
         // Лист показывает состояние на этот момент.
         host.refresh(ctx.sheet);
@@ -224,7 +255,9 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
         continue;
       }
       overlay.hidden = false;
+      for (const view of views.values()) view.sync();
       state = gen.next(await ask(overlay, request));
+      if (views.size) overlay.hidden = true;
     }
   } catch (e) {
     if (e instanceof VbaStop) message = `${e.message} (строка ${e.line}). Изменения можно отменить: Ctrl+Z.`;
@@ -235,6 +268,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       model.mergeUndoSince(mark);
       clearTimeout(reveal);
       window.removeEventListener('keydown', block, true);
+      for (const view of views.values()) view.element.remove();
       overlay.remove();
       stopRequested = null;
       running = false;

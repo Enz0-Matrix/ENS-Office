@@ -111,7 +111,10 @@ async function saves(body) {
 }
 const list = await saves('ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "/копия"\nActiveWorkbook.SaveAs "/d/data.csv", xlCSV\nWorksheets(1).SaveAs Filename:="/d/x", FileFormat:=xlCSV\nActiveSheet.ExportAsFixedFormat xlTypePDF\nActiveSheet.PrintOut');
 ok(list.map((r) => `${r.format}:${r.path}`).join() === 'xlsx:/d/копия.xlsx,csv:/d/data.csv,csv:/d/x.csv,print:,print:', `поручения: ${list.map((r) => `${r.format}:${r.path}`)}`);
-for (const [body, n] of [['ThisWorkbook.Save', 429], ['ThisWorkbook.Close', 429], ['ThisWorkbook.SaveAs "/d/x.xlsm", 52', 429]]) {
+// Close завершает макрос, как в Excel, но открытую книгу не закрывает: ничего не сохраняется и не выполняется дальше.
+const closed = await saves('ThisWorkbook.Close False\nThisWorkbook.SaveCopyAs "/d/после.xlsx"');
+ok(closed.length === 0, `после Close ничего не выполняется: ${closed.length}`);
+for (const [body, n] of [['ThisWorkbook.Save', 429], ['ThisWorkbook.SaveAs "/d/x.xlsm", 52', 429]]) {
   try { await saves(body); ok(false, `нет ошибки: ${body}`); } catch (e) { ok(e.number === n, `${body}: ${e.number}`); }
 }
 const bytes = new Uint8Array([80, 75, 3, 4]);

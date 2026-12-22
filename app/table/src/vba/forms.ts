@@ -23,6 +23,7 @@ export interface FormControl {
   maxLength?: number;
   columnCount?: number;
   listStyle?: number;
+  multiSelect?: boolean;
   controlSource?: string;
   rowSource?: string;
   backColor?: string;
@@ -244,6 +245,7 @@ function parseObject(data: Uint8Array, type: ControlType): Props {
     if (v.PasswordChar) out.passwordChar = String.fromCharCode(v.PasswordChar);
     if (v.ColumnCount !== undefined) out.columnCount = (v.ColumnCount << 16) >> 16;
     if (v.ListStyle !== undefined) out.listStyle = v.ListStyle;
+    if (v.MultiSelect) out.multiSelect = true;
     pictures(has, ['MouseIcon', 'Picture']);
     out.font = textProps(r);
   } else if (type === 'CommandButton' || type === 'Label') {
@@ -346,6 +348,8 @@ function children(files: Map<string, Uint8Array>, prefix: string, parent: Parent
         control.children = pages.length ? pages : control.children.filter((c) => c.type === 'Page');
         control.tabs = strip?.tabs ?? [];
         control.children.forEach((page, i) => {
+          // В файле видима только открытая страница: это положение вкладок, а не свойство Visible.
+          page.visible = true;
           page.caption = control.tabs![i] ?? page.caption;
           page.width = page.width || control.width;
           page.height = page.height || control.height;
