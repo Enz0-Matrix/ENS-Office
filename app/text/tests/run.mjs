@@ -3506,7 +3506,7 @@ await test('чёткие значки ленты: большие — рисун�
   const info = (sel) => p.$eval(sel, (b) => [...b.querySelectorAll('svg')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => [s.getAttribute('viewBox'), Math.round(s.getBoundingClientRect().width)]));
   eq(await info('.ribbon-menu-btn[title="Таблица"]'), [['0 0 32 32', 32]], 'Таблица: значок под 32 px');
   await p.click('#tabs .tab:has-text("Главная")');
-  const small = await p.$$eval('#ribbon .btn.small, #ribbon .btn.medium', (bs) => bs.map((b) => [...b.querySelectorAll('svg')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => [s.getAttribute('viewBox'), Math.round(s.getBoundingClientRect().width)])).filter((x) => x.length));
+  const small = await p.$$eval('#ribbon .btn.small, #ribbon .btn.medium', (bs) => bs.filter((b) => b.getBoundingClientRect().width > 0).map((b) => [...b.querySelectorAll('svg')].filter((s) => getComputedStyle(s).display !== 'none').map((s) => [s.getAttribute('viewBox'), Math.round(s.getBoundingClientRect().width)])).filter((x) => x.length));
   ok(small.every((x) => x.length === 1), 'у каждой кнопки виден один рисунок');
   ok(small.every((x) => x[0][0] === `0 0 ${x[0][1]} ${x[0][1]}`), `рисунок не растянут: ${JSON.stringify(small.filter((x) => x[0][0] !== `0 0 ${x[0][1]} ${x[0][1]}`))}`);
   await p.context().close();
@@ -5029,6 +5029,35 @@ await test('палитра «Другие цвета…»: окно выбора
     ok(c && Math.abs(c.l - Math.round(a.l)) <= 1.5 && Math.abs(c.t - Math.round(a.b)) <= 1.5, `${w}x${h}: поле цвета у кнопки (${JSON.stringify(c)} против ${Math.round(a.l)},${Math.round(a.b)})`);
   }
   await p.setViewportSize({ width: 1280, height: 800 });
+});
+
+await test('«Главная» по ADR-040: «Вставить» со стрелкой и три кнопки; «Шрифт» в три ряда, раскладка зависит от ширины окна', async () => {
+  const p = await page();
+  const rows = () => p.$eval('#ribbon .items:has(> [data-command="format.fontName"])', (box) => {
+    const out = new Map();
+    for (const e of box.children) {
+      const r = e.getBoundingClientRect();
+      if (!r.width) continue;
+      const k = Math.round((r.top + r.height / 2) / 20);
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push([r.left, e.dataset.command || e.querySelector('button')?.title.split(':')[0]]);
+    }
+    return [...out.keys()].sort((a, b) => a - b).map((k) => out.get(k).sort((a, b) => a[0] - b[0]).map((x) => x[1]));
+  });
+  const colors = ['Цвет выделения', 'Цвет текста', 'format.clear', 'format.caseMenu', 'format.fontDialog'];
+  for (const [w, want] of [[1280, [['format.fontName', 'format.fontSize'], ['format.bold', 'format.italic', 'format.underline', 'format.strike', 'format.sizeUp', 'format.sizeDown'], colors]],
+    [1600, [['format.fontName', 'format.fontSize', 'format.sizeUp', 'format.sizeDown'], ['format.bold', 'format.italic', 'format.underline', 'format.strike', 'format.subscript', 'format.superscript'], colors]]]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    await p.waitForTimeout(300);
+    eq(await rows(), want, `ряды «Шрифта» при ширине ${w}`);
+    const g = await p.evaluate(() => { const box = (e) => e.getBoundingClientRect(); const paste = box(document.querySelector('#ribbon .large-split')); const three = ['clipboard.cut', 'clipboard.copy', 'format.painter'].map((c) => box(document.querySelector(`#ribbon [data-command="${c}"]`))); return { top: Math.round(paste.top - three[0].top), bottom: Math.round(paste.bottom - three[2].bottom), column: new Set(three.map((r) => Math.round(r.left))).size }; });
+    ok(g.column === 1 && Math.abs(g.top) <= 2 && Math.abs(g.bottom) <= 2, `«Вставить» по высоте равна столбику из трёх кнопок: ${JSON.stringify(g)}`);
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.waitForTimeout(300);
+  await p.click('#ribbon .large-split .split-arrow');
+  eq(await p.$$eval('.paste-menu button span', (e) => e.map((x) => x.textContent)), ['Вставить', 'Специальная вставка…'], 'меню под стрелкой');
+  await p.keyboard.press('Escape');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {
@@ -6750,7 +6779,8 @@ await test('лента «Вставка»: кнопки собраны в мен
 // Лента в узком окне: группы не сжимаются (раньше «Абзац» в 900 px сжималась до 50 px, значки обрезались, подпись налезала на кнопки); лента прокручивается.
 await test('лента: в узком окне группы не сжимаются, лента прокручивается по горизонтали', async () => {
   const p = await page();
-  await p.setViewportSize({ width: 1600, height: 700 });
+  await p.setViewportSize({ width: 1400, height: 700 });
+  // От 1500 px «Шрифт» шире (ADR-040), поэтому «широкое» окно здесь 1400.
   const wide = await p.$$eval('#ribbon .group', (g) => g.map((x) => Math.round(x.getBoundingClientRect().width)));
   await p.setViewportSize({ width: 700, height: 700 });
   await p.waitForTimeout(300);
