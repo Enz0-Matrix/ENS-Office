@@ -126,6 +126,8 @@ export interface DirEntry { name: string; dir: boolean; size: number; modified_m
 /** Содержимое папки и создание папки (макросы ENS-Table; в оболочках других редакторов этих команд может не быть). */
 export const listDir = (path: string): Promise<DirEntry[]> => call<DirEntry[]>('list_dir', { path });
 export const makeDir = (path: string): Promise<void> => call<void>('make_dir', { path });
+/** Запуск программы из макроса (только оболочка ENS-Table). Разрешение спрашивает вызывающий. */
+export const runProgram = (command: string): Promise<number> => call<number>('run_program', { command });
 export const openTarget = (target: string) => call<void>('open_target', { target });
 export const osUserName = () => (isDesktop ? call<string>('user_name').catch(() => '') : Promise.resolve(''));
 export const startupFile = () => (isTauri ? invoke<string | null>('startup_file') : Promise.resolve(null));
