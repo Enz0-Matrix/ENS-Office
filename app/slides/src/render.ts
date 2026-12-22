@@ -255,6 +255,9 @@ function paragraph(pa: Para, t: TextBody, scale: number, counters: number[]): HT
     p.style.textIndent = `${-0.3 * 96}px`;
     const mark = document.createElement('span');
     mark.className = 'bullet';
+    // Маркер берёт цвет начала текста, как в PowerPoint.
+    const color = pa.runs.find((r) => r.text)?.color ?? t.defColor;
+    if (color) mark.style.color = color;
     mark.style.display = 'inline-block';
     mark.style.width = `${0.3 * 96}px`;
     mark.style.textIndent = '0';
