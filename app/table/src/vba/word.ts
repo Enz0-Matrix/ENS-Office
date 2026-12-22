@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039: «Word» для макросов без Word. Только то, чем заполняют приказы и списки: открыть шаблон
-// `.docx`, читать и менять абзацы, сохранить копию. Внешние программы не запускаются, чтение и запись
+// `.docx` или `.doc`, читать и менять абзацы, сохранить копию в `.docx`. Внешние программы не запускаются, чтение и запись
 // идут через разрешения на файлы, исходный шаблон не перезаписывается.
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { docToDocx, isDoc } from './doc-to-docx.ts';
 import { insertAfter, paragraphs, setParagraph, textOf } from './docx-paragraphs.ts';
 import type { Request } from './interpreter.ts';
 import { VbaError, VbaObject, toNumber, toText, type Value } from './values.ts';
@@ -21,9 +22,12 @@ const MAIN = 'word/document.xml';
 const MAX_UNPACKED = 60_000_000;
 const unsupported = (what: string): never => { throw new VbaError(438, `Пока не поддерживается в документах: ${what}`); };
 
-/** Макросы пишут пути по-Windows; на других системах разделитель меняем. `.doc` читаем и пишем как `.docx`. */
+/** Макросы пишут пути по-Windows; на других системах разделитель меняем. */
+export const nativePath = (path: string, bookPath: string): string => (bookPath.includes('/') ? path.replace(/\\/g, '/') : path);
+
+/** Куда сохраняется копия: всегда `.docx` (в старый `.doc` мы не пишем). */
 export function documentPath(path: string, bookPath: string): string {
-  const native = bookPath.includes('/') ? path.replace(/\\/g, '/') : path;
+  const native = nativePath(path, bookPath);
   return native.replace(/\.(doc|dot|dotx|rtf)$/i, '.docx').replace(/^(?!.*\.docx$)(.*)$/i, '$1.docx');
 }
 const same = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
@@ -39,19 +43,22 @@ class DocumentObj extends VbaObject {
   constructor(host: WordHost, template: string) {
     super();
     this.host = host;
-    this.template = documentPath(template, host.bookPath);
+    this.template = nativePath(template, host.bookPath);
     host.request({
       type: 'file', op: 'load', path: this.template,
       deliver: (bytes) => this.load(bytes),
       failed: (code) => host.notify(code === 429 ? 'Шаблоны документов читаются только в программе, не в браузерной версии.'
         : code === 70 ? `Доступ к шаблону «${this.template}» не разрешён.`
-          : `Шаблон «${this.template}» не открыт. Если он в старом формате .doc, откройте его в ENS-Text и сохраните как .docx рядом.`),
+          : `Шаблон «${this.template}» не открыт: проверьте, что файл есть и это документ Word.`),
     });
   }
 
   private load(bytes: Uint8Array): void {
+    // Старый формат превращаем в .docx в памяти; исходный файл не трогаем.
+    const old = isDoc(bytes);
+    if (old) this.host.notify('Шаблон в старом формате .doc: копия будет сохранена в .docx, часть оформления (стили, таблицы, картинки) может потеряться.');
     let size = 0;
-    const files = unzipSync(bytes, { filter: (f) => { size += f.originalSize; if (size > MAX_UNPACKED) throw new Error('документ слишком велик'); return true; } });
+    const files = unzipSync(old ? docToDocx(bytes) : bytes, { filter: (f) => { size += f.originalSize; if (size > MAX_UNPACKED) throw new Error('документ слишком велик'); return true; } });
     if (!files[MAIN]) throw new Error('это не документ .docx');
     this.files = files;
     this.xml = strFromU8(files[MAIN]);

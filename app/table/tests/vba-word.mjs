@@ -6,6 +6,8 @@ import { Interpreter } from '../src/vba/interpreter.ts';
 import { ExcelContext, excelHost } from '../src/vba/excel.ts';
 import { paragraphs, textOf, setParagraph, insertAfter } from '../src/vba/docx-paragraphs.ts';
 import { documentPath } from '../src/vba/word.ts';
+import { readDoc } from '../src/vba/doc-to-docx.ts';
+import { readFileSync } from 'node:fs';
 
 let fails = 0;
 let count = 0;
@@ -45,7 +47,7 @@ function run(body, files, deny = false) {
 const template = () => zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8(xml), 'word/styles.xml': strToU8('<styles/>') });
 const macro = `Set wa = CreateObject("Word.Application")
 wa.Visible = True
-Set wd = wa.Documents.Open(Replace(ThisWorkbook.FullName, ThisWorkbook.Name, "Шаблоны\\Приказ.doc"))
+Set wd = wa.Documents.Open(Replace(ThisWorkbook.FullName, ThisWorkbook.Name, "Шаблоны\\Приказ.docx"))
 wd.SaveAs Replace(ThisWorkbook.FullName, ThisWorkbook.Name, "Приказы\\Приказ 1.doc")
 wd.paragraphs(1).Range.InsertAfter "1. Иванов" & vbNewLine
 wd.paragraphs(3).Range.Text = "пусто" & vbNewLine
@@ -58,13 +60,28 @@ const body = made ? strFromU8(unzipSync(made)['word/document.xml']) : '';
 ok(!r.error && texts(body).join('|') === 'Приказ|1. Иванов|пусто|КАФЕДРА & группа|в таблице', `документ: ${r.error} ${texts(body).join('|')}`);
 ok(made && unzipSync(made)['word/styles.xml'] && files['/d/Шаблоны/Приказ.docx'] === before && r.told.length === 2, `стили на месте, шаблон цел: ${r.told.length}`);
 r = run(macro, {});
-ok(r.error === 53 && r.told[0].includes('сохраните как .docx'), `нет шаблона: ${r.error} ${r.told}`);
+ok(r.error === 53 && r.told[0].includes('не открыт'), `нет шаблона: ${r.error} ${r.told}`);
 r = run(macro, { '/d/Шаблоны/Приказ.docx': template() }, true);
 ok(r.error === 70, `доступ запрещён: ${r.error}`);
 r = run('Set wd = CreateObject("Word.Application").Documents.Open("/d/a.docx")\nwd.Save', { '/d/a.docx': template() });
 ok(r.error === 70, `Save без SaveAs не перезаписывает шаблон: ${r.error}`);
 r = run('Set wd = CreateObject("Word.Application").Documents.Open("/d/a.docx")\nwd.SaveAs "/d/A.DOCX"', { '/d/a.docx': template() });
 ok(r.error === 70, `SaveAs поверх шаблона запрещён: ${r.error}`);
+
+// Старый .doc (сделан здесь же LibreOffice из своего текста): читается напрямую, сохраняется в .docx.
+const old = new Uint8Array(readFileSync(new URL('./macros/template.doc', import.meta.url)));
+const read = readDoc(old);
+const plain = read.map((x) => x.runs.map((r) => r.text).join(''));
+ok(plain.join('|') === 'ПРИКАЗ|№\tФамилия|Курсив|Директор', `абзацы .doc: ${plain.join('|')}`);
+ok(read[0].props.align === 'center' && read[0].runs[0].props.bold && read[0].runs[0].props.size === 32 && read[2].runs[0].props.italic && read[1].props.tabs?.[0][0] === 1440, `оформление .doc: ${JSON.stringify(read.map((x) => [x.props, x.runs[0]?.props]))}`);
+files = { '/d/Ш.doc': old };
+r = run('Set wd = CreateObject("Word.Application").Documents.Open("/d/Ш.doc")\nwd.paragraphs(3).Range.InsertAfter "1. Иванов" & vbNewLine\nwd.SaveAs "/d/Приказ.doc"', files);
+const out = files['/d/Приказ.docx'] ? strFromU8(unzipSync(files['/d/Приказ.docx'])['word/document.xml']) : '';
+ok(!r.error && texts(out).join('|') === 'ПРИКАЗ|№\tФамилия|Курсив|1. Иванов|Директор' && out.includes('w:val="center"') && r.told[0].includes('.doc'), `из .doc: ${r.error} ${texts(out).join('|')}`);
+ok(files['/d/Ш.doc'] === old, 'старый шаблон не тронут');
+let message = '';
+try { readDoc(old.slice(0, 2000)); } catch (e) { message = e.message; }
+ok(message.length > 0, `обрезанный файл даёт ошибку: ${message}`);
 
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
