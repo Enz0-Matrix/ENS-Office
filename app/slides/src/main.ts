@@ -909,7 +909,7 @@ function fileMenu(): void {
   if (old) { old.remove(); return; }
   const m = document.createElement('div');
   m.className = 'file-menu';
-  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
+  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.tpl.priyomy', 'Шаблон «Приёмы анимации»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
   for (const [id, label] of items) {
     if (!id) { m.append(document.createElement('hr')); continue; }
     const b = document.createElement('button');
@@ -938,6 +938,7 @@ register(
   { id: 'file.tpl.odna-mysl', label: 'Создать из шаблона «Одна мысль»', keywords: ['шаблон'], run: () => void newFromTemplate('odna-mysl', 'Одна мысль') },
   { id: 'file.tpl.dannye', label: 'Создать из шаблона «Данные говорят»', keywords: ['шаблон'], run: () => void newFromTemplate('dannye', 'Данные говорят') },
   { id: 'file.tpl.istoriya', label: 'Создать из шаблона «История»', keywords: ['шаблон'], run: () => void newFromTemplate('istoriya', 'История') },
+  { id: 'file.tpl.priyomy', label: 'Создать из шаблона «Приёмы анимации»', keywords: ['шаблон', 'анимация', '3d', 'прокрутка', 'демо'], run: () => void newFromTemplate('priyomy', 'Приёмы анимации') },
   { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], run: () => void openFile() },
   { id: 'file.save', label: 'Сохранить', keys: ['Ctrl+KeyS'], run: () => void save() },
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
