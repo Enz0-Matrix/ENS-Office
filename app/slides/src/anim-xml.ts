@@ -91,6 +91,11 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
       const scale = (by: number, dur: number, rev: boolean) => `<p:animScale><p:cBhvr><p:cTn id="${nid()}" dur="${dur}"${rev ? ' autoRev="1"' : ''} fill="hold"/>${tgt(fx.id)}</p:cBhvr><p:by x="${by}" y="${by}"/></p:animScale>`;
       if (fx.preset === 8) return `<p:animRot by="21600000"><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`;
       if (fx.preset === 6) return scale(150000, d, false);
+      if (fx.preset === 32) {
+        const step = Math.max(Math.round(d / 5), 1);
+        return [480000, -960000, 840000, -600000, 240000].map((by, i) => `<p:animRot by="${by}"><p:cBhvr><p:cTn id="${nid()}" dur="${step}" fill="hold"><p:stCondLst><p:cond delay="${step * i}"/></p:stCondLst></p:cTn>${tgt(fx.id)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`).join('');
+      }
+      if (fx.preset === 9) return `<p:set><p:cBhvr rctx="PPT"><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="0.5"/></p:to></p:set><p:animEffect filter="image" prLst="opacity: 0.5"><p:cBhvr rctx="IE"><p:cTn id="${nid()}" dur="${d}"/>${tgt(fx.id)}</p:cBhvr></p:animEffect>`;
       return scale(110000, Math.max(Math.round(d / 2), 1), true);
     }
     return `<p:animMotion origin="layout" path="${esc(fx.path ?? 'M 0 0 L 0.25 0 E')}" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion>`;

@@ -681,7 +681,7 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
 const KNOWN_IN_OUT = [1, 2, 10, 22, 53, ...EXTRA_FX.map((f) => f.preset)];
-const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 26], path: [0] };
+const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 9, 26, 32], path: [0] };
 
 function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');
@@ -707,8 +707,9 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       // Группа «после предыдущего»: её задержка прибавляется к задержке эффекта.
       const group = ctn.parentElement?.parentElement?.parentElement;
       const groupDelay = group && group !== outer && group.localName === 'cTn' ? condDelay(group) : 0;
-      const durs = [...ctn.getElementsByTagName('*')].filter((e) => e.localName === 'cTn' && e !== ctn).map((e) => num(e.getAttribute('dur'), 0));
-      const dur = Math.max(0, ...durs);
+      // Шаги идут друг за другом (у каждого своя задержка) — длительность по самому позднему концу.
+      const ends = [...ctn.getElementsByTagName('*')].filter((e) => e.localName === 'cTn' && e !== ctn).map((e) => num(e.getAttribute('dur'), 0) * (e.getAttribute('autoRev') === '1' ? 2 : 1) + (preset === 32 ? condDelay(e) : 0));
+      const dur = Math.max(0, ...ends);
       const node = ctn.getAttribute('nodeType');
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };

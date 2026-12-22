@@ -636,10 +636,10 @@ await test('правка анимаций не теряет незнакомые
   const [a] = await p.evaluate(() => window.ens.pres().slides[0].steps.map((st) => st.fx[0].id));
   // правка: выбрать первый эффект, удлинить вдвое и переставить вниз
   await p.click(`.canvas .slide > .obj[data-id="${a}"]`);
-  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '500'); window.ens.run('anim.down'); });
+  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '1000'); window.ens.run('anim.down'); });
   eq(await p.evaluate(() => window.ens.pres().slides[0].timingRaw ?? null), null, 'список правили: пишется заново');
   const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return { raw: s.timingRaw, fx: s.steps.map((st) => [st.fx[0].preset, st.fx[0].dur, st.fx[0].delay]), extra: s.timingExtra }; });
-  eq(r.fx, [[10, 500, 0], [34, 500, 0]], 'порядок и длительности');
+  eq(r.fx, [[10, 500, 0], [34, 1000, 0]], 'порядок и длительности');
   for (const part of ['presetID="34"', 'repeatCount="2000"', 'type="lt"', 'animRot by="1500000"', 'delay="200"', 'pRg st="0"', 'interactiveSeq', 'evt="onClick"', 'bldP']) ok(r.raw.includes(part), `сохранено: ${part}`);
   eq(r.extra.seqs.length, 1, 'триггер читается снова');
   const ids = [...r.raw.matchAll(/<(?:\w+:)?cTn\b[^>]*?\sid="(\d+)"/g)].map((m) => m[1]);
@@ -734,6 +734,37 @@ await test('анимация по абзацам: пункты списка по
   await p.keyboard.press('Escape');
   await p.evaluate(() => window.ens.run('anim.build', 'all'));
   eq(await fx(), [[1, null]], '«Весь объект» — один эффект');
+});
+
+await test('выделение и фигурные пути: пишутся и читаются с теми же названиями, круг в просмотре идёт по кривой', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => +document.querySelector('.canvas .slide > .obj').dataset.id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.click('#tabs >> text=Анимация');
+  await p.evaluate(() => window.ens.run('anim.pane'));
+  const n = await p.evaluate(() => [...Array(80).keys()]);
+  const bad = [];
+  let done = 0;
+  for (const i of n) {
+    const r = await p.evaluate((k) => {
+      window.ens.run(`anim.set.${k}`);
+      const fx = window.ens.pres().slides[0].steps?.[0]?.fx?.[0];
+      if (!fx || (fx.cls !== 'path' && fx.cls !== 'emph')) return null;
+      const name = () => document.querySelector('.ap-row small')?.textContent;
+      const before = name();
+      const got = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+      const b = got.slides[0].steps[0].fx[0];
+      return { ok: b.preset === fx.preset && b.path === fx.path && b.dur === fx.dur && !got.meta.lossy.some((x) => x.includes('анимации')), before };
+    }, i);
+    if (!r) continue;
+    done++;
+    if (!r.ok || r.before.startsWith('Путь,') || r.before.startsWith('Эффект №')) bad.push(`${i} ${r.before}`);
+  }
+  eq(bad, [], 'все выделения и пути');
+  ok(done >= 17, `проверено: ${done}`);
+  await p.evaluate(() => { const i = [...Array(80).keys()].find((k) => { window.ens.run(`anim.set.${k}`); return window.ens.pres().slides[0].steps[0].fx[0].path?.includes('C 0.0552'); }); return i; });
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj').getAnimations().some((a) => a.effect.getKeyframes().length > 60), null, { timeout: 4000 });
 });
 
 await test('«Формат по образцу»: с объекта на объект и из текста в текст, отмена, Esc; «Что нового» из меню', async () => {
