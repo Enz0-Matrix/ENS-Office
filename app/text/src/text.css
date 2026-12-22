@@ -453,8 +453,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
   align-items: center; max-width: 236px; }
 /* «Шрифт» и «Абзац» — две строки, как в Word: шрифт, размер, Aa / Ж К Ч…; списки, отступы, ¶ / выравнивание, интервал. */
 #ribbon .group .items.items.items:has(> [data-command="format.fontName"]) { max-width: none; width: 336px; }
-/* Перенос после Aa: шрифт 150 + размер 56 + Aa 28 + отступ 80 — Ж уже не помещается и уходит во вторую строку. */
-#ribbon .items > [data-command="format.caseMenu"] { margin-right: 80px; }
+/* «Шрифт»: в первой строке списки, A↑ A↓, Aa и кисть; вторая Ж … x²; отступ после x² переносит палитры и очистку в третью. */
+#ribbon .items > [data-command="format.superscript"] { margin-right: 140px; }
 #ribbon .group .items:has(> [data-command="list.bullet"]) { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start;
   align-items: center; max-width: 152px; gap: 2px 3px; }
 #ribbon .btn.large { height: auto; min-width: 60px; max-width: 96px; gap: 6px; justify-content: flex-start; padding-top: 8px; }
