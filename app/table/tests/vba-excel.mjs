@@ -102,5 +102,19 @@ sample('18_remove_blank_rows.bas', 'DeleteBlankRows', fill([['a'], [''], ['b']])
 const withNames = Model.fromXlsx(readFileSync(new URL('../../../core/ironcalc/xlsx/tests/ens/macros.xlsm', import.meta.url)), 'm', 'ru', 'Europe/Moscow', 'ru');
 ok(withNames.sheetCodeNames()[0] === 'Sheet1', `codeName листа: ${withNames.sheetCodeNames()}`);
 
+// AutoFilter: отбор по условию и по списку, второй столбец, снятие; сортировка по двум ключам.
+m = newBook();
+run(m, 'Range("A1:C1") = Array("Товар", "Город", "Сумма")\nRange("A2:C2") = Array("Болт", "Москва", 700)\nRange("A3:C3") = Array("Гайка", "Казань", 300)\nRange("A4:C4") = Array("Винт", "Омск", 900)\nRange("A1").AutoFilter Field:=3, Criteria1:=">500"');
+const hidden = (r) => m.getRowHeight(0, r) === 0;
+ok(!hidden(2) && hidden(3) && !hidden(4) && m.getAutoFilter(0).join() === '1,1,4,3', `AutoFilter >500: ${hidden(2)} ${hidden(3)} ${m.getAutoFilter(0)}`);
+run(m, 'Range("A1").AutoFilter Field:=2, Criteria1:=Array("омск", "Казань"), Operator:=xlFilterValues');
+ok(hidden(2) && hidden(3) && !hidden(4), `два столбца: ${hidden(2)} ${hidden(3)} ${hidden(4)}`);
+run(m, 'Range("A1").AutoFilter Field:=2');
+ok(!hidden(2) && hidden(3), `снят один столбец: ${hidden(2)} ${hidden(3)}`);
+run(m, 'Range("A1").AutoFilter Field:=1, Criteria1:="=*ай*", Operator:=xlOr, Criteria2:="Винт"\nActiveSheet.ShowAllData');
+ok(!hidden(2) && !hidden(3) && m.getAutoFilter(0).length === 4, 'ShowAllData оставляет фильтр');
+run(m, 'ActiveSheet.AutoFilterMode = False\nRange("A1:C4").Sort Key1:=Range("B1"), Order1:=xlAscending, Key2:=Range("C1"), Order2:=xlDescending, Header:=xlYes');
+ok(m.getAutoFilter(0).length === 0 && cell(m, 2, 2) === 'Казань' && cell(m, 4, 2) === 'Омск', `снят и отсортирован: ${cell(m, 2, 2)} ${cell(m, 4, 2)}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
