@@ -115,6 +115,10 @@ run(m, 'Range("A1").AutoFilter Field:=1, Criteria1:="=*ай*", Operator:=xlOr, C
 ok(!hidden(2) && !hidden(3) && m.getAutoFilter(0).length === 4, 'ShowAllData оставляет фильтр');
 run(m, 'ActiveSheet.AutoFilterMode = False\nRange("A1:C4").Sort Key1:=Range("B1"), Order1:=xlAscending, Key2:=Range("C1"), Order2:=xlDescending, Header:=xlYes');
 ok(m.getAutoFilter(0).length === 0 && cell(m, 2, 2) === 'Казань' && cell(m, 4, 2) === 'Омск', `снят и отсортирован: ${cell(m, 2, 2)} ${cell(m, 4, 2)}`);
+// RemoveDuplicates: по выбранным столбцам, шапка на месте, строки сдвигаются вверх.
+m = newBook();
+run(m, 'Range("A1:B1").Value = "шапка"\nRange("A2") = "Болт"\nRange("B2") = 1\nRange("A3") = "болт"\nRange("B3") = 2\nRange("A4") = "Гайка"\nRange("B4") = 3\nRange("A1:B4").RemoveDuplicates Columns:=Array(1), Header:=xlYes');
+ok(cell(m, 2, 1) === 'Болт' && cell(m, 2, 2) === '1' && cell(m, 3, 1) === 'Гайка' && cell(m, 3, 2) === '3' && cell(m, 4, 1) === '' && cell(m, 1, 1) === 'шапка', `RemoveDuplicates: ${cell(m, 2, 1)} ${cell(m, 3, 1)} ${cell(m, 4, 1)}`);
 
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

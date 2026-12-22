@@ -706,6 +706,10 @@ export class Interpreter {
         if (qualified) return yield* this.callProc(qualified, argList, f);
         if (low(base.name) === 'vba') return yield* this.call({ k: 'name', name: fn.name, line: fn.line }, argList, f, statement);
       }
+      // Application.InputBox показывает окно, поэтому обрабатывается здесь, а не объектом книги.
+      if (base?.k === 'name' && low(base.name) === 'application' && low(fn.name) === 'inputbox' && !this.lookup(base.name, f)) {
+        return yield* this.applicationInputBox(argList, f);
+      }
       const obj = yield* this.object(base, f);
       const { args, named } = yield* this.args(argList, f);
       const out = obj.get(low(fn.name), args, named);
@@ -784,6 +788,26 @@ export class Interpreter {
       cells.push(ref && !ref.constant ? ref : { v: yield* this.value(a.value, f), type: 'variant' });
     }
     return yield* this.invoke(target.module, target.proc, cells, named);
+  }
+
+  /** `Application.InputBox(Prompt, Title, Default, …, Type)`: отмена даёт False, Type 8 диапазон, 1 число. */
+  private *applicationInputBox(argList: Arg[], f: Frame): Gen {
+    const { args, named } = yield* this.args(argList, f);
+    const pick = (i: number, name: string): Value => args[i] ?? named.get(name);
+    const text = (v: Value, def = '') => (v === undefined ? def : toText(deref(v), this.env.locale));
+    const type = toNumber(deref(pick(7, 'type') ?? 2), this.env.locale);
+    const waited = Date.now();
+    const answer = yield { type: 'inputbox', prompt: text(pick(0, 'prompt')), title: text(pick(1, 'title'), 'ENS-Table'), value: text(pick(2, 'default')) };
+    this.started += Date.now() - waited;
+    const entered = answer === undefined || answer === null ? '' : toText(answer as Value, this.env.locale);
+    if (entered === '') return false;
+    if (type & 8) {
+      const range = this.host.evaluate?.(entered.replace(/^=/, ''));
+      if (!(range instanceof VbaObject)) throw new VbaError(424, `«${entered}» не адрес диапазона`);
+      return range;
+    }
+    if (type & 1) return toNumber(entered, this.env.locale);
+    return entered;
   }
 
   private *dialog(kind: 'msgbox' | 'inputbox', argList: Arg[], f: Frame): Gen {
