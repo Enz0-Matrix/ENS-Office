@@ -2,7 +2,7 @@
 // Область анимации (справа) и действия вкладки «Анимация»: список эффектов слайда, порядок перетаскиванием, запуск, параметры,
 // просмотр на слайде. Данные правит anim-edit.ts через `host.edit` (один эффект = один шаг отмены).
 
-import { playEffect } from './anim';
+import { fxTarget, playEffect } from './anim';
 import { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME, dirsOf, effectName, move, newEffect, presetOf, rows, setRows, type FxRow, type PresetInfo } from './anim-edit';
 import { fxLength, type AnimEffect, type Obj, type Slide } from './model';
 
@@ -12,6 +12,8 @@ export interface AnimHost {
   selection(): number[];
   selectObj(id: number): void;
   objName(id: number): string;
+  /** Номера непустых абзацев надписи объекта (пусто — текста нет). */
+  paragraphs(id: number): number[];
   /** Изменить презентацию одним шагом отмены. */
   edit(fn: () => void): void;
   /** Элемент слайда на экране редактора (для просмотра) и размер слайда в пикселях. */
@@ -108,7 +110,7 @@ export function renderPane(): void {
     row.tabIndex = 0;
     const clickMark = r.fx.start === 'click' ? `<i class="ap-n">${r.step + 1}</i>` : '<i class="ap-n"></i>';
     row.innerHTML = `${clickMark}<i class="ap-ic" title="${CLASS_NAME[r.fx.cls]}">${CLASS_GLYPH[r.fx.cls]}</i><span class="ap-t"><b></b><small></small></span><em class="ap-st" title="${START_NAME[r.fx.start]}">${START_SHORT[r.fx.start]}</em><span class="ap-bar"><i style="left:${(r.fx.delay / total) * 100}%;width:${Math.max(2, (fxLength(r.fx) / total) * 100)}%"></i></span>`;
-    row.querySelector('b')!.textContent = host.objName(r.fx.id);
+    row.querySelector('b')!.textContent = host.objName(r.fx.id) + (r.fx.para == null ? '' : `: абзац ${r.fx.para + 1}`);
     row.querySelector('small')!.textContent = effectName(r.fx) + (r.fx.dur ? `, ${(r.fx.dur / 1000).toLocaleString('ru-RU')} с` : '');
     row.onclick = () => { current = i; host.selectObj(r.fx.id); renderPane(); host.refreshUi(); };
     row.addEventListener('keydown', (e) => {
@@ -152,6 +154,7 @@ export function applyPreset(p: PresetInfo, forceAdd = false): void {
     if (!forceAdd && cur && ids.includes(cur.fx.id)) {
       // Замена: сохраняем запуск и задержку, класс, пресет и длительность новые.
       const fx = newEffect(cur.fx.id, p, cur.fx.start);
+      if (cur.fx.para != null) fx.para = cur.fx.para;
       all[current] = { fx, own: cur.own, step: cur.step };
       setRows(s, all);
       return;
@@ -194,6 +197,34 @@ export const setDuration = (ms: number): void => patch((r) => { r.fx.dur = Math.
 export const setDelay = (ms: number): void => patch((r) => { r.own = Math.max(0, ms); });
 export const setDirection = (sub: number): void => patch((r) => { if (presetOf(r.fx)?.dir) r.fx.sub = sub; });
 
+/** «Весь объект» или «По абзацам» для выбранного эффекта (как «Параметры эффектов» PowerPoint). */
+export function setBuild(byPara: boolean): void {
+  const r = selectedRow();
+  if (!r) return;
+  const { id, cls } = r.fx;
+  const paras = host.paragraphs(id);
+  if (byPara && !paras.length) { host.toast('В этом объекте нет текста.'); return; }
+  const same = (x: FxRow) => x.fx.id === id && x.fx.cls === cls;
+  if (byPara === (r.fx.para != null)) return;
+  host.edit(() => {
+    const all = rows(host.slide());
+    const at = all.findIndex(same);
+    const first = all[at];
+    const next: FxRow[] = byPara
+      ? paras.map((para, i) => ({ ...first, fx: { ...first.fx, para, start: i ? 'click' : first.fx.start }, own: i ? 0 : first.own }))
+      : [{ ...first, fx: { ...first.fx, para: undefined } }];
+    const rest = all.filter((x) => !same(x));
+    rest.splice(all.slice(0, at).filter((x) => !same(x)).length, 0, ...next);
+    setRows(host.slide(), rest);
+    current = rest.indexOf(next[0]);
+  });
+}
+/** 'all' | 'para' для выбранного эффекта; null — у объекта нет текста. */
+export function currentBuild(): string | null {
+  const f = selectedRow()?.fx;
+  return f && host.paragraphs(f.id).length ? (f.para == null ? 'all' : 'para') : null;
+}
+
 /** Сглаживание из списка: none, in (мягкое начало), out (мягкое окончание), both. */
 export const setSmooth = (v: string): void => patch((r) => {
   delete r.fx.accel; delete r.fx.decel;
@@ -229,16 +260,20 @@ export function preview(): void {
   const slide = host.slide();
   const target = host.canvasSlide();
   if (!target || !slide.steps?.length) { host.toast('На слайде нет анимаций.'); return; }
-  const objEl = (id: number) => target.el.querySelector<HTMLElement>(`:scope > .obj[data-id="${id}"]`);
-  // Объекты, чей первый эффект — вход, до него скрыты.
-  const first = new Map<number, AnimEffect['cls']>();
-  for (const r of rows(slide)) if (!first.has(r.fx.id)) first.set(r.fx.id, r.fx.cls);
-  first.forEach((cls, id) => { if (cls === 'entr') { const e = objEl(id); if (e) e.style.visibility = 'hidden'; } });
+  // Объекты и абзацы, чей первый эффект — вход, до него скрыты.
+  const seen = new Set<string>();
+  for (const r of rows(slide)) {
+    const key = `${r.fx.id}:${r.fx.para ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const e = r.fx.cls === 'entr' ? fxTarget(target.el, r.fx) : null;
+    if (e) e.style.visibility = 'hidden';
+  }
   let at = 300;
   for (const st of slide.steps) {
     const fxs = st.fx ?? [];
     const length = Math.max(0, ...fxs.map((f) => f.delay + fxLength(f)));
-    timers.push(window.setTimeout(() => { for (const f of fxs) { const e = objEl(f.id); if (e) playEffect(e, f, target.w, target.h); } }, at));
+    timers.push(window.setTimeout(() => { for (const f of fxs) { const e = fxTarget(target.el, f); if (e) playEffect(e, f, target.w, target.h); } }, at));
     at += length + 500;
   }
   timers.push(window.setTimeout(() => { timers = []; host.redraw(); }, at + 400));

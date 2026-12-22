@@ -719,13 +719,15 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       if (ctn.getAttribute('autoRev') === '1' || ctn.getAttribute('autoRev') === 'true') fx.autoRev = true;
       if (repeat) { const n = repeat === 'indefinite' ? -1 : num(repeat, 1000) / 1000; if (n !== 1) fx.repeat = n; }
       if (ctn.getAttribute('fill') === 'remove') fx.rewind = true;
+      const rg = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'pRg');
+      if (rg && rg.getAttribute('st') === rg.getAttribute('end')) fx.para = num(rg.getAttribute('st'), 0);
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
-      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path };
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para };
       step.fx!.push(fx);
-      if (cls === 'entr' && !step.show.includes(id)) step.show.push(id);
-      if (cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
+      if (fx.para == null && cls === 'entr' && !step.show.includes(id)) step.show.push(id);
+      if (fx.para == null && cls === 'exit' && !step.hide.includes(id)) step.hide.push(id);
       if (!(KNOWN_PRESETS[cls] ?? []).includes(preset)) unknown.add(`${cls === 'entr' ? 'входа' : cls === 'exit' ? 'выхода' : cls === 'emph' ? 'выделения' : 'пути'} №${preset}`);
     }
     if (step.fx!.length) steps.push(step);

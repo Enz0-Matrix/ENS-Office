@@ -143,13 +143,15 @@ export interface AnimEffect {
   repeat?: number;
   /** «Перемотать назад по завершении». */
   rewind?: boolean;
+  /** Эффект только одного абзаца надписи (номер с нуля); без него — весь объект. */
+  para?: number;
   /** Путь движения (animMotion): строка PowerPoint «M 0 0 L 0.2 0.1 E» в долях размера слайда. */
   path?: string;
   /**
    * Эффект как в файле (p:cTn с поведением) и то, каким он был при чтении. Пока вид, сторона и путь не менялись, пишется
    * именно он: незнакомые эффекты, повторы, сглаживание и «по абзацам / словам» не теряются после правки списка.
    */
-  raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string };
+  raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string; para?: number };
 }
 /** Сколько эффект занимает на шкале времени: с учётом автореверса и повторов (бесконечный считается за один раз). */
 export const fxLength = (f: AnimEffect): number => f.dur * (f.autoRev ? 2 : 1) * (f.repeat && f.repeat > 0 ? f.repeat : 1);
