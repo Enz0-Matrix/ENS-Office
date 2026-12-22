@@ -122,6 +122,10 @@ export const readPolicy = (): Promise<PolicyReply> =>
   isDesktop ? call<PolicyReply>('read_policy').catch((e) => ({ policy: null, source: '', problem: String(e) })) : Promise.resolve({ policy: null, source: '' });
 /** Настоящий путь (символические ссылки раскрыты) для проверок доступа макросов (ADR-039). */
 export const resolvePath = (path: string): Promise<string> => call<string>('resolve_path', { path });
+export interface DirEntry { name: string; dir: boolean; size: number; modified_ms: number; link: boolean }
+/** Содержимое папки и создание папки (макросы ENS-Table; в оболочках других редакторов этих команд может не быть). */
+export const listDir = (path: string): Promise<DirEntry[]> => call<DirEntry[]>('list_dir', { path });
+export const makeDir = (path: string): Promise<void> => call<void>('make_dir', { path });
 export const openTarget = (target: string) => call<void>('open_target', { target });
 export const osUserName = () => (isDesktop ? call<string>('user_name').catch(() => '') : Promise.resolve(''));
 export const startupFile = () => (isTauri ? invoke<string | null>('startup_file') : Promise.resolve(null));
