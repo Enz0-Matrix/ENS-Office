@@ -140,3 +140,36 @@ body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
 .vba-page { position: absolute; inset: 0; }
 .vba-control button:disabled, .vba-control input:disabled, .vba-control select:disabled, .vba-control textarea:disabled, .vba-control input:disabled + span { color: #8a8a8a; cursor: default; }
 .vba-commandbutton > button img { max-width: 100%; max-height: calc(100% - 1.2em); display: block; margin: 0 auto; object-fit: contain; }
+
+/* «Буфер обмена»: крупная «Вставить» по высоте равна столбику из трёх кнопок. */
+#ribbon .group .items > .large-split { grid-row: 1 / -1; align-self: stretch; min-height: 0; }
+#ribbon .large-split > .btn.large { height: auto; min-height: 0; }
+
+/* «Шрифт»: три ряда. Ряды разделяют два пустых элемента во всю ширину, порядок задаёт order. */
+#ribbon.ribbon .group .items:has(> .ribbon-select[data-command="format.fontName"]) { width: 204px; max-width: none; row-gap: 1px; }
+#ribbon .items:has(> [data-command="format.fontName"])::before { content: ""; flex-basis: 100%; order: 10; }
+#ribbon .items:has(> [data-command="format.fontName"])::after { content: ""; flex-basis: 100%; order: 20; }
+#ribbon .items > [data-command="format.fontName"] { order: 1; }
+#ribbon .items > [data-command="format.fontSize"] { order: 2; }
+#ribbon .items > [data-command="format.bold"] { order: 11; }
+#ribbon .items > [data-command="format.italic"] { order: 12; }
+#ribbon .items > [data-command="format.underline"] { order: 13; }
+#ribbon .items > [data-command="format.strike"] { order: 14; }
+/* Обычный экран: размер шрифта кнопками переезжает в средний ряд, надстрочный и подстрочный не показаны. */
+#ribbon .items > [data-command="format.fontGrow"] { order: 15; }
+#ribbon .items > [data-command="format.fontShrink"] { order: 16; }
+#ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: none; order: 17; }
+#ribbon .items:has(> [data-command="format.fontName"]) > .split:not(.medium) { order: 21; }
+#ribbon .items > [data-command="format.clear"] { order: 22; }
+#ribbon .items:has(> [data-command="format.fontName"]) > .split.medium { order: 23; }
+/* Широкий экран. */
+@media (min-width: 1500px) {
+  #ribbon.ribbon .group .items:has(> .ribbon-select[data-command="format.fontName"]) { width: 266px; }
+  #ribbon .items > [data-command="format.fontGrow"] { order: 3; }
+  #ribbon .items > [data-command="format.fontShrink"] { order: 4; }
+  #ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: inline-flex; }
+}
+/* Компактная лента: два ряда, переносы не нужны. */
+body.ribbon-compact #ribbon.ribbon .group .items:has(> .ribbon-select[data-command="format.fontName"]) { width: 336px; max-width: none; row-gap: 2px; }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"])::before,
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"])::after { content: none; }
