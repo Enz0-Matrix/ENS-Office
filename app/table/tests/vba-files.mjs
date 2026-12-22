@@ -18,12 +18,13 @@ ok(decodeFile(encodeFile('Привет, мир')) === 'Привет, мир' && 
 ok(decodeFile(encodeFile('漢')) === '漢', 'UTF-8 с BOM');
 
 /** Мир в памяти и ответы пользователя. */
-function world(files, answers, { desktop = true, policy = { fileRead: 'ask', fileWrite: 'ask' } } = {}) {
+function world(files, answers, { desktop = true, policy = { fileRead: 'ask', fileWrite: 'ask' }, links = {} } = {}) {
   const asked = [];
   const downloads = [];
   const deps = {
     desktop, bookPath: '/b/book.xlsm', policy: () => policy,
     ask: async (q) => { asked.push(q); return answers.shift() ?? 'deny'; },
+    resolve: async (p) => { for (const [from, to] of Object.entries(links)) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length); return p; },
     exists: async (p) => p in files, read: async (p) => files[p], write: async (p, b) => { files[p] = b; },
     download: (n, b) => downloads.push([n, decodeFile(b)]),
   };
@@ -81,6 +82,20 @@ w = world({}, ['allow'], { desktop: false });
 await run('Open "/d/a.txt" For Output As #1\nPrint #1, "x"', w);
 ok(w.downloads[0]?.[0] === 'a.txt' && w.downloads[0][1] === 'x\r\n' && w.asked[0].download, 'в браузере: скачивание');
 await fails_with('Open "/d/a.txt" For Input As #1', world({}, ['allow'], { desktop: false }), 429);
+
+// Символические ссылки: проверяется то, куда путь ведёт на самом деле.
+const links = { '/d/book-link.txt': '/b/book.xlsm', '/d/etc': '/etc', '/d/rc': '/home/u/.bashrc', '/d/other': '/data/reports' };
+for (const p of ['/d/book-link.txt', '/d/etc/new.txt', '/d/rc']) {
+  const lw = world({}, ['allow'], { links });
+  await fails_with(`Open "${p}" For Output As #1`, lw, 70);
+  ok(lw.asked.length === 0 && Object.keys(lw.files).length === 0, `${p}: ни вопроса, ни записи`);
+}
+w = world({}, ['folder'], { links });
+await run('Open "/d/other/a.txt" For Output As #1\nPrint #1, "x"', w);
+ok(w.asked[0].path === '/data/reports/a.txt' && w.asked[0].asked === '/d/other/a.txt' && text(w, '/data/reports/a.txt') === 'x\r\n' && !('/d/other/a.txt' in w.files), 'в вопросе и на диске настоящий путь');
+const broken = world({}, ['allow']);
+broken.access = new FileAccess({ desktop: true, policy: () => ({ fileRead: 'allow', fileWrite: 'allow' }), resolve: async () => { throw new Error('кольцо'); }, exists: async () => false, read: async () => new Uint8Array(), write: async () => {}, ask: async () => 'allow', download: () => {} });
+await fails_with('Open "/d/a.txt" For Output As #1', broken, 75);
 
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
