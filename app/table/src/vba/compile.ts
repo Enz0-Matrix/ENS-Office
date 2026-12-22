@@ -131,8 +131,8 @@ export function compileBody(body: Stmt[]): Instr[] {
         emit({ op: 'withpush', obj: s.obj }, s.line);
         withDepth++;
         stmts(s.body);
-        withDepth--;
         emit({ op: 'withpop' }, s.line);
+        withDepth--;
         return;
       case 'goto': fixups.push({ i: emit({ op: 'goto', label: s.label, to: -1 }, s.line) as never, line: s.line }); return;
       case 'onerror': {
