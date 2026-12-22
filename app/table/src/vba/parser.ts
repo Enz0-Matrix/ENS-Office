@@ -249,7 +249,7 @@ class Parser {
       return { k: 'erase', names, line };
     }
     // Файловые операторы и прочее, что не исполняется.
-    for (const w of ['open', 'close', 'print', 'write', 'input', 'line', 'put', 'get', 'seek', 'lset', 'rset', 'mid', 'kill', 'name', 'raiseevent', 'gosub', 'return', 'stop']) {
+    for (const w of ['open', 'close', 'print', 'write', 'input', 'line', 'put', 'get', 'seek', 'lset', 'rset', 'mid', 'name', 'raiseevent', 'gosub', 'return', 'stop']) {
       if (this.isKw(w) && !this.isOp('=', 1) && !this.isOp('.', 1) && !(this.isOp('(', 1) && !this.peek().space && w !== 'mid')) {
         if (w === 'name' && !/^[\p{L}"]/u.test(this.peek().text)) continue;
         this.skipLine();
