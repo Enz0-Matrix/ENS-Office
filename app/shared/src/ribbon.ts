@@ -19,7 +19,8 @@ export function icon(name: string, size: 20 | 24 = 20): string {
 export type RibbonItem =
   | { type: 'large' | 'medium' | 'small'; command: string; icon: string; label?: string; module?: string }
   /** Кнопка с памятью: основная часть повторяет последний выбор, стрелка — меню (command + ':menu'). */
-  | { type: 'split'; command: string; icon: string }
+  /** large: крупная кнопка с подписью и стрелкой под ней («Вставить»). */
+  | { type: 'split'; command: string; icon: string; large?: boolean; label?: string }
   /** Кнопка с палитрой: основная часть применяет последний цвет, стрелка открывает палитру. */
   | { type: 'color'; command: string; icon: string; kind: 'fill' | 'font' }
   /** Ползунок «Правила отмены»: что отменяют кнопки отмены и повтора (вся книга, один лист, остальные листы). */
@@ -168,8 +169,9 @@ export const TABS: RibbonTab[] = [
       },
       {
         name: 'Буфер обмена',
+        // Как в Excel: крупная «Вставить» со стрелкой и столбик из трёх кнопок той же высоты.
         items: [
-          { type: 'large', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить' },
+          { type: 'split', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить', large: true },
           { type: 'small', command: 'clipboard.cut', icon: 'cut' },
           { type: 'small', command: 'clipboard.copy', icon: 'copy' },
           { type: 'small', command: 'format.painter', icon: 'paint_brush' },
@@ -177,6 +179,7 @@ export const TABS: RibbonTab[] = [
       },
       {
         name: 'Шрифт',
+        // Три ряда расставляет CSS редактора: название и размер; начертание; цвета, очистка и границы.
         items: [
           { type: 'select', command: 'format.fontName', options: FONTS, width: 140 },
           { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 },
@@ -190,6 +193,7 @@ export const TABS: RibbonTab[] = [
           { type: 'small', command: 'format.subscript', icon: 'text_sub' },
           { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' },
           { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' },
+          { type: 'small', command: 'format.clear', icon: 'clear_format' },
           { type: 'split', command: 'format.borders', icon: 'border_all' },
         ],
       },
@@ -598,11 +602,11 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     }
     if (item.type === 'split') {
       const wrap = document.createElement('div');
-      wrap.className = 'split medium';
+      wrap.className = item.large ? 'split large-split' : 'split medium';
       const main = document.createElement('button');
-      main.className = 'btn medium';
+      main.className = item.large ? 'btn large' : 'btn medium';
       main.title = cmd?.label ?? '';
-      main.innerHTML = icon(item.icon, 24);
+      main.innerHTML = icon(item.icon, 24) + (item.large ? `<span>${item.label ?? cmd?.label ?? ''}</span>` : '');
       main.dataset.command = item.command;
       main.addEventListener('mousedown', (e) => e.preventDefault());
       main.addEventListener('click', () => run(item.command));

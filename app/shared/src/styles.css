@@ -535,3 +535,7 @@ body.painter-on canvas { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http:/
 .whats-new li { margin: 0 0 5px; }
 .whats-new .wn-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
 .wn-setting { display: inline-flex; align-items: center; gap: 6px; }
+/* Крупная кнопка со стрелкой под ней («Вставить»). */
+.split.large-split { display: flex; flex-direction: column; align-items: stretch; }
+.split.large-split > .btn.large { flex: 1; }
+.split.large-split > .split-arrow { height: 18px; width: auto; }
