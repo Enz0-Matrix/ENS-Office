@@ -66,6 +66,14 @@ const rules = await page.evaluate(async () => {
   return [of({}).shell, of({ shell: 'deny' }).shell, of({ shell: 'нет' }).strict, of({ shell: 'нет' }).shell].join();
 });
 ok(rules === 'ask,deny,true,deny', `политика shell: ${rules}`);
+// Письмо из макроса: сам не отправляет, показывает черновик и без согласия ничего не открывает.
+await start('Sub S()\nSet m = CreateObject("Outlook.Application").CreateItem(0)\nm.To = "a@example.ru"\nm.Subject = "Отчёт"\nm.Body = "Добрый день!"\nm.Send\nEnd Sub');
+await page.waitForSelector('[data-macro-button="Открыть черновик"]');
+ok(/a@example.ru/.test(await page.textContent('.macro-dialog')) && /не отправляется/.test(await page.textContent('.macro-dialog')) && await page.locator('[data-macro-button="Не открывать"].primary').count() === 1, 'черновик показан, по умолчанию не открывать');
+if (process.env.ENS_SHOT) await page.screenshot({ path: `${process.env.ENS_SHOT}/macro-mail.png` });
+await page.click('[data-macro-button="Не открывать"]');
+await page.waitForFunction(() => window.__done);
+ok(/Не открыто писем: 1/.test(await page.evaluate(() => window.__toast)), `отказ виден: ${await page.evaluate(() => window.__toast)}`);
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 console.log(`${count - fails} из ${count}`);
 await browser.close();

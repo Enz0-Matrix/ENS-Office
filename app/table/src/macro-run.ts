@@ -5,9 +5,10 @@ import { FormView } from './macro-form';
 import { parseForm, type UserForm } from './vba/forms';
 import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
-import { inspectFile, isDesktop, listDir, makeDir, readFile, resolvePath, runProgram, saveFile } from '../../shared/src/platform';
+import { inspectFile, isDesktop, listDir, makeDir, openTarget, pickFolder, readFile, resolvePath, runProgram, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
 import { ProgramAccess } from './macro-shell';
+import { openDrafts, type MailDeps, type MailResult } from './macro-mail';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect, rangeFrom } from './vba/excel';
@@ -182,6 +183,63 @@ const programAccess = (overlay: HTMLElement): ProgramAccess => new ProgramAccess
   run: (command) => runProgram(command),
 });
 
+/** Черновик письма перед открытием: кому, тема, начало текста и вложения. */
+export function askMail(overlay: HTMLElement, d: Parameters<MailDeps['ask']>[0], how: 'link' | 'file'): Promise<boolean> {
+  const line = (name: string, value: string) => (value ? [el('p', { className: 'macro-mail-line', textContent: `${name}: ${value}` })] : []);
+  const text = d.body || d.html;
+  return dialog<boolean>(overlay, 'Макрос составил письмо', [
+    ...line('Кому', d.to.join('; ')), ...line('Копия', d.cc.join('; ')), ...line('Скрытая копия', d.bcc.join('; ')), ...line('Тема', d.subject),
+    ...line('Вложения', d.attachments.join('; ')),
+    el('p', { className: 'macro-file-path macro-command', textContent: text.length > 2000 ? `${text.slice(0, 2000)}…` : text }),
+    el('p', { textContent: how === 'link'
+      ? 'Письмо не отправляется: откроется черновик в вашей почтовой программе, отправите сами.'
+      : 'Письмо не отправляется: выберите папку, в неё сохранится файл письма (.eml) и откроется в почтовой программе. Если там нет кнопки «Отправить», откройте его как новое письмо.' }),
+  ], [
+    { text: 'Открыть черновик', value: () => true },
+    { text: 'Не открывать', value: () => false, primary: true },
+  ], () => false);
+}
+
+const mailDeps = (overlay: HTMLElement, files: FileAccess): MailDeps => ({
+  desktop: isDesktop,
+  policy: () => currentPolicy() ?? NO_POLICY,
+  ask: (draft, how) => { overlay.hidden = false; return askMail(overlay, draft, how); },
+  attach: async (path) => {
+    let bytes: Uint8Array | undefined;
+    const code = await files.handle({ type: 'file', op: 'load', path, deliver: (b) => { bytes = b; } });
+    return bytes ?? Number(code);
+  },
+  openLink: async (url) => {
+    if (isDesktop) await openTarget(url);
+    else el('a', { href: url }).click();
+  },
+  openFile: async (name, bytes) => {
+    if (!isDesktop) {
+      const a = el('a', { href: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'message/rfc822' })), download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      return true;
+    }
+    const folder = await pickFolder('Куда сохранить письмо');
+    if (!folder) return false;
+    const sep = folder.includes('\\') ? '\\' : '/';
+    // Существующие файлы не затираются: «письмо.eml», «письмо (2).eml» и так далее.
+    for (let n = 1; ; n++) {
+      const path = `${folder.replace(/[\\/]$/, '')}${sep}${n === 1 ? name : name.replace(/\.eml$/, ` (${n}).eml`)}`;
+      if (await inspectFile(path).then(() => true, () => false)) continue;
+      await saveFile(path, bytes, 0, true);
+      await openTarget(path);
+      return true;
+    }
+  },
+});
+
+const mailSummary = (r: MailResult, send: boolean) => [
+  r.opened ? `Открыто черновиков: ${r.opened}.${send ? ' Письма не отправлены: отправьте их сами.' : ''}` : '',
+  r.declined ? `Не открыто писем: ${r.declined}.` : '',
+  r.failed.length ? `Письма: ${r.failed.join('; ')}.` : '',
+].filter(Boolean).join(' ');
+
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
 export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun, step?: boolean): Promise<void> {
   if (running) return;
@@ -235,6 +293,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   if (event) overlay.hidden = true;
   let message = '';
   let printRequested = false;
+  let mailNote = '';
   try {
     ctx.begin();
     const args: (RangeObj | SheetObj)[] = [];
@@ -289,6 +348,11 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       state = gen.next(await ask(overlay, request));
       if (views.size) overlay.hidden = true;
     }
+    // Письма открываются после макроса: к этому времени их текст и вложения окончательны.
+    if (ctx.mails.size) {
+      for (const view of views.values()) view.element.hidden = true;
+      mailNote = mailSummary(await openDrafts([...ctx.mails].map((draft) => draft()), mailDeps(overlay, files)), ctx.mailSend);
+    }
   } catch (e) {
     if (e instanceof VbaStop) message = `${e.message} (строка ${e.line}). Изменения можно отменить: Ctrl+Z.`;
     else if (e instanceof VbaError) message = `Ошибка макроса ${e.number}${e.line ? `, строка ${e.line}` : ''}: ${e.message}. Изменения можно отменить: Ctrl+Z.`;
@@ -307,5 +371,6 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
     }
   }
   if (printRequested && !message) host.print?.();
-  if (message || !event) host.toast(message || `Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, message ? 15000 : 4000);
+  if (message && ctx.mails.size && !mailNote) message += ' Письма не открывались.';
+  if (message || mailNote || !event) host.toast(message || [`Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, mailNote].filter(Boolean).join(' '), message || mailNote ? 15000 : 4000);
 }
