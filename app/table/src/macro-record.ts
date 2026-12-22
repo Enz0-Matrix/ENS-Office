@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // «Запись макроса» в окне (ADR-039): имя и сочетание, запись действий, «Остановить запись».
-// Записанные макросы пока живут до закрытия программы (запись в vbaProject.bin следующим шагом),
-// их можно скачать как .bas. Это код самого пользователя, он выполняется отдельно от макросов файла.
+// Записанный макрос живёт до закрытия программы, пока его не добавят в книгу («Сохранить в книгу») или не
+// скачают как .bas. Это код самого пользователя, он выполняется отдельно от макросов файла.
 import type { Model } from './engine';
 import { currentPolicy } from './macro-policy';
 import { keyAllowed } from './macro-keys';
@@ -64,7 +64,7 @@ export function stopRecording(host: RecordHost): void {
   let n = list.length + 1;
   while (list.some((x) => x.name === `Запись${n}`)) n++;
   recorded.set(model, [...list, { name: `Запись${n}`, kind: 'standard', source: recorder.stop() }]);
-  host.toast(`Макрос «${name}» записан. Он хранится до закрытия программы: сохранить можно через «Разработчик, Макросы, Скачать .bas».`, 10000);
+  host.toast(`Макрос «${name}» записан. Пока он хранится до закрытия программы: «Разработчик, Макросы» добавит его в книгу или скачает .bas.`, 10000);
   host.focus();
 }
 
@@ -107,6 +107,32 @@ export function toggleRecording(host: RecordHost, taken: string[]): void {
   overlay.hidden = false;
   overlay.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === 'Enter') { e.preventDefault(); start(); } };
   name.select();
+}
+
+/** Можно ли пытаться добавить макрос в книгу: нужен проект VBA в ней. */
+export function canSaveToBook(m: Model): { ok: true } | { ok: false; why: string } {
+  if (!m.addVbaModule || !m.hasMacros?.()) return { ok: false, why: 'В книге ещё нет проекта VBA (её сохраняли без макросов): добавить макрос в неё пока нельзя, скачайте .bas.' };
+  return { ok: true };
+}
+
+/**
+ * Добавить записанный модуль в проект VBA книги. Книга в памяти меняется, файл — только по «Сохранить».
+ * Ошибка (подписанный или защищённый проект и т. п.) означает, что книга не изменена.
+ */
+export function saveToBook(m: Model, module: RecordedModule): { ok: true; name: string } | { ok: false; why: string } {
+  const can = canSaveToBook(m);
+  if (!can.ok) return can;
+  const taken = new Set((m.vbaModules?.() ?? []).map((x) => x.name.toLowerCase()));
+  let n = 1;
+  let name = module.name;
+  while (taken.has(name.toLowerCase())) name = `Запись${++n}`;
+  try {
+    m.addVbaModule!(name, module.source);
+  } catch (e) {
+    return { ok: false, why: e instanceof Error ? e.message : String(e) };
+  }
+  recorded.set(m, recordedModules(m).filter((x) => x !== module));
+  return { ok: true, name };
 }
 
 /** Сохранить модуль как .bas (скачивание). */

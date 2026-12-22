@@ -4520,6 +4520,12 @@ register(
       allowed: macrosAllowed(model, doc.path),
       run: (modules, macro) => { void runMacro(macroHost, modules, macro); },
       book: doc.title,
+      changed: (message) => {
+        hotkeyMacros.delete(model);
+        if (isDesktop) desk.markChanged(); else doc.dirty = true;
+        syncDocTitle();
+        showToast(message, 9000);
+      },
     }) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({

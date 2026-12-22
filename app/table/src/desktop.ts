@@ -116,7 +116,8 @@ async function takeSnapshot(): Promise<void> {
   }
 }
 
-function markChanged(): void {
+/** Отметить книгу изменённой и для копии восстановления (изменения мимо истории правок, например макрос). */
+export function markChanged(): void {
   lastChange = Date.now();
   changedSinceSnapshot = true;
   const doc = host.doc();

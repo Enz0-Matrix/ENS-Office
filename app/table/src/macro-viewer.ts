@@ -4,7 +4,7 @@
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
 import { assignKey, describeKey, effectiveKey, keyAllowed } from './macro-keys';
-import { downloadModule, isRecordedModule, ownMacrosAllowed, recordedModules } from './macro-record';
+import { canSaveToBook, downloadModule, isRecordedModule, ownMacrosAllowed, recordedModules, saveToBook } from './macro-record';
 
 export interface VbaModule { name: string; kind: string; source: string }
 
@@ -32,6 +32,8 @@ export interface ViewerRun {
   run(modules: VbaModule[], macro: MacroRef): void;
   /** Имя книги: по нему запоминаются назначенные сочетания клавиш. */
   book: string;
+  /** Книга изменена вне истории правок (добавлен модуль): отметить несохранённой и сообщить. */
+  changed(message: string): void;
 }
 
 export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun): void {
@@ -95,6 +97,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       const hint = document.createElement('span');
       hint.className = 'macro-run-hint';
       const save = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-save-bas', textContent: 'Скачать .bas' });
+      const keep = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-save-book', textContent: 'Сохранить в книгу' });
       // Свой записанный макрос выполняется отдельно от макросов файла: для него согласие на файл не нужно.
       const check = () => {
         const x = macros[Number(pick.value)];
@@ -103,7 +106,21 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
         hint.textContent = !macros.length ? 'Нет макросов без параметров для запуска.' : allowed.ok ? '' : allowed.why;
         run.disabled = !allowed.ok || !macros.length;
         save.hidden = !own;
+        keep.hidden = !own;
+        const can = canSaveToBook(m);
+        keep.disabled = !can.ok;
+        keep.title = can.ok ? 'Добавить макрос в проект VBA книги; в файл он попадёт при сохранении (.xlsm)' : can.why;
+        if (own && !can.ok && !hint.textContent) hint.textContent = can.why;
       };
+      keep.addEventListener('click', () => {
+        const x = macros[Number(pick.value)];
+        const mod = recordedModules(m).find((r) => r.name === x.module);
+        if (!mod) return;
+        const done = saveToBook(m, mod);
+        if (!done.ok) { hint.textContent = `Не добавлено: ${done.why}. Книга не изменена, скачайте .bas.`; return; }
+        close();
+        runner.changed(`Макрос «${x.name}» добавлен в книгу (модуль ${done.name}). Сохраните книгу как .xlsm, чтобы он остался.`);
+      });
       run.addEventListener('click', () => {
         const x = macros[Number(pick.value)];
         close();
@@ -115,7 +132,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       pick.addEventListener('change', () => show(modules.findIndex((x) => x.name === macros[Number(pick.value)].module)));
       const bar = document.createElement('div');
       bar.className = 'macro-run-row';
-      bar.append(pick, run, save, hint);
+      bar.append(pick, run, save, keep, hint);
       box.append(bar);
       check();
       if (macros.length) {
