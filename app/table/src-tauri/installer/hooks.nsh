@@ -16,6 +16,10 @@
   ${ElseIf} $INSTDIR == "$LOCALAPPDATA\Programs\ENS-Table"
     StrCpy $R8 "$LOCALAPPDATA\Programs\ENS-Table"
     StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Table"
+  ${ElseIf} $INSTDIR == "$LOCALAPPDATA\ENS-Table"
+    ; папка без Programs: так шаблон Tauri ставит «только для меня» (как в hooks.nsh других редакторов)
+    StrCpy $R8 "$LOCALAPPDATA\ENS-Table"
+    StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Table"
   ${Else}
     ; папку выбрал пользователь (или уже стоит общая): не трогаем
     StrCpy $R8 ""
