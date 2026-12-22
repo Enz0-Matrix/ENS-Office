@@ -559,6 +559,30 @@ impl<'a> Model<'a> {
         node
     }
 
+    /// ENS-Office (макросы): английская формула VBA (`=SUM(A1,B1)` или R1C1) в вид, который принимает ввод
+    /// этой книги (язык функций и разделители). Книга не меняется.
+    pub fn english_formula_to_input(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, String> {
+        let body = formula.strip_prefix('=').unwrap_or(formula);
+        let context = CellReferenceRC { sheet: self.workbook.worksheet(sheet)?.get_name(), row, column };
+        // Локаль и язык по умолчанию (английские) и только потом режим R1C1: смена локали сбрасывает режим.
+        let (locale, language) = (self.locale, self.language);
+        self.parser.set_locale(get_default_locale());
+        self.parser.set_language(get_default_language());
+        if r1c1 {
+            self.parser.set_lexer_mode(LexerMode::R1C1);
+        }
+        let node = self.parser.parse(body, &context);
+        if r1c1 {
+            self.parser.set_lexer_mode(LexerMode::A1);
+        }
+        self.parser.set_locale(locale);
+        self.parser.set_language(language);
+        if let Node::ParseErrorKind { message, .. } = &node {
+            return Err(message.clone());
+        }
+        Ok(format!("={}", to_localized_string(&node, &context, self.locale, self.language)))
+    }
+
     /// Translates a formula the user typed (in the active language and locale)
     /// into the canonical English representation that is stored internally.
     ///
