@@ -1,5 +1,6 @@
 mod conditional_formatting;
 mod test_ens_udf;
+mod test_ens_vba_write;
 mod test_ens_udf_cache;
 mod test_actions;
 mod test_arabic_roman;

@@ -492,6 +492,21 @@ impl UserModel<'_> {
         self.model.english_formula_to_input(sheet, row, column, formula, r1c1)
     }
 
+    /// ENS-Office (запись макроса): добавить модуль в проект VBA книги. Подписанный или защищённый проект,
+    /// а также книга без проекта не меняются (ошибка с причиной). Отмены нет: файл пока не тронут.
+    pub fn add_vba_module(&mut self, name: &str, source: &str) -> Result<(), String> {
+        let parts = &mut self.model.workbook.ens_vba_parts;
+        if parts.iter().any(|p| p.path.to_ascii_lowercase().contains("signature")) {
+            return Err("проект VBA подписан: изменение нарушило бы подпись".to_string());
+        }
+        let part = parts
+            .iter_mut()
+            .find(|p| p.path.eq_ignore_ascii_case("xl/vbaProject.bin"))
+            .ok_or("в книге ещё нет проекта VBA")?;
+        part.data = crate::ens_vba_write::add_module(&part.data, name, source)?;
+        Ok(())
+    }
+
     /// ENS-Office: модули макросов с исходным текстом, только для чтения (код не выполняется).
     pub fn vba_modules(&self) -> Result<Vec<crate::ens_vba::VbaModule>, String> {
         let mut all = Vec::new();

@@ -1981,6 +1981,12 @@ impl Model {
         self.model.formula_from_english(sheet, row, column, formula, r1c1).map_err(|e| JsError::new(&e))
     }
 
+    /// ENS-Office (запись макроса): добавить стандартный модуль в проект VBA книги.
+    #[wasm_bindgen(js_name = "addVbaModule")]
+    pub fn add_vba_module(&mut self, name: &str, source: &str) -> Result<(), JsError> {
+        self.model.add_vba_module(name, source).map_err(|e| JsError::new(&e))
+    }
+
     /// ENS-Office: модули макросов `[{ name, kind, source }]` только для чтения (код не выполняется).
     #[wasm_bindgen(js_name = "vbaModules")]
     pub fn vba_modules(&self) -> Result<JsValue, JsError> {

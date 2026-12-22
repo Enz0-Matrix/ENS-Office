@@ -317,6 +317,8 @@ export interface Model {
   hasMacros?(): boolean;
   /** Модули макросов с исходным текстом (только чтение, код не выполняется). */
   vbaModules?(): { name: string; kind: string; source: string }[];
+  /** Добавить модуль в проект VBA книги (записанный макрос); ошибка объясняет, почему нельзя. */
+  addVbaModule?(name: string, source: string): void;
   /** Формула ячейки по-английски (для записи макроса). */
   formulaEnglish?(sheet: number, row: number, column: number, r1c1: boolean): string | undefined;
   /** Функции VBA в формулах; пустой список отключает. */

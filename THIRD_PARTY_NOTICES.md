@@ -109,6 +109,13 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | zopfli | 0.8.3 | сжатие (зависимость zip) | Apache-2.0 | Google и участники |
 | codepage, atoi_simd, fast-float2, simdutf8, typed-path, indexmap, hashbrown, bumpalo, log, zeroize и др. (см. `core/ironcalc/Cargo.lock`) | — | служебные зависимости calamine и zip | MIT и/или Apache-2.0 (constant_time_eq: CC0-1.0, MIT-0 или Apache-2.0) | их авторы |
 
+## Компоненты ENS-Table: запись макроса в проект VBA (добавлено 22.12.2026)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| cfb | 0.17.0 | чтение и запись контейнера OLE (`vbaProject.bin`) | MIT | Matthew D. Steele и участники |
+| byteorder, fnv, uuid | 1.5.0, 1.0.7, 1.24.0 | служебные зависимости cfb | MIT или Apache-2.0 (byteorder: Unlicense или MIT) | их авторы |
+
 ## Компоненты ENS-Dialog: чтение почты (добавлено 14.12.2026, app/dialog/mail-core)
 
 Лицензии проверены по метаданным пакетов (`cargo metadata`, 14.12.2026); все разрешающие, совместимы с AGPL-3.0-or-later.

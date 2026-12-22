@@ -305,6 +305,22 @@ pub fn decode_text(bytes: &[u8], codepage: u16) -> String {
     }
 }
 
+/// Текст в кодировке проекта (1251, 65001, иначе только ASCII); `None`, если какой-то знак не представим.
+pub fn encode_text(text: &str, codepage: u16) -> Option<Vec<u8>> {
+    match codepage {
+        65001 => Some(text.as_bytes().to_vec()),
+        1251 => text
+            .chars()
+            .map(|c| match c as u32 {
+                0..=0x7F => Some(c as u8),
+                0x0410..=0x044F => Some(0xC0 + (c as u32 - 0x0410) as u8),
+                u => CP1251_HI.iter().position(|&x| u32::from(x) == u && x != 0xFFFD).map(|i| 0x80 + i as u8),
+            })
+            .collect(),
+        _ => text.chars().map(|c| c.is_ascii().then_some(c as u8)).collect(),
+    }
+}
+
 /// Модули проекта с исходным текстом (только чтение, код не выполняется).
 pub fn read_vba_project(data: &[u8]) -> Result<Vec<VbaModule>, String> {
     let cfb = Cfb::open(data)?;
