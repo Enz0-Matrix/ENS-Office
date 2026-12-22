@@ -4,6 +4,7 @@
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
 import { assignKey, describeKey, effectiveKey, keyAllowed } from './macro-keys';
+import { downloadModule, isRecordedModule, ownMacrosAllowed, recordedModules } from './macro-record';
 
 export interface VbaModule { name: string; kind: string; source: string }
 
@@ -11,6 +12,12 @@ const KIND: Record<string, string> = { standard: 'Модуль', document: 'Кн
 
 /** Модули книги или причина, почему их прочитать нельзя. */
 export function readModules(m: Model): { modules: VbaModule[]; error?: string } {
+  const file = readFileModules(m);
+  return { ...file, modules: [...file.modules, ...recordedModules(m)] };
+}
+
+/** Модули из самого файла. */
+export function readFileModules(m: Model): { modules: VbaModule[]; error?: string } {
   try {
     if (!m.hasMacros?.()) return { modules: [] };
     return { modules: (m.vbaModules?.() ?? []) as VbaModule[] };
@@ -38,7 +45,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
   const note = document.createElement('p');
   note.textContent = 'Код только для чтения, в файле остаётся без изменений.';
   box.append(h, note);
-  if (error) {
+  if (error && !modules.length) {
     const p = document.createElement('p');
     p.className = 'macro-viewer-error';
     p.textContent = `Не удалось прочитать макросы: ${error}. Файл сохранится как есть.`;
@@ -68,7 +75,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       li.dataset.module = mod.name;
       li.tabIndex = 0;
       li.title = KIND[mod.kind] ?? KIND.unknown;
-      li.textContent = mod.name;
+      li.textContent = isRecordedModule(m, mod.name) ? `${mod.name} (записан)` : mod.name;
       li.addEventListener('click', () => show(i));
       li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(i); } });
       list.append(li);
@@ -87,16 +94,30 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       run.textContent = 'Выполнить';
       const hint = document.createElement('span');
       hint.className = 'macro-run-hint';
-      if (!runner.allowed.ok) hint.textContent = runner.allowed.why;
-      else if (!macros.length) hint.textContent = 'Нет макросов без параметров для запуска.';
-      run.disabled = !runner.allowed.ok || !macros.length;
-      run.addEventListener('click', () => { close(); runner.run(modules, macros[Number(pick.value)]); });
+      const save = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-save-bas', textContent: 'Скачать .bas' });
+      // Свой записанный макрос выполняется отдельно от макросов файла: для него согласие на файл не нужно.
+      const check = () => {
+        const x = macros[Number(pick.value)];
+        const own = !!x && isRecordedModule(m, x.module);
+        const allowed = own ? ownMacrosAllowed() : runner.allowed;
+        hint.textContent = !macros.length ? 'Нет макросов без параметров для запуска.' : allowed.ok ? '' : allowed.why;
+        run.disabled = !allowed.ok || !macros.length;
+        save.hidden = !own;
+      };
+      run.addEventListener('click', () => {
+        const x = macros[Number(pick.value)];
+        close();
+        runner.run(isRecordedModule(m, x.module) ? recordedModules(m) : modules.filter((mod) => !isRecordedModule(m, mod.name)), x);
+      });
+      save.addEventListener('click', () => { const x = macros[Number(pick.value)]; const mod = recordedModules(m).find((r) => r.name === x.module); if (mod) downloadModule(mod); });
+      pick.addEventListener('change', check);
       // Выбор макроса показывает его модуль.
       pick.addEventListener('change', () => show(modules.findIndex((x) => x.name === macros[Number(pick.value)].module)));
       const bar = document.createElement('div');
       bar.className = 'macro-run-row';
-      bar.append(pick, run, hint);
+      bar.append(pick, run, save, hint);
       box.append(bar);
+      check();
       if (macros.length) {
         const keyRow = document.createElement('div');
         keyRow.className = 'macro-run-row macro-key-row';

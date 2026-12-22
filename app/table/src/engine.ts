@@ -317,6 +317,8 @@ export interface Model {
   hasMacros?(): boolean;
   /** Модули макросов с исходным текстом (только чтение, код не выполняется). */
   vbaModules?(): { name: string; kind: string; source: string }[];
+  /** Формула ячейки по-английски (для записи макроса). */
+  formulaEnglish?(sheet: number, row: number, column: number, r1c1: boolean): string | undefined;
   /** Функции VBA в формулах; пустой список отключает. */
   setUserFunctions?(names: string[], handler: (name: string, args: unknown[]) => unknown): void;
   /** Имена модулей листов (codeName) по порядку листов: для событий макросов. */

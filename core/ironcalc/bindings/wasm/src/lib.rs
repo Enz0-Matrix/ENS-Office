@@ -1969,6 +1969,12 @@ impl Model {
         self.model.sheet_code_names()
     }
 
+    /// ENS-Office (запись макроса): формула ячейки по-английски (A1 или R1C1).
+    #[wasm_bindgen(js_name = "formulaEnglish")]
+    pub fn formula_english(&self, sheet: u32, row: i32, column: i32, r1c1: bool) -> Result<Option<String>, JsError> {
+        self.model.formula_english(sheet, row, column, r1c1).map_err(|e| JsError::new(&e))
+    }
+
     /// ENS-Office (макросы): английская формула в вид для `setUserInput` этой книги.
     #[wasm_bindgen(js_name = "formulaFromEnglish")]
     pub fn formula_from_english(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, JsError> {

@@ -3,7 +3,7 @@
 import type { Model } from './engine';
 import { macrosAllowed } from './macro-bar';
 import { parseProject } from './macro-run';
-import { readModules } from './macro-viewer';
+import { readFileModules as readModules } from './macro-viewer';
 import { udfHandler, udfNames } from './vba/udf';
 
 export interface UdfHost {

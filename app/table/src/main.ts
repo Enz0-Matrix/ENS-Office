@@ -6,9 +6,10 @@ import { openMacroViewer } from './macro-viewer';
 import { macrosAllowed, updateMacroBar } from './macro-bar';
 import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
 import { macroForKey } from './macro-keys';
+import { ownMacrosAllowed, recordedModules, toggleRecording, toggleRelative, type RecordHost } from './macro-record';
 import { bookOpened, type EventHost } from './macro-events';
 import { syncUserFunctions, type UdfHost } from './macro-udf';
-import { readModules, type VbaModule } from './macro-viewer';
+import { readFileModules, readModules, type VbaModule } from './macro-viewer';
 import { findAssigned, openAssignMacro } from './macro-assign';
 import { openMacroSecurity } from './macro-security-ui';
 import { initPolicy } from './macro-policy';
@@ -2275,12 +2276,14 @@ function bookMacros(): { modules: VbaModule[]; macros: MacroRef[] } {
 /** Запустить макрос фигуры, если макросы разрешены. */
 function runShapeMacro(index: number): void {
   const assigned = model.getShapes(grid.sheet)[index]?.macro ?? '';
-  const allowed = macrosAllowed(model, doc.path);
-  if (!allowed.ok) { showToast(`Макрос не запущен. ${allowed.why}`, 6000); return; }
   const { modules, macros } = bookMacros();
   const found = findAssigned(macros, assigned);
+  // Свой записанный макрос проверяется отдельно и выполняется без кода файла.
+  const own = !!found && recordedModules(model).some((x) => x.name === found.module);
+  const allowed = own ? ownMacrosAllowed() : macrosAllowed(model, doc.path);
+  if (!allowed.ok) { showToast(`Макрос не запущен. ${allowed.why}`, 6000); return; }
   if (!found) { showToast(`Макрос «${assigned.replace(/^.*!/, '')}» не найден в книге.`, 6000); return; }
-  void runMacro(macroHost, modules, found);
+  void runMacro(macroHost, own ? recordedModules(model) : modules.filter((m) => !recordedModules(model).some((x) => x.name === m.name)), found);
 }
 grid.onShapeRun = runShapeMacro;
 
@@ -4506,6 +4509,10 @@ register(
     run: () => { void editRule(null, { range: rectRef(selectionRect()) }).then(() => focusGrid()); } },
   { id: 'format.conditional:manage', label: 'Условное форматирование: управление правилами', keywords: ['manage rules', 'удалить правила'],
     run: () => { void manageRules(); } },
+  { id: 'developer.record', label: 'Запись макроса (начать или остановить)', keywords: ['record macro', 'запись макроса', 'рекордер', 'остановить запись'],
+    run: () => toggleRecording(recordHost, listMacros(readModules(model).modules).map((x) => x.name)) },
+  { id: 'developer.recordRelative', label: 'Запись макроса: относительные ссылки', keywords: ['relative references', 'относительные ссылки'],
+    run: () => toggleRelative(recordHost) },
   { id: 'developer.macroSecurity', label: 'Безопасность макросов', keywords: ['macro security', 'безопасность макросов', 'центр управления безопасностью', 'доверенные расположения', 'уровень макросов'],
     run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, macroBarHost, doc.path)) },
   { id: 'developer.macros', label: 'Макросы: просмотр кода', keywords: ['macros', 'макросы', 'vba', 'код', 'разработчик', 'просмотр макросов'],
@@ -4804,7 +4811,7 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
-const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
+const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
 const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
   ...t,
   groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
@@ -4825,6 +4832,12 @@ const macroHost: RunHost = {
   workbookName: () => doc.title,
   decimal: () => (localeId().startsWith('en') ? '.' : ','),
   refresh: (sheet) => { setSheet(Math.min(sheet, model.getWorksheetsProperties().length - 1), false); grid.render(); updateFormulaBar(); updateStatus(); },
+  toast: showToast,
+  focus: focusGrid,
+};
+const recordHost: RecordHost = {
+  model: () => model,
+  position: () => ({ sheet: grid.sheet, row: grid.sel.row, column: grid.sel.column }),
   toast: showToast,
   focus: focusGrid,
 };
@@ -4854,17 +4867,24 @@ window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   // В полях ввода и в окнах сочетания макросов не действуют.
   if (editing || !$('recovery').hidden || document.getElementById('macro-run') || (t.matches?.('input, textarea, select') && t.id !== 'cell-editor')) return;
-  if (!macrosAllowed(model, doc.path).ok) return;
-  let known = hotkeyMacros.get(model);
-  if (!known) {
-    const { modules } = readModules(model);
-    hotkeyMacros.set(model, known = { modules, macros: listMacros(modules) });
+  // Свои записанные макросы проверяются отдельно от макросов файла.
+  const own = recordedModules(model);
+  let macro = own.length && ownMacrosAllowed().ok ? macroForKey(e, doc.title, listMacros(own)) : null;
+  let modules: VbaModule[] = own;
+  if (!macro) {
+    if (!macrosAllowed(model, doc.path).ok) return;
+    let known = hotkeyMacros.get(model);
+    if (!known) {
+      const file = readFileModules(model).modules;
+      hotkeyMacros.set(model, known = { modules: file, macros: listMacros(file) });
+    }
+    macro = macroForKey(e, doc.title, known.macros);
+    modules = known.modules;
   }
-  const macro = macroForKey(e, doc.title, known.macros);
   if (!macro) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  void runMacro(macroHost, known.modules, macro);
+  void runMacro(macroHost, modules, macro);
 }, true);
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
