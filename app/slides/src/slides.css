@@ -173,3 +173,4 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 /* «Слайды»: большая кнопка и четыре малые в один ряд, без одинокой стрелки на второй строке. */
 .group .items:has(> [data-command="slide.up"]) { max-width: 260px; }
+.ap-trig { font-size: 11px; font-weight: 600; padding: 8px 4px 2px; color: var(--muted); }

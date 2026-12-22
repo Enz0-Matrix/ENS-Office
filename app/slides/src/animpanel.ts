@@ -101,14 +101,21 @@ export function renderPane(): void {
     list.append(empty);
   }
   const total = Math.max(1000, ...all.map((r) => r.fx.delay + fxLength(r.fx)));
+  const mainCount = slide.steps?.filter((x) => x.trigger == null).length ?? 0;
   all.forEach((r, i) => {
+    if (r.fx.trigger != null && r.fx.trigger !== all[i - 1]?.fx.trigger) {
+      const h = document.createElement('div');
+      h.className = 'ap-trig';
+      h.textContent = `Триггер: ${host.objName(r.fx.trigger)}`;
+      list!.append(h);
+    }
     const row = document.createElement('div');
     row.className = `ap-row${i === current ? ' on' : ''} cls-${r.fx.cls}`;
     row.draggable = true;
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(i === current));
     row.tabIndex = 0;
-    const clickMark = r.fx.start === 'click' ? `<i class="ap-n">${r.step + 1}</i>` : '<i class="ap-n"></i>';
+    const clickMark = r.fx.start === 'click' ? `<i class="ap-n">${r.fx.trigger == null ? r.step + 1 : r.step - mainCount + 1}</i>` : '<i class="ap-n"></i>';
     row.innerHTML = `${clickMark}<i class="ap-ic" title="${CLASS_NAME[r.fx.cls]}">${CLASS_GLYPH[r.fx.cls]}</i><span class="ap-t"><b></b><small></small></span><em class="ap-st" title="${START_NAME[r.fx.start]}">${START_SHORT[r.fx.start]}</em><span class="ap-bar"><i style="left:${(r.fx.delay / total) * 100}%;width:${Math.max(2, (fxLength(r.fx) / total) * 100)}%"></i></span>`;
     row.querySelector('b')!.textContent = host.objName(r.fx.id) + (r.fx.para == null ? '' : `: абзац ${r.fx.para + 1}`);
     row.querySelector('small')!.textContent = effectName(r.fx) + (r.fx.dur ? `, ${(r.fx.dur / 1000).toLocaleString('ru-RU')} с` : '');
@@ -117,8 +124,8 @@ export function renderPane(): void {
       if (e.key === 'Delete') { e.preventDefault(); removeSelected(); }
       else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); moveSelected(-1); }
       else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); moveSelected(1); }
-      else if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); current = i - 1; host.selectObj(all[i - 1].fx.id); renderPane(); host.refreshUi(); (list?.children[i - 1] as HTMLElement)?.focus(); }
-      else if (e.key === 'ArrowDown' && i < all.length - 1) { e.preventDefault(); current = i + 1; host.selectObj(all[i + 1].fx.id); renderPane(); host.refreshUi(); (list?.children[i + 1] as HTMLElement)?.focus(); }
+      else if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); current = i - 1; host.selectObj(all[i - 1].fx.id); renderPane(); host.refreshUi(); list?.querySelectorAll<HTMLElement>('.ap-row')[i - 1]?.focus(); }
+      else if (e.key === 'ArrowDown' && i < all.length - 1) { e.preventDefault(); current = i + 1; host.selectObj(all[i + 1].fx.id); renderPane(); host.refreshUi(); list?.querySelectorAll<HTMLElement>('.ap-row')[i + 1]?.focus(); }
     });
     row.addEventListener('dragstart', (e) => { dragFrom = i; e.dataTransfer?.setData('text/plain', String(i)); row.classList.add('drag'); });
     row.addEventListener('dragend', () => { dragFrom = -1; row.classList.remove('drag'); });
@@ -155,6 +162,7 @@ export function applyPreset(p: PresetInfo, forceAdd = false): void {
       // Замена: сохраняем запуск и задержку, класс, пресет и длительность новые.
       const fx = newEffect(cur.fx.id, p, cur.fx.start);
       if (cur.fx.para != null) fx.para = cur.fx.para;
+      if (cur.fx.trigger != null) fx.trigger = cur.fx.trigger;
       all[current] = { fx, own: cur.own, step: cur.step };
       setRows(s, all);
       return;
@@ -224,6 +232,17 @@ export function currentBuild(): string | null {
   const f = selectedRow()?.fx;
   return f && host.paragraphs(f.id).length ? (f.para == null ? 'all' : 'para') : null;
 }
+
+/** Запуск щелчком по объекту (триггер) или обычный порядок слайда (без аргумента). */
+export function setTrigger(id?: number): void {
+  patch((r) => {
+    if (id == null) delete r.fx.trigger; else r.fx.trigger = id;
+    r.fx.start = 'click';
+  });
+  // Эффект переехал в конец списка или группы: держим его выбранным.
+  if (current >= 0) renderPane();
+}
+export const currentTrigger = (): string | null => { const f = selectedRow()?.fx; return f ? String(f.trigger ?? 0) : null; };
 
 /** Сглаживание из списка: none, in (мягкое начало), out (мягкое окончание), both. */
 export const setSmooth = (v: string): void => patch((r) => {

@@ -118,10 +118,14 @@ export function rows(slide: Slide): FxRow[] {
 export function setRows(slide: Slide, list: FxRow[]): void {
   const steps: Step[] = [];
   let prevStart = 0, prevDur = 0;
-  for (const r of list) {
+  // Сначала обычные эффекты, затем по триггерам (порядок внутри сохраняется).
+  const order = [undefined, ...new Set(list.flatMap((r) => (r.fx.trigger == null ? [] : [r.fx.trigger])))];
+  for (const r of order.flatMap((t) => list.filter((x) => x.fx.trigger === t))) {
     const fx = { ...r.fx };
-    if (!steps.length || fx.start === 'click') {
-      steps.push({ show: [], hide: [], fx: [], auto: steps.length === 0 && fx.start !== 'click' ? true : undefined });
+    const changed = steps.length > 0 && steps[steps.length - 1].trigger !== fx.trigger;
+    if (fx.trigger != null && (changed || !steps.length)) fx.start = 'click';
+    if (!steps.length || changed || fx.start === 'click') {
+      steps.push({ show: [], hide: [], fx: [], auto: steps.length === 0 && fx.start !== 'click' ? true : undefined, ...(fx.trigger == null ? {} : { trigger: fx.trigger }) });
       prevStart = 0; prevDur = 0;
       if (fx.start !== 'click' && steps.length > 1) fx.start = 'click';
     }

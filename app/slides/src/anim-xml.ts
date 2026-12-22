@@ -104,7 +104,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
   const effect = (fx: AnimEffect, node: string, delay: number): string =>
     rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}"${fx.para == null ? '' : ' grpId="0"'} presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
-  const clicks = steps.map((st) => {
+  const stepXml = (st: Step): string => {
     const list = (st.fx ?? []).filter((f) => have.has(f.id));
     if (!list.length) return '';
     // Эффекты шага делятся на группы: «после предыдущего» начинает новую группу с задержкой, равной концу предыдущей.
@@ -124,10 +124,18 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
     const outerCond = st.auto ? '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>' : '<p:cond delay="indefinite"/>';
     const inner = groups.map((g) => `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(g.start)}"/></p:stCondLst><p:childTnLst>${g.items.join('')}</p:childTnLst></p:cTn></p:par>`).join('');
     return `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst>${outerCond}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
+  };
+  const clicks = steps.filter((st) => st.trigger == null).map(stepXml).join('');
+  const triggers = [...new Set(steps.flatMap((st) => (st.trigger != null && have.has(st.trigger) ? [st.trigger] : [])))].map((on) => {
+    const head = nid();
+    const inner = steps.filter((st) => st.trigger === on).map(stepXml).join('');
+    if (!inner) return '';
+    const click = `<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="${on}"/></p:tgtEl></p:cond>`;
+    return `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${head}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq"><p:stCondLst>${click}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst>${inner}</p:childTnLst></p:cTn><p:nextCondLst>${click}</p:nextCondLst></p:seq>`;
   }).join('');
   // Триггеры и список сборки — только для объектов, которые остались на слайде.
   const alive = (x: string) => [...x.matchAll(/spid="(\d+)"/g)].every((m) => have.has(+m[1]));
-  const seqs = (extra?.seqs ?? []).filter(alive).map((q) => q.replace(/<(?:[\w-]+:)?cTn\b[^>]*>/g, (tag) => attr(tag, 'id', String(nid())))).join('');
+  const seqs = triggers + (extra?.seqs ?? []).filter(alive).map((q) => q.replace(/<(?:[\w-]+:)?cTn\b[^>]*>/g, (tag) => attr(tag, 'id', String(nid())))).join('');
   const used = new Set(steps.flatMap((st) => (st.fx ?? []).filter(rawFits).map((f) => f.id)));
   const bld = (extra?.bld ?? []).filter((x) => alive(x) && [...x.matchAll(/spid="(\d+)"/g)].some((m) => used.has(+m[1]) || seqs.includes(`spid="${m[1]}"`))).join('');
   // Сборка по абзацам: PowerPoint требует запись bldP build="p" на каждую такую фигуру.
