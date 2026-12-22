@@ -7,6 +7,7 @@ import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
 import { WordObj } from './word.ts';
+import { OutlookObj, type Draft } from './mail.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
 import { FormatConditionsObj } from './condformat.ts';
 import { PageSetupObj } from './pagesetup.ts';
@@ -23,7 +24,7 @@ const X = {
 };
 
 export const XL_CONSTANTS: Record<string, number> = {
-  xlup: X.up, xldown: X.down, xltoleft: X.toLeft, xltoright: X.toRight, xlnone: X.none, xlcontinuous: 1, xlcenter: X.center,
+  olmailitem: 0, olto: 1, olcc: 2, olbcc: 3, olimportancehigh: 2, olimportancenormal: 1, olformatplain: 1, olformathtml: 2, xlup: X.up, xldown: X.down, xltoleft: X.toLeft, xltoright: X.toRight, xlnone: X.none, xlcontinuous: 1, xlcenter: X.center,
   xlleft: X.left, xlright: X.right, xltop: X.top, xlbottom: X.bottom, xlvalues: X.values, xlformulas: X.formulas, xlpart: X.part,
   xlwhole: X.whole, xlportrait: X.portrait, xllandscape: X.landscape, xlpaperletter: 1, xlpapera3: 8, xlpapera4: 9, xlpapera5: 11,
   xlcellvalue: 1, xlexpression: 2, xlblankscondition: 10, xlerrorscondition: 16, xlbetween: 1, xlnotbetween: 2, xlequal: 3,
@@ -101,6 +102,10 @@ export class ExcelContext {
   me: VbaObject | null = null;
   /** Поручение вызывающему после метода книги или листа. */
   request: Request | undefined;
+  /** Черновики писем, которые макрос просил показать или отправить: открываются после него. */
+  mails = new Set<() => Draft>();
+  /** Макрос вызывал `Send`: пользователю надо сказать, что письма не ушли. */
+  mailSend = false;
   // Свойства окна программы (Visible и другие) запоминаются, но на окно не влияют: макрос не может спрятать книгу.
   sorts: Record<number, VbaObject> = {};
   settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105, visible: true, displayformulabar: true, displaystatusbar: true };
@@ -1229,7 +1234,15 @@ export function excelHost(ctx: ExcelContext): VbaHost {
   };
   const takeRequest = () => { const r = ctx.request; ctx.request = undefined; return r; };
   // `CreateObject("Word.Application")`: свой объект для документов, Word не запускается.
-  const create = (type: string) => (type.toLowerCase() === 'word.application' ? new WordObj({
+  const mail = () => new OutlookObj({
+    decimal: ctx.opts.decimal,
+    add: (draft, send) => {
+      if (!ctx.mails.has(draft) && ctx.mails.size >= 50) throw new VbaError(7, 'Слишком много писем за один запуск: не больше 50');
+      ctx.mails.add(draft);
+      ctx.mailSend ||= send;
+    },
+  });
+  const create = (type: string) => (type.toLowerCase() === 'outlook.application' ? mail() : type.toLowerCase() === 'word.application' ? new WordObj({
     request: (r) => { ctx.request = r; }, notify: (text) => ctx.opts.notify(text), bookPath: ctx.opts.bookPath, decimal: ctx.opts.decimal,
   }) : undefined);
   return { create, locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
