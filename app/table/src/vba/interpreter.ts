@@ -9,7 +9,7 @@ import { compileBody, type Instr } from './compile.ts';
 import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
 import { binary, compare, deref } from './ops.ts';
 import {
-  NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, MAX_STRING, partsToSerial, toBool, toNumber, toText, type Locale, type Value,
+  NOTHING, VbaArray, VbaDate, VbaError, VbaObject, coerce, defaultFor, MAX_STRING, partsToSerial, toBool, toNumber, toText, typeName, type Locale, type Value,
 } from './values.ts';
 
 export type Request =
@@ -19,8 +19,19 @@ export type Request =
   | { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
   /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
   | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number }
+  /** Отладка: остановка перед оператором. Ответ: что делать дальше. */
+  | { type: 'debug'; module: string; proc: string; line: number; depth: number; locals: DebugVar[] }
   /** Передышка: вызывающий даёт окну обновиться и нажать «Остановить», затем продолжает. */
   | { type: 'pause' };
+
+export type DebugCommand = 'continue' | 'into' | 'over' | 'out' | 'stop';
+export interface DebugVar { name: string; type: string; value: string; global?: boolean }
+export interface Debugger {
+  /** Точки останова: «Модуль:строка», имя модуля строчными. */
+  breakpoints: Set<string>;
+  /** С чего начать: `into` останавливается на первом же операторе. */
+  mode: 'continue' | 'into' | 'over' | 'out';
+}
 
 export interface VbaHost {
   /** Действие, которое объект книги поручает вызывающему после вызова метода (сохранить, напечатать). */
@@ -88,6 +99,9 @@ export class Interpreter {
   private depth = 0;
   private cancelled = false;
   private files = new Map<number, OpenFile>();
+  /** Включается вызывающим перед запуском; обычные запуски отладку не видят. */
+  debugger: Debugger | null = null;
+  private stepDepth = 0;
   private initialized = false;
 
   constructor(modules: Module[], host: VbaHost = {}, limits: Partial<Limits> = {}) {
@@ -229,6 +243,16 @@ export class Interpreter {
         this.lastPause = Date.now();
       }
       if (frame.withStack.length > i.withDepth) frame.withStack.length = i.withDepth;
+      // Остановка отладчика: только в начале оператора; объявления Dim и Const, как в Excel, пропускаются.
+      if (this.debugger && i.start === pc && i.line > 0 && i.op !== 'ret' && !(i.op === 'exec' && (i.s.k === 'dim' || i.s.k === 'constdecl')) && this.shouldPause(frame.module.name, i.line)) {
+        const waited = Date.now();
+        const command = yield { type: 'debug', module: frame.module.name, proc: frame.proc.name, line: i.line, depth: this.depth, locals: this.describe(frame) };
+        this.started += Date.now() - waited;
+        this.lastPause = Date.now();
+        if (command === 'stop') throw at(new VbaStop('cancel', 'Макрос остановлен'), i.line);
+        this.debugger.mode = command === 'into' || command === 'over' || command === 'out' ? command : 'continue';
+        this.stepDepth = this.depth;
+      }
       try {
         switch (i.op) {
           case 'ret': return;
@@ -331,6 +355,32 @@ export class Interpreter {
         else { frame.inHandler = true; pc = handler.to; }
       }
     }
+  }
+
+  private shouldPause(module: string, line: number): boolean {
+    const d = this.debugger!;
+    if (d.breakpoints.has(`${low(module)}:${line}`)) return true;
+    return d.mode === 'into' || (d.mode === 'over' && this.depth <= this.stepDepth) || (d.mode === 'out' && this.depth < this.stepDepth);
+  }
+
+  /** Переменные для окна отладки: сначала местные, потом уровня модуля. */
+  private describe(frame: Frame): DebugVar[] {
+    const show = (v: Value): string => {
+      if (v === undefined) return 'Empty';
+      if (v === null) return 'Null';
+      if (v === NOTHING) return 'Nothing';
+      if (v instanceof VbaArray) return v.dims.length ? `(${v.dims.map((d) => `${d.low} To ${d.high}`).join(', ')}) ${v.data.slice(0, 5).map(show).join('; ')}${v.data.length > 5 ? '; …' : ''}` : '()';
+      if (v instanceof VbaObject) {
+        // Значения свойств не вычисляются сложнее адреса: отладчик не должен менять ход макроса.
+        try { return v.vbaType === 'Range' ? toText(v.get('address', [], new Map()), this.env.locale) : v.vbaType; } catch { return v.vbaType; }
+      }
+      if (typeof v === 'string') return `"${v.length > 200 ? `${v.slice(0, 200)}…` : v}"`;
+      return toText(v, this.env.locale);
+    };
+    const list = (vars: Map<string, Cell>, global: boolean): DebugVar[] => [...vars]
+      .filter(([, c]) => !c.constant)
+      .map(([name, c]) => ({ name, type: typeName(c.v), value: show(c.v), ...(global ? { global } : {}) }));
+    return [...list(frame.vars, false), ...list(this.globals, true)];
   }
 
   // ---------- операторы ----------

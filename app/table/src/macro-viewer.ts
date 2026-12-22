@@ -32,7 +32,7 @@ export function readFileModules(m: Model): { modules: VbaModule[]; error?: strin
 export interface ViewerRun {
   /** Можно ли исполнять, и если нет, то почему. */
   allowed: { ok: true } | { ok: false; why: string };
-  run(modules: VbaModule[], macro: MacroRef): void;
+  run(modules: VbaModule[], macro: MacroRef, step?: boolean): void;
   /** Имя книги: по нему запоминаются назначенные сочетания клавиш. */
   book: string;
   /** Книга изменена вне истории правок (добавлен модуль): отметить несохранённой и сообщить. */
@@ -181,6 +181,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
       run.textContent = 'Выполнить';
       const hint = document.createElement('span');
       hint.className = 'macro-run-hint';
+      const debug = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-debug-button', textContent: 'Отладка', title: 'Выполнять по шагам (F8)' });
       const save = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-save-bas', textContent: 'Скачать .bas' });
       const keep = Object.assign(document.createElement('button'), { type: 'button', id: 'macro-save-book', textContent: 'Сохранить в книгу' });
       // Свой записанный макрос выполняется отдельно от макросов файла: для него согласие на файл не нужно.
@@ -189,7 +190,7 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
         const own = !!x && isRecordedModule(m, x.module);
         const allowed = own ? ownMacrosAllowed() : runner.allowed;
         hint.textContent = !macros.length ? 'Нет макросов без параметров для запуска.' : allowed.ok ? '' : allowed.why;
-        run.disabled = !allowed.ok || !macros.length;
+        run.disabled = debug.disabled = !allowed.ok || !macros.length;
         save.hidden = !own;
         keep.hidden = !own;
         const can = canSaveToBook(m);
@@ -206,18 +207,20 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
         close();
         runner.changed(`Макрос «${x.name}» добавлен в книгу (модуль ${done.name}). Сохраните книгу как .xlsm, чтобы он остался.`);
       });
-      run.addEventListener('click', () => {
+      const launch = (step: boolean) => {
         const x = macros[Number(pick.value)];
         close();
-        runner.run(isRecordedModule(m, x.module) ? recordedModules(m) : modules.filter((mod) => !isRecordedModule(m, mod.name)), x);
-      });
+        runner.run(isRecordedModule(m, x.module) ? recordedModules(m) : modules.filter((mod) => !isRecordedModule(m, mod.name)), x, step);
+      };
+      run.addEventListener('click', () => launch(false));
+      debug.addEventListener('click', () => launch(true));
       save.addEventListener('click', () => { const x = macros[Number(pick.value)]; const mod = recordedModules(m).find((r) => r.name === x.module); if (mod) downloadModule(mod); });
       pick.addEventListener('change', check);
       // Выбор макроса показывает его модуль.
       pick.addEventListener('change', () => show(modules.findIndex((x) => x.name === macros[Number(pick.value)].module)));
       const bar = document.createElement('div');
       bar.className = 'macro-run-row';
-      bar.append(pick, run, save, keep, hint);
+      bar.append(pick, run, debug, save, keep, hint);
       box.append(bar);
       check();
       if (macros.length) {
