@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// ADR-039, этап 2.4: сочетания клавиш макросов. Запуск: npm run engine, npx vite --port 5173; node tests/macro-keys.mjs
+import { chromium } from 'playwright';
+import { copyFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
+const samples = fileURLToPath(new globalThis.URL('./macros/samples.xlsm', import.meta.url));
+const tmp = mkdtempSync(join(tmpdir(), 'ens-'));
+const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 800 } })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(URL);
+await page.waitForFunction(() => window.__ens?.model);
+await page.waitForFunction(() => !document.querySelector('.ens-splash'), null, { timeout: 8000 }).catch(() => {});
+let fails = 0;
+let count = 0;
+const ok = (cond, what) => { count++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
+const b1 = () => page.evaluate(() => window.__ens.model().getFormattedCellValue(0, 1, 2));
+
+const f = join(tmp, 'samples.xlsm');
+copyFileSync(samples, f);
+await page.setInputFiles('#file-input', f);
+await page.waitForFunction(() => document.title.includes('samples'), null, { timeout: 60000 }).catch(() => {});
+await page.waitForTimeout(1000);
+await page.evaluate(() => window.__ens.model().setUserInput(0, 1, 1, '4'));
+const open = async () => {
+  await page.locator('#tabs >> text=Разработчик').click();
+  await page.locator('#ribbon >> text=Макросы').first().click();
+  await page.waitForSelector('.macro-viewer');
+  await page.selectOption('#macro-pick', { label: 'ErrorHandling.Safe' });
+};
+await open();
+await page.fill('#macro-key', 's');
+ok(/занято/.test(await page.textContent('.macro-key-row .macro-run-hint')), 'Ctrl+S занят программой');
+await page.fill('#macro-key', 'e');
+ok(/Ctrl\+E/.test(await page.textContent('.macro-key-row .macro-run-hint')), 'назначено Ctrl+E');
+await page.click('#macro-viewer-close');
+await page.keyboard.press('Control+e');
+await page.waitForTimeout(500);
+ok(await b1() === '', 'без согласия сочетание ничего не запускает');
+await page.click('#macro-bar-enable');
+await page.keyboard.press('Control+e');
+await page.waitForFunction(() => !document.getElementById('macro-run'));
+await page.waitForTimeout(300);
+ok(await b1() === '0,25', `Ctrl+E запускает макрос: ${await b1()}`);
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(300);
+ok(await b1() === '', 'отмена одним шагом');
+await open();
+ok(await page.locator('#macro-key').inputValue() === 'e', 'сочетание запомнено');
+ok(!/Attribute /.test(await page.textContent('.macro-viewer-code')), 'служебные строки скрыты');
+await page.click('#macro-viewer-close');
+ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
+console.log(`${count - fails} из ${count}`);
+await browser.close();
+process.exit(fails ? 1 : 0);

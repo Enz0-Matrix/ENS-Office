@@ -4,7 +4,9 @@ import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
 import { openMacroViewer } from './macro-viewer';
 import { macrosAllowed, updateMacroBar } from './macro-bar';
-import { runMacro, type RunHost } from './macro-run';
+import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
+import { macroForKey } from './macro-keys';
+import { readModules, type VbaModule } from './macro-viewer';
 import { openMacroSecurity } from './macro-security-ui';
 import { initPolicy } from './macro-policy';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
@@ -4474,6 +4476,7 @@ register(
     run: () => openMacroViewer(model, focusGrid, {
       allowed: macrosAllowed(model, doc.path),
       run: (modules, macro) => { void runMacro(macroHost, modules, macro); },
+      book: doc.title,
     }) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['anonymize', 'обезличить', 'персональные данные', 'псевдонимы', 'ФИО', 'скрыть данные'],
     run: () => openAnonymize({
@@ -4789,6 +4792,25 @@ const macroHost: RunHost = {
   toast: showToast,
   focus: focusGrid,
 };
+/** Макросы книги для сочетаний клавиш: разбор один раз на книгу. */
+const hotkeyMacros = new WeakMap<Model, { modules: VbaModule[]; macros: MacroRef[] }>();
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || !/^Key[A-Z]$/.test(e.code)) return;
+  const t = e.target as HTMLElement;
+  // В полях ввода и в окнах сочетания макросов не действуют.
+  if (editing || !$('recovery').hidden || document.getElementById('macro-run') || (t.matches?.('input, textarea, select') && t.id !== 'cell-editor')) return;
+  if (!macrosAllowed(model, doc.path).ok) return;
+  let known = hotkeyMacros.get(model);
+  if (!known) {
+    const { modules } = readModules(model);
+    hotkeyMacros.set(model, known = { modules, macros: listMacros(modules) });
+  }
+  const macro = macroForKey(e, doc.title, known.macros);
+  if (!macro) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  void runMacro(macroHost, known.modules, macro);
+}, true);
 const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).

@@ -9,6 +9,8 @@ const BLOCK_END = new Set(['end', 'else', 'elseif', 'next', 'loop', 'case', 'wen
 class Parser {
   toks: Token[];
   pos = 0;
+  /** `Attribute имя.VB_…` внутри процедуры (так Excel хранит сочетания клавиш и описания). */
+  private attrs: { key: string; value: string }[] = [];
   constructor(source: string) { this.toks = tokenize(source); }
 
   get tok(): Token { return this.toks[this.pos]; }
@@ -134,10 +136,14 @@ class Parser {
     let returnType = nameTok.suffix ? SUFFIX[nameTok.suffix] : undefined;
     if (this.eatKw('as')) { returnType = this.typeName(); if (this.eatOp('(')) this.op(')'); }
     this.endOfStatement();
+    this.attrs = [];
     const body = this.block();
     if (!this.isKw('end') || !this.isKw(endWord, 1)) this.err(`процедура «${name}» не закрыта «End ${endWord}»`);
     this.pos += 2;
-    return { kind, name, params, returnType, isPrivate, isStatic, body, line };
+    const invoke = this.attrs.find((a) => a.key === 'vb_invoke_func')?.value;
+    const hotkey = invoke && /^\p{L}/u.test(invoke) ? invoke[0] : undefined;
+    const description = this.attrs.find((a) => a.key === 'vb_description')?.value;
+    return { kind, name, params, returnType, isPrivate, isStatic, body, line, hotkey, description };
   }
 
   private varList(): VarDecl[] {
@@ -186,6 +192,10 @@ class Parser {
       this.skipEol();
       const t = this.tok;
       if (t.kind === 'eof') return out;
+      if (this.isKw('attribute') && this.peek().kind === 'id' && (this.pos === 0 || this.toks[this.pos - 1].kind === 'eol')) {
+        this.attribute();
+        continue;
+      }
       if (t.kind === 'id' && !t.bracket && BLOCK_END.has(t.text.toLowerCase()) && !this.isOp(':', 1) && !this.isOp('=', 1)) {
         // «End» без продолжения это оператор завершения программы, а не конец блока.
         if (t.text.toLowerCase() === 'end' && (this.peek().kind === 'eol' || this.peek().kind === 'eof')) {
@@ -205,6 +215,15 @@ class Parser {
       }
       out.push(this.statement());
     }
+  }
+
+  /** `Attribute Proc.VB_ProcData.VB_Invoke_Func = "q\n14"`: не оператор, а служебная строка. */
+  private attribute(): void {
+    this.pos++;
+    const names: string[] = [];
+    while (this.tok.kind === 'id') { names.push(this.next().text); if (!this.eatOp('.')) break; }
+    if (this.eatOp('=') && this.tok.kind === 'str') this.attrs.push({ key: names[names.length - 1].toLowerCase(), value: this.tok.text });
+    this.skipLine();
   }
 
   statement(): Stmt {

@@ -86,5 +86,10 @@ fail('Sub A()\nIf 1 Then\nEnd Sub', 3);
 fail('Sub A()\nx = "abc\nEnd Sub', 2);
 fail('x = 1', 1);
 
+// Служебные строки Excel внутри процедур: сочетание клавиш и описание.
+const rec = parseModule('Attribute VB_Name = "Module1"\nSub Макрос1()\nAttribute Макрос1.VB_Description = "Сумма"\nAttribute Макрос1.VB_ProcData.VB_Invoke_Func = "q\\n14"\n    x = 1\nEnd Sub').procedures[0];
+ok(rec.hotkey === 'q' && rec.description === 'Сумма' && rec.body.length === 1, `Attribute в процедуре: ${rec.hotkey} ${rec.description} ${rec.body.length}`);
+ok(parseModule('Sub A()\nAttribute A.VB_ProcData.VB_Invoke_Func = "K\\n14"\nEnd Sub').procedures[0].hotkey === 'K', 'Ctrl+Shift');
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

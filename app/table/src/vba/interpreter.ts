@@ -96,10 +96,10 @@ export class Interpreter {
   cancel(): void { this.cancelled = true; }
 
   /** Имена процедур без параметров: то, что видно в окне «Макросы». */
-  macros(): { module: string; name: string }[] {
+  macros(): { module: string; name: string; hotkey?: string }[] {
     return this.modules.flatMap((m) => m.procedures
       .filter((p) => p.kind === 'sub' && !p.isPrivate && !p.params.some((x) => !x.optional))
-      .map((p) => ({ module: m.name, name: p.name })));
+      .map((p) => ({ module: m.name, name: p.name, ...(p.hotkey ? { hotkey: p.hotkey } : {}) })));
   }
 
   /** Запустить процедуру. Генератор отдаёт запросы диалогов; ответ передаётся в next(). */
