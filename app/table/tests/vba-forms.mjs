@@ -65,6 +65,16 @@ ok(l.font?.name === 'Arial' && l.font.size === 10 && l.font.bold, `шрифт: $
 ok(t.value === 'abc' && t.passwordChar === '*' && t.locked && t.enabled && near(t.width, 120), `TextBox: ${JSON.stringify(t)}`);
 ok(b.caption === 'OK' && b.backColor === '#ff0000' && b.tabIndex === 2 && b.visible, `CommandButton: ${JSON.stringify(b)}`);
 
+// Картинка: Image 30×30 пт с PNG, режим «вписать».
+const png = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10];
+const stdPicture = [...Array(16).fill(1), ...u32(0x746c), ...u32(png.length), ...png];
+const image = control(u32(mask(7, 9, 10)), [3, 0, ...u16(0xffff)], [...hm(30), ...hm(30)], stdPicture);
+const one = [site('img', 1, image.length, 0, 12, 0, 0)].flat();
+const head = [...u32(mask(10)), ...hm(100), ...hm(100)];
+const withImage = [0, 4, ...u16(head.length), ...head, ...u16(0), ...u32(1), ...u32(4 + one.length), 0, 1, 0, 0, ...one];
+const pictured = parseForm({ name: 'p', files: [{ path: 'f', data: withImage }, { path: 'o', data: image }] }).controls[0];
+ok(pictured.type === 'Image' && pictured.picture?.startsWith('data:image/png;base64,iVBOR') && pictured.pictureSize === 3, `картинка: ${JSON.stringify(pictured)}`);
+
 // Повреждённый поток даёт ошибку, а не зависание или падение.
 for (const bad of [f.slice(0, 20), [0, 4, ...u16(4), ...u32(0), ...u16(0), ...u32(1e9), ...u32(0)]]) {
   let message = '';
