@@ -29,9 +29,12 @@ export const schema = new Schema({
     strong: { toDOM: () => ['strong', 0], parseDOM: [{ tag: 'strong' }, { tag: 'b' }] },
     em: { toDOM: () => ['em', 0], parseDOM: [{ tag: 'em' }, { tag: 'i' }] },
     underline: { toDOM: () => ['u', 0], parseDOM: [{ tag: 'u' }] },
+    strike: { toDOM: () => ['s', 0], parseDOM: [{ tag: 's' }] },
+    sup: { toDOM: () => ['sup', 0], parseDOM: [{ tag: 'sup' }] },
+    sub: { toDOM: () => ['sub', 0], parseDOM: [{ tag: 'sub' }] },
     style: {
-      attrs: { font: { default: null }, size: { default: null }, color: { default: null } },
-      toDOM: (m) => ['span', { style: [m.attrs.font ? `font-family:${fontStack(m.attrs.font)}` : '', m.attrs.size ? `font-size:${(m.attrs.size * 96) / 72}px` : '', m.attrs.color ? `color:${m.attrs.color}` : ''].filter(Boolean).join(';') }, 0],
+      attrs: { font: { default: null }, size: { default: null }, color: { default: null }, hl: { default: null } },
+      toDOM: (m) => ['span', { style: [m.attrs.font ? `font-family:${fontStack(m.attrs.font)}` : '', m.attrs.size ? `font-size:${(m.attrs.size * 96) / 72}px` : '', m.attrs.color ? `color:${m.attrs.color}` : '', m.attrs.hl ? `background-color:${m.attrs.hl}` : ''].filter(Boolean).join(';') }, 0],
     },
     link: { attrs: { href: {} }, inclusive: false, toDOM: (m) => ['a', { href: m.attrs.href }, 0] },
   },
@@ -51,7 +54,9 @@ export function bodyToDoc(t: TextBody): PMNode {
         if (r.b) marks.push(M.strong.create());
         if (r.i) marks.push(M.em.create());
         if (r.u) marks.push(M.underline.create());
-        if (r.font || r.size || r.color) marks.push(M.style.create({ font: r.font ?? null, size: r.size ?? null, color: r.color ?? null }));
+        if (r.strike) marks.push(M.strike.create());
+        if (r.base) marks.push(M[r.base].create());
+        if (r.font || r.size || r.color || r.hl) marks.push(M.style.create({ font: r.font ?? null, size: r.size ?? null, color: r.color ?? null, hl: r.hl ?? null }));
         if (r.href) marks.push(M.link.create({ href: r.href }));
         content.push(schema.text(part, marks));
       });
@@ -75,8 +80,11 @@ export function docToParas(doc: PMNode): Para[] {
         if (m.type === M.strong) r.b = true;
         if (m.type === M.em) r.i = true;
         if (m.type === M.underline) r.u = true;
+        if (m.type === M.strike) r.strike = true;
+        if (m.type === M.sup) r.base = 'sup';
+        if (m.type === M.sub) r.base = 'sub';
         if (m.type === M.link) r.href = m.attrs.href;
-        if (m.type === M.style) { if (m.attrs.font) r.font = m.attrs.font; if (m.attrs.size) r.size = m.attrs.size; if (m.attrs.color) r.color = m.attrs.color; }
+        if (m.type === M.style) { if (m.attrs.font) r.font = m.attrs.font; if (m.attrs.size) r.size = m.attrs.size; if (m.attrs.color) r.color = m.attrs.color; if (m.attrs.hl) r.hl = m.attrs.hl; }
       }
       const last = pa.runs[pa.runs.length - 1];
       if (last && last.text !== '\n' && JSON.stringify({ ...last, text: '' }) === JSON.stringify({ ...r, text: '' })) last.text += r.text;
@@ -170,11 +178,11 @@ export function markActive(view: EditorView, type: MarkType): boolean {
 }
 
 /** Поставить шрифт, кегль или цвет выделенному тексту (или вводимому дальше). */
-export function setStyle(view: EditorView, patch: { font?: string; size?: number; color?: string }): void {
+export function setStyle(view: EditorView, patch: { font?: string; size?: number; color?: string; hl?: string | null }): void {
   const { state } = view;
   const { from, to, empty } = state.selection;
   let tr = state.tr;
-  const merged = (m?: Mark) => M.style.create({ font: m?.attrs.font ?? null, size: m?.attrs.size ?? null, color: m?.attrs.color ?? null, ...patch });
+  const merged = (m?: Mark) => M.style.create({ font: m?.attrs.font ?? null, size: m?.attrs.size ?? null, color: m?.attrs.color ?? null, hl: m?.attrs.hl ?? null, ...patch });
   if (empty) {
     const cur = (state.storedMarks ?? state.selection.$from.marks()).find((m) => m.type === M.style);
     tr = tr.addStoredMark(merged(cur));

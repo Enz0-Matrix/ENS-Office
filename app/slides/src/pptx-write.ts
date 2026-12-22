@@ -46,7 +46,10 @@ function runXml(r: Run, ctx: SlideCtx): string {
   if (r.b !== undefined) attrs.push(`b="${r.b ? 1 : 0}"`);
   if (r.i) attrs.push('i="1"');
   if (r.u) attrs.push('u="sng"');
+  if (r.strike) attrs.push('strike="sngStrike"');
+  if (r.base) attrs.push(`baseline="${r.base === 'sup' ? 30000 : -25000}"`);
   let inner = r.color ? `<a:solidFill>${clr(r.color)}</a:solidFill>` : '';
+  if (r.hl) inner += `<a:highlight>${clr(r.hl)}</a:highlight>`;
   if (r.font) inner += `<a:latin typeface="${esc(r.font)}"/><a:cs typeface="${esc(r.font)}"/>`;
   if (r.href) inner += `<a:hlinkClick r:id="${ctx.rel('hyperlink', r.href, true)}"/>`;
   return `<a:r><a:rPr ${attrs.join(' ')} dirty="0">${inner}</a:rPr><a:t>${esc(r.text)}</a:t></a:r>`;
