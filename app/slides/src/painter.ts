@@ -51,7 +51,10 @@ export function sampleText(view: EditorView): Sample {
     if (m.type === marks.strong) run.b = true;
     else if (m.type === marks.em) run.i = true;
     else if (m.type === marks.underline) run.u = true;
-    else if (m.type === marks.style) for (const k of ['font', 'size', 'color'] as const) if (m.attrs[k] != null) (run as Record<string, unknown>)[k] = m.attrs[k];
+    else if (m.type === marks.strike) run.strike = true;
+    else if (m.type === marks.sup) run.base = 'sup';
+    else if (m.type === marks.sub) run.base = 'sub';
+    else if (m.type === marks.style) for (const k of ['font', 'size', 'color', 'hl'] as const) if (m.attrs[k] != null) (run as Record<string, unknown>)[k] = m.attrs[k];
   }
   return { run, para: { align: $from.parent.attrs.align ?? undefined } };
 }
@@ -77,11 +80,13 @@ export function paintText(view: EditorView): void {
   if (empty) return;
   const { run, para } = sample;
   let tr = view.state.tr;
-  for (const m of [marks.strong, marks.em, marks.underline, marks.style]) tr = tr.removeMark(from, to, m);
+  for (const m of [marks.strong, marks.em, marks.underline, marks.strike, marks.sup, marks.sub, marks.style]) tr = tr.removeMark(from, to, m);
   if (run.b) tr = tr.addMark(from, to, marks.strong.create());
   if (run.i) tr = tr.addMark(from, to, marks.em.create());
   if (run.u) tr = tr.addMark(from, to, marks.underline.create());
-  if (run.font || run.size || run.color) tr = tr.addMark(from, to, marks.style.create({ font: run.font ?? null, size: run.size ?? null, color: run.color ?? null }));
+  if (run.strike) tr = tr.addMark(from, to, marks.strike.create());
+  if (run.base) tr = tr.addMark(from, to, marks[run.base].create());
+  if (run.font || run.size || run.color || run.hl) tr = tr.addMark(from, to, marks.style.create({ font: run.font ?? null, size: run.size ?? null, color: run.color ?? null, hl: run.hl ?? null }));
   if (para) view.state.doc.nodesBetween(from, to, (n, pos) => { if (n.type.name !== 'paragraph') return true; tr = tr.setNodeMarkup(pos, undefined, { ...n.attrs, align: para.align ?? null }); return false; });
   view.dispatch(tr);
   view.focus();

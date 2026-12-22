@@ -812,6 +812,36 @@ await test('триггер: эффект по щелчку на объект —
   eq(await steps(), [[null, [b]]], '«Без триггера» возвращает в порядок слайда');
 });
 
+await test('«Шрифт»: зачёркнутый, над- и подстрочный, выделение, размер, регистр, очистка, окно; специальная вставка; в тексте и на объекте, с записью в файл', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.pres().slides[0].objs[0].text.paras = [{ runs: [{ text: 'привет мир. ещё раз', size: 20 }] }]; window.ens.goSlide(0); });
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  const runs = () => p.evaluate(() => window.ens.pres().slides[0].objs[0].text.paras[0].runs);
+  await p.evaluate(() => { for (const c of ['format.strike', 'format.superscript', 'format.subscript', 'format.sizeUp']) window.ens.run(c); window.ens.run('format.highlight', '#FFFF00'); window.ens.run('format.case', 'sentence'); });
+  eq(await runs(), [{ text: 'Привет мир. Ещё раз', size: 24, strike: true, base: 'sub', hl: '#FFFF00' }], 'по объекту');
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs[0].text.paras[0].runs[0]), { text: 'Привет мир. Ещё раз', size: 24, strike: true, base: 'sub', hl: '#FFFF00' }, 'после записи и чтения');
+  await p.evaluate(() => window.ens.run('format.clear'));
+  eq(await runs(), [{ text: 'Привет мир. Ещё раз' }], 'очистка');
+  // в тексте: слово под курсором и выделение
+  await p.dblclick(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.keyboard.press('Control+a');
+  await p.evaluate(() => { window.ens.run('format.case', 'upper'); window.ens.run('format.strike'); });
+  await p.keyboard.press('Escape');
+  eq(await runs(), [{ text: 'ПРИВЕТ МИР. ЕЩЁ РАЗ', strike: true }], 'в тексте');
+  await p.evaluate(() => window.ens.run('format.fontDialog'));
+  await p.check('#f-sup');
+  await p.click('.modal button.primary');
+  eq((await runs())[0].base, 'sup', 'окно «Шрифт»');
+  const n = await p.evaluate(() => window.ens.pres().slides[0].objs.length);
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await p.evaluate(() => navigator.clipboard.writeText('раз\nдва'));
+  await p.evaluate(() => window.ens.run('edit.pasteSpecial'));
+  await p.click('.modal button:has-text("Только текст")');
+  await p.waitForFunction((n) => window.ens.pres().slides[0].objs.length === n + 1, n);
+  eq(await p.evaluate(() => window.ens.pres().slides[0].objs.at(-1).text.paras.map((x) => x.runs[0].text)), ['раз', 'два'], 'только текст');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

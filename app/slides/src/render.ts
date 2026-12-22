@@ -292,7 +292,10 @@ function runEl(r: Run, t: TextBody, scale: number): HTMLElement {
   if (color) st.color = color;
   if (r.b ?? t.defBold) st.fontWeight = 'bold';
   if (r.i) st.fontStyle = 'italic';
-  if (r.u || r.href) st.textDecoration = 'underline';
+  const lines = [r.u || r.href ? 'underline' : '', r.strike ? 'line-through' : ''].filter(Boolean);
+  if (lines.length) st.textDecoration = lines.join(' ');
+  if (r.hl) st.backgroundColor = r.hl;
+  if (r.base) { st.verticalAlign = r.base === 'sup' ? 'super' : 'sub'; if (size) st.fontSize = `${ptPx(size * scale * 0.66)}px`; }
   return el;
 }
 
