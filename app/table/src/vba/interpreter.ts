@@ -693,7 +693,7 @@ export class Interpreter {
     const made = this.host.create?.(type);
     if (made) return made;
     this.host.refused?.(type);
-    throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell и другие) запрещены из соображений безопасности`);
+    throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (кроме писем Outlook и документов Word) запрещены из соображений безопасности`);
   }
 
   private lookup(name: string, f: Frame): Cell | undefined {
