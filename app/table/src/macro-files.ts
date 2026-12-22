@@ -13,7 +13,9 @@ export interface FileDeps {
   desktop: boolean;
   bookPath?: string;
   policy(): { fileRead: Permission; fileWrite: Permission };
-  ask(question: { op: 'read' | 'write'; path: string; overwrite: boolean; download: boolean }): Promise<Answer>;
+  ask(question: { op: 'read' | 'write'; path: string; asked?: string; overwrite: boolean; download: boolean }): Promise<Answer>;
+  /** Настоящий путь (ссылки раскрыты); проверки и сама работа с файлом идут по нему. */
+  resolve(path: string): Promise<string>;
   exists(path: string): Promise<boolean>;
   read(path: string): Promise<Uint8Array>;
   write(path: string, bytes: Uint8Array): Promise<void>;
@@ -75,13 +77,13 @@ export class FileAccess {
   private granted = new Set<string>();
   constructor(deps: FileDeps) { this.deps = deps; }
 
-  private async permit(op: 'read' | 'write', path: string): Promise<boolean> {
+  private async permit(op: 'read' | 'write', path: string, asked: string): Promise<boolean> {
     const policy = this.deps.policy();
     const rule = op === 'read' ? policy.fileRead : policy.fileWrite;
     if (rule === 'deny') return false;
     if (rule === 'allow' || this.granted.has(`${op}:${norm(path)}`) || this.granted.has(`${op}:dir:${folderOf(path)}`)) return true;
     const overwrite = op === 'write' && this.deps.desktop && (await this.deps.exists(path));
-    const answer = await this.deps.ask({ op, path, overwrite, download: !this.deps.desktop });
+    const answer = await this.deps.ask({ op, path, ...(norm(asked) === norm(path) ? {} : { asked }), overwrite, download: !this.deps.desktop });
     if (answer === 'deny') return false;
     this.granted.add(answer === 'folder' ? `${op}:dir:${folderOf(path)}` : `${op}:${norm(path)}`);
     return true;
@@ -94,22 +96,28 @@ export class FileAccess {
     if (bad) return bad;
     try {
       if (!this.deps.desktop && !write) return 429;
-      if (!(await this.permit(write ? 'write' : 'read', r.path))) return 70;
-      if (r.op === 'exists') return (await this.deps.exists(r.path)) ? 0 : 53;
+      // Ссылка из разрешённой папки может вести в системную или на открытую книгу: проверяем,
+      // куда путь ведёт на самом деле, и работаем только с этим путём.
+      const path = this.deps.desktop ? await this.deps.resolve(r.path) : r.path;
+      const book = this.deps.desktop && this.deps.bookPath ? await this.deps.resolve(this.deps.bookPath).catch(() => this.deps.bookPath) : this.deps.bookPath;
+      const real = forbiddenPath(path, write, book);
+      if (real) return real;
+      if (!(await this.permit(write ? 'write' : 'read', path, r.path))) return 70;
+      if (r.op === 'exists') return (await this.deps.exists(path)) ? 0 : 53;
       if (r.op === 'write-open') return 0;
       if (r.op === 'read') {
-        if (!(await this.deps.exists(r.path))) return 53;
-        const bytes = await this.deps.read(r.path);
+        if (!(await this.deps.exists(path))) return 53;
+        const bytes = await this.deps.read(path);
         return bytes.length > MAX_BYTES ? 7 : decodeFile(bytes);
       }
       let text = r.data ?? '';
-      if (r.append && this.deps.desktop && (await this.deps.exists(r.path))) {
-        const old = await this.deps.read(r.path);
+      if (r.append && this.deps.desktop && (await this.deps.exists(path))) {
+        const old = await this.deps.read(path);
         if (old.length > MAX_BYTES) return 7;
         text = decodeFile(old) + text;
       }
-      if (this.deps.desktop) await this.deps.write(r.path, encodeFile(text));
-      else this.deps.download(baseName(r.path), encodeFile(text));
+      if (this.deps.desktop) await this.deps.write(path, encodeFile(text));
+      else this.deps.download(baseName(path), encodeFile(text));
       return 0;
     } catch {
       return 75;

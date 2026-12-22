@@ -2,7 +2,7 @@
 // Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
 // «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
 import type { Model } from './engine';
-import { inspectFile, isDesktop, readFile, saveFile } from '../../shared/src/platform';
+import { inspectFile, isDesktop, readFile, resolvePath, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect } from './vba/excel';
@@ -127,6 +127,7 @@ function askFile(overlay: HTMLElement, q: Parameters<FileDeps['ask']>[0]): Promi
   return dialog<Answer>(overlay, 'Макрос просит доступ к файлу', [
     el('p', { textContent: `Макрос хочет ${what}:` }),
     el('p', { className: 'macro-file-path', textContent: q.path }),
+    ...(q.asked ? [el('p', { textContent: `Макрос указал «${q.asked}», но это ссылка: на самом деле файл находится по пути выше.` })] : []),
     el('p', { textContent: 'Разрешайте, только если доверяете этой книге.' }),
   ], [
     { text: 'Разрешить', value: () => 'allow' },
@@ -140,6 +141,7 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
   bookPath: host.path?.(),
   policy: () => currentPolicy() ?? NO_POLICY,
   ask: (q) => { overlay.hidden = false; return askFile(overlay, q); },
+  resolve: (p) => resolvePath(p),
   exists: (p) => inspectFile(p).then(() => true, () => false),
   read: (p) => readFile(p),
   write: (p, bytes) => saveFile(p, bytes, 0, true).then(() => undefined),
