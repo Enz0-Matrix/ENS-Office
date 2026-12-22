@@ -457,6 +457,9 @@ pub struct Shape {
     pub dy: i32,
     pub width: i32,
     pub height: i32,
+    /// ENS-Office: назначенный макрос, как в файле Excel («[0]!Макрос1»); пусто — нет.
+    #[serde(default, rename = "macro")]
+    pub ens_macro: String,
 }
 
 /// The last valid `Chart::kind`.

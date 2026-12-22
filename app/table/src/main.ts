@@ -7,6 +7,7 @@ import { macrosAllowed, updateMacroBar } from './macro-bar';
 import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
 import { macroForKey } from './macro-keys';
 import { readModules, type VbaModule } from './macro-viewer';
+import { findAssigned, openAssignMacro } from './macro-assign';
 import { openMacroSecurity } from './macro-security-ui';
 import { initPolicy } from './macro-policy';
 import { allCommands, handleKey, keyLabel, matchScore, register, run } from '../../shared/src/commands';
@@ -2263,6 +2264,39 @@ function editSelectedChart(): void {
   const c = model.getCharts(grid.sheet)[o.index];
   chartDialog(o.index, { kind: c.kind, title: c.title, range: c.range, look: c });
 }
+/** Макросы книги для кнопок: разбор при щелчке (книга могла смениться). */
+function bookMacros(): { modules: VbaModule[]; macros: MacroRef[] } {
+  const { modules } = readModules(model);
+  return { modules, macros: listMacros(modules) };
+}
+
+/** Запустить макрос фигуры, если макросы разрешены. */
+function runShapeMacro(index: number): void {
+  const assigned = model.getShapes(grid.sheet)[index]?.macro ?? '';
+  const allowed = macrosAllowed(model, doc.path);
+  if (!allowed.ok) { showToast(`Макрос не запущен. ${allowed.why}`, 6000); return; }
+  const { modules, macros } = bookMacros();
+  const found = findAssigned(macros, assigned);
+  if (!found) { showToast(`Макрос «${assigned.replace(/^.*!/, '')}» не найден в книге.`, 6000); return; }
+  void runMacro(macroHost, modules, found);
+}
+grid.onShapeRun = runShapeMacro;
+
+const setShapeMacro = (index: number, value: string) => {
+  try { model.setShapes(grid.sheet, model.getShapes(grid.sheet).map((x, k) => (k === index ? { ...x, macro: value } : x))); grid.invalidateLayout(); grid.render(); }
+  catch (e) { showToast(String(e)); }
+};
+
+grid.onShapeMenu = (x, y, index) => {
+  const sh = model.getShapes(grid.sheet)[index];
+  if (!sh) return;
+  showMenu([
+    { label: 'Назначить макрос…', run: () => openAssignMacro(model, sh.macro ?? '', focusGrid, (v) => setShapeMacro(index, v)) },
+    ...(sh.macro ? [{ label: 'Выполнить макрос', run: () => runShapeMacro(index) }] : []),
+    { label: 'Изменить фигуру…', run: () => shapeDialog(index) },
+  ], x, y);
+};
+
 grid.onObjectDouble = () => {
   const o = grid.objAt(grid.selObj);
   if (o?.kind === 'chart') editSelectedChart();

@@ -885,8 +885,10 @@ fn test_ens_shapes_export() {
         dy: 5,
         width: 120,
         height: 60,
+        ens_macro: String::new(),
     };
     let rect = Shape {
+        ens_macro: "[0]!Макрос1".to_string(),
         text: "Итог & проверка\nвторая строка".to_string(),
         fill: "#FFE699".to_string(),
         line_color: "#7F6000".to_string(),
@@ -1000,6 +1002,7 @@ fn test_ens_flip_export() {
     let mut model = ironcalc_base::UserModel::new_empty("Book1", "en", "UTC", "en").unwrap();
     model.set_user_input(0, 1, 1, "x").unwrap();
     let base = Shape {
+        ens_macro: String::new(),
         kind: 0,
         text: String::new(),
         fill: "#DDEBF7".to_string(),

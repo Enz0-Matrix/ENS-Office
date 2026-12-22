@@ -326,11 +326,12 @@ fn shape_anchor_xml(sh: &Shape, id: usize) -> String {
             if sh.flip_v { " flipV=\"1\"" } else { "" }
         )
     };
+    let macro_attr = escape_xml(&sh.ens_macro);
     let raw_name = format!("Фигура {id}");
     let name = escape_xml(&raw_name);
     if is_line {
         return format!(
-            "<xdr:oneCellAnchor>{from}<xdr:cxnSp macro=\"\"><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>\
+            "<xdr:oneCellAnchor>{from}<xdr:cxnSp macro=\"{macro_attr}\"><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>\
 <xdr:spPr><a:xfrm{flip}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>{ln}</xdr:spPr></xdr:cxnSp><xdr:clientData/></xdr:oneCellAnchor>"
         );
     }
@@ -369,7 +370,7 @@ fn shape_anchor_xml(sh: &Shape, id: usize) -> String {
     };
     let anchor = if sh.kind == 5 { "t" } else { "ctr" };
     format!(
-        "<xdr:oneCellAnchor>{from}<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvSpPr{}/></xdr:nvSpPr>\
+        "<xdr:oneCellAnchor>{from}<xdr:sp macro=\"{macro_attr}\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvSpPr{}/></xdr:nvSpPr>\
 <xdr:spPr><a:xfrm{flip}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"{prst}\"><a:avLst/></a:prstGeom>{fill}{ln}</xdr:spPr>\
 <xdr:txBody><a:bodyPr vertOverflow=\"clip\" wrap=\"square\" rtlCol=\"0\" anchor=\"{anchor}\"/><a:lstStyle/>{paragraphs}</xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>",
         if sh.kind == 5 { " txBox=\"1\"" } else { "" }

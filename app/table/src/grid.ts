@@ -183,6 +183,10 @@ export class Grid {
   /** Рисунок перенесён или изменён: индекс, ячейка левого верхнего угла, сдвиг и размер (px). */
   onImagePlace: (kind: 'image' | 'chart' | 'shape', index: number, row: number, column: number, dx: number, dy: number, width: number, height: number) => void = () => {};
   onImageSelect: (index: number) => void = () => {};
+  /** Щелчок по фигуре с назначенным макросом (Ctrl+щелчок выделяет её, как в Excel). */
+  onShapeRun: (index: number) => void = () => {};
+  /** Правый щелчок по фигуре. */
+  onShapeMenu: (x: number, y: number, index: number) => void = () => {};
   /** Фигуру повернули мышью: номер среди фигур и угол по часовой стрелке (0–359). */
   onShapeRotate: (index: number, degrees: number) => void = () => {};
   private dropdownBtn: { x: number; y: number; w: number; h: number; bottom: number; left: number } | null = null;
@@ -407,6 +411,18 @@ export class Grid {
     });
     this.canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      if (this.shapes.length) {
+        const rect = this.canvas.getBoundingClientRect();
+        const { hit } = this.objHit((e.clientX - rect.left) / this.zoom, (e.clientY - rect.top) / this.zoom);
+        const o = hit >= 0 ? this.objAt(hit) : null;
+        if (o?.kind === 'shape') {
+          this.selObj = hit;
+          this.onImageSelect(hit);
+          this.render();
+          this.onShapeMenu(e.clientX, e.clientY, o.index);
+          return;
+        }
+      }
       const h = this.hit(e);
       const s = this.sel;
       // Правый щелчок вне выделения выделяет ячейку (строку, столбец), как в Excel.
@@ -995,6 +1011,12 @@ export class Grid {
   }
 
   /** Курсор для действия с объектом: размер (по ручке и углу поворота), поворот, перемещение. */
+  /** Фигура с макросом по номеру в общем списке. */
+  private macroShape(i: number): number {
+    const o = this.objAt(i);
+    return o?.kind === 'shape' && this.shapes[o.index]?.macro ? o.index : -1;
+  }
+
   private objCursor(mode: 'move' | 'resize' | 'rotate', index: number, handle: Handle = 'se'): string {
     if (mode === 'rotate') return rotateCursor();
     if (mode === 'resize') return resizeCursor(handle, this.rotOf(index));
@@ -1022,6 +1044,8 @@ export class Grid {
       const { hit, handle, onKnob } = this.objHit(px, py);
       if (hit >= 0 && px > this.headerW && py > this.headerH) {
         e.preventDefault();
+        const macro = this.macroShape(hit);
+        if (macro >= 0 && this.selObj !== hit && !(e.ctrlKey || e.metaKey || e.shiftKey)) { this.onShapeRun(macro); return; }
         this.selObj = hit;
         const orig = { ...this.imageRect(hit) };
         this.imgDrag = { mode: onKnob ? 'rotate' : handle ? 'resize' : 'move', handle: handle ?? undefined, i: hit, sx: px, sy: py, orig, cur: orig, rot: this.rotOf(hit) };
@@ -1212,7 +1236,7 @@ export class Grid {
         const px = (e.clientX - cr.left) / this.zoom, py = (e.clientY - cr.top) / this.zoom;
         if (this.images.length || this.charts.length || this.shapes.length) {
           const o = this.objHit(px, py);
-          if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.objCursor(o.onKnob ? 'rotate' : o.handle ? 'resize' : 'move', o.hit, o.handle ?? 'se');
+          if (o.hit >= 0 && px > this.headerW && py > this.headerH) obj = this.macroShape(o.hit) >= 0 && this.selObj !== o.hit ? 'pointer' : this.objCursor(o.onKnob ? 'rotate' : o.handle ? 'resize' : 'move', o.hit, o.handle ?? 'se');
         }
         if (!obj) { const h = this.hit(e); if (h.row >= 1 && h.column >= 1) obj = cellCursor; }
       }
