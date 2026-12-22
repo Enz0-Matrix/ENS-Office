@@ -60,6 +60,10 @@ mod files;
 mod resolve;
 #[path = "../../src-tauri/src/dirs.rs"]
 mod dirs;
+// Запуск программ из макросов есть только у ENS-Table.
+#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
+#[path = "../../src-tauri/src/run.rs"]
+mod run;
 #[path = "../../src-tauri/src/policy.rs"]
 mod policy;
 #[path = "../../src-tauri/src/history.rs"]
@@ -318,6 +322,8 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
         "resolve_path" => json_reply(json!(resolve::resolve_path(arg(&j(), "path")?)?)),
         "list_dir" => json_reply(json!(dirs::list_dir(arg(&j(), "path")?)?)),
         "make_dir" => json_reply(json!(dirs::make_dir(arg(&j(), "path")?)?)),
+        #[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
+        "run_program" => json_reply(json!(run::run_program(arg(&j(), "command")?)?)),
         "open_target" => {
             files::open_target(arg(&j(), "target")?)?;
             json_reply(json!(null))
