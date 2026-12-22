@@ -4837,6 +4837,7 @@ const macroHost: RunHost = {
   position: () => ({ sheet: grid.sheet, row: grid.sel.row, column: grid.sel.column }),
   workbookName: () => doc.title,
   path: () => doc.path || undefined,
+  print: () => run('file.print'),
   decimal: () => (localeId().startsWith('en') ? '.' : ','),
   refresh: (sheet) => { setSheet(Math.min(sheet, model.getWorksheetsProperties().length - 1), false); grid.render(); updateFormulaBar(); updateStatus(); },
   toast: showToast,

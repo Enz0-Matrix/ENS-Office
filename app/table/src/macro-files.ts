@@ -4,7 +4,7 @@
 // перечислять и удалять. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
 import type { Permission } from './macro-policy';
 
-export interface FileRequest { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
+export interface FileRequest { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean; bytes?: Uint8Array }
 
 export type Answer = 'allow' | 'folder' | 'deny';
 
@@ -109,6 +109,12 @@ export class FileAccess {
         if (!(await this.deps.exists(path))) return 53;
         const bytes = await this.deps.read(path);
         return bytes.length > MAX_BYTES ? 7 : decodeFile(bytes);
+      }
+      // Готовые байты (копия книги, CSV листа) пишутся как есть.
+      if (r.bytes) {
+        if (this.deps.desktop) await this.deps.write(path, r.bytes);
+        else this.deps.download(baseName(path), r.bytes);
+        return 0;
       }
       let text = r.data ?? '';
       if (r.append && this.deps.desktop && (await this.deps.exists(path))) {

@@ -97,5 +97,28 @@ const broken = world({}, ['allow']);
 broken.access = new FileAccess({ desktop: true, policy: () => ({ fileRead: 'allow', fileWrite: 'allow' }), resolve: async () => { throw new Error('кольцо'); }, exists: async () => false, read: async () => new Uint8Array(), write: async () => {}, ask: async () => 'allow', download: () => {} });
 await fails_with('Open "/d/a.txt" For Output As #1', broken, 75);
 
+// Копия книги и лист в CSV: объектная модель поручает действие, доступ тот же.
+const { ExcelContext, excelHost } = await import('../src/vba/excel.ts');
+const fakeModel = { pauseEvaluation() {}, resumeEvaluation() {}, evaluate() {}, getWorksheetsProperties: () => [{ name: 'Лист1' }] };
+async function saves(body) {
+  const ctx = new ExcelContext(fakeModel, { workbookPath: '/d' });
+  const it = new Interpreter([parseModule(`Sub T()\n${body}\nEnd Sub`)], excelHost(ctx));
+  const list = [];
+  const gen = it.run('T');
+  let step = gen.next();
+  while (!step.done) { list.push(step.value); step = gen.next(0); }
+  return list;
+}
+const list = await saves('ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "/копия"\nActiveWorkbook.SaveAs "/d/data.csv", xlCSV\nWorksheets(1).SaveAs Filename:="/d/x", FileFormat:=xlCSV\nActiveSheet.ExportAsFixedFormat xlTypePDF\nActiveSheet.PrintOut');
+ok(list.map((r) => `${r.format}:${r.path}`).join() === 'xlsx:/d/копия.xlsx,csv:/d/data.csv,csv:/d/x.csv,print:,print:', `поручения: ${list.map((r) => `${r.format}:${r.path}`)}`);
+for (const [body, n] of [['ThisWorkbook.Save', 429], ['ThisWorkbook.Close', 429], ['ThisWorkbook.SaveAs "/d/x.xlsm", 52', 429]]) {
+  try { await saves(body); ok(false, `нет ошибки: ${body}`); } catch (e) { ok(e.number === n, `${body}: ${e.number}`); }
+}
+const bytes = new Uint8Array([80, 75, 3, 4]);
+w = world({}, ['allow']);
+ok((await w.access.handle({ type: 'file', op: 'write', path: '/d/копия.xlsx', bytes })) === 0 && w.files['/d/копия.xlsx'] === bytes, 'байты пишутся как есть');
+w = world({}, ['allow']);
+ok((await w.access.handle({ type: 'file', op: 'write', path: '/d/копия.xlsm', bytes })) === 70 && (await w.access.handle({ type: 'file', op: 'write', path: '/b/book.xlsm', bytes })) === 70, 'макросную копию и саму книгу писать нельзя');
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
