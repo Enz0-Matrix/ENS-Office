@@ -323,7 +323,56 @@ pub fn encode_text(text: &str, codepage: u16) -> Option<Vec<u8>> {
 
 /// Модули проекта с исходным текстом (только чтение, код не выполняется).
 pub fn read_vba_project(data: &[u8]) -> Result<Vec<VbaModule>, String> {
+    read_modules(&Cfb::open(data)?)
+}
+
+/// Поток формы: путь внутри хранилища формы (`f`, `o`, `i03/f`) и байты.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct VbaFormFile {
+    pub path: String,
+    pub data: Vec<u8>,
+}
+
+/// Хранилище формы проекта. Разбор формата ([MS-OFORMS]) делает интерфейс.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct VbaForm {
+    pub name: String,
+    pub files: Vec<VbaFormFile>,
+}
+
+const MAX_FORM_BYTES: usize = 32 * 1024 * 1024;
+
+/// Формы проекта: хранилища в корне с потоком `f` (кроме `VBA`).
+pub fn read_vba_forms(data: &[u8]) -> Result<Vec<VbaForm>, String> {
     let cfb = Cfb::open(data)?;
+    let paths = cfb.paths();
+    let mut names: Vec<&str> = paths
+        .iter()
+        .filter_map(|(p, _)| p.strip_suffix("/f").filter(|n| !n.contains('/') && !n.eq_ignore_ascii_case("VBA")))
+        .collect();
+    names.sort_unstable();
+    let mut total = 0usize;
+    let mut out = Vec::new();
+    for name in names {
+        let prefix = format!("{name}/");
+        let mut files = Vec::new();
+        for (path, idx) in &paths {
+            if let Some(inner) = path.strip_prefix(&prefix) {
+                let data = cfb.stream(*idx)?;
+                total = total.saturating_add(data.len());
+                if total > MAX_FORM_BYTES {
+                    return Err("формы слишком велики".into());
+                }
+                files.push(VbaFormFile { path: inner.to_string(), data });
+            }
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        out.push(VbaForm { name: name.to_string(), files });
+    }
+    Ok(out)
+}
+
+fn read_modules(cfb: &Cfb<'_>) -> Result<Vec<VbaModule>, String> {
     let paths = cfb.paths();
     let find = |p: &str| paths.iter().find(|(n, _)| n.eq_ignore_ascii_case(p)).map(|(_, i)| *i);
     let dir_idx = find("VBA/dir").ok_or_else(|| format!("в проекте нет потока VBA/dir (потоков: {})", paths.len()))?;

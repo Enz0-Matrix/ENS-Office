@@ -2023,6 +2023,13 @@ impl Model {
         serde_wasm_bindgen::to_value(&mods).map_err(JsError::from)
     }
 
+    /// ENS-Office: потоки форм `[{ name, files: [{ path, data }] }]`, разбор в интерфейсе.
+    #[wasm_bindgen(js_name = "vbaForms")]
+    pub fn vba_forms(&self) -> Result<JsValue, JsError> {
+        let forms = self.model.vba_forms().map_err(|e| JsError::new(&e))?;
+        serde_wasm_bindgen::to_value(&forms).map_err(JsError::from)
+    }
+
     /// ENS-Office: что было в открытом файле и не будет сохранено (список по-русски).
     #[wasm_bindgen(js_name = "lostFeatures")]
     pub fn lost_features(&self) -> Vec<String> {

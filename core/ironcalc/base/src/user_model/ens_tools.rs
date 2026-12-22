@@ -527,6 +527,14 @@ impl UserModel<'_> {
         Ok(all)
     }
 
+    /// ENS-Office: потоки форм проекта макросов (разбирает интерфейс).
+    pub fn vba_forms(&self) -> Result<Vec<crate::ens_vba::VbaForm>, String> {
+        match self.model.workbook.ens_vba_parts.iter().find(|p| p.path.eq_ignore_ascii_case("xl/vbaProject.bin")) {
+            Some(p) => crate::ens_vba::read_vba_forms(&p.data),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// ENS-Office: что было в открытом файле и не будет сохранено (по-русски).
     pub fn lost_features(&self) -> Vec<String> {
         self.model.workbook.ens_lost_features.clone()
