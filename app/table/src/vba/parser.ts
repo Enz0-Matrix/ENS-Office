@@ -40,7 +40,7 @@ class Parser {
   // ---------- модуль ----------
 
   module(name: string): Module {
-    const m: Module = { name, optionExplicit: false, optionBase: 0, optionCompareText: false, decls: [], procedures: [], declares: [] };
+    const m: Module = { name, optionExplicit: false, optionBase: 0, optionCompareText: false, decls: [], enums: [], procedures: [], declares: [] };
     this.skipEol();
     while (this.tok.kind !== 'eof') {
       this.moduleItem(m);
@@ -69,11 +69,31 @@ class Parser {
     }
     if (this.isKw('declare')) { m.declares.push(this.declareLine()); return; }
     if (this.isKw('sub') || this.isKw('function') || this.isKw('property')) { m.procedures.push(this.procedure(isPrivate, isStatic)); return; }
-    if (this.isKw('type') || this.isKw('enum')) { this.err('пользовательские типы Type и Enum пока не поддерживаются'); }
+    if (this.isKw('type')) { this.err('пользовательские типы Type пока не поддерживаются'); }
+    if (this.eatKw('enum')) { this.enumDecl(m); return; }
     const line = this.tok.line;
     if (this.eatKw('const')) { m.decls.push(this.constDecl(line)); return; }
     if (this.eatKw('dim') || declared || isStatic) { m.decls.push({ k: 'dim', scope: 'dim', vars: this.varList(), line }); return; }
     this.err(`вне процедуры допустимы только объявления, а встречено «${this.tok.text}»`);
+  }
+
+  /** `Enum Имя … End Enum`: участники становятся константами, без значения это предыдущий плюс один. */
+  private enumDecl(m: Module): void {
+    m.enums.push(this.ident());
+    const items: { name: string; type?: string; value: Expr }[] = [];
+    let previous = '';
+    for (;;) {
+      this.skipEol();
+      const line = this.tok.line;
+      if (this.eatKw('end')) { this.kw('enum'); break; }
+      const name = this.ident();
+      const value: Expr = this.eatOp('=') ? this.expr()
+        : previous ? { k: 'bin', op: '+', a: { k: 'name', name: previous, line }, b: { k: 'num', v: 1, line }, line }
+          : { k: 'num', v: 0, line };
+      items.push({ name, type: 'Long', value });
+      previous = name;
+    }
+    m.decls.push({ k: 'constdecl', items, line: this.tok.line });
   }
 
   private declareLine(): { name: string; line: number } {
@@ -327,6 +347,7 @@ class Parser {
   private labelName(): string { return this.tok.kind === 'num' ? this.next().text : this.ident(); }
 
   private onError(line: number): Stmt {
+    this.eatKw('local'); // устаревшее `On Local Error`, смысл тот же
     this.kw('error');
     if (this.eatKw('resume')) { this.kw('next'); return { k: 'onerror', mode: 'resume_next', line }; }
     this.kw('goto');

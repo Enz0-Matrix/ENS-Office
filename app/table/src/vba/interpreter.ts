@@ -104,6 +104,8 @@ export class Interpreter {
   private stepDepth = 0;
   private initialized = false;
 
+  private enums = new Set<string>();
+
   constructor(modules: Module[], host: VbaHost = {}, limits: Partial<Limits> = {}) {
     this.modules = modules;
     this.host = host;
@@ -111,8 +113,12 @@ export class Interpreter {
     const loc = host.locale ?? { decimal: '.' };
     this.env = { locale: loc, now: host.now ?? localNow, textCompare: false, random: { seed: 327680 } };
     this.err = new ErrObject(loc);
+    // Переменная типа перечисления это Long.
+    for (const module of modules) for (const name of module.enums) this.enums.add(low(name));
     for (const module of modules) {
       for (const proc of module.procedures) {
+        for (const p of proc.params) if (p.type && this.enums.has(low(p.type))) p.type = 'Long';
+        if (proc.returnType && this.enums.has(low(proc.returnType))) proc.returnType = 'Long';
         const key = low(proc.name);
         // Приватные процедуры разных модулей с одним именем: первая в списке (имя модуля уточняет Модуль.Имя).
         if (!this.procs.has(key)) this.procs.set(key, { module, proc });
@@ -541,7 +547,7 @@ export class Interpreter {
   }
 
   private *declare(v: VarDecl, f: Frame): Gen<Cell> {
-    const type = v.type ?? 'variant';
+    const type = v.type && this.enums.has(low(v.type)) ? 'Long' : v.type ?? 'variant';
     if (v.dims) {
       const dims = yield* this.bounds(v, f);
       return { v: new VbaArray(dims, type, !dims.length), type, isArray: true };
@@ -704,6 +710,8 @@ export class Interpreter {
       if (base?.k === 'name' && !this.lookup(base.name, f)) {
         const qualified = this.procs.get(`${low(base.name)}.${low(fn.name)}`);
         if (qualified) return yield* this.callProc(qualified, argList, f);
+        const member = this.enums.has(low(base.name)) ? this.lookup(fn.name, f) : undefined;
+        if (member) return member.v;
         if (low(base.name) === 'vba') return yield* this.call({ k: 'name', name: fn.name, line: fn.line }, argList, f, statement);
       }
       // Application.InputBox показывает окно, поэтому обрабатывается здесь, а не объектом книги.
