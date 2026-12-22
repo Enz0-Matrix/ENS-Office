@@ -25,6 +25,8 @@ export function macrosAllowed(m: Model, filePath?: string): { ok: true } | { ok:
 export interface MacroBarHost {
   /** Подсказка внизу экрана. */
   toast(text: string, ms?: number): void;
+  /** Макросы книги стали разрешены: пора запустить Workbook_Open и следить за изменениями. */
+  onAllowed?(m: Model): void;
 }
 
 /** В книге есть макросы (части vbaProject.bin). Старый движок: нет. */
@@ -50,6 +52,7 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
   const decision = decideMacros(activeSecurity(), filePath);
   if (decision.kind !== 'ask') {
     bar.hidden = true;
+    if (decision.kind === 'on') host.onAllowed?.(m);
     if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены.' : 'Включены все макросы.', 6000);
     return;
   }
@@ -74,6 +77,7 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
     answered.add(m);
     enabled.add(m);
     bar.hidden = true;
+    host.onAllowed?.(m);
     host.toast('Макросы книги включены на время сеанса. Запуск: вкладка «Разработчик», «Макросы».', 6000);
   });
   off.addEventListener('click', () => { answered.add(m); bar.hidden = true; });

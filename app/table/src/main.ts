@@ -6,6 +6,7 @@ import { openMacroViewer } from './macro-viewer';
 import { macrosAllowed, updateMacroBar } from './macro-bar';
 import { listMacros, runMacro, type MacroRef, type RunHost } from './macro-run';
 import { macroForKey } from './macro-keys';
+import { bookOpened, type EventHost } from './macro-events';
 import { readModules, type VbaModule } from './macro-viewer';
 import { findAssigned, openAssignMacro } from './macro-assign';
 import { openMacroSecurity } from './macro-security-ui';
@@ -3562,7 +3563,7 @@ function setModel(next: Model, nextDoc: desk.Doc): void {
   model.setRecognizeDates(settings.recognizeDates);
   syncDocTitle();
   setSheet(0);
-  updateMacroBar(next, { toast: showToast }, nextDoc.path);
+  updateMacroBar(next, macroBarHost, nextDoc.path);
   void warnMissingFonts(next);
   if (nextDoc.path) {
     desk.rememberRecent(nextDoc.path, nextDoc.title.replace(/ \(восстановлено\)$/, ''));
@@ -4505,7 +4506,7 @@ register(
   { id: 'format.conditional:manage', label: 'Условное форматирование: управление правилами', keywords: ['manage rules', 'удалить правила'],
     run: () => { void manageRules(); } },
   { id: 'developer.macroSecurity', label: 'Безопасность макросов', keywords: ['macro security', 'безопасность макросов', 'центр управления безопасностью', 'доверенные расположения', 'уровень макросов'],
-    run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, { toast: showToast }, doc.path)) },
+    run: () => openMacroSecurity(focusGrid, () => updateMacroBar(model, macroBarHost, doc.path)) },
   { id: 'developer.macros', label: 'Макросы: просмотр кода', keywords: ['macros', 'макросы', 'vba', 'код', 'разработчик', 'просмотр макросов'],
     run: () => openMacroViewer(model, focusGrid, {
       allowed: macrosAllowed(model, doc.path),
@@ -4826,6 +4827,12 @@ const macroHost: RunHost = {
   toast: showToast,
   focus: focusGrid,
 };
+const eventHost: EventHost = {
+  run: macroHost,
+  path: () => doc.path,
+  selection: () => ({ sheet: grid.sheet, r1: grid.sel.r1, c1: grid.sel.c1, r2: grid.sel.r2, c2: grid.sel.c2 }),
+};
+const macroBarHost = { toast: showToast, onAllowed: (m: Model) => bookOpened(m, eventHost) };
 /** Макросы книги для сочетаний клавиш: разбор один раз на книгу. */
 const hotkeyMacros = new WeakMap<Model, { modules: VbaModule[]; macros: MacroRef[] }>();
 window.addEventListener('keydown', (e) => {

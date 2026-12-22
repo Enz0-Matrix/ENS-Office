@@ -98,5 +98,9 @@ sample('17_find_last_row.bas', 'FastTotals', fill([['h', 'q', 'p', 's'], ['a', 2
 sample('28_auto_date_names.bas', 'Mark', (x) => x.setUserInput(0, 2, 3, 'Готово'), (x) => !!x.getCellStyle(0, 2, 3).style.fill.color && cell(x, 2, 4) !== '');
 sample('18_remove_blank_rows.bas', 'DeleteBlankRows', fill([['a'], [''], ['b']]), (x) => cell(x, 2, 1) === 'b');
 
+// codeName листов из файла (для событий).
+const withNames = Model.fromXlsx(readFileSync(new URL('../../../core/ironcalc/xlsx/tests/ens/macros.xlsm', import.meta.url)), 'm', 'ru', 'Europe/Moscow', 'ru');
+ok(withNames.sheetCodeNames()[0] === 'Sheet1', `codeName листа: ${withNames.sheetCodeNames()}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);
