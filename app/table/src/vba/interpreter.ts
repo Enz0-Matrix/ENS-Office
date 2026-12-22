@@ -17,10 +17,14 @@ export type Request =
   | { type: 'inputbox'; prompt: string; title: string; value: string }
   /** Доступ к файлу: разрешение и само действие делает вызывающий. Ответ: текст (чтение) или номер ошибки VBA (0 — успех). */
   | { type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists'; path: string; data?: string; append?: boolean }
+  /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
+  | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number }
   /** Передышка: вызывающий даёт окну обновиться и нажать «Остановить», затем продолжает. */
   | { type: 'pause' };
 
 export interface VbaHost {
+  /** Действие, которое объект книги поручает вызывающему после вызова метода (сохранить, напечатать). */
+  takeRequest?(): Request | undefined;
   locale?: Locale;
   /** Текущее время числом Excel (дни от 30.12.1899, местное). */
   now?(): number;
@@ -377,6 +381,13 @@ export class Interpreter {
       }
       case 'callstmt': {
         yield* this.call(s.call, s.args, f, true);
+        const request = this.host.takeRequest?.();
+        if (request) {
+          const waited = Date.now();
+          const code = toNumber(yield request, this.env.locale);
+          this.started += Date.now() - waited;
+          if (code) this.fileError(code, request.type === 'save' ? request.path : '');
+        }
         return;
       }
       case 'print': {

@@ -24,6 +24,8 @@ export interface RunHost {
   refresh(sheet: number): void;
   toast(text: string, ms?: number): void;
   focus(): void;
+  /** Открыть окно печати (после макроса). */
+  print?(): void;
 }
 
 export interface MacroRef { module: string; name: string; hotkey?: string }
@@ -183,6 +185,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   const reveal = event ? setTimeout(() => { overlay.hidden = false; }, 400) : 0;
   if (event) overlay.hidden = true;
   let message = '';
+  let printRequested = false;
   try {
     ctx.begin();
     const args: (RangeObj | SheetObj)[] = [];
@@ -201,6 +204,13 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       if (request.type === 'pause') { await tick(); step = gen.next(undefined); continue; }
       ctx.fresh();
       if (request.type === 'file') { step = gen.next(await files.handle(request)); continue; }
+      if (request.type === 'save') {
+        if (request.format === 'print') { printRequested = true; ctx.sheet = request.sheet; step = gen.next(0); continue; }
+        // Копия книги всегда без макросов: макрос не может размножать себя в другие файлы.
+        const bytes = request.format === 'csv' ? model.sheetToCsv?.(request.sheet) : (model.hasMacros?.() ? model.toXlsxWithoutMacros?.() : model.toXlsx());
+        step = gen.next(bytes ? await files.handle({ type: 'file', op: 'write', path: request.path, bytes }) : 429);
+        continue;
+      }
       overlay.hidden = false;
       step = gen.next(await ask(overlay, request));
     }
@@ -220,5 +230,6 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       host.focus();
     }
   }
+  if (printRequested && !message) host.print?.();
   if (message || !event) host.toast(message || `Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, message ? 15000 : 4000);
 }
