@@ -13,13 +13,25 @@ export function fxTarget(slideEl: Element, fx: AnimEffect): HTMLElement | null {
 }
 
 /** Абзацы, которых к этому щелчку ещё нет (появятся позже) или уже нет, — прячутся на отрисованном слайде. */
-export function hideParagraphs(slideEl: Element, steps: Step[] | undefined, step: number): void {
+export function hideParagraphs(slideEl: Element, steps: Step[] | undefined, step: number, fired?: Map<number, number>): void {
+  const done = doneSteps(steps ?? [], step, fired);
   (steps ?? []).forEach((st, i) => {
     for (const fx of st.fx ?? []) {
-      if (fx.para == null || !(fx.cls === 'entr' ? i >= step : fx.cls === 'exit' && i < step)) continue;
+      if (fx.para == null || !(fx.cls === 'entr' ? !done[i] : fx.cls === 'exit' && done[i])) continue;
       const el = fxTarget(slideEl, fx);
       if (el) el.style.visibility = 'hidden';
     }
+  });
+}
+
+/** Какие шаги уже сыграны: обычные — до step, триггерные — по числу щелчков на их объекте. */
+export function doneSteps(steps: Step[], step: number, fired: Map<number, number> = new Map()): boolean[] {
+  const seen = new Map<number, number>();
+  return steps.map((st, i) => {
+    if (st.trigger == null) return i < step;
+    const k = seen.get(st.trigger) ?? 0;
+    seen.set(st.trigger, k + 1);
+    return k < (fired.get(st.trigger) ?? 0);
   });
 }
 
@@ -31,16 +43,26 @@ function fromSide(sub: number, w: number, h: number): [number, number] {
   return [0, h];
 }
 
-/** Точки пути движения PowerPoint «M x y L x y C … E» (доли размера слайда): конечные точки отрезков и кривых. */
+/** Точки пути движения PowerPoint «M x y L x y C … Z E» (доли слайда): кривые разбиваются на отрезки. */
 export function pathPoints(path: string): [number, number][] {
   const out: [number, number][] = [];
-  const t = path.replace(/[A-Za-z]/g, (c) => ` ${c} `).trim().split(/\s+/);
+  const t = path.replace(/[A-DF-Za-df-z]/g, (c) => ` ${c} `).replace(/(^|\s)E(\s|$)/g, ' E ').trim().split(/\s+/);
   let cmd = '';
   let nums: number[] = [];
+  const at = (): [number, number] => out[out.length - 1] ?? [0, 0];
+  const curve = (pts: [number, number][]) => {
+    // Кривая Безье любой степени (алгоритм де Кастельжо), 16 точек.
+    for (let i = 1; i <= 16; i++) {
+      let q = pts;
+      while (q.length > 1) q = q.slice(1).map((p, j): [number, number] => [q[j][0] + (p[0] - q[j][0]) * (i / 16), q[j][1] + (p[1] - q[j][1]) * (i / 16)]);
+      out.push(q[0]);
+    }
+  };
   const flush = () => {
     if (cmd === 'M' || cmd === 'L') for (let i = 0; i + 1 < nums.length; i += 2) out.push([nums[i], nums[i + 1]]);
-    else if (cmd === 'C') for (let i = 0; i + 5 < nums.length; i += 6) out.push([nums[i + 4], nums[i + 5]]);
-    else if (cmd === 'Q') for (let i = 0; i + 3 < nums.length; i += 4) out.push([nums[i + 2], nums[i + 3]]);
+    else if (cmd === 'C') for (let i = 0; i + 5 < nums.length; i += 6) curve([at(), [nums[i], nums[i + 1]], [nums[i + 2], nums[i + 3]], [nums[i + 4], nums[i + 5]]]);
+    else if (cmd === 'Q') for (let i = 0; i + 3 < nums.length; i += 4) curve([at(), [nums[i], nums[i + 1]], [nums[i + 2], nums[i + 3]]]);
+    else if (cmd === 'Z' && out.length) out.push(out[0]);
     nums = [];
   };
   for (const tok of t) {
@@ -103,6 +125,8 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
     if (noMove) return;
     const k: Keyframe[] = fx.preset === 8 ? [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }]
       : fx.preset === 6 ? [{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }]
+      : fx.preset === 32 ? [0, 8, -8, 6, -4, 0].map((d) => ({ rotate: `${d}deg` }))
+      : fx.preset === 9 ? [{ opacity: 1 }, { opacity: 0.5 }]
       : [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }];
     settle(el.animate(k, { ...opts, fill: fx.preset === 8 || fx.preset === 26 ? 'none' : 'both' }));
     return;
@@ -111,7 +135,12 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
   if (!fx.path || noMove) return;
   const pts = pathPoints(fx.path);
   if (!pts.length) return;
-  const k: Keyframe[] = [{ transform: 'translate(0,0)' }, ...pts.map(([x, y]) => ({ transform: `translate(${x * w}px,${y * h}px)` }))];
+  const all: [number, number][] = [[0, 0], ...pts];
+  const len = [0];
+  for (let i = 1; i < all.length; i++) len.push(len[i - 1] + Math.hypot((all[i][0] - all[i - 1][0]) * w, (all[i][1] - all[i - 1][1]) * h));
+  const total = len[len.length - 1] || 1;
+  // translate, а не transform: поворот самой фигуры сохраняется и путь не поворачивается вместе с ней.
+  const k: Keyframe[] = all.map(([x, y], i) => ({ translate: `${x * w}px ${y * h}px`, offset: len[i] / total }));
   settle(el.animate(k, opts));
 }
 

@@ -909,7 +909,7 @@ function fileMenu(): void {
   if (old) { old.remove(); return; }
   const m = document.createElement('div');
   m.className = 'file-menu';
-  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
+  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.tpl.priyomy', 'Шаблон «Приёмы анимации»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
   for (const [id, label] of items) {
     if (!id) { m.append(document.createElement('hr')); continue; }
     const b = document.createElement('button');
@@ -938,6 +938,7 @@ register(
   { id: 'file.tpl.odna-mysl', label: 'Создать из шаблона «Одна мысль»', keywords: ['шаблон'], run: () => void newFromTemplate('odna-mysl', 'Одна мысль') },
   { id: 'file.tpl.dannye', label: 'Создать из шаблона «Данные говорят»', keywords: ['шаблон'], run: () => void newFromTemplate('dannye', 'Данные говорят') },
   { id: 'file.tpl.istoriya', label: 'Создать из шаблона «История»', keywords: ['шаблон'], run: () => void newFromTemplate('istoriya', 'История') },
+  { id: 'file.tpl.priyomy', label: 'Создать из шаблона «Приёмы анимации»', keywords: ['шаблон', 'анимация', '3d', 'прокрутка', 'демо'], run: () => void newFromTemplate('priyomy', 'Приёмы анимации') },
   { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], run: () => void openFile() },
   { id: 'file.save', label: 'Сохранить', keys: ['Ctrl+KeyS'], run: () => void save() },
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
@@ -996,6 +997,7 @@ register(
   { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
   { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
+  { id: 'anim.trigger', label: 'Триггер анимации', keywords: ['анимация', 'триггер', 'по щелчку на объект'], run: (v) => ap.setTrigger(Number(v) || undefined) },
   { id: 'anim.build', label: 'Анимация по абзацам', keywords: ['анимация', 'абзацы', 'по пунктам'], run: (v) => ap.setBuild(v === 'para') },
   { id: 'anim.smooth', label: 'Сглаживание анимации', run: (v) => ap.setSmooth(v ?? 'none') },
   { id: 'anim.repeat', label: 'Повторение анимации', run: (v) => { const n = Number(v); if (n) ap.setRepeat(n); } },
@@ -1014,9 +1016,9 @@ const secs = (ms: number): string => `${(ms / 1000).toLocaleString('ru-RU')} с`
 
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
-    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }, { type: 'small', command: 'format.painter', icon: 'paint_brush' }] },
+    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
     { name: 'Слайды', items: [{ type: 'large', command: 'slide.new', icon: 'slide_add', label: 'Создать слайд' }, { type: 'small', command: 'slide.duplicate', icon: 'slide_dup' }, { type: 'small', command: 'slide.delete', icon: 'delete' }, { type: 'small', command: 'slide.up', icon: 'up' }, { type: 'small', command: 'slide.down', icon: 'down' }] },
-    { name: 'Шрифт', items: [{ type: 'select', command: 'format.fontName', options: FONTS, width: 150 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 }, { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' }] },
+    { name: 'Шрифт', items: [{ type: 'select', command: 'format.fontName', options: FONTS, width: 150 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 }, { type: 'small', command: 'format.painter', icon: 'paint_brush' }, { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' }] },
     { name: 'Абзац', items: [{ type: 'small', command: 'para.bullets', icon: 'bullets' }, { type: 'small', command: 'para.numbers', icon: 'numbers' }, { type: 'small', command: 'para.align.l', icon: 'text_align_left' }, { type: 'small', command: 'para.align.ctr', icon: 'text_align_center' }, { type: 'small', command: 'para.align.r', icon: 'text_align_right' }, { type: 'small', command: 'para.align.just', icon: 'text_align_justify' }] },
     { name: 'Рисование', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }, { type: 'small', command: 'arrange.front', icon: 'arrange_front' }, { type: 'small', command: 'arrange.back', icon: 'arrange_back' }] },
   ] },
@@ -1043,6 +1045,7 @@ const TABS: RibbonTab[] = [
       { type: 'select', command: 'anim.autoRev', options: [{ value: '0', label: 'Только вперёд' }, { value: '1', label: 'И в обратном порядке' }], width: 175 },
       { type: 'select', command: 'anim.rewind', options: [{ value: '0', label: 'Оставить как есть' }, { value: '1', label: 'Перемотать назад' }], width: 175 },
     ] },
+    { name: 'Триггер', items: [{ type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 190 }] },
     { name: 'Порядок', items: [{ type: 'small', command: 'anim.up', icon: 'up' }, { type: 'small', command: 'anim.down', icon: 'down' }, { type: 'small', command: 'anim.remove', icon: 'delete' }] },
     { name: 'Расширенная анимация', items: [
       { type: 'menu', icon: 'anim', label: 'Добавить', items: ap.PRESETS.map((p, i) => ({ command: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}` })) },
@@ -1089,6 +1092,13 @@ function refreshRibbon(): void {
   for (const k of ['smooth', 'repeat', 'autoRev', 'rewind'] as const) {
     setAnim(`anim.${k}`, st?.[k] ?? null, (v) => (k === 'repeat' ? `Повторов: ${v}` : v));
     document.querySelector<HTMLSelectElement>(`select[data-command="anim.${k}"]`)?.toggleAttribute('disabled', !st);
+  }
+  const trig = ap.currentTrigger();
+  const trigSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.trigger"]');
+  if (trigSel) {
+    trigSel.replaceChildren(new Option('Без триггера', '0'), ...slide().objs.map((x) => new Option(`По щелчку: ${x.name ?? `объект ${x.id}`}`, String(x.id))));
+    trigSel.value = trig ?? '0';
+    trigSel.disabled = trig == null;
   }
   const build = ap.currentBuild();
   setAnim('anim.build', build);

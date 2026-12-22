@@ -353,7 +353,7 @@ await test('произвольные фигуры (custGeom): ломаная, д
 
 await test('встроенные шаблоны: открываются как новая презентация, слайды и заметки на месте', async () => {
   const p = await page();
-  for (const [id, n] of [['odna-mysl', 6], ['dannye', 5], ['istoriya', 5]]) {
+  for (const [id, n] of [['odna-mysl', 6], ['dannye', 5], ['istoriya', 5], ['priyomy', 8]]) {
     await p.evaluate((id) => window.ens.run('file.tpl.' + id), id);
     await p.waitForFunction((n) => window.ens.pres().slides.length === n, n);
     const pr = await pres(p);
@@ -632,16 +632,17 @@ await test('панель анимаций: добавить эффекты об�
 await test('правка анимаций не теряет незнакомые эффекты, «по буквам», абзацы, триггеры и повторы', async () => {
   const p = await page();
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim-raw.pptx'));
-  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).length === 2);
+  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).filter((x) => x.trigger == null).length === 2);
   const [a] = await p.evaluate(() => window.ens.pres().slides[0].steps.map((st) => st.fx[0].id));
   // правка: выбрать первый эффект, удлинить вдвое и переставить вниз
   await p.click(`.canvas .slide > .obj[data-id="${a}"]`);
-  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '500'); window.ens.run('anim.down'); });
+  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.dur', '1000'); window.ens.run('anim.down'); });
   eq(await p.evaluate(() => window.ens.pres().slides[0].timingRaw ?? null), null, 'список правили: пишется заново');
-  const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return { raw: s.timingRaw, fx: s.steps.map((st) => [st.fx[0].preset, st.fx[0].dur, st.fx[0].delay]), extra: s.timingExtra }; });
-  eq(r.fx, [[10, 500, 0], [34, 500, 0]], 'порядок и длительности');
+  const r = await p.evaluate(() => { const s = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0]; return { raw: s.timingRaw, fx: s.steps.filter((x) => x.trigger == null).map((st) => [st.fx[0].preset, st.fx[0].dur, st.fx[0].delay]), trig: s.steps.filter((x) => x.trigger != null).length, extra: s.timingExtra }; });
+  eq(r.fx, [[10, 500, 0], [34, 1000, 0]], 'порядок и длительности');
+  eq(r.trig, 1, 'триггер читается снова');
   for (const part of ['presetID="34"', 'repeatCount="2000"', 'type="lt"', 'animRot by="1500000"', 'delay="200"', 'pRg st="0"', 'interactiveSeq', 'evt="onClick"', 'bldP']) ok(r.raw.includes(part), `сохранено: ${part}`);
-  eq(r.extra.seqs.length, 1, 'триггер читается снова');
+  
   const ids = [...r.raw.matchAll(/<(?:\w+:)?cTn\b[^>]*?\sid="(\d+)"/g)].map((m) => m[1]);
   eq(ids.length, new Set(ids).size, 'номера узлов времени не повторяются');
 });
@@ -697,7 +698,7 @@ await test('настройки эффекта: сглаживание, повт�
   eq((await trip())[3], -1, 'до конца слайда');
   // эффект из файла (незнакомый): настройки меняются, поведение остаётся
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim-raw.pptx'));
-  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).length === 2);
+  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).filter((x) => x.trigger == null).length === 2);
   const a = await p.evaluate(() => window.ens.pres().slides[0].steps[0].fx[0]);
   eq([a.preset, a.repeat], [34, 2], 'повтор из файла прочитан');
   await p.click(`.canvas .slide > .obj[data-id="${a.id}"]`);
@@ -736,6 +737,37 @@ await test('анимация по абзацам: пункты списка по
   eq(await fx(), [[1, null]], '«Весь объект» — один эффект');
 });
 
+await test('выделение и фигурные пути: пишутся и читаются с теми же названиями, круг в просмотре идёт по кривой', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => +document.querySelector('.canvas .slide > .obj').dataset.id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.click('#tabs >> text=Анимация');
+  await p.evaluate(() => window.ens.run('anim.pane'));
+  const n = await p.evaluate(() => [...Array(80).keys()]);
+  const bad = [];
+  let done = 0;
+  for (const i of n) {
+    const r = await p.evaluate((k) => {
+      window.ens.run(`anim.set.${k}`);
+      const fx = window.ens.pres().slides[0].steps?.[0]?.fx?.[0];
+      if (!fx || (fx.cls !== 'path' && fx.cls !== 'emph')) return null;
+      const name = () => document.querySelector('.ap-row small')?.textContent;
+      const before = name();
+      const got = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+      const b = got.slides[0].steps[0].fx[0];
+      return { ok: b.preset === fx.preset && b.path === fx.path && b.dur === fx.dur && !got.meta.lossy.some((x) => x.includes('анимации')), before };
+    }, i);
+    if (!r) continue;
+    done++;
+    if (!r.ok || r.before.startsWith('Путь,') || r.before.startsWith('Эффект №')) bad.push(`${i} ${r.before}`);
+  }
+  eq(bad, [], 'все выделения и пути');
+  ok(done >= 17, `проверено: ${done}`);
+  await p.evaluate(() => { const i = [...Array(80).keys()].find((k) => { window.ens.run(`anim.set.${k}`); return window.ens.pres().slides[0].steps[0].fx[0].path?.includes('C 0.0552'); }); return i; });
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj').getAnimations().some((a) => a.effect.getKeyframes().length > 60), null, { timeout: 4000 });
+});
+
 await test('«Формат по образцу»: с объекта на объект и из текста в текст, отмена, Esc; «Что нового» из меню', async () => {
   const p = await page();
   const [a, b] = await p.$$eval('.canvas .slide > .obj', (els) => els.map((e) => +e.dataset.id));
@@ -755,6 +787,29 @@ await test('«Формат по образцу»: с объекта на объ�
   ok(!(await p.evaluate(() => document.body.classList.contains('painter-on'))), 'Esc выключает');
   await p.evaluate(() => window.ens.run('help.whatsNew'));
   await p.waitForFunction(() => document.body.textContent.includes('Что нового'));
+});
+
+await test('триггер: эффект по щелчку на объект — в ленте, области, файле и показе; обычный порядок слайда не задет', async () => {
+  const p = await page();
+  await p.evaluate(() => { const o = window.ens.pres().slides[0].objs; o[0].fill = '#FF0000'; o[1].fill = '#00FF00'; window.ens.goSlide(0); });
+  const [a, b] = await p.$$eval('.canvas .slide > .obj', (els) => els.map((e) => +e.dataset.id));
+  await p.click(`.canvas .slide > .obj[data-id="${b}"]`, { position: { x: 5, y: 5 } });
+  await p.click('#tabs >> text=Анимация');
+  await p.evaluate((on) => { window.ens.run('anim.set.1'); window.ens.run('anim.pane'); window.ens.run('anim.trigger', String(on)); }, a);
+  const steps = () => p.evaluate(() => window.ens.pres().slides[0].steps.map((s) => [s.trigger ?? null, s.fx.map((f) => f.id)]));
+  eq(await steps(), [[a, [b]]], 'шаг по триггеру');
+  ok((await p.textContent('.ap-trig')).startsWith('Триггер:'), 'заголовок триггера в области');
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps.map((s) => [s.trigger ?? null, s.fx.map((f) => f.id)])), [[a, [b]]], 'после записи и чтения');
+  await p.keyboard.press('F5');
+  const vis = () => p.$eval(`.show-slide .obj[data-id="${b}"]`, (e) => getComputedStyle(e).visibility);
+  await p.waitForSelector('.show .show-slide');
+  eq(await vis(), 'hidden', 'до щелчка по триггеру скрыт');
+  await p.click(`.show-slide .obj[data-id="${a}"]`, { position: { x: 5, y: 5 } });
+  eq(await vis(), 'visible', 'щелчок по триггеру показал');
+  ok(await p.$('.show-slide'), 'показ не пролистнулся');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => window.ens.run('anim.trigger', '0'));
+  eq(await steps(), [[null, [b]]], '«Без триггера» возвращает в порядок слайда');
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {

@@ -21,11 +21,13 @@ export interface Policy {
   /** Чтение и запись файлов макросом: по умолчанию спрашивать пользователя. */
   fileRead: Permission;
   fileWrite: Permission;
+  /** Запуск программ: пользователя спрашивают всегда, политика может только запретить (`allow` действует как `ask`). */
+  shell: Permission;
 }
 
 export type Permission = 'deny' | 'ask' | 'allow';
 
-export const NO_POLICY: Policy = { source: '', strict: false, lockLevel: false, allowEnableAll: true, allowUserLocations: true, trustedLocations: [], fileRead: 'ask', fileWrite: 'ask' };
+export const NO_POLICY: Policy = { source: '', strict: false, lockLevel: false, allowEnableAll: true, allowUserLocations: true, trustedLocations: [], fileRead: 'ask', fileWrite: 'ask', shell: 'ask' };
 
 /** От самого строгого к самому мягкому. */
 const STRICTNESS: MacroLevel[] = ['disableAll', 'signedOnly', 'disableNotify', 'enableAll'];
@@ -36,7 +38,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Разобрать ответ оболочки. Неизвестные поля пропускаются; неверное значение известного поля — строгий режим. */
 export function parsePolicy(reply: { policy: unknown; source?: string; problem?: string; untrusted?: boolean }): Policy {
   const source = reply.source ?? '';
-  const strict = (problem: string): Policy => ({ ...NO_POLICY, source, strict: true, problem, lockLevel: true, allowEnableAll: false, allowUserLocations: false, fileRead: 'deny', fileWrite: 'deny' });
+  const strict = (problem: string): Policy => ({ ...NO_POLICY, source, strict: true, problem, lockLevel: true, allowEnableAll: false, allowUserLocations: false, fileRead: 'deny', fileWrite: 'deny', shell: 'deny' });
   if (reply.untrusted || (reply.problem && !reply.policy)) return strict(reply.problem ?? 'файл политики не принят');
   if (!reply.policy) return NO_POLICY;
   if (!isObj(reply.policy) || reply.policy.version !== 1) return strict('неверный формат политики');
@@ -56,7 +58,7 @@ export function parsePolicy(reply: { policy: unknown; source?: string; problem?:
   }
   if (m.permissions !== undefined) {
     if (!isObj(m.permissions)) return strict('«permissions» должно быть объектом');
-    for (const key of ['fileRead', 'fileWrite'] as const) {
+    for (const key of ['fileRead', 'fileWrite', 'shell'] as const) {
       const v = m.permissions[key];
       if (v === undefined) continue;
       if (v !== 'deny' && v !== 'ask' && v !== 'allow') return strict(`поле «permissions.${key}» должно быть deny, ask или allow`);

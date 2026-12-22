@@ -25,7 +25,21 @@ function world(files, answers, { desktop = true, policy = { fileRead: 'ask', fil
     desktop, bookPath: '/b/book.xlsm', policy: () => policy,
     ask: async (q) => { asked.push(q); return answers.shift() ?? 'deny'; },
     resolve: async (p) => { for (const [from, to] of Object.entries(links)) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length); return p; },
-    exists: async (p) => p in files, read: async (p) => files[p], write: async (p, b) => { files[p] = b; },
+    exists: async (p) => p in files,
+    // Папки выводятся из путей файлов; пустая папка — ключ с «/» на конце.
+    list: async (p) => {
+      const root = p.endsWith('/') ? p : `${p}/`;
+      const names = new Map();
+      for (const k of Object.keys(files)) {
+        if (!k.startsWith(root) || k === root) continue;
+        const [name, ...rest] = k.slice(root.length).split('/');
+        names.set(name, { name, dir: names.get(name)?.dir || rest.length > 0, size: rest.length ? 0 : files[k].length, modified_ms: Date.UTC(2026, 0, 2, 12) });
+      }
+      if (!names.size && !((`${p}/`) in files)) throw new Error('нет папки');
+      return [...names.values()].sort((a, b) => a.name.localeCompare(b.name));
+    },
+    mkdir: async (p) => { files[`${p}/`] = new Uint8Array(); },
+    read: async (p) => files[p], write: async (p, b) => { files[p] = b; },
     download: (n, b) => downloads.push([n, decodeFile(b)]),
   };
   return { files, asked, downloads, access: new FileAccess(deps) };
@@ -65,7 +79,7 @@ await fails_with('Open "x.txt" For Output As #1', world({}, ['allow']), 75);
 await fails_with('Open "/d/a.txt" For Output As #1\nOpen "/d/b.txt" For Output As #1', world({}, ['allow', 'allow']), 55);
 await fails_with('Print #3, "x"', world({}, []), 52);
 await fails_with('Kill "/d/a.txt"', world({}, []), 429);
-await fails_with('x = Dir("/d/*.txt")', world({}, []), 429);
+await fails_with('x = Dir("*.txt")', world({}, []), 75);
 
 w = world({}, ['folder', 'allow']);
 await run('Open "/d/1.txt" For Output As #1\nClose\nOpen "/d/2.txt" For Output As #1\nClose\nDebug.Print Dir("/d/2.txt")', { ...w, access: w.access });
@@ -122,6 +136,66 @@ w = world({}, ['allow']);
 ok((await w.access.handle({ type: 'file', op: 'write', path: '/d/копия.xlsx', bytes })) === 0 && w.files['/d/копия.xlsx'] === bytes, 'байты пишутся как есть');
 w = world({}, ['allow']);
 ok((await w.access.handle({ type: 'file', op: 'write', path: '/d/копия.xlsm', bytes })) === 70 && (await w.access.handle({ type: 'file', op: 'write', path: '/b/book.xlsm', bytes })) === 70, 'макросную копию и саму книгу писать нельзя');
+
+// Папки: Dir с маской, MkDir, FileSystemObject — всё с разрешения.
+const tree = () => Object.fromEntries(['/d/a.txt', '/d/b.TXT', '/d/c.csv', '/d/.hidden.txt', '/d/~$a.txt', '/d/sub/x.txt', '/d/sub/deep/y.txt'].map((p) => [p, encodeFile('1')]));
+const LOOP = 'f = Dir("/d/*.txt")\nDo While f <> ""\nDebug.Print f\nf = Dir\nLoop';
+w = world(tree(), ['allow']);
+let got = await run(LOOP, w);
+ok(got.join() === 'a.txt,b.TXT' && w.asked.length === 1 && w.asked[0].op === 'list' && w.asked[0].path === '/d', `Dir по маске: ${got}`);
+got = await run('Debug.Print Dir("/d\\")\nDebug.Print Dir("/d/su*", vbDirectory)\nDebug.Print "[" & Dir("/d/*.doc") & "]"\nDebug.Print "[" & Dir("/нет/*.*") & "]"', world(tree(), ['allow', 'allow']));
+ok(got.join() === 'a.txt,sub,[],[]', `Dir: папка целиком, с папками, пусто: ${got}`);
+await fails_with(LOOP, world(tree(), ['deny']), 70);
+await fails_with('x = Dir("/d/*.doc")\nx = Dir', world(tree(), ['allow']), 5);
+w = world(tree(), ['allow', 'allow']);
+got = await run('If Dir("/d/new", vbDirectory) = "" Then MkDir "/d/new"\nDebug.Print Dir("/d/new", vbDirectory)', w);
+ok(got.join() === 'new' && '/d/new/' in w.files && w.asked.map((q) => q.op).join() === 'list,mkdir', `MkDir: ${got} ${w.asked.map((q) => q.op)}`);
+await fails_with('MkDir "/d/sub"', world(tree(), ['allow']), 75);
+await fails_with('MkDir "/d/x/y"', world(tree(), ['allow']), 76);
+await fails_with('MkDir "/d/new"', world(tree(), ['deny']), 70);
+await fails_with('MkDir "/etc/new"', world(tree(), ['allow']), 70);
+await fails_with('MkDir "/d/.config"', world(tree(), ['allow']), 70);
+await fails_with('MkDir "/d/new"', world(tree(), ['allow'], { desktop: false }), 429);
+await fails_with('RmDir "/d/sub"', world(tree(), []), 429);
+
+const WALK = `Set fso = CreateObject("Scripting.FileSystemObject")
+Walk fso.GetFolder("/d")
+End Sub
+Sub Walk(fd)
+For Each f In fd.Files
+Debug.Print f.Name
+Next
+For Each s In fd.SubFolders
+Walk s
+Next`;
+w = world(tree(), ['folder']);
+got = await run(WALK, w);
+ok(got.join() === 'a.txt,b.TXT,c.csv,x.txt,y.txt' && w.asked.length === 1, `обход с одним разрешением: ${got} (${w.asked.length})`);
+await run('Open "/d/sub/x.txt" For Input As #1', w);
+ok(w.asked.length === 1, 'в разрешённом дереве чтение без вопроса');
+w = world(tree(), ['allow', 'allow', 'allow']);
+await run(WALK, w);
+ok(w.asked.length === 3, `разрешение по одной папке: ${w.asked.length}`);
+const FSO = 'Dim fso As New Scripting.FileSystemObject\n';
+w = world(tree(), ['allow', 'allow', 'allow', 'allow', 'allow', 'allow']);
+got = await run(`${FSO}Debug.Print fso.FileExists("/d/a.txt"); fso.FileExists("/d/no.txt"); fso.FolderExists("/d/sub"); fso.FolderExists("/d/no")\nSet fd = fso.GetFolder("/d/")\nDebug.Print fd.Name; fd.Files.Count; fd.SubFolders.Count\nDebug.Print fd.Files("c.csv").Size; Format(fd.Files(1).DateLastModified, "yyyy")\nfso.CreateFolder fso.BuildPath("/d", "out")\nDebug.Print fso.GetBaseName("/d/a.txt") & "|" & fso.GetExtensionName("/d/a.txt") & "|" & fso.GetParentFolderName("/d/a.txt")`, w);
+ok(got.join(';') === 'True False True False;d 3 1;1 2026;a|txt|/d' && '/d/out/' in w.files, `FSO: ${got}`);
+await fails_with(`${FSO}fso.DeleteFile "/d/a.txt"`, world(tree(), []), 438);
+await fails_with(`${FSO}Set fd = fso.GetFolder("/нет")`, world(tree(), ['allow']), 76);
+
+// Текстовые потоки FSO и пути с «\».
+w = world(tree(), ['allow', 'allow', 'allow']);
+got = await run(`${FSO}Set ts = fso.CreateTextFile("/d/log.txt")\nts.WriteLine "раз;1"\nts.Write "два"\nts.Close\nSet ts = fso.OpenTextFile("/d/log.txt", 8)\nts.WriteLine "!"\nts.Close\nSet ts = fso.OpenTextFile("/d/log.txt")\nDo Until ts.AtEndOfStream\nDebug.Print ts.ReadLine\nLoop\nts.Close`, w);
+ok(got.join() === 'раз;1,два!', `TextStream: ${got}`);
+w = world(tree(), ['allow']);
+await run(`${FSO}fso.CreateTextFile("/d/open.txt").Write "без Close"`, w);
+ok(text(w, '/d/open.txt') === 'без Close', `незакрытый поток записан в конце: ${text(w, '/d/open.txt')}`);
+await fails_with(`${FSO}Set ts = fso.OpenTextFile("/d/no.txt")`, world(tree(), ['allow']), 53);
+await fails_with(`${FSO}Set ts = fso.CreateTextFile("/d/a.txt", False)`, world(tree(), ['allow']), 58);
+await fails_with(`${FSO}Set ts = fso.CreateTextFile("/d/x.vbs")`, world(tree(), ['allow']), 70);
+w = world(tree(), ['allow']);
+await run('Open "/d/sub\\z.txt" For Output As #1\nPrint #1, "x"', w);
+ok(text(w, '/d/sub/z.txt') === 'x\r\n', '«\\» в пути Linux — тот же разделитель');
 
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

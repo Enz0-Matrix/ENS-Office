@@ -5,8 +5,9 @@ import { FormView } from './macro-form';
 import { parseForm, type UserForm } from './vba/forms';
 import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
-import { inspectFile, isDesktop, readFile, resolvePath, saveFile } from '../../shared/src/platform';
+import { inspectFile, isDesktop, listDir, makeDir, readFile, resolvePath, runProgram, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
+import { ProgramAccess } from './macro-shell';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect, rangeFrom } from './vba/excel';
@@ -129,15 +130,15 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Вопрос о доступе макроса к файлу. */
 function askFile(overlay: HTMLElement, q: Parameters<FileDeps['ask']>[0]): Promise<Answer> {
-  const what = q.op === 'read' ? 'прочитать файл' : q.download ? 'сохранить файл (он будет скачан)' : q.overwrite ? 'ПЕРЕЗАПИСАТЬ существующий файл' : 'создать файл';
-  return dialog<Answer>(overlay, 'Макрос просит доступ к файлу', [
+  const what = q.op === 'list' ? 'посмотреть список файлов в папке' : q.op === 'mkdir' ? 'создать папку' : q.op === 'read' ? 'прочитать файл' : q.download ? 'сохранить файл (он будет скачан)' : q.overwrite ? 'ПЕРЕЗАПИСАТЬ существующий файл' : 'создать файл';
+  return dialog<Answer>(overlay, q.op === 'list' || q.op === 'mkdir' ? 'Макрос просит доступ к папке' : 'Макрос просит доступ к файлу', [
     el('p', { textContent: `Макрос хочет ${what}:` }),
     el('p', { className: 'macro-file-path', textContent: q.path }),
-    ...(q.asked ? [el('p', { textContent: `Макрос указал «${q.asked}», но это ссылка: на самом деле файл находится по пути выше.` })] : []),
+    ...(q.asked ? [el('p', { textContent: `Макрос указал «${q.asked}», но это ссылка: на самом деле он ведёт по пути выше.` })] : []),
     el('p', { textContent: 'Разрешайте, только если доверяете этой книге.' }),
   ], [
     { text: 'Разрешить', value: () => 'allow' },
-    ...(q.overwrite || q.download ? [] : [{ text: 'Разрешить для этой папки', value: (): Answer => 'folder' }]),
+    ...(q.overwrite || q.download || q.op === 'mkdir' ? [] : [{ text: q.op === 'list' ? 'Разрешить с вложенными папками (и чтение)' : 'Разрешить для этой папки', value: (): Answer => 'folder' }]),
     { text: 'Отказать', value: () => 'deny', primary: true },
   ], () => 'deny');
 }
@@ -150,6 +151,8 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
   resolve: (p) => resolvePath(p),
   exists: (p) => inspectFile(p).then(() => true, () => false),
   read: (p) => readFile(p),
+  list: (p) => listDir(p),
+  mkdir: (p) => makeDir(p),
   write: (p, bytes) => saveFile(p, bytes, 0, true).then(() => undefined),
   download: (name, bytes) => {
     const a = document.createElement('a');
@@ -158,6 +161,25 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
+});
+
+/** Вопрос о запуске программы: команда целиком, по умолчанию отказ. */
+export function askProgram(overlay: HTMLElement, command: string): Promise<boolean> {
+  return dialog<boolean>(overlay, 'Макрос хочет запустить программу', [
+    el('p', { textContent: 'Команда целиком:' }),
+    el('p', { className: 'macro-file-path macro-command', textContent: command }),
+    el('p', { textContent: 'Программа получит все ваши права: она может менять и удалять файлы, и это нельзя отменить. Разрешайте, только если понимаете команду и доверяете этой книге.' }),
+  ], [
+    { text: 'Запустить', value: () => true },
+    { text: 'Отказать', value: () => false, primary: true },
+  ], () => false);
+}
+
+const programAccess = (overlay: HTMLElement): ProgramAccess => new ProgramAccess({
+  desktop: isDesktop,
+  policy: () => currentPolicy() ?? NO_POLICY,
+  ask: (command) => { overlay.hidden = false; return askProgram(overlay, command); },
+  run: (command) => runProgram(command),
 });
 
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
@@ -174,8 +196,9 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   overlay.id = 'macro-run';
   const at = host.position();
   const bookPath = host.path?.() ?? '';
-  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), decimal: host.decimal() });
+  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), bookPath, notify: (text) => host.toast(text, 12000), decimal: host.decimal() });
   const files = fileAccess(host, overlay);
+  const programs = programAccess(overlay);
   const forms: UserForm[] = [];
   try {
     for (const raw of model.vbaForms?.() ?? []) {
@@ -253,6 +276,7 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
         continue;
       }
       if (request.type === 'file') { state = gen.next(await files.handle(request)); continue; }
+      if (request.type === 'run') { state = gen.next(await programs.handle(request.command)); continue; }
       if (request.type === 'save') {
         if (request.format === 'print') { printRequested = true; ctx.sheet = request.sheet; state = gen.next(0); continue; }
         // Копия книги всегда без макросов: макрос не может размножать себя в другие файлы.

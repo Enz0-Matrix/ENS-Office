@@ -45,6 +45,27 @@ const copy = page.waitForEvent('download');
 await page.click('[data-macro-button="Разрешить"]');
 const zip = readFileSync(await (await copy).path());
 ok(zip[0] === 0x50 && zip[1] === 0x4b, 'копия книги это xlsx');
+// Вопрос о запуске программы: команда целиком, по умолчанию отказ.
+await page.evaluate(async () => {
+  const { askProgram } = await import('/src/macro-run.ts');
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.id = 'ask-program';
+  document.body.append(overlay);
+  window.__answer = undefined;
+  void askProgram(overlay, 'notepad.exe "C:\\Отчёты\\итог за декабрь.txt"').then((a) => { window.__answer = a; overlay.remove(); });
+});
+await page.waitForSelector('.macro-command');
+ok(/итог за декабрь/.test(await page.textContent('.macro-command')) && await page.locator('[data-macro-button="Отказать"].primary').count() === 1, 'запуск программы: команда и отказ по умолчанию');
+if (process.env.ENS_SHOT) await page.screenshot({ path: `${process.env.ENS_SHOT}/macro-run-ask.png` });
+await page.keyboard.press('Enter');
+ok(await page.evaluate(() => window.__answer) === false, 'Enter отказывает');
+const rules = await page.evaluate(async () => {
+  const { parsePolicy } = await import('/src/macro-policy.ts');
+  const of = (permissions) => parsePolicy({ policy: { version: 1, macros: { permissions } } });
+  return [of({}).shell, of({ shell: 'deny' }).shell, of({ shell: 'нет' }).strict, of({ shell: 'нет' }).shell].join();
+});
+ok(rules === 'ask,deny,true,deny', `политика shell: ${rules}`);
 ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
 console.log(`${count - fails} из ${count}`);
 await browser.close();

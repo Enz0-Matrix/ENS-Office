@@ -6,6 +6,7 @@ import type { Area, Model } from '../engine.ts';
 import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
+import { WordObj } from './word.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
 import { FormatConditionsObj } from './condformat.ts';
 import { PageSetupObj } from './pagesetup.ts';
@@ -76,6 +77,9 @@ export interface ExcelOptions {
   /** Слова «истина» и «ложь» на языке книги. */
   booleans?: [string, string];
   workbookName?: string;
+  /** Полный путь книги (ThisWorkbook.FullName) и сообщения пользователю. */
+  bookPath?: string;
+  notify?: (text: string) => void;
   /** Папка файла книги (ThisWorkbook.Path). */
   workbookPath?: string;
   /** Активный лист и ячейка на начало. */
@@ -92,19 +96,20 @@ export class ExcelContext {
   /** Что искал последний `Find`: для `FindNext`. */
   lastFind: { needle: string; whole: boolean } | null = null;
   sel: Rect;
-  clipboard: { range: RangeObj; cut: boolean } | null = null;
+  clipboard: { range: RangeObj; cut: boolean; sheet: string } | null = null;
   /** Что означает Me в модуле листа или книги. */
   me: VbaObject | null = null;
   /** Поручение вызывающему после метода книги или листа. */
   request: Request | undefined;
   // Свойства окна программы (Visible и другие) запоминаются, но на окно не влияют: макрос не может спрятать книгу.
+  sorts: Record<number, VbaObject> = {};
   settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105, visible: true, displayformulabar: true, displaystatusbar: true };
   private dirty = false;
   private paused = false;
 
   constructor(model: Model, opts: ExcelOptions = {}) {
     this.model = model;
-    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', workbookPath: '', sheet: 0, row: 1, column: 1, ...opts };
+    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', workbookPath: '', sheet: 0, row: 1, column: 1, bookPath: '', notify: () => {}, ...opts };
     this.sheet = this.opts.sheet;
     this.sel = { r1: this.opts.row, c1: this.opts.column, r2: this.opts.row, c2: this.opts.column };
   }
@@ -233,6 +238,8 @@ export class RangeObj extends VbaObject {
   readonly rect: Rect;
   /** Что считает .Count и перебирает For Each: ячейки, строки или столбцы. */
   readonly unit: 'cells' | 'rows' | 'columns';
+  /** Несмежный набор ячеек (`SpecialCells`): `rect` тогда его рамка. */
+  only?: [number, number][];
   constructor(ctx: ExcelContext, sheet: number, rect: Rect, unit: 'cells' | 'rows' | 'columns' = 'cells') {
     super();
     if (rect.r1 < 1 || rect.c1 < 1 || rect.r2 > MAX_ROW || rect.c2 > MAX_COL) appError('Диапазон вне листа');
@@ -259,6 +266,7 @@ export class RangeObj extends VbaObject {
 
   /** Обход ячеек сверху вниз, слева направо (занятая часть, если диапазон «весь столбец»). */
   *cellsList(): Generator<[number, number]> {
+    if (this.only) { yield* this.only; return; }
     const c = this.ctx.clip(this.sheet, this.rect);
     if ((c.r2 - c.r1 + 1) * (c.c2 - c.c1 + 1) > MAX_CELLS) throw new VbaError(7, 'Диапазон слишком велик');
     for (let r = c.r1; r <= c.r2; r++) for (let col = c.c1; col <= c.c2; col++) yield [r, col];
@@ -356,6 +364,51 @@ export class RangeObj extends VbaObject {
     }
     if (vertical) r = at; else c = at;
     return this.sub({ r1: r, c1: c, r2: r, c2: c });
+  }
+
+  private specialCells(type: number): RangeObj {
+    this.ctx.fresh();
+    const r = this.ctx.clip(this.sheet, this.rect);
+    const [, , lastRow, lastColumn] = this.ctx.model.getSheetDimension(this.sheet);
+    if (type === 11) return this.sub({ r1: lastRow, r2: lastRow, c1: lastColumn, c2: lastColumn });
+    const box = { r1: r.r1, c1: r.c1, r2: Math.min(r.r2, Math.max(r.r1, lastRow)), c2: Math.min(r.c2, Math.max(r.c1, lastColumn)) };
+    if ((box.r2 - box.r1 + 1) * (box.c2 - box.c1 + 1) > MAX_CELLS) throw new VbaError(7, 'Диапазон слишком велик');
+    const found: [number, number][] = [];
+    for (let row = box.r1; row <= box.r2; row++) {
+      const shown = type !== X.visible || this.ctx.model.getRowHeight(this.sheet, row) > 0;
+      for (let col = box.c1; shown && col <= box.c2; col++) {
+        const content = this.ctx.model.getCellContent(this.sheet, row, col);
+        const match = type === X.visible ? this.ctx.model.getColumnWidth(this.sheet, col) > 0
+          : type === X.blanks ? content === ''
+            : type === 2 ? content !== '' && !content.startsWith('=')
+              : type === -4123 ? content.startsWith('=') : bad(`Range.SpecialCells(${type})`);
+        if (match) found.push([row, col]);
+      }
+    }
+    if (!found.length) appError('Не найдено ни одной ячейки');
+    const rows = found.map(([row]) => row);
+    const cols = found.map(([, col]) => col);
+    const out = this.sub({ r1: Math.min(...rows), r2: Math.max(...rows), c1: Math.min(...cols), c2: Math.max(...cols) });
+    out.only = found;
+    return out;
+  }
+
+  /** `Replace(What, Replacement, LookAt, …, MatchCase)`: в содержимом ячеек, без учёта регистра по умолчанию. */
+  private replaceText(args: Value[], named: Map<string, Value>): boolean {
+    const what = s(arg(args, named, 0, 'what'));
+    const to = s(arg(args, named, 1, 'replacement'));
+    if (!what) return false;
+    const whole = n(arg(args, named, 2, 'lookat') ?? X.part) === X.whole;
+    const exact = b(arg(args, named, 4, 'matchcase') ?? false);
+    const pattern = what.replace(/~([*?~])|([*?])|([.+^${}()|[\]\\])/g, (_m, literal, star, special) => (literal ? `\\${literal}` : star ? (star === '*' ? '.*?' : '.') : `\\${special}`));
+    const re = new RegExp(whole ? `^(?:${pattern.replace(/\.\*\?/g, '.*')})$` : pattern, exact ? 'g' : 'gi');
+    for (const [r, c] of this.cellsList()) {
+      const content = this.ctx.model.getCellContent(this.sheet, r, c);
+      if (!content) continue;
+      const next = content.replace(re, () => to);
+      if (next !== content) { this.ctx.model.setUserInput(this.sheet, r, c, next); this.ctx.changed(); }
+    }
+    return true;
   }
 
   private currentRegion(): RangeObj {
@@ -462,13 +515,22 @@ export class RangeObj extends VbaObject {
   }
 
   private copy(dest: Value, cut: boolean): void {
-    if (dest === undefined) { this.ctx.clipboard = { range: this, cut }; return; }
+    if (dest === undefined) { this.ctx.clipboard = { range: this, cut, sheet: this.ctx.sheetNames()[this.sheet] }; return; }
     if (!(dest instanceof RangeObj)) throw new VbaError(424);
     dest.paste(this, X.pasteAll, cut);
   }
 
   /** Вставить скопированное в этот диапазон (левый верхний угол). */
   paste(from: RangeObj, mode: number, cut: boolean): void {
+    // Из несмежного набора строки вставляются подряд, как в Excel.
+    if (from.only) {
+      const rows = [...new Set(from.only.map(([r]) => r))];
+      const columns = [...new Set(from.only.map(([, c]) => c))].sort((a, b) => a - b);
+      const solid = columns.length === columns[columns.length - 1] - columns[0] + 1;
+      if (!solid || from.only.length !== rows.length * columns.length) appError('Копирование такого несмежного выделения не поддерживается');
+      rows.forEach((r, i) => this.sub({ r1: this.rect.r1 + i, r2: this.rect.r1 + i, c1: this.rect.c1, c2: this.rect.c1 + columns.length - 1 }).paste(from.sub({ r1: r, r2: r, c1: columns[0], c2: columns[columns.length - 1] }), mode, cut));
+      return;
+    }
     this.ctx.fresh();
     const src = this.ctx.clip(from.sheet, from.rect);
     const h = src.r2 - src.r1 + 1;
@@ -526,7 +588,7 @@ export class RangeObj extends VbaObject {
       }
       case 'row': return r1;
       case 'column': return c1;
-      case 'count': return this.unit === 'rows' ? this.height : this.unit === 'columns' ? this.width : this.height * this.width;
+      case 'count': return this.only ? this.only.length : this.unit === 'rows' ? this.height : this.unit === 'columns' ? this.width : this.height * this.width;
       // `Rows(5).Cells(1)` это ячейка, а не строка: `Cells` всегда считает ячейки.
       case 'cells': return args.length ? this.sub(this.rect).get('item', args, named) : this.sub(this.rect);
       case 'rows': { const x = this.sub(this.rect, 'rows'); return args.length ? x.get('item', args, named) : x; }
@@ -550,6 +612,10 @@ export class RangeObj extends VbaObject {
       case 'columnwidth': return Math.round(((this.ctx.model.getColumnWidth(this.sheet, c1) - 5) / 7) * 100) / 100;
       case 'rowheight': return Math.round(this.ctx.model.getRowHeight(this.sheet, r1) * 0.75 * 100) / 100;
       case 'find': return this.find(args[0], named);
+      case 'specialcells': return this.specialCells(n(arg(args, named, 0, 'type')));
+      case 'replace': return this.replaceText(args, named);
+      case 'addcomment': this.ctx.model.setComment(this.sheet, r1, c1, args.length ? s(args[0]) : '', 'Макрос'); this.ctx.changed(); return true;
+      case 'clearcomments': for (const c of this.ctx.model.getComments(this.sheet)) { const x = parseRef(c.ref); if (x && x.r1 >= r1 && x.r1 <= this.rect.r2 && x.c1 >= c1 && x.c1 <= this.rect.c2) this.ctx.model.deleteComment(this.sheet, x.r1, x.c1); } this.ctx.changed(); return true;
       case 'findnext': return this.seek(arg(args, named, 0, 'after'), 1);
       case 'findprevious': return this.seek(arg(args, named, 0, 'before'), -1);
       case 'select': case 'activate': this.ctx.sheet = this.sheet; this.ctx.sel = this.rect; return true;
@@ -575,6 +641,9 @@ export class RangeObj extends VbaObject {
       case 'cut': this.copy(arg(args, named, 0, 'destination'), true); return true;
       case 'pastespecial': {
         const clip = this.ctx.clipboard ?? appError('Нечего вставлять: сначала Copy');
+        // Лист ищем по имени: после добавления листов номера сдвигаются.
+        const source = this.ctx.sheetIndex(clip.sheet);
+        if (source !== clip.range.sheet) { const moved = new RangeObj(this.ctx, source, clip.range.rect, clip.range.unit); moved.only = clip.range.only; clip.range = moved; }
         this.paste(clip.range, args.length || named.has('paste') ? n(arg(args, named, 0, 'paste')) : X.pasteAll, clip.cut);
         return true;
       }
@@ -745,6 +814,20 @@ export class SheetObj extends VbaObject {
   readonly index: number;
   constructor(ctx: ExcelContext, index: number) { super(); this.ctx = ctx; this.index = index; }
   range(a: Value, c?: Value): RangeObj { return rangeFrom(this.ctx, this.index, a, c); }
+  /** Копия листа перед или после указанного; она становится активной. */
+  private copySheet(before: Value, after: Value): void {
+    const target = before instanceof SheetObj ? before : after instanceof SheetObj ? after : null;
+    if ((before !== undefined || after !== undefined) && !target) throw new VbaError(424);
+    if (!target) bad('Worksheet.Copy в новую книгу (укажите Before или After)');
+    const names = new Set(this.ctx.sheetNames());
+    this.ctx.model.duplicateSheet(this.index);
+    const made = this.ctx.sheetNames().findIndex((x) => !names.has(x));
+    let to = target!.index + (made <= target!.index ? 1 : 0) + (before !== undefined ? 0 : 1);
+    to = Math.min(to > made ? to - 1 : to, this.ctx.sheetNames().length - 1);
+    if (to !== made) this.ctx.model.moveSheet(made, to);
+    this.ctx.sheet = to;
+    this.ctx.changed();
+  }
   private whole(unit: 'cells' | 'rows' | 'columns' = 'cells'): RangeObj { return new RangeObj(this.ctx, this.index, { r1: 1, c1: 1, r2: MAX_ROW, c2: MAX_COL }, unit); }
   get(name: string, args: Value[], named: Map<string, Value>): Value {
     switch (name) {
@@ -759,6 +842,9 @@ export class SheetObj extends VbaObject {
       case 'visible': return this.ctx.model.getWorksheetsProperties()[this.index].state === 'visible' ? X.shown : X.hidden;
       case 'delete': if (this.ctx.sheetNames().length < 2) appError('Нельзя удалить единственный лист'); this.ctx.model.deleteSheet(this.index); this.ctx.sheet = Math.max(0, Math.min(this.ctx.sheet, this.ctx.sheetNames().length - 1)); this.ctx.changed(); return true;
       case 'pagesetup': return new PageSetupObj(this.ctx, this.index);
+      case 'copy': this.copySheet(arg(args, named, 0, 'before'), arg(args, named, 1, 'after')); return true;
+      case 'sort': return (this.ctx.sorts[this.index] ??= new SortObj(this.ctx, this.index));
+      case 'hyperlinks': return new HyperlinksObj(this.ctx, this.index);
       case 'autofiltermode': return this.ctx.model.getAutoFilter(this.index).length === 4;
       case 'showalldata': showAllData(this.ctx.model, this.index); this.ctx.changed(); return true;
       case 'protect': this.ctx.model.setSheetProtected(this.index, true); return true;
@@ -846,6 +932,91 @@ class SheetsObj extends VbaObject {
   iterate(): Value[] { return this.ctx.sheetNames().map((_, i) => new SheetObj(this.ctx, i)); }
 }
 
+/** `Worksheet.Sort`: ключи, область и `Apply`. */
+class SortObj extends VbaObject {
+  readonly vbaType = 'Sort';
+  private ctx: ExcelContext;
+  private sheet: number;
+  private keys: [number, number][] = [];
+  private area: RangeObj | null = null;
+  private header = 2;
+  constructor(ctx: ExcelContext, sheet: number) { super(); this.ctx = ctx; this.sheet = sheet; }
+  get(name: string, args: Value[], named: Map<string, Value>): Value {
+    if (name === 'sortfields') return this;
+    if (name === 'clear') { this.keys = []; return undefined; }
+    if (name === 'add' || name === 'add2') {
+      const key = arg(args, named, 0, 'key');
+      if (!(key instanceof RangeObj)) throw new VbaError(424);
+      this.keys.push([key.rect.c1, n(arg(args, named, 2, 'order') ?? 1) === X.descending ? 1 : 0]);
+      return undefined;
+    }
+    if (name === 'setrange') { const r = args[0]; if (!(r instanceof RangeObj)) throw new VbaError(424); this.area = r; return undefined; }
+    if (name === 'apply') {
+      if (!this.area || !this.keys.length) return appError('Задайте SetRange и ключи сортировки');
+      const r = this.ctx.clip(this.sheet, this.area.rect);
+      if (this.header === X.yes && r.r2 > r.r1) r.r1++;
+      this.ctx.fresh();
+      this.ctx.model.sortRangeBy(this.ctx.area(this.sheet, r), this.keys.flat(), 0, this.ctx.model.getAutoFilter(this.sheet).length === 4);
+      this.ctx.changed();
+      return undefined;
+    }
+    return bad(`Sort.${name}`);
+  }
+  set(name: string, _a: Value[], value: Value): void {
+    if (name === 'header') { this.header = n(value); return; }
+    if (name === 'matchcase' || name === 'orientation' || name === 'sortmethod') return;
+    super.set(name, [], value);
+  }
+}
+
+/** `Hyperlinks.Add`: ссылка записывается формулой ГИПЕРССЫЛКА. */
+class HyperlinksObj extends VbaObject {
+  readonly vbaType = 'Hyperlinks';
+  private ctx: ExcelContext;
+  private sheet: number;
+  constructor(ctx: ExcelContext, sheet: number) { super(); this.ctx = ctx; this.sheet = sheet; }
+  get(name: string, args: Value[], named: Map<string, Value>): Value {
+    if (name !== 'add') return bad(`Hyperlinks.${name}`);
+    const anchor = arg(args, named, 0, 'anchor');
+    if (!(anchor instanceof RangeObj)) throw new VbaError(424);
+    const address = s(arg(args, named, 1, 'address'));
+    if (!/^(https?:|mailto:)/i.test(address)) bad('Hyperlinks: только http, https и mailto');
+    const title = arg(args, named, 4, 'texttodisplay');
+    const quote = (t: string) => `"${t.replace(/"/g, '""')}"`;
+    const { r1, c1 } = anchor.rect;
+    this.ctx.model.setUserInput(this.sheet, r1, c1, this.ctx.formula(this.sheet, r1, c1, `=HYPERLINK(${quote(address)},${quote(title === undefined ? address : s(title))})`, false));
+    this.ctx.changed();
+    return undefined;
+  }
+}
+
+/** `ActiveWindow`: закрепление областей и сетка; масштаб и прокрутка принимаются без действия. */
+class WindowObj extends VbaObject {
+  readonly vbaType = 'Window';
+  private ctx: ExcelContext;
+  constructor(ctx: ExcelContext) { super(); this.ctx = ctx; }
+  get(name: string): Value {
+    const m = this.ctx.model;
+    if (name === 'displaygridlines') return m.getShowGridLines(this.ctx.sheet);
+    if (name === 'zoom') return 100;
+    return bad(`ActiveWindow.${name}`);
+  }
+  set(name: string, _a: Value[], value: Value): void {
+    const m = this.ctx.model;
+    if (name === 'displaygridlines') { m.setShowGridLines(this.ctx.sheet, b(value)); this.ctx.changed(); return; }
+    if (name === 'freezepanes') {
+      // Закрепляется всё выше и левее выделения.
+      const { r1, c1 } = this.ctx.sel;
+      m.setFrozenRowsCount(this.ctx.sheet, b(value) ? r1 - 1 : 0);
+      m.setFrozenColumnsCount(this.ctx.sheet, b(value) ? c1 - 1 : 0);
+      this.ctx.changed();
+      return;
+    }
+    if (['zoom', 'scrollrow', 'scrollcolumn', 'displayheadings', 'splitrow', 'splitcolumn', 'view'].includes(name)) return;
+    super.set(name, [], value);
+  }
+}
+
 class NamesObj extends VbaObject {
   readonly vbaType = 'Names';
   private ctx: ExcelContext;
@@ -872,6 +1043,7 @@ export class WorkbookObj extends VbaObject {
       case 'names': return new NamesObj(this.ctx);
       case 'name': return this.ctx.opts.workbookName;
       case 'path': return this.ctx.opts.workbookPath;
+      case 'fullname': return this.ctx.opts.bookPath || this.ctx.opts.workbookName;
       case 'saveas': case 'savecopyas': saveRequest(this.ctx, this.ctx.sheet, args, named); return true;
       case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
       case 'close': return finish();
@@ -892,6 +1064,17 @@ export class FunctionsObj extends VbaObject {
   readonly vbaType = 'WorksheetFunction';
   private ctx: ExcelContext;
   constructor(ctx: ExcelContext) { super(); this.ctx = ctx; }
+  private transpose(v: Value): Value {
+    const src = v instanceof RangeObj ? v.values() : v;
+    if (!(src instanceof VbaArray)) return src;
+    const rows = src.dims[0].high - src.dims[0].low + 1;
+    if (src.dims.length === 1) { const out = new VbaArray([{ low: 1, high: rows }, { low: 1, high: 1 }]); out.data = [...src.data]; return out; }
+    const cols = src.dims[1].high - src.dims[1].low + 1;
+    const out = new VbaArray(cols === 1 ? [{ low: 1, high: rows }] : [{ low: 1, high: cols }, { low: 1, high: rows }]);
+    out.data = cols === 1 ? [...src.data] : Array.from({ length: rows * cols }, (_, i) => src.data[(i % rows) * cols + Math.floor(i / rows)]);
+    return out;
+  }
+
   private numbers(args: Value[]): number[] {
     const out: number[] = [];
     const add = (v: Value, fromRange: boolean) => {
@@ -912,6 +1095,7 @@ export class FunctionsObj extends VbaObject {
   }
   get(name: string, args: Value[]): Value {
     switch (name) {
+      case 'transpose': return this.transpose(args[0]);
       case 'sum': return this.numbers(args).reduce((a, x) => a + x, 0);
       case 'count': return this.numbers(args).length;
       case 'counta': return args.flatMap((a) => this.all(a)).filter((v) => v !== undefined).length;
@@ -919,6 +1103,15 @@ export class FunctionsObj extends VbaObject {
       case 'max': { const l = this.numbers(args); return l.length ? l.reduce((a, x) => Math.max(a, x)) : 0; }
       case 'min': { const l = this.numbers(args); return l.length ? l.reduce((a, x) => Math.min(a, x)) : 0; }
       case 'round': { const p = 10 ** int(args[1]); const x = n(args[0]); return (Math.sign(x) * Math.round(Math.abs(x) * p)) / p; }
+      case 'sumif': case 'averageif': {
+        const test = criterion(s(args[1]), this.ctx.opts.decimal);
+        const keys = this.all(args[0]);
+        const values = this.all(args[2] ?? args[0]);
+        const picked = keys.flatMap((v, i) => (test({ value: v instanceof VbaDate ? v.serial : v, shown: v === undefined ? '' : String(v) }) && typeof values[i] === 'number' ? [values[i] as number] : []));
+        const total = picked.reduce((a, x) => a + x, 0);
+        if (name === 'sumif') return total;
+        return picked.length ? total / picked.length : appError('Нет чисел для среднего');
+      }
       case 'countif': {
         const m = /^(<>|<=|>=|=|<|>)?(.*)$/s.exec(s(args[1]))!;
         const op = m[1] ?? '=';
@@ -975,15 +1168,20 @@ class ApplicationObj extends VbaObject {
       case 'quit': return finish();
       case 'goto': { const t = args[0]; if (t instanceof RangeObj) t.get('select', [], new Map()); return true; }
       case 'cutcopymode': return this.ctx.clipboard ? 1 : false;
+      case 'wait': case 'ontime': if (name === 'ontime') return bad('Application.OnTime'); return true;
+      case 'transpose': return new FunctionsObj(this.ctx).get(name, args);
       default: {
         const g = this.host(name);
-        return g ? g(args, named) : bad(`Application.${name}`);
+        if (g) return g(args, named);
+        // `Application.Max`, `Application.CountA` — те же функции листа.
+        return new FunctionsObj(this.ctx).get(name, args);
       }
     }
   }
   set(name: string, _a: Value[], value: Value): void {
     if (name === 'cutcopymode') { this.ctx.clipboard = null; return; }
     if (name === 'calculation') { this.ctx.settings.calculation = int(value); return; }
+    if (name === 'statusbar' || name === 'cursor' || name === 'caption' || name === 'enablecancelkey' || name === 'windowstate') return;
     if (name in this.ctx.settings) { (this.ctx.settings as Record<string, unknown>)[name] = b(value); return; }
     super.set(name, [], value);
   }
@@ -1005,6 +1203,7 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'columns': return (a, m) => sheet().get('columns', a, m);
       case 'worksheets': case 'sheets': return obj(() => new SheetsObj(ctx));
       case 'names': return obj(() => new NamesObj(ctx));
+      case 'activewindow': return () => new WindowObj(ctx);
       case 'activesheet': return () => sheet();
       case 'me': return () => ctx.me ?? appError('Me доступно только в модуле листа или книги');
       case 'activecell': return () => new RangeObj(ctx, ctx.sheet, { r1: ctx.sel.r1, c1: ctx.sel.c1, r2: ctx.sel.r1, c2: ctx.sel.c1 });
@@ -1029,6 +1228,10 @@ export function excelHost(ctx: ExcelContext): VbaHost {
     }
   };
   const takeRequest = () => { const r = ctx.request; ctx.request = undefined; return r; };
-  return { locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
+  // `CreateObject("Word.Application")`: свой объект для документов, Word не запускается.
+  const create = (type: string) => (type.toLowerCase() === 'word.application' ? new WordObj({
+    request: (r) => { ctx.request = r; }, notify: (text) => ctx.opts.notify(text), bookPath: ctx.opts.bookPath, decimal: ctx.opts.decimal,
+  }) : undefined);
+  return { create, locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
 }
 

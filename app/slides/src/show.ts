@@ -5,7 +5,7 @@
 
 import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
-import { playEffect, fxTarget, hideParagraphs } from './anim';
+import { playEffect, fxTarget, hideParagraphs, doneSteps } from './anim';
 import { playTransition } from './trfx';
 
 export const CHANNEL = 'ens-slides-show';
@@ -16,16 +16,18 @@ export type ShowMsg =
   | { t: 'next' } | { t: 'prev' } | { t: 'end' } | { t: 'hello' };
 
 /** Объекты, скрытые до шага step (появятся позже) и уже исчезнувшие. */
-export function hiddenAt(slide: Slide, step: number): Set<number> {
+export function hiddenAt(slide: Slide, step: number, fired: Map<number, number> = new Map()): Set<number> {
   const out = new Set<number>();
   const steps = slide.steps ?? [];
-  steps.forEach((s, i) => { if (i >= step) s.show.forEach((id) => out.add(id)); });
-  steps.forEach((s, i) => { if (i < step) s.hide.forEach((id) => out.add(id)); });
+  const done = doneSteps(steps, step, fired);
+  steps.forEach((s, i) => { if (!done[i]) s.show.forEach((id) => out.add(id)); });
+  steps.forEach((s, i) => { if (done[i]) s.hide.forEach((id) => out.add(id)); });
   // Объект, который и появляется, и исчезает, до появления скрыт.
   return out;
 }
 
-const stepCount = (s: Slide) => s.steps?.length ?? 0;
+/** Щелчки по порядку слайда; шаги триггеров считаются отдельно. */
+const stepCount = (s: Slide) => s.steps?.filter((x) => x.trigger == null).length ?? 0;
 
 export interface Show { stop(): void; state(): { index: number; step: number } }
 
@@ -43,6 +45,8 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   let stopped = false;
   let black: 'black' | 'white' | null = null;
   let typed = '';
+  /** Сколько щелчков уже сделано по каждому триггеру на этом слайде. */
+  const fired = new Map<number, number>();
   const chan = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL) : null;
 
   const fit = (el: HTMLElement) => {
@@ -53,6 +57,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   let lastIndex = -1;
   function draw(transition = false): void {
     clearTimeout(advTimer);
+    if (index !== lastIndex) fired.clear();
     const prev = stage.querySelector<HTMLElement>('.show-slide');
     stage.replaceChildren();
     if (ended) {
@@ -62,9 +67,9 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       stage.append(end);
     } else {
       const slide = pres.slides[index];
-      const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step) });
+      const el = renderSlide(pres, slide, { hidden: hiddenAt(slide, step, fired) });
       el.classList.add('show-slide');
-      hideParagraphs(el, slide.steps, step);
+      hideParagraphs(el, slide.steps, step, fired);
       fit(el);
       const before = lastIndex >= 0 && lastIndex < index ? pres.slides[lastIndex] : null;
       // Переход запущен — автопереход отсчитывается после него (armAdvance).
@@ -95,9 +100,9 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   }
 
   /** Появление объектов шага — выцветанием поверх уже показанного (без перерисовки слайда). */
-  function revealStep(): void {
+  function revealStep(at = step - 1): void {
     const slide = pres.slides[index];
-    const s = slide.steps?.[step - 1];
+    const s = slide.steps?.[at];
     const el = stage.querySelector('.show-slide');
     if (!s || !el) { draw(); return; }
     if (s.fx?.length) {
@@ -158,7 +163,19 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   }
 
   const onResize = () => { const el = stage.querySelector<HTMLElement>('.show-slide'); if (el) fit(el); };
-  const onClick = (e: MouseEvent) => { if ((e.target as HTMLElement).closest('a')) return; if (!ended && pres.slides[index].advClick === false) return; next(); };
+  /** Щелчок по объекту-триггеру запускает его следующий шаг (после последнего — снова с первого) и не листает. */
+  function fireTrigger(target: HTMLElement): boolean {
+    const id = Number(target.closest<HTMLElement>('.obj')?.dataset.id);
+    const own = (pres.slides[index]?.steps ?? []).flatMap((s, i) => (!ended && !black && s.trigger === id ? [i] : []));
+    if (!own.length) return false;
+    let n = fired.get(id) ?? 0;
+    if (n >= own.length) { n = 0; fired.delete(id); draw(); }
+    fired.set(id, n + 1);
+    revealStep(own[n]);
+    return true;
+  }
+
+  const onClick = (e: MouseEvent) => { if ((e.target as HTMLElement).closest('a')) return; if (fireTrigger(e.target as HTMLElement)) return; if (!ended && pres.slides[index].advClick === false) return; next(); };
   const onContext = (e: MouseEvent) => { e.preventDefault(); prev(); };
   root.addEventListener('click', onClick);
   root.addEventListener('contextmenu', onContext);

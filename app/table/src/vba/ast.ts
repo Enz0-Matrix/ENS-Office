@@ -104,6 +104,8 @@ export interface Module {
   decls: Stmt[];
   /** Имена перечислений `Enum`: их значения объявлены константами в `decls`. */
   enums: string[];
+  /** Пользовательские типы `Type … End Type`. */
+  types: { name: string; fields: VarDecl[] }[];
   procedures: Procedure[];
   /** `Declare ...`: внешние функции системы, запрещены (см. ADR-039). */
   declares: { name: string; line: number }[];

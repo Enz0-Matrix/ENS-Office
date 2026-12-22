@@ -18,12 +18,30 @@ export interface PresetInfo {
   dirs?: FxDir[];
   /** Путь движения: доли размера слайда (dx, dy). */
   move?: [number, number];
+  /** Фигурный путь: строка PowerPoint в долях слайда. */
+  d?: string;
 }
 
 export const CLASS_NAME: Record<AnimClass, string> = { entr: 'Вход', emph: 'Выделение', exit: 'Выход', path: 'Пути' };
 export const CLASS_ORDER: AnimClass[] = ['entr', 'emph', 'exit', 'path'];
 
 const extra = (cls: 'entr' | 'exit'): PresetInfo[] => EXTRA_FX.map((f) => ({ cls, preset: f.preset, name: cls === 'exit' ? f.exitName ?? f.name : f.name, dur: f.dur, dir: f.dir, dirs: f.dirs }));
+
+// Фигурные пути: горизонталь — доли ширины слайда, вертикаль — доли высоты (для 16:9 круг остаётся круглым).
+const RX = 0.1, RY = 0.1778, K = 0.5523;
+const n = (v: number): string => String(Math.round(v * 10000) / 10000);
+const c = (...v: number[]): string => `C ${v.map(n).join(' ')}`;
+const shapePath = (name: string, d: string): PresetInfo => ({ cls: 'path', preset: 0, name, dur: 2000, d });
+const SHAPE_PATHS: PresetInfo[] = [
+  shapePath('Круг', `M 0 0 ${c(RX * K, 0, RX, RY * (1 - K), RX, RY)} ${c(RX, RY * (1 + K), RX * K, 2 * RY, 0, 2 * RY)} ${c(-RX * K, 2 * RY, -RX, RY * (1 + K), -RX, RY)} ${c(-RX, RY * (1 - K), -RX * K, 0, 0, 0)} Z E`),
+  shapePath('Квадрат', `M 0 0 L ${n(RX)} 0 L ${n(RX)} ${n(2 * RY)} L ${n(-RX)} ${n(2 * RY)} L ${n(-RX)} 0 Z E`),
+  shapePath('Ромб', `M 0 0 L ${n(RX)} ${n(RY)} L 0 ${n(2 * RY)} L ${n(-RX)} ${n(RY)} Z E`),
+  shapePath('Треугольник', `M 0 0 L ${n(RX)} ${n(2 * RY)} L ${n(-RX)} ${n(2 * RY)} Z E`),
+  shapePath('Дуга', `M 0 0 ${c(0.05, -0.2, 0.2, -0.2, 0.25, 0)} E`),
+  shapePath('Волна', `M 0 0 ${c(0.04, -0.15, 0.08, -0.15, 0.125, 0)} ${c(0.17, 0.15, 0.21, 0.15, 0.25, 0)} E`),
+  shapePath('Зигзаг', 'M 0 0 L 0.05 -0.1 L 0.1 0.1 L 0.15 -0.1 L 0.2 0.1 L 0.25 0 E'),
+  shapePath('Восьмёрка', `M 0 0 ${c(0.06, -0.18, 0.14, -0.18, 0.14, 0)} ${c(0.14, 0.18, 0.06, 0.18, 0, 0)} ${c(-0.06, -0.18, -0.14, -0.18, -0.14, 0)} ${c(-0.14, 0.18, -0.06, 0.18, 0, 0)} Z E`),
+];
 
 export const PRESETS: PresetInfo[] = [
   { cls: 'entr', preset: 1, name: 'Появление', dur: 0 },
@@ -35,6 +53,8 @@ export const PRESETS: PresetInfo[] = [
   { cls: 'emph', preset: 26, name: 'Пульсация', dur: 500 },
   { cls: 'emph', preset: 8, name: 'Вращение', dur: 1000 },
   { cls: 'emph', preset: 6, name: 'Увеличение и уменьшение', dur: 500 },
+  { cls: 'emph', preset: 32, name: 'Качание', dur: 1000 },
+  { cls: 'emph', preset: 9, name: 'Прозрачность', dur: 500 },
   { cls: 'exit', preset: 1, name: 'Исчезновение', dur: 0 },
   { cls: 'exit', preset: 10, name: 'Выцветание', dur: 500 },
   { cls: 'exit', preset: 2, name: 'Вылет', dur: 500, dir: 4 },
@@ -45,6 +65,7 @@ export const PRESETS: PresetInfo[] = [
   { cls: 'path', preset: 0, name: 'Линия влево', dur: 1000, move: [-0.25, 0] },
   { cls: 'path', preset: 0, name: 'Линия вверх', dur: 1000, move: [0, -0.25] },
   { cls: 'path', preset: 0, name: 'Линия вниз', dur: 1000, move: [0, 0.25] },
+  ...SHAPE_PATHS,
 ];
 
 export const DIRS: { value: number; label: string }[] = [{ value: 4, label: 'Снизу' }, { value: 8, label: 'Слева' }, { value: 2, label: 'Справа' }, { value: 1, label: 'Сверху' }];
@@ -56,6 +77,9 @@ const pathOf = (m: [number, number]) => `M 0 0 L ${m[0]} ${m[1]} E`;
 /** Описание из каталога: у пути по направлению из строки пути. */
 export function presetOf(fx: AnimEffect): PresetInfo | undefined {
   if (fx.cls === 'path') {
+    const shaped = SHAPE_PATHS.find((p) => p.d === fx.path);
+    if (shaped) return shaped;
+    if (/[CQ]/i.test(fx.path ?? '') || (fx.path?.match(/L/gi)?.length ?? 0) > 1) return undefined;
     const m = /L\s+(-?[\d.]+)\s+(-?[\d.]+)/.exec(fx.path ?? '');
     const dx = m ? +m[1] : 0, dy = m ? +m[2] : 0;
     return PRESETS.find((p) => p.cls === 'path' && p.move && Math.sign(p.move[0]) === Math.sign(dx) && Math.sign(p.move[1]) === Math.sign(dy));
@@ -67,7 +91,8 @@ export const effectName = (fx: AnimEffect): string => presetOf(fx)?.name ?? (fx.
 export function newEffect(id: number, p: PresetInfo, start: AnimEffect['start'] = 'click'): AnimEffect {
   const fx: AnimEffect = { id, cls: p.cls, preset: p.preset, sub: p.dir ?? 0, start, delay: 0, dur: p.dur };
   // Пути в PowerPoint по умолчанию идут с мягким началом и окончанием.
-  if (p.move) Object.assign(fx, { path: pathOf(p.move), accel: 0.5, decel: 0.5 });
+  const path = p.d ?? (p.move ? pathOf(p.move) : undefined);
+  if (path) Object.assign(fx, { path, accel: 0.5, decel: 0.5 });
   return fx;
 }
 
@@ -93,10 +118,14 @@ export function rows(slide: Slide): FxRow[] {
 export function setRows(slide: Slide, list: FxRow[]): void {
   const steps: Step[] = [];
   let prevStart = 0, prevDur = 0;
-  for (const r of list) {
+  // Сначала обычные эффекты, затем по триггерам (порядок внутри сохраняется).
+  const order = [undefined, ...new Set(list.flatMap((r) => (r.fx.trigger == null ? [] : [r.fx.trigger])))];
+  for (const r of order.flatMap((t) => list.filter((x) => x.fx.trigger === t))) {
     const fx = { ...r.fx };
-    if (!steps.length || fx.start === 'click') {
-      steps.push({ show: [], hide: [], fx: [], auto: steps.length === 0 && fx.start !== 'click' ? true : undefined });
+    const changed = steps.length > 0 && steps[steps.length - 1].trigger !== fx.trigger;
+    if (fx.trigger != null && (changed || !steps.length)) fx.start = 'click';
+    if (!steps.length || changed || fx.start === 'click') {
+      steps.push({ show: [], hide: [], fx: [], auto: steps.length === 0 && fx.start !== 'click' ? true : undefined, ...(fx.trigger == null ? {} : { trigger: fx.trigger }) });
       prevStart = 0; prevDur = 0;
       if (fx.start !== 'click' && steps.length > 1) fx.start = 'click';
     }
