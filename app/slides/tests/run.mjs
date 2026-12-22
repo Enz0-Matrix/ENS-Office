@@ -680,6 +680,32 @@ await test('эффекты входа и выхода: каждый из гал�
   ok(count.n > 60, `проверено вариантов: ${count.n}`);
 });
 
+await test('настройки эффекта: сглаживание, повтор, автореверс, перемотка — в ленте, в файле и в просмотре; у эффекта из файла тоже', async () => {
+  const p = await page();
+  const trip = () => p.evaluate(() => { const f = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps[0].fx[0]; return [f.preset, f.accel ?? 0, f.decel ?? 0, f.repeat ?? 1, !!f.autoRev, !!f.rewind]; });
+  const set = () => p.evaluate(() => { for (const [k, v] of [['smooth', 'both'], ['repeat', '3'], ['autoRev', '1'], ['rewind', '1']]) window.ens.run(`anim.${k}`, v); });
+  const id = await p.evaluate(() => +document.querySelector('.canvas .slide > .obj').dataset.id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  await p.click('#tabs >> text=Анимация');
+  await p.evaluate(() => window.ens.run('anim.set.1'));
+  await set();
+  eq(await trip(), [10, 0.5, 0.5, 3, true, true], 'новый эффект');
+  eq(await p.$eval('select[data-command="anim.repeat"]', (e) => e.value), '3', 'поле вкладки');
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj').getAnimations().some((a) => a.effect.getTiming().iterations === 6 && a.effect.getTiming().direction === 'alternate'), null, { timeout: 4000 });
+  await p.evaluate(() => window.ens.run('anim.repeat', '-1'));
+  eq((await trip())[3], -1, 'до конца слайда');
+  // эффект из файла (незнакомый): настройки меняются, поведение остаётся
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'anim-raw.pptx'));
+  await p.waitForFunction(() => (window.ens.pres().slides[0].steps ?? []).length === 2);
+  const a = await p.evaluate(() => window.ens.pres().slides[0].steps[0].fx[0]);
+  eq([a.preset, a.repeat], [34, 2], 'повтор из файла прочитан');
+  await p.click(`.canvas .slide > .obj[data-id="${a.id}"]`);
+  await p.evaluate(() => { window.ens.run('anim.pane'); window.ens.run('anim.repeat', '1'); window.ens.run('anim.smooth', 'out'); });
+  const raw = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].timingRaw);
+  ok(!raw.includes('repeatCount') && raw.includes('decel="100000"') && raw.includes('animRot by="1500000"'), 'повтор снят, сглаживание записано, поведение на месте');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

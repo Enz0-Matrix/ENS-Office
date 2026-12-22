@@ -4,7 +4,7 @@
 
 import { playEffect } from './anim';
 import { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME, dirsOf, effectName, move, newEffect, presetOf, rows, setRows, type FxRow, type PresetInfo } from './anim-edit';
-import type { AnimEffect, Obj, Slide } from './model';
+import { fxLength, type AnimEffect, type Obj, type Slide } from './model';
 
 export interface AnimHost {
   slide(): Slide;
@@ -98,7 +98,7 @@ export function renderPane(): void {
     empty.textContent = 'На слайде нет анимаций. Выделите объект и выберите эффект на вкладке «Анимация».';
     list.append(empty);
   }
-  const total = Math.max(1000, ...all.map((r) => r.fx.delay + r.fx.dur));
+  const total = Math.max(1000, ...all.map((r) => r.fx.delay + fxLength(r.fx)));
   all.forEach((r, i) => {
     const row = document.createElement('div');
     row.className = `ap-row${i === current ? ' on' : ''} cls-${r.fx.cls}`;
@@ -107,7 +107,7 @@ export function renderPane(): void {
     row.setAttribute('aria-selected', String(i === current));
     row.tabIndex = 0;
     const clickMark = r.fx.start === 'click' ? `<i class="ap-n">${r.step + 1}</i>` : '<i class="ap-n"></i>';
-    row.innerHTML = `${clickMark}<i class="ap-ic" title="${CLASS_NAME[r.fx.cls]}">${CLASS_GLYPH[r.fx.cls]}</i><span class="ap-t"><b></b><small></small></span><em class="ap-st" title="${START_NAME[r.fx.start]}">${START_SHORT[r.fx.start]}</em><span class="ap-bar"><i style="left:${(r.fx.delay / total) * 100}%;width:${Math.max(2, (r.fx.dur / total) * 100)}%"></i></span>`;
+    row.innerHTML = `${clickMark}<i class="ap-ic" title="${CLASS_NAME[r.fx.cls]}">${CLASS_GLYPH[r.fx.cls]}</i><span class="ap-t"><b></b><small></small></span><em class="ap-st" title="${START_NAME[r.fx.start]}">${START_SHORT[r.fx.start]}</em><span class="ap-bar"><i style="left:${(r.fx.delay / total) * 100}%;width:${Math.max(2, (fxLength(r.fx) / total) * 100)}%"></i></span>`;
     row.querySelector('b')!.textContent = host.objName(r.fx.id);
     row.querySelector('small')!.textContent = effectName(r.fx) + (r.fx.dur ? `, ${(r.fx.dur / 1000).toLocaleString('ru-RU')} с` : '');
     row.onclick = () => { current = i; host.selectObj(r.fx.id); renderPane(); host.refreshUi(); };
@@ -194,6 +194,19 @@ export const setDuration = (ms: number): void => patch((r) => { r.fx.dur = Math.
 export const setDelay = (ms: number): void => patch((r) => { r.own = Math.max(0, ms); });
 export const setDirection = (sub: number): void => patch((r) => { if (presetOf(r.fx)?.dir) r.fx.sub = sub; });
 
+/** Сглаживание из списка: none, in (мягкое начало), out (мягкое окончание), both. */
+export const setSmooth = (v: string): void => patch((r) => {
+  delete r.fx.accel; delete r.fx.decel;
+  if (v === 'in') r.fx.accel = 1; else if (v === 'out') r.fx.decel = 1; else if (v === 'both') Object.assign(r.fx, { accel: 0.5, decel: 0.5 });
+});
+export const setRepeat = (n: number): void => patch((r) => { if (n === 1) delete r.fx.repeat; else r.fx.repeat = n; });
+export const setAutoRev = (on: boolean): void => patch((r) => { if (on) r.fx.autoRev = true; else delete r.fx.autoRev; });
+export const setRewind = (on: boolean): void => patch((r) => { if (on) r.fx.rewind = true; else delete r.fx.rewind; });
+export function currentSettings(): { smooth: string; repeat: string; autoRev: string; rewind: string } | null {
+  const f = selectedRow()?.fx;
+  return f ? { smooth: f.accel && f.decel ? 'both' : f.accel ? 'in' : f.decel ? 'out' : 'none', repeat: String(f.repeat ?? 1), autoRev: f.autoRev ? '1' : '0', rewind: f.rewind ? '1' : '0' } : null;
+}
+
 /** Значения для лент (выбранный эффект): начало, длительность, задержка, сторона. */
 export function currentValues(): { start: string; dur: string; delay: string; dir: string } | null {
   const r = selectedRow();
@@ -224,7 +237,7 @@ export function preview(): void {
   let at = 300;
   for (const st of slide.steps) {
     const fxs = st.fx ?? [];
-    const length = Math.max(0, ...fxs.map((f) => f.delay + f.dur));
+    const length = Math.max(0, ...fxs.map((f) => f.delay + fxLength(f)));
     timers.push(window.setTimeout(() => { for (const f of fxs) { const e = objEl(f.id); if (e) playEffect(e, f, target.w, target.h); } }, at));
     at += length + 500;
   }

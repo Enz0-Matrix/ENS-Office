@@ -4,13 +4,24 @@
 // появлением или исчезновением. Читает это же `readSteps` (pptx-read.ts): круг «записать, прочитать» без потерь.
 
 import { extraBody, extraFx } from './anim-fx';
-import type { AnimEffect, Step } from './model';
+import { fxLength, type AnimEffect, type Step } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Атрибут внутри открывающего тега (заменить или добавить). */
 const attr = (tag: string, name: string, value: string): string =>
   new RegExp(` ${name}="[^"]*"`).test(tag) ? tag.replace(new RegExp(` ${name}="[^"]*"`), ` ${name}="${value}"`) : tag.replace(/\/?>$/, (end) => ` ${name}="${value}"${end}`);
+
+/** Настройки эффекта — атрибуты его p:cTn; пустое значение убирает атрибут. */
+const settings = (fx: AnimEffect): [string, string][] => [
+  ['accel', fx.accel ? String(Math.round(fx.accel * 100000)) : ''],
+  ['decel', fx.decel ? String(Math.round(fx.decel * 100000)) : ''],
+  ['autoRev', fx.autoRev ? '1' : ''],
+  ['repeatCount', !fx.repeat ? '' : fx.repeat < 0 ? 'indefinite' : String(Math.round(fx.repeat * 1000))],
+  ['fill', fx.rewind ? 'remove' : 'hold'],
+];
+const withSettings = (tag: string, fx: AnimEffect): string =>
+  settings(fx).reduce((t, [n, v]) => (v ? attr(t, n, v) : t.replace(new RegExp(` ${n}="[^"]*"`), '')), tag);
 
 /** Эффект из файла годится, пока его вид, сторона и путь не меняли (длительность, запуск и задержку подставляем). */
 export const rawFits = (fx: AnimEffect): boolean =>
@@ -28,7 +39,7 @@ function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number)
       return k === 1 ? tag : tag.replace(/ delay="(\d+)"/, (_, v) => ` delay="${Math.round(+v * k)}"`);
     }
     let t = attr(tag, 'id', String(nid()));
-    if (own) { own = false; return attr(t, 'nodeType', node); }
+    if (own) { own = false; return withSettings(attr(t, 'nodeType', node), fx); }
     if (k !== 1) t = t.replace(/ dur="(\d+)"/, (m, v) => (+v > 1 ? ` dur="${Math.round(+v * k)}"` : m));
     return t;
   });
@@ -83,7 +94,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
   };
 
   const effect = (fx: AnimEffect, node: string, delay: number): string =>
-    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}" presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}" fill="hold" nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
+    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}" presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
   const clicks = steps.map((st) => {
     const list = (st.fx ?? []).filter((f) => have.has(f.id));
@@ -100,7 +111,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
       }
       const node = first ? (st.auto ? (fx.start === 'with' ? 'withEffect' : 'afterEffect') : 'clickEffect') : fx.start === 'after' ? 'afterEffect' : 'withEffect';
       groups[groups.length - 1].items.push(effect(fx, node, fx.delay - groupStart));
-      prevEnd = Math.max(prevEnd, fx.delay + fx.dur);
+      prevEnd = Math.max(prevEnd, fx.delay + fxLength(fx));
     });
     const outerCond = st.auto ? '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>' : '<p:cond delay="indefinite"/>';
     const inner = groups.map((g) => `<p:par><p:cTn id="${nid()}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(g.start)}"/></p:stCondLst><p:childTnLst>${g.items.join('')}</p:childTnLst></p:cTn></p:par>`).join('');

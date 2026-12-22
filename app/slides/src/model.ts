@@ -134,6 +134,15 @@ export interface AnimEffect {
   /** Задержка от начала шага (с учётом «после предыдущего»), мс. */
   delay: number;
   dur: number;
+  /** «Мягкое начало» и «Мягкое окончание»: доли длительности 0…1 (p:cTn accel, decel). */
+  accel?: number;
+  decel?: number;
+  /** «Автоматически в обратном порядке». */
+  autoRev?: boolean;
+  /** «Повторение»: сколько раз; -1 — до конца слайда. */
+  repeat?: number;
+  /** «Перемотать назад по завершении». */
+  rewind?: boolean;
   /** Путь движения (animMotion): строка PowerPoint «M 0 0 L 0.2 0.1 E» в долях размера слайда. */
   path?: string;
   /**
@@ -142,6 +151,8 @@ export interface AnimEffect {
    */
   raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string };
 }
+/** Сколько эффект занимает на шкале времени: с учётом автореверса и повторов (бесконечный считается за один раз). */
+export const fxLength = (f: AnimEffect): number => f.dur * (f.autoRev ? 2 : 1) * (f.repeat && f.repeat > 0 ? f.repeat : 1);
 /** Один щелчок: кого показать и скрыть (для начального вида) и сами эффекты с временем. */
 export interface Step { show: number[]; hide: number[]; fx?: AnimEffect[]; /** Шаг стартует сам при показе слайда (первый эффект «после/вместе с предыдущим»). */ auto?: boolean }
 
