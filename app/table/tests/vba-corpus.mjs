@@ -17,7 +17,7 @@ const ok = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${
 /** Ожидаемый исход: 'ok', 'security' (отказ намеренный) или 'todo' (ещё не поддерживается). */
 const EXPECT = {
   '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'todo',
-  10: 'ok', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'todo', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
+  10: 'ok', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'ok', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
   21: 'ok', 22: 'todo', 23: 'todo', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
 };
 
