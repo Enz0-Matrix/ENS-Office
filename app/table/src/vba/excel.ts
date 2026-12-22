@@ -6,6 +6,7 @@ import type { Area, Model } from '../engine.ts';
 import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
+import { WordObj } from './word.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
 import { FormatConditionsObj } from './condformat.ts';
 import { PageSetupObj } from './pagesetup.ts';
@@ -76,6 +77,9 @@ export interface ExcelOptions {
   /** Слова «истина» и «ложь» на языке книги. */
   booleans?: [string, string];
   workbookName?: string;
+  /** Полный путь книги (ThisWorkbook.FullName) и сообщения пользователю. */
+  bookPath?: string;
+  notify?: (text: string) => void;
   /** Папка файла книги (ThisWorkbook.Path). */
   workbookPath?: string;
   /** Активный лист и ячейка на начало. */
@@ -104,7 +108,7 @@ export class ExcelContext {
 
   constructor(model: Model, opts: ExcelOptions = {}) {
     this.model = model;
-    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', workbookPath: '', sheet: 0, row: 1, column: 1, ...opts };
+    this.opts = { decimal: ',', booleans: ['ИСТИНА', 'ЛОЖЬ'], workbookName: 'Книга1.xlsm', workbookPath: '', sheet: 0, row: 1, column: 1, bookPath: '', notify: () => {}, ...opts };
     this.sheet = this.opts.sheet;
     this.sel = { r1: this.opts.row, c1: this.opts.column, r2: this.opts.row, c2: this.opts.column };
   }
@@ -872,6 +876,7 @@ export class WorkbookObj extends VbaObject {
       case 'names': return new NamesObj(this.ctx);
       case 'name': return this.ctx.opts.workbookName;
       case 'path': return this.ctx.opts.workbookPath;
+      case 'fullname': return this.ctx.opts.bookPath || this.ctx.opts.workbookName;
       case 'saveas': case 'savecopyas': saveRequest(this.ctx, this.ctx.sheet, args, named); return true;
       case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
       case 'close': return finish();
@@ -1029,6 +1034,10 @@ export function excelHost(ctx: ExcelContext): VbaHost {
     }
   };
   const takeRequest = () => { const r = ctx.request; ctx.request = undefined; return r; };
-  return { locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
+  // `CreateObject("Word.Application")`: свой объект для документов, Word не запускается.
+  const create = (type: string) => (type.toLowerCase() === 'word.application' ? new WordObj({
+    request: (r) => { ctx.request = r; }, notify: (text) => ctx.opts.notify(text), bookPath: ctx.opts.bookPath, decimal: ctx.opts.decimal,
+  }) : undefined);
+  return { create, locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
 }
 
