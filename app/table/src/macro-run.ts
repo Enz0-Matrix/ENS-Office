@@ -4,6 +4,7 @@
 import type { Model } from './engine';
 import { inspectFile, isDesktop, readFile, resolvePath, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
+import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect } from './vba/excel';
 import { Interpreter, VbaStop, type Request } from './vba/interpreter';
@@ -155,7 +156,7 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
 });
 
 /** Запустить макрос. Разрешение проверяет вызывающий (`macrosAllowed`). */
-export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun): Promise<void> {
+export async function runMacro(host: RunHost, modules: { name: string; source: string }[], macro: MacroRef, event?: EventRun, step?: boolean): Promise<void> {
   if (running) return;
   const project = parseProject(modules);
   const model = host.model();
@@ -172,6 +173,8 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   const files = fileAccess(host, overlay);
   const interpreter = new Interpreter(project.modules, excelHost(ctx));
   stopRequested = () => interpreter.cancel();
+  // Отладчик включён, если запрошен пошаговый запуск или есть точки останова.
+  if (step || breakpoints().size) interpreter.debugger = { breakpoints: breakpoints(), mode: step ? 'into' : 'continue' };
   overlay.append(progress(overlay));
   // Пока макрос идёт, клавиши не должны попадать в таблицу.
   const block = (e: KeyboardEvent) => { if (!overlay.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); } };
@@ -195,14 +198,23 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       }
     }
     const gen = interpreter.run(`${macro.module}.${macro.name}`, args);
-    let step = gen.next();
-    while (!step.done) {
-      const request = step.value;
-      if (request.type === 'pause') { await tick(); step = gen.next(undefined); continue; }
+    let state = gen.next();
+    while (!state.done) {
+      const request = state.value;
+      if (request.type === 'pause') { await tick(); state = gen.next(undefined); continue; }
       ctx.fresh();
-      if (request.type === 'file') { step = gen.next(await files.handle(request)); continue; }
+      if (request.type === 'debug') {
+        // Лист показывает состояние на этот момент.
+        host.refresh(ctx.sheet);
+        const source = modules.find((m) => m.name === request.module)?.source ?? '';
+        const command = await debugStop(overlay, request, source);
+        overlay.append(progress(overlay));
+        state = gen.next(command);
+        continue;
+      }
+      if (request.type === 'file') { state = gen.next(await files.handle(request)); continue; }
       overlay.hidden = false;
-      step = gen.next(await ask(overlay, request));
+      state = gen.next(await ask(overlay, request));
     }
   } catch (e) {
     if (e instanceof VbaStop) message = `${e.message} (строка ${e.line}). Изменения можно отменить: Ctrl+Z.`;

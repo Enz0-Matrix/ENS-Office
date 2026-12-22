@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// ADR-039: пошаговая отладка в окне. Запуск: npm run engine, npx vite --port 5173; node tests/macro-debug.mjs
+import { chromium } from 'playwright';
+import { copyFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
+const samples = fileURLToPath(new globalThis.URL('./macros/samples.xlsm', import.meta.url));
+const tmp = mkdtempSync(join(tmpdir(), 'ens-'));
+const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 800 } })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(URL);
+await page.waitForFunction(() => window.__ens?.model);
+await page.waitForFunction(() => !document.querySelector('.ens-splash'), null, { timeout: 8000 }).catch(() => {});
+let fails = 0;
+let count = 0;
+const ok = (cond, what) => { count++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
+const value = (r, c) => page.evaluate(([r, c]) => window.__ens.model().getFormattedCellValue(0, r, c), [r, c]);
+
+const f = join(tmp, 'samples.xlsm');
+copyFileSync(samples, f);
+await page.setInputFiles('#file-input', f);
+await page.waitForFunction(() => document.title.includes('samples'), null, { timeout: 60000 }).catch(() => {});
+await page.waitForSelector('#macro-bar-enable');
+await page.click('#macro-bar-enable');
+await page.evaluate(() => window.__ens.model().setUserInput(0, 1, 1, '4'));
+await page.locator('#tabs >> text=Разработчик').click();
+await page.locator('#ribbon >> text=Макросы').first().click();
+await page.selectOption('#macro-pick', { label: 'ErrorHandling.Safe' });
+await page.click('#macro-debug-button');
+await page.waitForSelector('.macro-debug');
+const current = () => page.textContent('.macro-debug-code li.current code');
+ok(/On Error GoTo Fail/.test(await current()), `первая остановка (Dim пропускается): ${await current()}`);
+await page.keyboard.press('F8');
+ok(/x = 1 \/ CDbl/.test(await current()), `шаги: ${await current()}`);
+await page.keyboard.press('F8');
+ok(/Range\("B1"\)\.Value = x/.test(await current()), 'перед записью в B1');
+ok(await value(1, 2) === '', 'ещё не записано');
+ok(/x\s*0\.25|x0,25|0,25/.test(await page.textContent('.macro-debug-vars')), `переменная видна: ${await page.textContent('.macro-debug-vars')}`);
+if (process.env.ENS_SHOT) await page.screenshot({ path: `${process.env.ENS_SHOT}/macro-debug.png` });
+await page.keyboard.press('F8');
+ok(await value(1, 2) === '0,25', `после шага записано и лист обновлён: ${await value(1, 2)}`);
+await page.click('[data-debug="continue"]');
+await page.waitForFunction(() => !document.getElementById('macro-run'));
+ok(/выполнен/.test(await page.textContent('#toast')), 'макрос завершён');
+// Точка останова и «Остановить».
+await page.keyboard.press('Control+z');
+await page.locator('#tabs >> text=Разработчик').click();
+await page.locator('#ribbon >> text=Макросы').first().click();
+await page.selectOption('#macro-pick', { label: 'ErrorHandling.Safe' });
+await page.click('#macro-debug-button');
+await page.locator('.macro-debug-code li', { hasText: 'Range("B1").Value = x' }).locator('.macro-debug-mark').click();
+await page.click('[data-debug="continue"]');
+await page.waitForSelector('.macro-debug');
+ok(/Range\("B1"\)\.Value = x/.test(await current()), 'остановка на точке');
+await page.click('[data-debug="stop"]');
+await page.waitForFunction(() => !document.getElementById('macro-run'));
+ok(await value(1, 2) === '' && /остановлен/.test(await page.textContent('#toast')), '«Остановить»: дальше не выполнено');
+ok(errors.length === 0, `ошибок страницы нет ${errors.join('; ')}`);
+console.log(`${count - fails} из ${count}`);
+await browser.close();
+process.exit(fails ? 1 : 0);
