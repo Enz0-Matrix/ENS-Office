@@ -4518,7 +4518,7 @@ register(
   { id: 'developer.macros', label: 'Макросы: просмотр кода', keywords: ['macros', 'макросы', 'vba', 'код', 'разработчик', 'просмотр макросов'],
     run: () => openMacroViewer(model, focusGrid, {
       allowed: macrosAllowed(model, doc.path),
-      run: (modules, macro) => { void runMacro(macroHost, modules, macro); },
+      run: (modules, macro, step) => { void runMacro(macroHost, modules, macro, undefined, step); },
       book: doc.title,
       codeChanged: (inFile) => {
         hotkeyMacros.delete(model);

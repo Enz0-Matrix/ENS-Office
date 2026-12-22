@@ -92,3 +92,18 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 .macro-record-error { color: #a4262c; min-height: 1em; }
 .macro-file-path { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; word-break: break-all; background: #f3f3f3; color: #222; padding: 6px 8px; border-radius: 4px; }
 textarea.macro-editor { resize: none; outline: 2px solid var(--accent); background: #fff; }
+
+/* Отладка макроса: панель справа, лист виден и не затемнён. */
+#macro-run.macro-debugging { background: transparent; justify-content: flex-end; align-items: stretch; }
+.macro-debug { width: min(520px, 46vw); max-height: 100vh; margin: 0; border-radius: 0; display: flex; flex-direction: column; gap: 8px; box-shadow: -6px 0 24px rgba(0,0,0,.25); }
+.macro-debug h2 { font-size: 15px; margin: 0; }
+.macro-debug .macro-run-row { flex-wrap: wrap; margin: 0; }
+.macro-debug-code { list-style: none; margin: 0; padding: 0; flex: 3; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fafafa; color: #222; font: 12.5px/1.5 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; }
+.macro-debug-code li { display: flex; gap: 8px; white-space: pre; }
+.macro-debug-code li.current { background: #ffef9e; }
+.macro-debug-code li.break .macro-debug-mark { color: #c0262c; }
+.macro-debug-mark { width: 38px; flex: none; border: 0 !important; background: transparent !important; padding: 0 4px !important; text-align: right; color: #888; font: inherit !important; }
+.macro-debug-scroll { flex: 1; min-height: 80px; overflow: auto; }
+.macro-debug-vars { width: 100%; border-collapse: collapse; font-size: 12px; }
+.macro-debug-vars th, .macro-debug-vars td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-all; }
+.macro-debug-vars tr.global td { color: var(--muted); }
