@@ -84,3 +84,9 @@ body.ribbon-compact #ribbon .undo-scope .us-track { height: 58px; }
 #macro-run { z-index: 60; }
 .macro-msg { white-space: pre-wrap; color: inherit; }
 .macro-input { width: 100%; box-sizing: border-box; padding: 5px 8px; font: inherit; border: 1px solid var(--border); border-radius: 4px; }
+
+/* Запись макроса */
+.macro-recording { position: fixed; z-index: 45; right: 16px; bottom: 56px; display: flex; gap: 10px; align-items: center; padding: 6px 12px; background: #fff; color: #a4262c; border: 1px solid #a4262c; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 13px; }
+.macro-recording button { font: inherit; padding: 3px 10px; cursor: pointer; }
+.macro-record-note { color: var(--muted); font-size: 12px; }
+.macro-record-error { color: #a4262c; min-height: 1em; }

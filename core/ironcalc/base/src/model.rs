@@ -561,6 +561,25 @@ impl<'a> Model<'a> {
         node
     }
 
+    /// ENS-Office (запись макроса): формула ячейки по-английски (A1 или R1C1), `None`, если формулы нет.
+    pub fn cell_formula_english(&self, sheet: u32, row: i32, column: i32, r1c1: bool) -> Result<Option<String>, String> {
+        let worksheet = self.workbook.worksheet(sheet)?;
+        let Some(index) = worksheet.cell(row, column).and_then(|c| c.get_formula()) else {
+            return Ok(None);
+        };
+        let (formula, _) = self
+            .parsed_formulas
+            .get(sheet as usize)
+            .and_then(|f| f.get(index as usize))
+            .ok_or("missing formula")?;
+        let text = if r1c1 {
+            to_rc_format(formula)
+        } else {
+            to_english_string(formula, &CellReferenceRC { sheet: worksheet.get_name(), row, column })
+        };
+        Ok(Some(format!("={text}")))
+    }
+
     /// ENS-Office (макросы): английская формула VBA (`=SUM(A1,B1)` или R1C1) в вид, который принимает ввод
     /// этой книги (язык функций и разделители). Книга не меняется.
     pub fn english_formula_to_input(&mut self, sheet: u32, row: i32, column: i32, formula: &str, r1c1: bool) -> Result<String, String> {
