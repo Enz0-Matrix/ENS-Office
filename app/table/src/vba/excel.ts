@@ -527,7 +527,8 @@ export class RangeObj extends VbaObject {
       case 'row': return r1;
       case 'column': return c1;
       case 'count': return this.unit === 'rows' ? this.height : this.unit === 'columns' ? this.width : this.height * this.width;
-      case 'cells': return args.length ? this.get('item', args, named) : this.sub(this.rect);
+      // `Rows(5).Cells(1)` это ячейка, а не строка: `Cells` всегда считает ячейки.
+      case 'cells': return args.length ? this.sub(this.rect).get('item', args, named) : this.sub(this.rect);
       case 'rows': { const x = this.sub(this.rect, 'rows'); return args.length ? x.get('item', args, named) : x; }
       case 'columns': { const x = this.sub(this.rect, 'columns'); return args.length ? x.get('item', args, named) : x; }
       case 'range': { const p = parseRef(s(args[0])) ?? appError('Неверная ссылка'); return this.sub({ r1: r1 + p.r1 - 1, c1: c1 + p.c1 - 1, r2: r1 + p.r2 - 1, c2: c1 + p.c2 - 1 }); }
@@ -762,7 +763,7 @@ export class SheetObj extends VbaObject {
       case 'showalldata': showAllData(this.ctx.model, this.index); this.ctx.changed(); return true;
       case 'protect': this.ctx.model.setSheetProtected(this.index, true); return true;
       case 'saveas': saveRequest(this.ctx, this.index, args, named); return true;
-      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.index }; return true;
+      case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.index }; return true;
       case 'unprotect': this.ctx.model.setSheetProtected(this.index, false); return true;
       default: return bad(`Worksheet.${name}`);
     }
@@ -872,7 +873,7 @@ export class WorkbookObj extends VbaObject {
       case 'name': return this.ctx.opts.workbookName;
       case 'path': return this.ctx.opts.workbookPath;
       case 'saveas': case 'savecopyas': saveRequest(this.ctx, this.ctx.sheet, args, named); return true;
-      case 'printout': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
+      case 'printout': case 'printpreview': case 'exportasfixedformat': this.ctx.request = { type: 'save', format: 'print', path: '', sheet: this.ctx.sheet }; return true;
       case 'close': return finish();
       case 'saved': return true;
       case 'save':

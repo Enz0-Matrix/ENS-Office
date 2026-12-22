@@ -142,5 +142,10 @@ m = newBook();
 run(m, 'Range("A1") = "Петров"\nRange("B2") = "Петрова"\nRange("A3") = "Иванов"\nRange("A4") = "Петренко"\nRange("A9").Interior.Color = 255\nDim f As Range, first As String, n\nSet f = Range("A1:B9").Find("петр")\nfirst = f.Address\nDo\nn = n & f.Address(False, False) & " "\nSet f = Range("A1:B9").FindNext(f)\nLoop While f.Address <> first\nRange("D1") = n\nRange("D2") = Cells(Rows.Count, 1).End(xlUp).Row');
 ok(cell(m, 1, 4).trim() === 'A1 B2 A4' && cell(m, 2, 4) === '4', `FindNext и End: ${cell(m, 1, 4)} ${cell(m, 2, 4)}`);
 
+// `Rows(n).Cells(i)` это ячейка строки (так пишут добавление записи).
+m = newBook();
+run(m, 'Range("B2") = "x"\nRows(2).Cells(1) = 7\nRange("C1") = Rows(2).Cells(2).Value\nDim r\nFor Each r In Range("A2:B2").EntireRow\nRange("D1") = r.Cells(2).Value\nNext');
+ok(cell(m, 2, 1) === '7' && cell(m, 3, 2) === '' && cell(m, 1, 3) === 'x' && cell(m, 1, 4) === 'x', `Rows.Cells: ${cell(m, 2, 1)} ${cell(m, 1, 3)} ${cell(m, 1, 4)}`);
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

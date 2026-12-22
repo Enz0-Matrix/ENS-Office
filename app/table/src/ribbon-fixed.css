@@ -109,6 +109,8 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .macro-debug-vars tr.global td { color: var(--muted); }
 
 /* Формы VBA (UserForm) */
+/* Сообщения программы видны и поверх формы. */
+body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
 .vba-form-layer { position: fixed; inset: 0; z-index: 58; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.18); }
 .vba-form-layer[hidden], .vba-control[hidden], .vba-page[hidden] { display: none; }
 .vba-form { background: #f0f0f0; color: #000; border: 1px solid #555; border-radius: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: 98vw; max-height: 96vh; overflow: auto; font: 8.25pt Tahoma, "DejaVu Sans", sans-serif; }
@@ -135,3 +137,4 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .vba-tabs > button.active { background: #f6f6f6; }
 .vba-pages { position: relative; flex: 1; min-height: 0; border: 1px solid #b8b8b8; background: #f6f6f6; }
 .vba-page { position: absolute; inset: 0; }
+.vba-control button:disabled, .vba-control input:disabled, .vba-control select:disabled, .vba-control textarea:disabled, .vba-control input:disabled + span { color: #8a8a8a; cursor: default; }

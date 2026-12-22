@@ -40,6 +40,8 @@ export interface Debugger {
 export interface VbaHost {
   /** Формы проекта (разобранные) и доступ формы к листу. */
   forms?: UserForm[];
+  /** Макрос попытался сделать запрещённое: сказать пользователю, даже если код проглотит ошибку. */
+  refused?(what: string): void;
   formSheets?: FormSheets;
   /** Действие, которое объект книги поручает вызывающему после вызова метода (сохранить, напечатать). */
   takeRequest?(): Request | undefined;
@@ -648,6 +650,7 @@ export class Interpreter {
     if (t === 'dictionary') return new Dictionary(this.env.locale);
     const made = this.host.create?.(type);
     if (made) return made;
+    this.host.refused?.(type);
     throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell, FileSystemObject и другие) запрещены из соображений безопасности`);
   }
 
@@ -886,7 +889,10 @@ export class Interpreter {
       if (code) this.fileError(code, path);
       return path.replace(/^.*[\\/]/, '');
     }
-    if (FORBIDDEN.has(name)) throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
+    if (FORBIDDEN.has(name)) {
+      this.host.refused?.(fn.name);
+      throw new VbaError(429, `«${fn.name}» запрещено: макросу недоступны файлы, программы и настройки компьютера`);
+    }
     const host = this.host.global?.(name);
     if (host) {
       const { args, named } = yield* this.args(argList, f);

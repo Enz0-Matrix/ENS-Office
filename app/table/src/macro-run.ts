@@ -183,9 +183,15 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
     }
   } catch { /* старый движок или книга без проекта */ }
   const views = new Map<FormObj, FormView>();
+  const refused = new Set<string>();
   const interpreter = new Interpreter(project.modules, {
     ...excelHost(ctx),
     forms,
+    refused: (what) => {
+      if (refused.has(what.toLowerCase())) return;
+      refused.add(what.toLowerCase());
+      host.toast(`Макрос пытался использовать «${what}»: это запрещено из соображений безопасности, действие не выполнено.`, 10000);
+    },
     formSheets: {
       read: (ref) => { ctx.fresh(); return rangeFrom(ctx, ctx.sheet, ref).values(); },
       write: (ref, value) => rangeFrom(ctx, ctx.sheet, ref).setValue(value),
