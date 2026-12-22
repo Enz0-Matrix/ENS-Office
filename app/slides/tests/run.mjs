@@ -842,6 +842,22 @@ await test('«Шрифт»: зачёркнутый, над- и подстроч�
   eq(await p.evaluate(() => window.ens.pres().slides[0].objs.at(-1).text.paras.map((x) => x.runs[0].text)), ['раз', 'два'], 'только текст');
 });
 
+await test('лента «Главной»: три ряда шрифта, над/подстрочный только на широком, меню «Вставить» и «Регистр»', async () => {
+  const p = await page();
+  const shown = () => p.$$eval('#ribbon [data-command="format.superscript"]', (e) => getComputedStyle(e[0]).display !== 'none');
+  for (const [w, wide] of [[1024, false], [1600, true]]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    const rows = await p.$$eval('#ribbon .items:has(> [data-command="format.fontName"]) > *', (els) => new Set(els.filter((e) => e.offsetParent).map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2) / 10))).size);
+    eq(rows, 3, `три ряда при ширине ${w}`);
+    eq(await shown(), wide, `надстрочный при ширине ${w}`);
+  }
+  await p.click('#ribbon .large-split .split-arrow');
+  ok((await p.textContent('.list-menu')).includes('Специальная вставка'), 'меню «Вставить»');
+  await p.mouse.click(5, 500);
+  await p.click('#ribbon [data-command="format.caseMenu"]');
+  ok((await p.textContent('.list-menu')).includes('ВСЕ ПРОПИСНЫЕ'), 'меню «Регистр»');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

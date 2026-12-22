@@ -982,6 +982,27 @@ function shapeMenu(at: string | undefined): void {
   setTimeout(() => document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target as Node)) menu.remove(); }, { once: true }), 0);
 }
 
+/** Короткое меню под кнопкой ленты («Вставить», «Регистр»). */
+function listMenu(at: string | undefined, anchor: string, items: [string, string, string?][]): void {
+  document.querySelector('.list-menu')?.remove();
+  const r = document.querySelector(`[data-command="${anchor}"]`)?.getBoundingClientRect();
+  const [x, y] = at ? at.split(',').map(Number) : [r?.left ?? 200, (r?.bottom ?? 158) + 2];
+  const menu = document.createElement('div');
+  menu.className = 'ribbon-menu list-menu';
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  for (const [label, id, arg] of items) {
+    const b = document.createElement('button');
+    b.className = 'ribbon-menu-item';
+    b.textContent = label;
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.onclick = () => { menu.remove(); run(id, arg); };
+    menu.append(b);
+  }
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target as Node)) menu.remove(); }, { once: true }), 0);
+}
+
 function startInsert(mode: NonNullable<typeof insertMode>): void {
   finishEditing();
   insertMode = mode;
@@ -1039,6 +1060,9 @@ register(
   { id: 'file.print', label: 'Печать и PDF', keywords: ['pdf', 'экспорт'], keys: ['Ctrl+KeyP'], run: printPdf },
   { id: 'help.about', label: 'О программе', run: aboutDialog },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
+  { id: 'edit.paste:menu', label: 'Вставить: выбрать', run: (at) => listMenu(at, 'edit.paste', [['Вставить', 'edit.paste'], ['Только текст', 'edit.pasteText'], ['Специальная вставка…', 'edit.pasteSpecial']]) },
+  { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
+  { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
   { id: 'format.strike', label: 'Зачёркнутый', keywords: ['зачеркнуть'], run: () => flagCmd('strike'), checked: () => !!view() && flagActive(view()!, 'strike') },
   { id: 'format.superscript', label: 'Надстрочный', keys: ['Ctrl+Shift+Equal'], run: () => flagCmd('sup'), checked: () => !!view() && flagActive(view()!, 'sup') },
   { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => flagCmd('sub'), checked: () => !!view() && flagActive(view()!, 'sub') },
@@ -1120,9 +1144,17 @@ const secs = (ms: number): string => `${(ms / 1000).toLocaleString('ru-RU')} с`
 
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
-    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
+    { name: 'Буфер обмена', items: [{ type: 'split', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить', large: true }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }, { type: 'small', command: 'format.painter', icon: 'paint_brush' }] },
     { name: 'Слайды', items: [{ type: 'large', command: 'slide.new', icon: 'slide_add', label: 'Создать слайд' }, { type: 'small', command: 'slide.duplicate', icon: 'slide_dup' }, { type: 'small', command: 'slide.delete', icon: 'delete' }, { type: 'small', command: 'slide.up', icon: 'up' }, { type: 'small', command: 'slide.down', icon: 'down' }] },
-    { name: 'Шрифт', items: [{ type: 'select', command: 'format.fontName', options: FONTS, width: 150 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 }, { type: 'small', command: 'format.painter', icon: 'paint_brush' }, { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' }] },
+    // Три ряда расставляет slides.css: название и размер; начертание; цвета, очистка, регистр, окно «Шрифт» (ADR-040).
+    { name: 'Шрифт', items: [
+      { type: 'select', command: 'format.fontName', options: FONTS, width: 140 }, { type: 'select', command: 'format.fontSize', options: FONT_SIZES, width: 56 },
+      { type: 'small', command: 'format.sizeUp', icon: 'font_increase' }, { type: 'small', command: 'format.sizeDown', icon: 'font_decrease' },
+      { type: 'small', command: 'format.bold', icon: 'text_bold' }, { type: 'small', command: 'format.italic', icon: 'text_italic' }, { type: 'small', command: 'format.underline', icon: 'text_underline' }, { type: 'small', command: 'format.strike', icon: 'text_strike' },
+      { type: 'small', command: 'format.superscript', icon: 'text_sup' }, { type: 'small', command: 'format.subscript', icon: 'text_sub' },
+      { type: 'color', command: 'format.highlight', icon: 'highlight', kind: 'fill' }, { type: 'color', command: 'format.fontColor', icon: 'text_color', kind: 'font' },
+      { type: 'small', command: 'format.clear', icon: 'clear_format' }, { type: 'small', command: 'format.caseMenu', icon: 'text_change_case' }, { type: 'small', command: 'format.fontDialog', icon: 'text_font' },
+    ] },
     { name: 'Абзац', items: [{ type: 'small', command: 'para.bullets', icon: 'bullets' }, { type: 'small', command: 'para.numbers', icon: 'numbers' }, { type: 'small', command: 'para.align.l', icon: 'text_align_left' }, { type: 'small', command: 'para.align.ctr', icon: 'text_align_center' }, { type: 'small', command: 'para.align.r', icon: 'text_align_right' }, { type: 'small', command: 'para.align.just', icon: 'text_align_justify' }] },
     { name: 'Рисование', items: [{ type: 'split', command: 'insert.shape', icon: 'shapes' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }, { type: 'small', command: 'arrange.front', icon: 'arrange_front' }, { type: 'small', command: 'arrange.back', icon: 'arrange_back' }] },
   ] },
