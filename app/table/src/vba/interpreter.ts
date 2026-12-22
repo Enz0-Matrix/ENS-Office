@@ -7,6 +7,7 @@ import type { Arg, Expr, Module, Procedure, Stmt, VarDecl } from './ast.ts';
 import { ControlObj, FormObj, type FormEvent, type FormSheets } from './userform.ts';
 import type { UserForm } from './forms.ts';
 import { CONSTANTS, FORBIDDEN, FUNCTIONS, type Env } from './builtins.ts';
+import { AsyncObj, FsoObj, baseName, listFolder, maskTest, trimSep, type FolderRequest, type Io, type OpenFile } from './fso.ts';
 import { compileBody, type Instr } from './compile.ts';
 import { Collection, Dictionary, ErrObject, listArray } from './objects.ts';
 import { binary, compare, deref } from './ops.ts';
@@ -23,6 +24,8 @@ export type Request =
   /** Документ из макроса: прочитать байты шаблона или записать готовую копию. */
   | { type: 'file'; op: 'load'; path: string; deliver(bytes: Uint8Array): void; failed(code: number): void }
   | { type: 'file'; op: 'write'; path: string; bytes: Uint8Array; done(): void }
+  /** Папки: перечень, проверка и создание. */
+  | FolderRequest
   /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
   | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number }
   /** Отладка: остановка перед оператором. Ответ: что делать дальше. */
@@ -72,7 +75,6 @@ export class VbaStop extends Error {
   constructor(reason: VbaStop['reason'], message: string) { super(message); this.name = 'VbaStop'; this.reason = reason; }
 }
 
-interface OpenFile { path: string; mode: 'input' | 'output' | 'append'; text: string; pos: number }
 
 const FILE_ERRORS: Record<number, string> = {
   52: 'Неверный номер файла', 53: 'Файл не найден', 54: 'Неверный режим файла', 55: 'Файл уже открыт', 62: 'Чтение за концом файла',
@@ -114,6 +116,10 @@ export class Interpreter {
   private depth = 0;
   private cancelled = false;
   private files = new Map<number, OpenFile>();
+  /** Ещё не выданные имена текущего перечня `Dir`. */
+  private found: string[] | null = null;
+  /** Потоки FSO делят список открытых файлов с `Open`: незакрытые записываются в конце макроса. */
+  private streamNo = 0;
   /** Включается вызывающим перед запуском; обычные запуски отладку не видят. */
   debugger: Debugger | null = null;
   private stepDepth = 0;
@@ -674,10 +680,18 @@ export class Interpreter {
     const t = low(type).replace(/^(vba\.|scripting\.)/, '');
     if (t === 'collection') return new Collection(this.env.locale);
     if (t === 'dictionary') return new Dictionary(this.env.locale);
+    if (t === 'filesystemobject') return new FsoObj(this.env.locale, {
+      keep: (file) => {
+        const n = --this.streamNo;
+        this.files.set(n, file);
+        const self = this;
+        return function* () { yield* self.closeFile(n) as Io<void>; };
+      },
+    });
     const made = this.host.create?.(type);
     if (made) return made;
     this.host.refused?.(type);
-    throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell, FileSystemObject и другие) запрещены из соображений безопасности`);
+    throw new VbaError(429, `Создать «${type}» нельзя: внешние программы и объекты (Outlook, Shell и другие) запрещены из соображений безопасности`);
   }
 
   private lookup(name: string, f: Frame): Cell | undefined {
@@ -866,6 +880,7 @@ export class Interpreter {
         if (member) return member.v;
       }
       const { args, named } = yield* this.args(argList, f);
+      if (obj instanceof AsyncObj) return yield* this.io(obj.call(low(fn.name), args.map((x) => deref(x)), named));
       const out = obj.get(low(fn.name), args, named);
       yield* this.pending();
       if (obj instanceof ControlObj) yield* this.drain(obj.form);
@@ -917,14 +932,24 @@ export class Interpreter {
       return name === 'eof' ? file.pos >= file.text.length : file.text.length;
     }
     if (name === 'dir') {
-      // Только проверка «есть ли файл»: перечень папок макросу не выдаётся.
       const { args } = yield* this.args(argList, f);
+      if (!args.length) {
+        if (!this.found) throw new VbaError(5, 'Dir без пути: перечень не начат или уже кончился');
+        return this.nextFound();
+      }
       const path = toText(deref(args[0]), this.env.locale);
-      if (!path || /[*?]/.test(path) || /[\\/]$/.test(path)) throw new VbaError(429, 'Dir с маской или без пути недоступен: макрос не может просматривать папки');
-      const code = toNumber(yield { type: 'file', op: 'exists', path }, this.env.locale);
-      if (code === 53) return '';
-      if (code) this.fileError(code, path);
-      return path.replace(/^.*[\\/]/, '');
+      const folders = !!(toNumber(deref(args[1] ?? 0), this.env.locale) & 16);
+      return yield* this.io(this.dir(path, folders));
+    }
+    if (name === 'mkdir') {
+      const { args } = yield* this.args(argList, f);
+      if (args[0] === undefined) throw new VbaError(449);
+      const path = trimSep(toText(deref(args[0]), this.env.locale));
+      yield* this.io((function* (): Io<void> {
+        const code = yield { type: 'file', op: 'mkdir', path };
+        if (code) throw new VbaError(Number(code), `Не удалось создать папку: ${path}`);
+      })());
+      return undefined;
     }
     if (FORBIDDEN.has(name)) {
       this.host.refused?.(fn.name);
@@ -949,6 +974,45 @@ export class Interpreter {
       return undefined;
     }
     throw new VbaError(91, argList.length ? `Нет функции «${fn.name}»` : `Переменная «${fn.name}» не объявлена`);
+  }
+
+  /** Обращения к диску: каждый запрос отдаётся вызывающему, ожидание ответа не считается временем макроса. */
+  private *io<T>(gen: Io<T>): Gen<T> {
+    let step = gen.next();
+    while (!step.done) {
+      const waited = Date.now();
+      const answer = (yield step.value) as number | string;
+      this.started += Date.now() - waited;
+      step = gen.next(answer);
+    }
+    return step.value;
+  }
+
+  /** `Dir(путь, атрибуты)`: точное имя или перечень по маске; следующие имена даёт `Dir()`. */
+  private *dir(path: string, folders: boolean): Io<string> {
+    this.found = null;
+    if (!path) return '';
+    const mask = /[^\\/]*$/.exec(path)![0];
+    const pattern = /[*?]/.test(mask) || !mask;
+    if (!pattern) {
+      const code = yield { type: 'file', op: folders ? 'stat' : 'exists', path };
+      if (code === 53) return '';
+      if (code) throw new VbaError(Number(code), `Dir: нет доступа к ${path}`);
+      return baseName(path);
+    }
+    const folder = path.slice(0, path.length - mask.length);
+    if (!folder || /[*?]/.test(folder)) throw new VbaError(75, `Dir: нужен полный путь, маска только в имени файла: ${path}`);
+    const { code, list } = yield* listFolder(trimSep(folder));
+    if (code === 76) return '';
+    if (code) throw new VbaError(code, `Dir: нет доступа к ${folder}`);
+    this.found = list.filter((e) => (folders || !e.dir) && maskTest(mask)(e.name)).map((e) => e.name);
+    return this.nextFound();
+  }
+
+  private nextFound(): string {
+    const name = this.found!.shift();
+    if (name === undefined) this.found = null;
+    return name ?? '';
   }
 
   /** Действие, которое объект поручил вызывающему во время обращения к нему (сохранить, прочитать файл). */

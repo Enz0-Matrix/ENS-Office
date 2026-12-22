@@ -108,7 +108,7 @@ eq('On Error GoTo H\nBad\nF = "нет"\nExit Function\nH:\nF = "поймано "
 ok(run('F = MsgBox("да?", vbYesNo) = vbYes', '', { answer: () => 6 }) === true, 'MsgBox возвращает ответ');
 ok(run('F = InputBox("имя", "t", "Иван")', '', { answer: (r) => r.value + '!' }) === 'Иван!', 'InputBox');
 // Безопасность
-for (const bad of ['Shell "calc.exe"', 'Set o = CreateObject("Outlook.Application")', 'Set o = CreateObject("WScript.Shell")', 'Set o = CreateObject("Scripting.FileSystemObject")', 'x = Dir("c:\\")', 'Kill "a.txt"', 'x = Environ("PATH")']) throws(bad, 429);
+for (const bad of ['Shell "calc.exe"', 'Set o = CreateObject("Outlook.Application")', 'Set o = CreateObject("WScript.Shell")', 'RmDir "c:\\x"', 'Kill "a.txt"', 'x = Environ("PATH")']) throws(bad, 429);
 throws('F = 1', 429, 'Private Declare Function GetTickCount Lib "kernel32" () As Long');
 throws('Open "a" For Binary As #1', 438);
 // Лимиты: бесконечный цикл и время

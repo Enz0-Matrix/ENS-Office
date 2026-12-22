@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Доступ макроса к текстовым файлам (ADR-039, этап 2.6): только с разрешения пользователя (или политики
 // организации). Нельзя: писать программы и сценарии, скрытые файлы, системные папки, саму открытую книгу,
-// перечислять и удалять. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
+// удалять и переносить. Перечень папки и новая папка тоже только с разрешения. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
 import type { Permission } from './macro-policy';
+import type { FolderEntry } from './vba/fso';
 
 export interface FileRequest {
-  type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists' | 'load'; path: string; data?: string; append?: boolean; bytes?: Uint8Array;
+  type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists' | 'load' | 'list' | 'folder' | 'stat' | 'mkdir'; path: string; data?: string; append?: boolean; bytes?: Uint8Array;
+  /** Перечень папки. */
+  entries?(list: FolderEntry[]): void;
   /** Документы из макроса: получатель байтов шаблона и отметка об удачной записи. */
   deliver?(bytes: Uint8Array): void;
   done?(): void;
@@ -18,10 +21,12 @@ export interface FileDeps {
   desktop: boolean;
   bookPath?: string;
   policy(): { fileRead: Permission; fileWrite: Permission };
-  ask(question: { op: 'read' | 'write'; path: string; asked?: string; overwrite: boolean; download: boolean }): Promise<Answer>;
+  ask(question: { op: 'read' | 'write' | 'list' | 'mkdir'; path: string; asked?: string; overwrite: boolean; download: boolean }): Promise<Answer>;
   /** Настоящий путь (ссылки раскрыты); проверки и сама работа с файлом идут по нему. */
   resolve(path: string): Promise<string>;
   exists(path: string): Promise<boolean>;
+  list(path: string): Promise<FolderEntry[]>;
+  mkdir(path: string): Promise<void>;
   read(path: string): Promise<Uint8Array>;
   write(path: string, bytes: Uint8Array): Promise<void>;
   download(name: string, bytes: Uint8Array): void;
@@ -86,7 +91,7 @@ export class FileAccess {
     const policy = this.deps.policy();
     const rule = op === 'read' ? policy.fileRead : policy.fileWrite;
     if (rule === 'deny') return false;
-    if (rule === 'allow' || this.granted.has(`${op}:${norm(path)}`) || this.granted.has(`${op}:dir:${folderOf(path)}`)) return true;
+    if (rule === 'allow' || this.granted.has(`${op}:${norm(path)}`) || this.granted.has(`${op}:dir:${folderOf(path)}`) || (op === 'read' && this.inTree(path))) return true;
     const overwrite = op === 'write' && this.deps.desktop && (await this.deps.exists(path));
     const answer = await this.deps.ask({ op, path, ...(norm(asked) === norm(path) ? {} : { asked }), overwrite, download: !this.deps.desktop });
     if (answer === 'deny') return false;
@@ -94,20 +99,80 @@ export class FileAccess {
     return true;
   }
 
+  /** Путь лежит в папке, разрешённой вместе с вложенными. */
+  private inTree(path: string): boolean {
+    for (let p = norm(path); ; p = p.replace(/\/[^/]*$/, '')) {
+      if (this.granted.has(`tree:${p}`)) return true;
+      if (!p.includes('/')) return false;
+    }
+  }
+
+  private async permitList(path: string, asked: string): Promise<boolean> {
+    const rule = this.deps.policy().fileRead;
+    if (rule === 'deny') return false;
+    const key = norm(path);
+    if (rule === 'allow' || this.inTree(path) || this.granted.has(`list:${key}`) || this.granted.has(`read:dir:${key}`)) return true;
+    const answer = await this.deps.ask({ op: 'list', path, ...(norm(asked) === key ? {} : { asked }), overwrite: false, download: false });
+    if (answer === 'deny') return false;
+    this.granted.add(`${answer === 'folder' ? 'tree' : 'list'}:${key}`);
+    return true;
+  }
+
+  private async permitMkdir(path: string, asked: string): Promise<boolean> {
+    const rule = this.deps.policy().fileWrite;
+    if (rule === 'deny') return false;
+    if (rule === 'allow' || this.granted.has(`write:dir:${folderOf(path)}`)) return true;
+    return (await this.deps.ask({ op: 'mkdir', path, ...(norm(asked) === norm(path) ? {} : { asked }), overwrite: false, download: false })) !== 'deny';
+  }
+
+  /** Есть ли такая папка. Слишком большая папка перечня не даёт, но она есть. */
+  private isFolder(path: string): Promise<boolean> {
+    return this.deps.list(path).then(() => true, (e) => String(e).includes('слишком много'));
+  }
+
+  /** Перечень, проверка и создание папки. */
+  private async folders(r: FileRequest, path: string): Promise<number> {
+    if (r.op === 'mkdir') {
+      if (!(await this.permitMkdir(path, r.path))) return 70;
+      if ((await this.isFolder(path)) || (await this.deps.exists(path))) return 75;
+      if (!(await this.isFolder(path.replace(/[\\/][^\\/]*$/, '') || '/'))) return 76;
+      await this.deps.mkdir(path);
+      // Только что созданную папку макрос может смотреть без второго вопроса.
+      this.granted.add(`list:${norm(path)}`);
+      return 0;
+    }
+    // `stat` (Dir с vbDirectory) спрашивает как про папку или как про файл — смотря что там лежит.
+    const folder = r.op !== 'stat' || (await this.isFolder(path)) || !(await this.deps.exists(path));
+    if (!(await (folder ? this.permitList(path, r.path) : this.permit('read', path, r.path)))) return 70;
+    if (r.op === 'list') {
+      if (!(await this.isFolder(path))) return 76;
+      r.entries?.(await this.deps.list(path));
+      return 0;
+    }
+    if (r.op === 'folder') return (await this.isFolder(path)) ? 0 : 53;
+    return (await this.isFolder(path)) || (await this.deps.exists(path)) ? 0 : 53;
+  }
+
   /** Ответ исполнителю: текст файла (чтение) или код ошибки VBA (0 — успех). */
   async handle(r: FileRequest): Promise<string | number> {
-    const write = r.op === 'write' || r.op === 'write-open';
-    const bad = forbiddenPath(r.path, write, this.deps.bookPath);
+    const create = r.op === 'mkdir';
+    const write = r.op === 'write' || r.op === 'write-open' || create;
+    // Макросы из Excel склеивают путь через «\»; в пути Linux это тот же разделитель.
+    const given = r.path.startsWith('/') ? r.path.replace(/\\/g, '/') : r.path;
+    // Корень диска («D:\») можно перечислить, хотя путь и кончается разделителем.
+    const root = !write && /^([a-z]:[\\/]|\/)$/i.test(given);
+    const bad = root ? null : forbiddenPath(given, write, this.deps.bookPath);
     if (bad) return bad;
     try {
-      if (!this.deps.desktop && !write) return 429;
+      if (!this.deps.desktop && (create || !write)) return 429;
       // Ссылка из разрешённой папки может вести в системную или на открытую книгу: проверяем,
       // куда путь ведёт на самом деле, и работаем только с этим путём.
-      const path = this.deps.desktop ? await this.deps.resolve(r.path) : r.path;
+      const path = this.deps.desktop ? await this.deps.resolve(given) : given;
       const book = this.deps.desktop && this.deps.bookPath ? await this.deps.resolve(this.deps.bookPath).catch(() => this.deps.bookPath) : this.deps.bookPath;
-      const real = forbiddenPath(path, write, book);
+      const real = root ? null : forbiddenPath(path, write, book);
       if (real) return real;
-      if (!(await this.permit(write ? 'write' : 'read', path, r.path))) return 70;
+      if (r.op === 'list' || r.op === 'folder' || r.op === 'stat' || r.op === 'mkdir') return await this.folders(r, path);
+      if (!(await this.permit(write ? 'write' : 'read', path, given))) return 70;
       if (r.op === 'exists') return (await this.deps.exists(path)) ? 0 : 53;
       if (r.op === 'write-open') return 0;
       if (r.op === 'load') {

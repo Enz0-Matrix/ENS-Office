@@ -5,7 +5,7 @@ import { FormView } from './macro-form';
 import { parseForm, type UserForm } from './vba/forms';
 import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
-import { inspectFile, isDesktop, readFile, resolvePath, saveFile } from '../../shared/src/platform';
+import { inspectFile, isDesktop, listDir, makeDir, readFile, resolvePath, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
@@ -129,15 +129,15 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Вопрос о доступе макроса к файлу. */
 function askFile(overlay: HTMLElement, q: Parameters<FileDeps['ask']>[0]): Promise<Answer> {
-  const what = q.op === 'read' ? 'прочитать файл' : q.download ? 'сохранить файл (он будет скачан)' : q.overwrite ? 'ПЕРЕЗАПИСАТЬ существующий файл' : 'создать файл';
-  return dialog<Answer>(overlay, 'Макрос просит доступ к файлу', [
+  const what = q.op === 'list' ? 'посмотреть список файлов в папке' : q.op === 'mkdir' ? 'создать папку' : q.op === 'read' ? 'прочитать файл' : q.download ? 'сохранить файл (он будет скачан)' : q.overwrite ? 'ПЕРЕЗАПИСАТЬ существующий файл' : 'создать файл';
+  return dialog<Answer>(overlay, q.op === 'list' || q.op === 'mkdir' ? 'Макрос просит доступ к папке' : 'Макрос просит доступ к файлу', [
     el('p', { textContent: `Макрос хочет ${what}:` }),
     el('p', { className: 'macro-file-path', textContent: q.path }),
-    ...(q.asked ? [el('p', { textContent: `Макрос указал «${q.asked}», но это ссылка: на самом деле файл находится по пути выше.` })] : []),
+    ...(q.asked ? [el('p', { textContent: `Макрос указал «${q.asked}», но это ссылка: на самом деле он ведёт по пути выше.` })] : []),
     el('p', { textContent: 'Разрешайте, только если доверяете этой книге.' }),
   ], [
     { text: 'Разрешить', value: () => 'allow' },
-    ...(q.overwrite || q.download ? [] : [{ text: 'Разрешить для этой папки', value: (): Answer => 'folder' }]),
+    ...(q.overwrite || q.download || q.op === 'mkdir' ? [] : [{ text: q.op === 'list' ? 'Разрешить с вложенными папками (и чтение)' : 'Разрешить для этой папки', value: (): Answer => 'folder' }]),
     { text: 'Отказать', value: () => 'deny', primary: true },
   ], () => 'deny');
 }
@@ -150,6 +150,8 @@ const fileAccess = (host: RunHost, overlay: HTMLElement): FileAccess => new File
   resolve: (p) => resolvePath(p),
   exists: (p) => inspectFile(p).then(() => true, () => false),
   read: (p) => readFile(p),
+  list: (p) => listDir(p),
+  mkdir: (p) => makeDir(p),
   write: (p, bytes) => saveFile(p, bytes, 0, true).then(() => undefined),
   download: (name, bytes) => {
     const a = document.createElement('a');
