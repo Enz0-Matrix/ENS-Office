@@ -148,3 +148,5 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-accounts { display: flex; align-items: flex-end; gap: 8px; }
 .dlg-accounts[hidden] { display: none; }
 .dlg-accounts label { flex: 1; }
+.dlg-sync-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.dlg-sync-btn { margin: 8px 10px; }

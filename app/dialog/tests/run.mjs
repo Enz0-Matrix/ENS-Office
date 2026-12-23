@@ -149,6 +149,14 @@ try {
   ok(!real || await conn.evaluate(() => window.__dialog.convs.every((c) => c.mails.every((m) => m.headers?.some((h) => h.name === 'Message-ID') && !m.headers.some((h) => h.name === 'Received')))), 'с настоящего сервера приходят служебные заголовки (Message-ID есть, Received нет)');
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
+  const syncReqs = reqs;
+  await conn.click('.dlg-sync-btn');
+  ok(await conn.locator('.dlg-sync input:disabled:checked').count() === 2, '«Папки для бесед»: «Входящие» и «Отправленные» отмечены всегда');
+  await conn.locator('.dlg-sync input:not(:disabled)').first().check();
+  await conn.click('.dlg-sync button[type=submit]');
+  await conn.waitForFunction(() => localStorage.getItem('ens-dialog.sync')?.includes('me@ens.test@'));
+  for (let i = 0; i < 100 && reqs === syncReqs; i++) await conn.waitForTimeout(50);
+  ok(reqs === syncReqs + 1, `отмеченная папка дочитана (запросов: ${reqs - syncReqs})`);
   const saved = await conn.evaluate(() => localStorage.getItem('ens-dialog.account'));
   ok(saved && !saved.includes('testpass') && !/"pass"/.test(saved), 'пароль не сохранён на диск (сохранены только сервер и имя)');
   // Вложения: список, размер, сохранение
