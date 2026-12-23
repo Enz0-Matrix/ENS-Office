@@ -1,6 +1,6 @@
 [package]
 name = "ens-text"
-version = "1.0.7"
+version = "2.0.0"
 description = "ENS-Text — текстовый редактор ENS-Office"
 edition = "2021"
 publish = false
