@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), правка текста, перо, маркер и ластик,
-// сохранить копию. Дальше — установка (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
+// ENS-PDF 0.0.1: открыть, листать, поиск, листы, объекты на странице, правка текста, перо, маркер и ластик, сохранение
+// (docs/10-ens-pdf-plan.md). На диске (Tauri, РЕД ОС 7) — desktop.ts, в браузере — скачивание копии. Лента, темы,
+// помощник и «Что-то не так» — общий код (app/shared).
 
 import '../../shared/src/styles.css';
 import './pdf.css';
@@ -9,10 +10,12 @@ import { allCommands, command, handleKey, matchScore, register, run } from '../.
 import { boltApply } from '../../shared/src/bolt';
 import { configureEggs, showCredits } from '../../shared/src/eggs';
 import { loadFonts } from '../../shared/src/fonts';
+import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
+import * as desktop from './desktop';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
@@ -40,7 +43,9 @@ let saved: Op | null = null;
 /** Выделенные миниатюры (номера листов) и начало выделения для Shift. */
 const selected = new Set<number>();
 let anchor = 0;
-const dirty = (): boolean => (done.at(-1) ?? null) !== saved;
+/** Восстановленный после сбоя документ не сохранён, даже если действий над ним ещё не было. */
+let restored = false;
+const dirty = (): boolean => restored || (done.at(-1) ?? null) !== saved;
 
 const pagesEl = $('pages');
 const thumbsEl = $('thumbs');
@@ -391,6 +396,7 @@ function showName(): void {
   const mark = dirty() ? ' *' : '';
   $('doc-name').textContent = `${doc!.name}${mark}`;
   document.title = `${doc!.name}${mark} — ENS-PDF`;
+  desktop.touch();
 }
 
 /** Есть несохранённые изменения — спросить, прежде чем их бросить. */
@@ -418,28 +424,30 @@ function confirmDiscard(): Promise<boolean> {
   });
 }
 
-async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
-  if (!await confirmDiscard()) return;
+/** true — документ открыт. */
+async function openBytes(bytes: Uint8Array, name: string): Promise<boolean> {
+  if (!await confirmDiscard()) return false;
   await busy;
   try {
     let password = '';
     let info = await call('open', bytes, password);
     for (let tries = 0; 'needPassword' in info; tries++) {
       const p = await askPassword(name, tries > 0);
-      if (p === null) return;
+      if (p === null) return false;
       password = p;
       info = await call('open', bytes, password);
     }
     doc = { name, bytes, info };
   } catch (e) {
     toast(`«${name}»: ${(e as Error).message}`);
-    return;
+    return false;
   }
   const { info } = doc;
   current = 0;
   done = [];
   undone = [];
   saved = null;
+  restored = false;
   selected.clear();
   anchor = 0;
   closeFind();
@@ -453,28 +461,47 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
   view.load(info.sizes);
   thumbs.load(info.sizes);
   showPosition();
+  return true;
 }
 
-/** Без изменений копия — это исходные байты: подпись и всё содержимое сохраняются. */
-function saveCopy(): void {
+/** Текущее состояние документа: без изменений это исходные байты (подпись и всё содержимое сохраняются). */
+async function currentBytes(): Promise<Uint8Array> {
+  await busy;
+  return done.length ? call('save') : doc!.bytes;
+}
+
+function markSaved(name?: string): void {
+  if (name) doc!.name = name;
+  saved = done.at(-1) ?? null;
+  restored = false;
+  showName();
+}
+
+/** Браузер писать в файл не умеет: скачивается копия. */
+async function download(): Promise<void> {
+  const changed = done.length > 0;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([await currentBytes() as BlobPart], { type: 'application/pdf' }));
+  a.download = doc!.name.replace(/\.pdf$/i, '') + (changed ? ' (изменён).pdf' : ' (копия).pdf');
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  markSaved();
+}
+
+function save(as = false): void {
   if (!doc) return;
-  // Незаконченная правка строки должна попасть в копию.
+  // Незаконченная правка строки должна попасть в файл.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  void serial(async () => {
-    const changed = done.length > 0;
-    const bytes = changed ? await call('save') : doc!.bytes;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-    a.download = doc!.name.replace(/\.pdf$/i, '') + (changed ? ' (изменён).pdf' : ' (копия).pdf');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-    saved = done.at(-1) ?? null;
-    showName();
-  });
+  void (desktop.isDesktop ? (as ? desktop.saveAs() : desktop.save()) : download()).catch((e) => toast(String((e as Error).message ?? e)));
 }
 
+/** Перетащенный в окно файл: пути на диске у него нет. */
 async function openFile(f: File): Promise<void> {
-  await openBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+  if (await openBytes(new Uint8Array(await f.arrayBuffer()), f.name)) desktop.forgetPath();
+}
+
+function openCommand(): void {
+  if (desktop.isDesktop) void desktop.open(); else $<HTMLInputElement>('file-input').click();
 }
 
 // ---------- листание и масштаб ----------
@@ -577,8 +604,9 @@ $('find-close').onclick = closeFind;
 // ---------- команды и лента ----------
 
 register(
-  { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], keywords: ['open', 'pdf', 'файл'], run: () => $<HTMLInputElement>('file-input').click() },
-  { id: 'file.save', label: 'Сохранить копию', keys: ['Ctrl+KeyS'], keywords: ['save', 'сохранить как', 'копия'], run: saveCopy },
+  { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], keywords: ['open', 'pdf', 'файл'], run: openCommand },
+  { id: 'file.save', label: desktop.isDesktop ? 'Сохранить' : 'Сохранить копию', keys: ['Ctrl+KeyS'], keywords: ['save', 'копия'], run: () => save() },
+  { id: 'file.saveAs', label: 'Сохранить как', keys: ['Ctrl+Shift+KeyS'], keywords: ['другое имя'], run: () => save(true) },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], keywords: ['поиск', 'find', 'текст'], run: () => { if (!doc) return; $('find').hidden = false; findInput.focus(); findInput.select(); } },
   { id: 'edit.undo', label: 'Отменить', keys: ['Ctrl+KeyZ'], keywords: ['undo', 'назад'], run: undo },
   { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
@@ -608,7 +636,7 @@ register(
 
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
-    { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: 'Сохранить копию' }] },
+    { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: desktop.isDesktop ? 'Сохранить' : 'Сохранить копию' }] },
     { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
@@ -637,7 +665,7 @@ function fileMenu(): void {
     h.textContent = `ENS-PDF ${APP_VERSION}`;
     const list = document.createElement('div');
     list.className = 'theme-list';
-    list.append(...['file.open', 'file.save', 'view.theme', 'help.about'].map((id) => {
+    list.append(...['file.open', 'file.save', ...(desktop.isDesktop ? ['file.saveAs'] : []), 'view.theme', 'help.about'].map((id) => {
       const b = document.createElement('button');
       b.className = 'theme-row';
       b.textContent = command(id)!.label;
@@ -717,6 +745,17 @@ thumbsEl.addEventListener('drop', (e) => {
   moveSelected(doc.info.sizes.length);
 });
 
+/** Своя шапка вместо системной, как в остальных программах ENS-Office: «Свернуть», «Развернуть», «Закрыть». */
+async function setupWindowButtons(): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const win = getCurrentWindow();
+  const box = $('window-buttons');
+  box.hidden = false;
+  box.querySelector('[data-win="minimize"]')!.addEventListener('click', () => void win.minimize());
+  box.querySelector('[data-win="maximize"]')!.addEventListener('click', () => void win.toggleMaximize());
+  box.querySelector('[data-win="close"]')!.addEventListener('click', () => void win.close());
+}
+
 // ---------- запуск ----------
 
 const empty = document.createElement('div');
@@ -734,6 +773,23 @@ await loadFonts();
 installInputMenu();
 boltApply();
 showPosition();
+if (platform.isTauri) void setupWindowButtons();
+void desktop.start({
+  name: () => doc?.name ?? '',
+  dirty,
+  bytes: currentBytes,
+  openBytes,
+  saved: markSaved,
+  restored: () => { restored = true; showName(); },
+  toast: (text) => toast(text),
+  notice: (text, actions) => {
+    const n = $('notice');
+    const span = document.createElement('span');
+    span.textContent = text;
+    n.replaceChildren(span, ...actions.map((a) => { const b = document.createElement('button'); b.textContent = a.label; b.onclick = () => { n.hidden = true; a.run(); }; return b; }));
+    n.hidden = false;
+  },
+});
 let width = pagesEl.clientWidth;
 new ResizeObserver(() => {
   if (pagesEl.clientWidth === width) return;

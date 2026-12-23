@@ -13,7 +13,7 @@
 | Linux, rpm и deb от Tauri | как собирает Tauri (`/usr/bin`, `/usr/lib/ENS-Text`), см. «Не сделано» |
 | Linux, AppImage | один файл, без установки |
 
-Для остальных приложений меняется только `ENS-Text` на своё (`ENS-Table`, `ENS-Slides`, `ENS-Dialog`).
+Для остальных приложений меняется только `ENS-Text` на своё (`ENS-Table`, `ENS-Slides`, `ENS-Dialog`, `ENS-PDF`).
 
 ## Данные пользователя не переезжают
 
