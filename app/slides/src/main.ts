@@ -15,6 +15,8 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
+import { chartSimplified } from './chartbook';
+import { chartForm } from './chartedit';
 import { dragCrop, sizeForm } from './objformat';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
@@ -546,7 +548,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('dblclick', (e) => {
   const o = topObjAt(e.target);
-  if (o && canHaveText(o)) beginEditing(o.id, false);
+  if (o?.chart) chartDialog(o.id);
+  else if (o && canHaveText(o)) beginEditing(o.id, false);
 });
 
 function track(e: PointerEvent, move: (p: { x: number; y: number }, ev: PointerEvent) => void, up: (moved: boolean) => void): void {
@@ -840,6 +843,11 @@ const copyName = (name: string) => (pres.meta.source === 'pptx' ? name.replace(/
 
 async function save(as = false): Promise<void> {
   finishEditing();
+  // Правило проекта: неподдерживаемое не пропадает молча.
+  if (pres.slides.some((s) => s.objs.some((o) => o.chart && chartSimplified(o.chart)))) {
+    const q = 'Изменённые диаграммы сохранятся с упрощённым оформлением и новой книгой Excel (только таблица данных, без формул и других листов). Сохранить?';
+    if (!(platform.isDesktop ? await platform.ask(q, 'Сохранить', 'Отмена') : confirm(q))) return;
+  }
   let bytes: Uint8Array;
   try {
     bytes = exportPptx(pres);
@@ -1010,6 +1018,17 @@ function tableDialog(): void {
   });
 }
 
+function chartDialog(id?: number): void {
+  const o = findObj(id ?? [...sel][0]);
+  if (!o?.chart) { toast('Выделите диаграмму.'); return; }
+  dialog((box, close) => {
+    const collect = chartForm(box, o.chart!);
+    const actions = box.querySelectorAll<HTMLButtonElement>('.dlg-actions button');
+    actions[0].onclick = () => { const next = collect(); close(); edit(() => { const it = findObj(o.id); if (it) it.chart = next; }); };
+    actions[1].onclick = close;
+  });
+}
+
 function shapeMenu(at: string | undefined): void {
   const [x, y] = (at ?? '200,160').split(',').map(Number);
   const menu = document.createElement('div');
@@ -1080,6 +1099,7 @@ register(
   { id: 'edit.paste:menu', label: 'Вставить: выбрать', run: (at) => listMenu(at, 'edit.paste', [['Вставить', 'edit.paste'], ['Только текст', 'edit.pasteText'], ['Специальная вставка…', 'edit.pasteSpecial']]) },
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
   { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
+  { id: 'chart.edit', label: 'Данные и оформление диаграммы…', keywords: ['диаграмма', 'график', 'данные'], run: () => chartDialog() },
   { id: 'format.size', label: 'Размер и положение…', keywords: ['угол', 'поворот', 'ширина', 'высота', 'обрезка'], run: () => sizeDialog() },
   { id: 'format.crop', label: 'Обрезка', keywords: ['обрезать', 'рисунок'], run: () => toggleCrop(), checked: () => cropId !== null && sel.has(cropId) },
   { id: 'format.rotateRight', label: 'Повернуть вправо на 90°', run: () => turnBy(90) },

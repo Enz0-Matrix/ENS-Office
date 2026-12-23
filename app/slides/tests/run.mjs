@@ -920,6 +920,50 @@ await test('макет «Два объекта»: правая колонка н
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.slice(-3).map((o) => o.geom)), ['pentagon', 'heart', 'cloud'], 'виды фигур сохраняются');
 });
 
+await test('диаграмма: двойной щелчок открывает данные и оформление; правки видны, сохраняются, отменяются', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', DEMO);
+  await p.waitForFunction(() => window.ens.pres().slides.some((s) => s.objs.some((o) => o.chart)));
+  const at = await p.evaluate(() => { const i = window.ens.pres().slides.findIndex((s) => s.objs.some((o) => o.chart)); window.ens.goSlide(i); return { i, id: window.ens.pres().slides[i].objs.find((o) => o.chart).id }; });
+  const chart = () => p.evaluate((a) => window.ens.pres().slides[a.i].objs.find((o) => o.id === a.id).chart, at);
+  const was = await chart();
+  await p.dblclick(`.canvas .slide > .obj[data-id="${at.id}"]`);
+  await p.fill('#ch-title', 'Новое название');
+  await p.fill('[data-v="0,0"]', '123');
+  await p.selectOption('#ch-kind', 'line');
+  await p.click('#ch-row');
+  await p.click('.modal .dlg-actions button.primary');
+  const c = await chart();
+  eq([c.title, c.kind, c.series[0].values[0], c.cats.length], ['Новое название', 'line', 123, was.cats.length + 1], 'изменено');
+  const back = await p.evaluate((a) => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[a.i].objs.find((o) => o.chart).chart, at);
+  eq([back.title, back.kind, back.series[0].values[0], back.cats.length], ['Новое название', 'line', 123, was.cats.length + 1], 'после записи и чтения');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await chart()).series[0].values[0], was.series[0].values[0], 'отмена');
+});
+
+await test('диаграмма из файла: нетронутая пишется с той же разметкой и книгой Excel; изменённая — с новой книгой и предупреждением', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'chart-book.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.some((o) => o.chart));
+  ok(!(await pres(p)).meta.lossy.some((x) => x.includes('книги Excel')), 'предупреждения о потере книги нет');
+  const trip = () => p.evaluate(() => {
+    const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+    const c = r.slides[0].objs.find((o) => o.chart).chart;
+    return { xml: c.src.xml, wb: r.media[c.src.wb] ?? '', values: c.series[0].values };
+  });
+  const orig = await p.evaluate(() => { const pr = window.ens.pres(); const c = pr.slides[0].objs.find((o) => o.chart).chart; return { xml: c.src.xml, wb: pr.media[c.src.wb] }; });
+  const same = await trip();
+  ok(same.xml === orig.xml && same.wb === orig.wb, 'та же разметка и та же книга');
+  await p.evaluate(() => { window.ens.pres().slides[0].objs.find((o) => o.chart).chart.series[0].values[0] = 99; });
+  const edited = await trip();
+  ok(edited.values[0] === 99 && edited.wb && edited.wb !== orig.wb && edited.xml.includes('$B$2'), 'новая книга с новыми данными и ссылками на неё');
+  let asked = '';
+  p.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await p.evaluate(() => window.ens.run('file.save'));
+  await p.waitForTimeout(200);
+  ok(asked.includes('книгой Excel'), 'перед сохранением предупреждение');
+});
+
 await test('«Размер и положение» и «Обрезка»: точные значения, угол, ручки режут рисунок без растяжения, запись', async () => {
   const p = await page();
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'pics.pptx'));

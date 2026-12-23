@@ -85,6 +85,8 @@ export interface Chart {
   bg?: string | null;
   /** Цвет подписей значений. */
   labelColor?: string;
+  /** Диаграмма из файла: её XML, ключ встроенной книги в Pres.media и отпечаток данных при чтении. */
+  src?: { xml: string; wb?: string; sig: string };
 }
 
 export type Kind = 'text' | 'shape' | 'pic' | 'table' | 'chart' | 'group' | 'other';

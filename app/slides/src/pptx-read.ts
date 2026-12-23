@@ -8,6 +8,7 @@ import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { EXTRA_FX } from './anim-fx';
+import { chartSig } from './chartbook';
 import { shapePath } from './geometry';
 import { transitionLoss } from './transitions';
 
@@ -622,13 +623,30 @@ function readChart(ctx: SlideCtx, part: string): Chart | undefined {
   const spaceSpPr = kids(d.documentElement, 'spPr')[0];
   const bg = spaceSpPr ? fill(ctx, spaceSpPr) : '#FFFFFF';
   const lblColor = color(ctx, node.getElementsByTagNameNS(C, 'dLbls')[0]?.getElementsByTagNameNS(A, 'solidFill')[0]);
-  return {
+  const chart: Chart = {
     kind, cats: cats.length ? cats : series[0].values.map((_, i) => String(i + 1)), series,
     title: title || (!autoDeleted && series.length === 1 && titleEl ? series[0].name : undefined),
     legend: !!d.getElementsByTagNameNS(C, 'legend')[0],
     labels: !!node.getElementsByTagNameNS(C, 'dLbls')[0] && [...node.getElementsByTagNameNS(C, 'showVal')].some((e) => e.getAttribute('val') === '1'),
     ...(plotBox ? { plot: plotBox } : {}), ...(hole ? { hole: num(hole) } : {}), bg: typeof bg === 'string' ? bg : null, ...(lblColor ? { labelColor: lblColor } : {}),
   };
+  // Сохраняем исходную разметку и книгу: пока диаграмму не меняли, они пишутся обратно как были.
+  const links = rels(ctx.files, part);
+  const wbPart = relOfType(links, 'package');
+  let wb: string | undefined;
+  const bytes = wbPart && ctx.files[wbPart.target];
+  if (bytes) {
+    wb = `wb:${part}`;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    ctx.media[wb] = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${btoa(bin)}`;
+  }
+  // Ссылки на другие части (надписи внутри диаграммы, внешняя книга) не переносятся.
+  const raw = xml.replace(/<(?:\w+:)?userShapes\b[^>]*\/>/g, '')
+    .replace(/<((?:\w+:)?externalData)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g, (tag) => (wb ? tag.replace(/(r:id=")[^"]*"/, '$1rId1"') : ''));
+  if (!/r:embed|r:link/.test(raw)) chart.src = { xml: raw, ...(wb ? { wb } : {}), sig: '' };
+  if (chart.src) chart.src.sig = chartSig(chart);
+  return chart;
 }
 
 function readFrame(ctx: SlideCtx, gf: Element, map: Map2): Obj | null {
@@ -644,7 +662,6 @@ function readFrame(ctx: SlideCtx, gf: Element, map: Map2): Obj | null {
     const id = c ? rid(c, 'id') : null;
     const chart = id ? readChart(ctx, ctx.rels[id]?.target ?? '') : undefined;
     if (chart) { o.kind = 'chart'; o.chart = chart; } else o.note = 'Диаграмма';
-    lose(ctx, 'данные диаграмм (книги Excel внутри): в этой версии диаграммы только показываются');
     return o;
   }
   if (uri.includes('diagram')) { o.note = 'Рисунок SmartArt'; lose(ctx, 'рисунки SmartArt (показана рамка)'); return o; }
