@@ -159,7 +159,10 @@ body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
 /* Обычный экран: размер шрифта кнопками переезжает в средний ряд, надстрочный и подстрочный не показаны. */
 #ribbon .items > [data-command="format.fontGrow"] { order: 15; }
 #ribbon .items > [data-command="format.fontShrink"] { order: 16; }
-#ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: none; order: 17; }
+#ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: none; }
+/* Как в ENS-Text: сначала подстрочный, потом надстрочный. */
+#ribbon .items > [data-command="format.subscript"] { order: 17; }
+#ribbon .items > [data-command="format.superscript"] { order: 18; }
 #ribbon .items:has(> [data-command="format.fontName"]) > .split:not(.medium) { order: 21; }
 #ribbon .items > [data-command="format.clear"] { order: 22; }
 #ribbon .items:has(> [data-command="format.fontName"]) > .split.medium { order: 23; }
@@ -170,7 +173,17 @@ body:has(> .vba-form-layer:not([hidden])) .toast { z-index: 59; }
   #ribbon .items > [data-command="format.fontShrink"] { order: 4; }
   #ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: inline-flex; }
 }
-/* Компактная лента: два ряда, переносы не нужны. */
-body.ribbon-compact #ribbon.ribbon .group .items:has(> .ribbon-select[data-command="format.fontName"]) { width: 336px; max-width: none; row-gap: 2px; }
-body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"])::before,
-body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"])::after { content: none; }
+/* Компактная лента той же высоты, но «Буфер обмена» и «Шрифт» сохраняют три ряда, как в ENS-Text:
+   порядок кнопок не должен зависеть от высоты ленты. Ряды по 18 px вместо 28. */
+body.ribbon-compact #ribbon .group .items:has(> .large-split) { grid-template-rows: repeat(3, 18px); gap: 2px 3px; }
+body.ribbon-compact #ribbon .group .items:has(> .large-split) > .btn.small { height: 18px; }
+body.ribbon-compact #ribbon.ribbon .group .items:has(> .ribbon-select[data-command="format.fontName"]) { row-gap: 1px; }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) > :is(.btn, .ribbon-select, .split),
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) > .split > .btn { height: 18px; min-height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) > .ribbon-select { font-size: 11px; }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) svg,
+body.ribbon-compact #ribbon .group .items:has(> .large-split) > .btn.small svg { width: 16px; height: 16px; }
+/* Цветная полоска под значком заливки и цвета шрифта не должна наезжать на значок в низком ряду. */
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) .color-main { position: relative; }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) .color-main svg { width: 14px; height: 14px; transform: translateY(-2px); }
+body.ribbon-compact #ribbon .items:has(> [data-command="format.fontName"]) .color-bar { position: absolute; left: 6px; right: 6px; width: auto; bottom: 1px; height: 3px; margin: 0; }
