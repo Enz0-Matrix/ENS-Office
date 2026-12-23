@@ -423,6 +423,13 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let save_copy = v.get("saveCopy").and_then(Value::as_bool) == Some(true);
             json_reply(json!(ens_dialog_mail::send_and_file(&account, &outgoing, save_copy)?))
         }
+        #[cfg(feature = "dialog")]
+        "mail_secret" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let op = v.get("op").and_then(Value::as_str).unwrap_or_default();
+            json_reply(json!(ens_dialog_mail::secret(&account, op)?))
+        }
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }

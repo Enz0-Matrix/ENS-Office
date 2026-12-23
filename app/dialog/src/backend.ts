@@ -70,6 +70,17 @@ export async function sendMail(account: Account, outgoing: Outgoing, saveCopy: b
   return (await res.json()) as SendReport;
 }
 
+/** Есть ли системная ключница (только в установленной программе). */
+export const keyringAvailable = (): boolean => isTauri || !!token;
+/** Пароль в системной ключнице: get (вернуть или null), set (сохранить account.pass), delete (забыть). */
+export async function keyring(account: Account, op: 'get' | 'set' | 'delete'): Promise<string | null> {
+  const args = { account, op };
+  if (isTauri) { try { return await invoke<string | null>('mail_secret', args); } catch (e) { throw new Error(String(e)); } }
+  const res = await fetch('/api/mail_secret', { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token!, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as string | null;
+}
+
 /** Окно выбора файла для вложения. null, если отказались. */
 export async function pickAttachment(): Promise<string | null> {
   if (isTauri) {
@@ -83,9 +94,11 @@ export async function pickAttachment(): Promise<string | null> {
   return (await res.json()) as string | null;
 }
 
-/** Сохраняемая часть учётной записи (без пароля). */
-export type SavedAccount = Omit<Account, 'pass'>;
+/** Сохраняемая часть учётной записи (без пароля). remember: пароль лежит в системной ключнице. */
+export type SavedAccount = Omit<Account, 'pass'> & { remember?: boolean };
 const KEY = 'ens-dialog.account';
 export const loadSaved = (): SavedAccount | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
-export const saveAccount = (a: Account): void => { try { const { pass: _p, ...rest } = a; localStorage.setItem(KEY, JSON.stringify(rest)); } catch { /* без сохранения */ } };
+export const saveAccount = (a: Account): void => { try { const { pass: _p, ...rest } = a; const old = loadSaved(); localStorage.setItem(KEY, JSON.stringify({ ...rest, remember: !!old?.remember && old.user === a.user && old.host === a.host })); } catch { /* без сохранения */ } };
+/** Отметить в сохранённой записи, что пароль лежит в ключнице. */
+export const markRemembered = (on: boolean): void => { try { const s = loadSaved(); if (s) localStorage.setItem(KEY, JSON.stringify({ ...s, remember: on })); } catch { /* без сохранения */ } };
 export const forgetAccount = (): void => { try { localStorage.removeItem(KEY); } catch { /* нечего забывать */ } };

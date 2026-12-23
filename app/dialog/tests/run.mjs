@@ -261,6 +261,40 @@ try {
   await page.click('.ens-busy [data-f="cancel"]');
   await page.waitForSelector('.ens-busy', { state: 'detached', timeout: 3000 });
   ok(true, 'окно «задумчивость» закрывается по «Отмена»');
+  // Пароль в ключнице: только по галочке, подставляется при следующем открытии, снятая галочка забывает.
+  const vault = new Map();
+  const ops = [];
+  const kp = await browser.newPage();
+  await kp.route('**/api/mail_fetch', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ folders: [], mails: [] }) }));
+  await kp.route('**/api/mail_secret', (route) => {
+    const { account, op } = JSON.parse(route.request().postData());
+    const key = `${account.user}@${account.host}:${account.port}`;
+    ops.push(op);
+    if (op === 'set') vault.set(key, account.pass); else if (op === 'delete') vault.delete(key);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(op === 'get' ? vault.get(key) ?? null : null) });
+  });
+  await kp.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  const login = async (remember) => {
+    await kp.click('#acc');
+    await kp.fill('[name=host]', 'imap.example.test');
+    await kp.fill('[name=user]', 'me@ens.test');
+    if (!(await kp.inputValue('[name=pass]'))) await kp.fill('[name=pass]', 'testpass');
+    if (remember !== null) await kp.setChecked('[name=remember]', remember);
+    await kp.click('.dlg-form button[type=submit]');
+    await kp.waitForSelector('.dlg-form', { state: 'detached' });
+  };
+  await login(null);
+  ok(vault.size === 0 && ops.length === 0, 'без галочки пароль в ключницу не пишется');
+  await login(true);
+  await kp.reload();
+  await kp.click('#acc');
+  await kp.waitForFunction(() => document.querySelector('[name=pass]').value === 'testpass');
+  ok(await kp.isChecked('[name=remember]'), 'сохранённый пароль подставлен из ключницы, галочка стоит');
+  ok(!(await kp.evaluate(() => JSON.stringify(localStorage))).includes('testpass'), 'в localStorage пароля нет');
+  await kp.click('.dlg-form [data-f="cancel"]');
+  await login(false);
+  ok(vault.size === 0, 'снятая галочка удаляет пароль из ключницы');
+  await kp.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
