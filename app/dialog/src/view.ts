@@ -4,6 +4,7 @@
 import type { Attachment, Conversation, Mail } from './mail';
 import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
 import { VIEWABLE } from './viewer-ui';
+import { matches } from './search';
 import { renderTree } from './tree-ui';
 import { anonDialog, headersDialog } from './headers-ui';
 
@@ -64,6 +65,16 @@ export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Pr
   return box;
 }
 
+function searchBox(changed: () => void): HTMLInputElement {
+  const input = el('input', 'dlg-search');
+  input.type = 'search';
+  input.placeholder = 'Поиск по письмам';
+  input.setAttribute('aria-label', 'Поиск по беседам');
+  input.oninput = changed;
+  input.onkeydown = (e) => { if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; changed(); } };
+  return input;
+}
+
 export class DialogView {
   /** Сохранение вложения (задаёт main.ts, когда есть связь с почтой). */
   saver?: (m: Mail, a: Attachment) => Promise<void>;
@@ -71,6 +82,9 @@ export class DialogView {
   opener?: (m: Mail, a: Attachment) => Promise<void>;
   /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
   replier?: (m: Mail) => void;
+  /** Поле поиска живёт в начале списка и переживает его перерисовку. */
+  private search = searchBox(() => this.filter());
+  private none = el('div', 'dlg-nofind', 'Ничего не найдено среди загруженных писем');
   /** Сколько писем открыто карточками одновременно (настройки). */
   maxCards = 3;
   private cur: Conversation | null = null;
@@ -101,7 +115,7 @@ export class DialogView {
 
   private drawList(): void {
     const shown = this.ctx ? this.convs.filter((c) => c.mails.some((m) => m.folder === this.ctx!.folder)) : this.convs;
-    this.list.replaceChildren(...shown.map((c) => {
+    this.list.replaceChildren(this.search, ...shown.map((c) => {
       const row = el('button', 'dlg-row');
       row.dataset.id = c.id;
       const others = c.participants.filter((p) => p.addr.toLowerCase() !== this.me).map((p) => p.name).join(', ');
@@ -116,6 +130,19 @@ export class DialogView {
       row.onclick = () => this.open(c);
       return row;
     }));
+    this.list.append(this.none);
+    this.filter();
+  }
+
+  /** Скрыть беседы, не подходящие под запрос; переписка справа не меняется. */
+  private filter(): void {
+    let found = 0;
+    for (const row of this.list.querySelectorAll<HTMLElement>('.dlg-row')) {
+      const c = this.convs.find((x) => x.id === row.dataset.id);
+      row.hidden = !c || !matches(c, this.search.value);
+      if (!row.hidden) found++;
+    }
+    this.none.hidden = found > 0 || !this.search.value.trim();
   }
 
   open(c: Conversation): void {
