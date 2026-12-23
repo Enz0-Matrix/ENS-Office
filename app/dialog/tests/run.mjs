@@ -370,6 +370,35 @@ try {
   const kept = await sp.evaluate(() => [document.querySelector('.dlg-settings [name="days"]').value, getComputedStyle(document.getElementById('chat')).zoom]);
   ok(kept[0] === '30' && kept[1] === '1.15', `настройки сохраняются после перезагрузки (${kept.join(', ')})`);
   await sp.close();
+  // Чат: кнопка только при установленном модуле; вход, комнаты, сообщения (модуль подменён).
+  const noChat = await browser.newPage();
+  await noChat.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  ok(await noChat.locator('#chat-open').isHidden(), 'без модуля кнопки «Чат» нет');
+  await noChat.close();
+  const cp2 = await browser.newPage();
+  const said = [];
+  let signed = false;
+  await cp2.route('**/api/chat_installed', (route) => route.fulfill({ contentType: 'application/json', body: 'true' }));
+  await cp2.route('**/api/chat_call', (route) => {
+    const { request: r } = JSON.parse(route.request().postData());
+    if (r.cmd === 'login') signed = true;
+    if (r.cmd === 'send') said.push(r.text);
+    const result = { status: { signedIn: signed }, login: { remembered: true }, rooms: [{ id: '!a', name: 'Отдел кадров', unread: 0, invited: false }], history: said.map((t, i) => ({ id: `$${i}`, sender: '@proba:ens.test', mine: true, ts: 0, text: t, kind: 'text' })), send: '$x' }[r.cmd] ?? null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result }) });
+  });
+  await cp2.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await cp2.click('#chat-open');
+  await cp2.fill('.dlg-chat-login [name=url]', 'http://chat.test');
+  await cp2.fill('.dlg-chat-login [name=user]', 'proba');
+  await cp2.fill('.dlg-chat-login [name=password]', 'testpass');
+  await cp2.click('.dlg-chat-login button');
+  await cp2.click('.dlg-rooms .dlg-folder');
+  await cp2.fill('.dlg-say [name=text]', '<b>Привет</b>');
+  await cp2.click('.dlg-say button');
+  await cp2.waitForSelector('.dlg-talk-feed .dlg-msg');
+  ok(await cp2.textContent('.dlg-talk-feed .dlg-body') === '<b>Привет</b>', 'сообщение отправлено и показано как текст, без разметки');
+  ok(!(await cp2.content()).includes('testpass') && !(await cp2.evaluate(() => JSON.stringify(localStorage))).includes('testpass'), 'пароль чата нигде не остаётся');
+  await cp2.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });

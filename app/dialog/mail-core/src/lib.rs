@@ -12,6 +12,8 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod chat_module;
+pub use chat_module::{chat_call, chat_installed};
 mod secrets;
 pub use secrets::secret;
 pub mod smtp;

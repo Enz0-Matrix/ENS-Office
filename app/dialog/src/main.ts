@@ -10,10 +10,11 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
+import { chatWindow } from './chat-ui';
 import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
@@ -179,6 +180,9 @@ function applyPrefs(next: Prefs): void {
   if (reload && box) void connectAccount(box.a).catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true));
 }
 applyLook();
+const chatBtn = document.getElementById('chat-open')!;
+chatBtn.onclick = chatWindow;
+void chatInstalled().then((yes) => { chatBtn.hidden = !yes; });
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs);
 accBtn.onclick = () => {
   if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }

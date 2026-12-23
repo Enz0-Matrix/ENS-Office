@@ -81,6 +81,21 @@ export async function keyring(account: Account, op: 'get' | 'set' | 'delete'): P
   return (await res.json()) as string | null;
 }
 
+async function command<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  if (isTauri) { try { return await invoke<T>(name, args); } catch (e) { throw new Error(String(e)); } }
+  const res = await fetch(`/api/${name}`, { method: 'POST', body: JSON.stringify(args), headers: { 'x-ens-token': token!, 'content-type': 'application/json' } });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as T;
+}
+/** Установлен ли модуль чата (без него чата в программе нет). */
+export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
+/** Запрос модулю чата; ошибка модуля становится исключением. */
+export async function chatCall<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const reply = await command<{ ok: boolean; result: T; error?: string }>('chat_call', { request: { cmd, ...args } });
+  if (!reply.ok) throw new Error(reply.error ?? 'ошибка модуля чата');
+  return reply.result;
+}
+
 /** Окно выбора файла для вложения. null, если отказались. */
 export async function pickAttachment(): Promise<string | null> {
   if (isTauri) {

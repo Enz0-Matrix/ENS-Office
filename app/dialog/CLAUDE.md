@@ -40,3 +40,7 @@
 Список ящиков (`ens-dialog.accounts`, без паролей): выбор и «Забыть» в окне учётной записи. Открыт один ящик за раз.
 
 Сохраняется только по галочке «Запомнить пароль», только в системной ключнице (`mail-core/src/secrets.rs`, команда `mail_secret`), запись привязана к имени, серверу и порту. Проверка настоящей ключницы: `ENS_KEYRING_TEST=1 cargo test --test secrets` внутри сеанса с Secret Service.
+
+## Чат
+
+Отдельный модуль `ens-dialog-chat` (`matrix-core`), запуск и обмен: `mail-core/src/chat_module.rs`, команды `chat_installed` и `chat_call`, окно `src/chat-ui.ts`. Модуль ищется рядом с программой или по `ENS_DIALOG_CHAT`.
