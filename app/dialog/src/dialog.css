@@ -166,3 +166,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-search { display: block; position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: calc(100% - 16px); margin: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text); background: #fff; }
 .dlg-nofind { padding: 24px; color: var(--muted); }
 .dlg-row[hidden], .dlg-nofind[hidden] { display: none; }
+.dlg-chat-save { margin-top: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; }

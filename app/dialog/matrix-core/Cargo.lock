@@ -998,6 +998,7 @@ dependencies = [
  "getrandom 0.3.4",
  "keyring",
  "matrix-sdk",
+ "mime",
  "serde",
  "serde_json",
  "tokio",
