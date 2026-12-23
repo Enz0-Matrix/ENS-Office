@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Пошаговая отладка макроса (ADR-039): панель справа с кодом, текущей строкой, точками останова и
 // переменными. Клавиши как в Excel: F5 продолжить, F8 с заходом, Shift+F8 с обходом, Ctrl+Shift+F8 выйти.
-import { visibleSource } from './vba/attributes';
+import { visibleSource } from '../../shared/src/vba/attributes';
 import type { DebugCommand, Request } from '../../shared/src/vba/interpreter';
 
 type Stop = Extract<Request, { type: 'debug' }>;
