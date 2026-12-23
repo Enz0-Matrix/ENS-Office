@@ -4,7 +4,7 @@
 
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
-import type { Api, DocInfo, Rect, Request } from './engine-types';
+import type { Api, DocInfo, Op, Rect, Request } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -24,9 +24,19 @@ const free = (p: number): void => { M().wasmExports.free(p); };
 interface Doc { handle: number; data: number; formInfo: number; form: number; pages: Map<number, number> }
 let doc: Doc | null = null;
 
-function close(): void {
+/** Исходный файл и файлы для вставки: по ним повторяется журнал. */
+let source: { bytes: Uint8Array; password: string } | null = null;
+const attached = new Map<number, { bytes: Uint8Array; password: string }>();
+
+function closePages(): void {
   if (!doc) return;
   for (const page of doc.pages.values()) { P.FORM_OnBeforeClosePage(page, doc.form); P.FPDF_ClosePage(page); }
+  doc.pages.clear();
+}
+
+function close(): void {
+  if (!doc) return;
+  closePages();
   P.PDFiumExt_ExitFormFillEnvironment(doc.form);
   P.PDFiumExt_CloseFormFillInfo(doc.formInfo);
   P.FPDF_CloseDocument(doc.handle);
@@ -52,29 +62,160 @@ function page(i: number): number {
   return p;
 }
 
+/** Открыть байты в памяти движка; null — нужен пароль. */
+function load(bytes: Uint8Array, password: string): { handle: number; data: number } | null {
+  const data = malloc(bytes.length);
+  M().HEAPU8.set(bytes, data);
+  const handle = P.FPDF_LoadMemDocument(data, bytes.length, password);
+  if (handle) return { handle, data };
+  const code = P.FPDF_GetLastError();
+  free(data);
+  if (code === 4) return null;
+  throw new Error(code === 3 ? 'это не PDF или файл повреждён' : code === 5 ? 'защита файла не поддерживается' : `файл не открылся (код ${code})`);
+}
+const unload = (d: { handle: number; data: number }): void => { P.FPDF_CloseDocument(d.handle); free(d.data); };
+
+function sizes(handle: number): DocInfo['sizes'] {
+  const out: DocInfo['sizes'] = [];
+  const size = malloc(8);
+  for (let i = 0, n = P.FPDF_GetPageCount(handle); i < n; i++) {
+    const ok = P.FPDF_GetPageSizeByIndexF(handle, i, size);
+    out.push(ok ? { w: M().HEAPF32[size >> 2], h: M().HEAPF32[(size >> 2) + 1] } : { w: 595, h: 842 });
+  }
+  free(size);
+  return out;
+}
+
+const info = (): DocInfo => ({ sizes: sizes(doc!.handle), signatures: Math.max(0, P.FPDF_GetSignatureCount(doc!.handle)), xfa: P.FPDF_GetFormType(doc!.handle) >= 2 });
+
+/** Заменить открытый документ. */
+function show(next: { handle: number; data: number }): void {
+  close();
+  const formInfo = P.PDFiumExt_OpenFormFillInfo();
+  doc = { ...next, formInfo, form: P.PDFiumExt_InitFormFillEnvironment(next.handle, formInfo), pages: new Map() };
+}
+
+/** Имена полей форм на странице и сами пометки-поля (подтип 20). */
+function widgets(i: number, each: (annot: number, name: string) => void): void {
+  const p = page(i);
+  for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n; k++) {
+    const a = P.FPDFPage_GetAnnot(p, k);
+    if (P.FPDFAnnot_GetSubtype(a) === 20) {
+      const len = P.FPDFAnnot_GetFormFieldName(doc!.form, a, 0, 0);
+      const buf = malloc(len + 2);
+      P.FPDFAnnot_GetFormFieldName(doc!.form, a, buf, len);
+      each(a, M().UTF16ToString(buf));
+      free(buf);
+    }
+    P.FPDFPage_CloseAnnot(a);
+  }
+}
+
+/**
+ * Значение поля формы живёт не только на листе, и после удаления листа осталось бы в файле. Поэтому перед удалением
+ * поля удаляемых листов очищаются; поле, которое есть и на остающемся листе, не трогаем.
+ */
+function wipeFields(pages: Set<number>): void {
+  const doomed: number[] = [];
+  for (const i of pages) widgets(i, () => { if (!doomed.includes(i)) doomed.push(i); });
+  if (!doomed.length) return;
+  const kept = new Set<string>();
+  for (let i = 0, n = P.FPDF_GetPageCount(doc!.handle); i < n; i++) if (!pages.has(i)) widgets(i, (_, name) => kept.add(name));
+  const empty = malloc(2);
+  M().HEAPU8.fill(0, empty, empty + 2);
+  for (const i of doomed) {
+    widgets(i, (a, name) => {
+      if (kept.has(name)) return;
+      P.FPDFAnnot_SetStringValue(a, 'V', empty);
+      P.FPDFAnnot_SetStringValue(a, 'DV', empty);
+      P.FPDFAnnot_SetAP(a, 0, 0);
+    });
+  }
+  free(empty);
+}
+
+const ints = (list: number[]): number => {
+  const p = malloc(list.length * 4);
+  M().HEAP32.set(list, p >> 2);
+  return p;
+};
+
+function apply(op: Op): void {
+  const handle = doc!.handle;
+  const count = P.FPDF_GetPageCount(handle);
+  switch (op.t) {
+    case 'delete': {
+      const set = new Set(op.pages);
+      if (set.size >= count) throw new Error('нельзя удалить все листы');
+      wipeFields(set);
+      closePages();
+      for (const i of [...set].sort((a, b) => b - a)) P.FPDFPage_Delete(handle, i);
+      break;
+    }
+    case 'blank':
+      closePages();
+      P.FPDF_ClosePage(P.FPDFPage_New(handle, op.at, op.w, op.h));
+      break;
+    case 'insert': {
+      const file = attached.get(op.file)!;
+      const from = load(file.bytes, file.password)!;
+      closePages();
+      const n = P.FPDF_GetPageCount(from.handle);
+      const ok = P.FPDF_ImportPagesByIndex(handle, from.handle, 0, 0, op.at);
+      unload(from);
+      if (!ok) throw new Error('не удалось вставить листы из этого файла');
+      // Поля форм при переносе перестают быть полями: впечатываем их вид в страницу, чтобы значения не пропали.
+      for (let i = op.at; i < op.at + n; i++) {
+        let has = false;
+        widgets(i, () => { has = true; });
+        if (has) P.FPDFPage_Flatten(page(i), 0);
+        closePages();
+      }
+      break;
+    }
+    case 'move': {
+      closePages();
+      const at = ints(op.pages);
+      const ok = P.FPDF_MovePages(handle, at, op.pages.length, op.to);
+      free(at);
+      if (!ok) throw new Error('не удалось переставить листы');
+      break;
+    }
+    case 'rotate':
+      for (const i of op.pages) { const p = page(i); P.FPDFPage_SetRotation(p, (P.FPDFPage_GetRotation(p) + op.by) % 4); }
+      closePages(); // открытая страница помнит прежний поворот
+      break;
+  }
+}
+
 const api: Api = {
   open(bytes, password) {
-    const data = malloc(bytes.length);
-    M().HEAPU8.set(bytes, data);
-    const handle = P.FPDF_LoadMemDocument(data, bytes.length, password);
-    if (!handle) {
-      const code = P.FPDF_GetLastError();
-      free(data);
-      // 4 — нужен пароль; прежний открытый документ остаётся.
-      if (code === 4) return { needPassword: true };
-      throw new Error(code === 3 ? 'это не PDF или файл повреждён' : code === 5 ? 'защита файла не поддерживается' : `файл не открылся (код ${code})`);
-    }
-    close();
-    const formInfo = P.PDFiumExt_OpenFormFillInfo();
-    doc = { handle, data, formInfo, form: P.PDFiumExt_InitFormFillEnvironment(handle, formInfo), pages: new Map() };
-    const sizes: DocInfo['sizes'] = [];
-    const size = malloc(8);
-    for (let i = 0, n = P.FPDF_GetPageCount(handle); i < n; i++) {
-      const ok = P.FPDF_GetPageSizeByIndexF(handle, i, size);
-      sizes.push(ok ? { w: M().HEAPF32[size >> 2], h: M().HEAPF32[(size >> 2) + 1] } : { w: 595, h: 842 });
-    }
-    free(size);
-    return { sizes, signatures: Math.max(0, P.FPDF_GetSignatureCount(handle)), xfa: P.FPDF_GetFormType(handle) >= 2 };
+    const next = load(bytes, password);
+    if (!next) return { needPassword: true }; // прежний открытый документ остаётся
+    show(next);
+    source = { bytes, password };
+    attached.clear();
+    return info();
+  },
+
+  edit(ops) {
+    ops.forEach(apply);
+    return info();
+  },
+
+  replay(ops) {
+    show(load(source!.bytes, source!.password)!);
+    ops.forEach(apply);
+    return info();
+  },
+
+  attach(id, bytes, password) {
+    const from = load(bytes, password);
+    if (!from) return { needPassword: true };
+    const out = { pages: P.FPDF_GetPageCount(from.handle), forms: P.FPDF_GetFormType(from.handle) > 0 };
+    unload(from);
+    attached.set(id, { bytes, password });
+    return out;
   },
 
   render(i, width, height) {
@@ -135,6 +276,11 @@ const api: Api = {
       P.PDFiumExt_GetFileWriterData(writer, at, n);
       const out = M().HEAPU8.slice(at, at + n);
       free(at);
+      // Круг «сохранить — открыть»: не отдаём файл, который не читается или потерял листы.
+      const check = load(out, source!.password);
+      const same = check && JSON.stringify(sizes(check.handle)) === JSON.stringify(sizes(doc!.handle));
+      if (check) unload(check);
+      if (!same) throw new Error('проверка записанного файла не прошла, копия не создана');
       return out;
     } finally {
       P.PDFiumExt_CloseFileWriter(writer);

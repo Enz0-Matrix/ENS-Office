@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-PDF 0.0.1 (этап 1): открыть, листать, масштаб, миниатюры, поиск, сохранить копию. Правки — следующие этапы
-// (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
+// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы (этап 2), сохранить копию. Дальше — объекты, текст
+// и перо (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
 
 import '../../shared/src/styles.css';
 import './pdf.css';
@@ -14,7 +14,7 @@ import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
 import { call } from './engine';
-import type { DocInfo, Rect } from './engine-types';
+import type { DocInfo, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { APP_VERSION } from './version';
@@ -30,6 +30,15 @@ interface Open { name: string; bytes: Uint8Array; info: DocInfo }
 let doc: Open | null = null;
 let zoom: number | 'width' = 'width';
 let current = 0;
+/** Журнал действий с листами и отменённое (для повтора). Исходные байты не меняются. */
+let done: Op[] = [];
+let undone: Op[] = [];
+/** Последнее действие в момент сохранения: по нему видно, есть ли несохранённое. */
+let saved: Op | null = null;
+/** Выделенные миниатюры (номера листов) и начало выделения для Shift. */
+const selected = new Set<number>();
+let anchor = 0;
+const dirty = (): boolean => (done.at(-1) ?? null) !== saved;
 
 const pagesEl = $('pages');
 const thumbsEl = $('thumbs');
@@ -55,9 +64,180 @@ const thumbs = new Pages(thumbsEl, () => 120, (i) => {
   el.className = 'thumb';
   const frame = sheet(i, 'sheet');
   el.append(frame, String(i + 1));
-  el.addEventListener('click', () => goPage(i));
+  el.addEventListener('click', (e) => { pick(i, e); goPage(i); });
+  el.draggable = true;
+  el.addEventListener('dragstart', (e) => {
+    if (!selected.has(i)) pick(i);
+    e.dataTransfer!.setData('text/x-ens-pages', '1');
+  });
+  el.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('text/x-ens-pages')) return;
+    e.preventDefault();
+    markDrop(el, e);
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop-before', 'drop-after'));
+  el.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.types.includes('text/x-ens-pages')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveSelected(i + (markDrop(el, e) ? 1 : 0));
+    el.classList.remove('drop-before', 'drop-after');
+  });
   return { el, frame };
 });
+
+// ---------- выделение и действия с листами ----------
+
+function pick(i: number, e?: MouseEvent): void {
+  if (e?.shiftKey) {
+    selected.clear();
+    for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) selected.add(k);
+  } else if (e && (e.ctrlKey || e.metaKey)) {
+    if (!selected.delete(i)) selected.add(i);
+    anchor = i;
+  } else {
+    selected.clear();
+    selected.add(i);
+    anchor = i;
+  }
+  showSelection();
+}
+
+function showSelection(): void {
+  thumbsEl.querySelectorAll('.thumb').forEach((t, i) => {
+    t.classList.toggle('selected', selected.has(i));
+    t.setAttribute('aria-pressed', String(selected.has(i)));
+  });
+}
+
+/** Листы, над которыми работает команда: выделенные, а без выделения — текущий. */
+const targets = (): number[] => (selected.size ? [...selected].sort((a, b) => a - b) : [current]);
+
+function markDrop(el: HTMLElement, e: DragEvent): boolean {
+  const after = e.clientY > el.getBoundingClientRect().top + el.offsetHeight / 2;
+  el.classList.toggle('drop-after', after);
+  el.classList.toggle('drop-before', !after);
+  return after;
+}
+
+/** Переставить выделенные листы так, чтобы они встали перед листом `before` (номер в нынешнем порядке). */
+function moveSelected(before: number): void {
+  const pages = targets();
+  const to = before - pages.filter((p) => p < before).length;
+  if (pages.every((p, k) => p === to + k)) return;
+  void act({ t: 'move', pages, to }, pages.map((_, k) => to + k));
+}
+
+/** Действия идут строго по одному: пока движок занят, следующее ждёт. */
+let busy: Promise<void> = Promise.resolve();
+const serial = (f: () => Promise<void>): Promise<void> => (busy = busy.then(f).catch((e) => toast(String((e as Error).message ?? e))));
+
+/** Показать новое состояние документа после действия. */
+function refresh(info: DocInfo, select: number[]): void {
+  doc!.info = info;
+  closeFind();
+  current = Math.max(0, Math.min(select[0] ?? current, info.sizes.length - 1));
+  selected.clear();
+  for (const i of select) if (i < info.sizes.length) selected.add(i);
+  anchor = current;
+  view.load(info.sizes, true);
+  thumbs.load(info.sizes, true);
+  showSelection();
+  goPage(current);
+  showPosition();
+  showName();
+}
+
+function act(op: Op, select: number[]): Promise<void> {
+  return serial(async () => {
+    if (!doc) return;
+    let info: DocInfo;
+    try {
+      info = await call('edit', [op]);
+    } catch (e) {
+      // Действие могло выполниться наполовину: возвращаемся к состоянию до него.
+      refresh(await call('replay', done), []);
+      throw e;
+    }
+    if (!done.length && doc.info.signatures) notice('В файле есть электронная подпись: после изменений она станет недействительной. Исходный файл не тронут.');
+    done.push(op);
+    undone = [];
+    refresh(info, select);
+  });
+}
+
+function undo(): void {
+  void serial(async () => {
+    const op = done.at(-1);
+    if (!op) return;
+    const info = await call('replay', done.slice(0, -1));
+    done.pop();
+    undone.push(op);
+    refresh(info, []);
+  });
+}
+
+function redo(): void {
+  void serial(async () => {
+    const op = undone.at(-1);
+    if (!op) return;
+    const info = await call('edit', [op]);
+    undone.pop();
+    done.push(op);
+    refresh(info, []);
+  });
+}
+
+function deletePages(): void {
+  if (!doc) return;
+  const pages = targets();
+  if (pages.length >= doc.info.sizes.length) { toast('Нельзя удалить все листы: в документе должен остаться хотя бы один.'); return; }
+  void act({ t: 'delete', pages }, [pages[0]]);
+  toast(pages.length === 1 ? `Лист ${pages[0] + 1} удалён. Вернуть: Ctrl+Z.` : `Удалено листов: ${pages.length}. Вернуть: Ctrl+Z.`);
+}
+
+function rotatePages(by: 1 | 3): void {
+  if (!doc) return;
+  const pages = targets();
+  void act({ t: 'rotate', pages, by }, pages);
+}
+
+function nudge(dir: 1 | -1): void {
+  if (!doc) return;
+  const pages = targets();
+  if (dir < 0 ? pages[0] === 0 : pages.at(-1) === doc.info.sizes.length - 1) return;
+  moveSelected(dir < 0 ? pages[0] - 1 : pages.at(-1)! + 2);
+}
+
+function blankPage(): void {
+  if (!doc) return;
+  const after = targets().at(-1)!;
+  const { w, h } = doc.info.sizes[after];
+  void act({ t: 'blank', at: after + 1, w, h }, [after + 1]);
+}
+
+let fileId = 0;
+async function insertFile(f: File): Promise<void> {
+  if (!doc) return;
+  const at = targets().at(-1)! + 1;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const id = ++fileId;
+  try {
+    let password = '';
+    let got = await call('attach', id, bytes, password);
+    for (let tries = 0; 'needPassword' in got; tries++) {
+      const p = await askPassword(f.name, tries > 0);
+      if (p === null) return;
+      password = p;
+      got = await call('attach', id, bytes, password);
+    }
+    const { pages, forms } = got;
+    await act({ t: 'insert', at, file: id }, Array.from({ length: pages }, (_, k) => at + k));
+    if (forms) notice('Во вставленном файле есть поля форм: на вставленных листах они стали обычным изображением, заполнить их уже нельзя.');
+  } catch (e) {
+    toast(`«${f.name}»: ${(e as Error).message}`);
+  }
+}
 
 // ---------- окна и сообщения ----------
 
@@ -126,7 +306,40 @@ function askPassword(name: string, wrong: boolean): Promise<string | null> {
 
 // ---------- открыть и сохранить ----------
 
+function showName(): void {
+  const mark = dirty() ? ' *' : '';
+  $('doc-name').textContent = `${doc!.name}${mark}`;
+  document.title = `${doc!.name}${mark} — ENS-PDF`;
+}
+
+/** Есть несохранённые изменения — спросить, прежде чем их бросить. */
+function confirmDiscard(): Promise<boolean> {
+  if (!dirty()) return Promise.resolve(true);
+  return new Promise((answer) => {
+    let yes = false;
+    dialog((box, close) => {
+      const h = document.createElement('h2');
+      h.textContent = 'Изменения не сохранены';
+      const p = document.createElement('p');
+      p.textContent = `Открыть другой файл, не сохранив изменения в «${doc!.name}»?`;
+      const actions = document.createElement('div');
+      actions.className = 'dlg-actions';
+      const no = document.createElement('button');
+      no.className = 'primary';
+      no.textContent = 'Отмена';
+      no.onclick = close;
+      const ok = document.createElement('button');
+      ok.textContent = 'Открыть без сохранения';
+      ok.onclick = () => { yes = true; close(); };
+      actions.append(ok, no);
+      box.append(h, p, actions);
+    }, () => answer(yes));
+  });
+}
+
 async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
+  if (!await confirmDiscard()) return;
+  await busy;
   try {
     let password = '';
     let info = await call('open', bytes, password);
@@ -143,9 +356,13 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
   }
   const { info } = doc;
   current = 0;
+  done = [];
+  undone = [];
+  saved = null;
+  selected.clear();
+  anchor = 0;
   closeFind();
-  document.title = `${name} — ENS-PDF`;
-  $('doc-name').textContent = name;
+  showName();
   const warn: string[] = [];
   if (info.signatures) warn.push('В файле есть электронная подпись. Эта версия не проверяет её; копия, сохранённая программой, совпадает с исходным файлом.');
   if (info.xfa) warn.push('Это форма XFA: такие поля программа не показывает и не заполняет.');
@@ -155,14 +372,20 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
   showPosition();
 }
 
-/** Пока правок нет, копия — это исходные байты без изменений: подпись и всё содержимое сохраняются. */
+/** Без изменений копия — это исходные байты: подпись и всё содержимое сохраняются. */
 function saveCopy(): void {
   if (!doc) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([doc.bytes as BlobPart], { type: 'application/pdf' }));
-  a.download = doc.name.replace(/\.pdf$/i, '') + ' (копия).pdf';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  void serial(async () => {
+    const changed = done.length > 0;
+    const bytes = changed ? await call('save') : doc!.bytes;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+    a.download = doc!.name.replace(/\.pdf$/i, '') + (changed ? ' (изменён).pdf' : ' (копия).pdf');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    saved = done.at(-1) ?? null;
+    showName();
+  });
 }
 
 async function openFile(f: File): Promise<void> {
@@ -272,6 +495,15 @@ register(
   { id: 'file.open', label: 'Открыть', keys: ['Ctrl+KeyO'], keywords: ['open', 'pdf', 'файл'], run: () => $<HTMLInputElement>('file-input').click() },
   { id: 'file.save', label: 'Сохранить копию', keys: ['Ctrl+KeyS'], keywords: ['save', 'сохранить как', 'копия'], run: saveCopy },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], keywords: ['поиск', 'find', 'текст'], run: () => { if (!doc) return; $('find').hidden = false; findInput.focus(); findInput.select(); } },
+  { id: 'edit.undo', label: 'Отменить', keys: ['Ctrl+KeyZ'], keywords: ['undo', 'назад'], run: undo },
+  { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
+  { id: 'page.delete', label: 'Удалить лист', keywords: ['страницу', 'убрать'], run: deletePages },
+  { id: 'page.left', label: 'Повернуть влево', keywords: ['ориентация', 'лист', 'страница'], run: () => rotatePages(3) },
+  { id: 'page.right', label: 'Повернуть вправо', keywords: ['ориентация', 'альбомная', 'книжная'], run: () => rotatePages(1) },
+  { id: 'page.up', label: 'Лист выше', keywords: ['переместить', 'поменять местами', 'порядок'], run: () => nudge(-1) },
+  { id: 'page.down', label: 'Лист ниже', keywords: ['переместить', 'поменять местами', 'порядок'], run: () => nudge(1) },
+  { id: 'page.blank', label: 'Пустой лист', keywords: ['добавить', 'вставить страницу'], run: blankPage },
+  { id: 'page.insert', label: 'Листы из файла', keywords: ['добавить', 'вставить', 'объединить', 'склеить'], run: () => { if (doc) $<HTMLInputElement>('insert-input').click(); } },
   { id: 'view.zoomIn', label: 'Увеличить масштаб', keys: ['Ctrl+Equal'], run: () => setZoom(scale() * 1.2) },
   { id: 'view.zoomOut', label: 'Уменьшить масштаб', keys: ['Ctrl+Minus'], run: () => setZoom(scale() / 1.2) },
   { id: 'view.width', label: 'По ширине окна', keys: ['Ctrl+Digit0'], run: () => setZoom('width') },
@@ -285,6 +517,12 @@ const TABS: RibbonTab[] = [
     { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: 'Сохранить копию' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
+  ] },
+  { id: 'pages', label: 'Листы', groups: [
+    { name: 'Добавить', items: [{ type: 'large', command: 'page.blank', icon: 'page_add', label: 'Пустой лист' }, { type: 'large', command: 'page.insert', icon: 'page_insert', label: 'Из файла' }] },
+    { name: 'Поворот', items: [{ type: 'large', command: 'page.left', icon: 'rotate_left', label: 'Влево' }, { type: 'large', command: 'page.right', icon: 'rotate_right', label: 'Вправо' }] },
+    { name: 'Порядок', items: [{ type: 'large', command: 'page.up', icon: 'page_up', label: 'Выше' }, { type: 'large', command: 'page.down', icon: 'page_down', label: 'Ниже' }] },
+    { name: 'Удаление', items: [{ type: 'large', command: 'page.delete', icon: 'delete', label: 'Удалить' }] },
   ] },
   { id: 'view', label: 'Вид', groups: [
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
@@ -313,6 +551,10 @@ $('qa-open').innerHTML = icon('folder_open', 20);
 $('qa-save').innerHTML = icon('save', 20);
 $('qa-open').onclick = () => run('file.open');
 $('qa-save').onclick = () => run('file.save');
+$('qa-undo').innerHTML = icon('arrow_undo', 20);
+$('qa-redo').innerHTML = icon('arrow_redo', 20);
+$('qa-undo').onclick = () => run('edit.undo');
+$('qa-redo').onclick = () => run('edit.redo');
 $('zoom-in').onclick = () => run('view.zoomIn');
 $('zoom-out').onclick = () => run('view.zoomOut');
 $('zoom-val').onclick = () => run('view.width');
@@ -325,7 +567,17 @@ search.addEventListener('keydown', (e) => {
   if (best) { search.value = ''; search.blur(); best.c.run(); }
 });
 register({ id: 'ui.search', label: 'Поиск команд', keys: ['Alt+KeyQ'], run: () => search.focus() });
-document.addEventListener('keydown', (e) => { if ($('dialog').hidden) handleKey(e); });
+document.addEventListener('keydown', (e) => {
+  if (!$('dialog').hidden) return;
+  // В полях ввода отмена и удаление относятся к тексту поля, а не к листам.
+  const typing = e.target instanceof HTMLInputElement;
+  if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
+  if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
+  handleKey(e);
+});
+const insertInput = $<HTMLInputElement>('insert-input');
+insertInput.addEventListener('change', () => { const f = insertInput.files?.[0]; if (f) void insertFile(f); insertInput.value = ''; });
+window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
 
 const input = $<HTMLInputElement>('file-input');
 input.addEventListener('change', () => { const f = input.files?.[0]; if (f) void openFile(f); input.value = ''; });
@@ -335,6 +587,12 @@ document.addEventListener('drop', (e) => {
   if (!f) return;
   e.preventDefault();
   void openFile(f);
+});
+thumbsEl.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('text/x-ens-pages')) e.preventDefault(); });
+thumbsEl.addEventListener('drop', (e) => {
+  if (!e.dataTransfer?.types.includes('text/x-ens-pages') || !doc) return;
+  e.preventDefault();
+  moveSelected(doc.info.sizes.length);
 });
 
 // ---------- запуск ----------
