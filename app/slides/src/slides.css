@@ -98,7 +98,6 @@
 .tr3d { position: absolute; inset: 0; overflow: hidden; }
 .tr3d-box { position: absolute; inset: 0; transform-style: preserve-3d; }
 .tr3d-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; background: #000; }
-@media (prefers-reduced-motion: reduce) { .fx-in, .fx-out { animation: none; } }
 
 /* Окно докладчика. */
 body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlito, sans-serif; display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; }
