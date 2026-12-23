@@ -430,6 +430,10 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let op = v.get("op").and_then(Value::as_str).unwrap_or_default();
             json_reply(json!(ens_dialog_mail::secret(&account, op)?))
         }
+        #[cfg(feature = "dialog")]
+        "chat_installed" => json_reply(json!(ens_dialog_mail::chat_installed())),
+        #[cfg(feature = "dialog")]
+        "chat_call" => json_reply(ens_dialog_mail::chat_call(&j().get("request").cloned().unwrap_or_default())?),
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }

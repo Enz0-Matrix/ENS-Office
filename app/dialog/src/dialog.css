@@ -150,3 +150,16 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-accounts label { flex: 1; }
 .dlg-sync-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
 .dlg-sync-btn { margin: 8px 10px; }
+.dlg-chatwin { width: min(900px, calc(100vw - 32px)); height: min(640px, calc(100vh - 32px)); }
+.dlg-chatwin header { display: flex; align-items: center; gap: 8px; }
+.dlg-chatwin header h2 { flex: 1; margin: 0; }
+.dlg-chat-login { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+.dlg-chat-login[hidden], .dlg-chat-main[hidden], .dlg-say[hidden] { display: none; }
+.dlg-chat-main { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.dlg-chat-main nav { width: 230px; display: flex; flex-direction: column; gap: 8px; }
+.dlg-rooms { flex: 1; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.dlg-newroom { display: flex; flex-direction: column; gap: 4px; }
+.dlg-talk { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.dlg-talk-feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 4px; padding: 10px; }
+.dlg-say { display: flex; gap: 8px; }
+.dlg-say input { flex: 1; }

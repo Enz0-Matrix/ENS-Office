@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
+import { chatCall } from './backend';
+
+interface Room { id: string; name: string; unread: number; invited: boolean }
+interface Msg { id: string; sender: string; mine: boolean; ts: number; text: string; kind: 'text' | 'other' | 'locked' }
+
+/** Как часто спрашивать новое, пока окно открыто. */
+const POLL_MS = 5000;
+
+const shortName = (id: string): string => id.replace(/^@/, '').split(':')[0];
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  e.textContent = text;
+  return e;
+};
+
+export function chatWindow(): void {
+  if (document.querySelector('.dlg-chatwin')) return;
+  const back = el('div', 'dlg-modal');
+  back.innerHTML = `<section class="dlg-form dlg-chatwin" role="dialog" aria-label="Чат">
+    <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
+    <p class="dlg-err" role="alert" hidden></p>
+    <form class="dlg-chat-login" hidden>
+      <label>Сервер чата<input name="url" required placeholder="https://chat.example.ru"></label>
+      <label>Имя<input name="user" required autocomplete="username"></label>
+      <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
+      <button type="submit" class="dlg-btn primary">Войти</button>
+    </form>
+    <div class="dlg-chat-main" hidden>
+      <nav><div class="dlg-rooms"></div><form class="dlg-newroom"><input name="name" required placeholder="Новая комната"><input name="invite" placeholder="пригласить: @имя:сервер"><button class="dlg-btn">Создать</button></form></nav>
+      <div class="dlg-talk"><div class="dlg-talk-feed"></div><form class="dlg-say" hidden><input name="text" required autocomplete="off" placeholder="Сообщение"><button class="dlg-btn primary">Отправить</button></form></div>
+    </div>
+  </section>`;
+  const q = <T extends HTMLElement>(s: string): T => back.querySelector<T>(s)!;
+  const err = q('.dlg-err'), login = q<HTMLFormElement>('.dlg-chat-login'), main = q('.dlg-chat-main');
+  const rooms = q('.dlg-rooms'), feed = q('.dlg-talk-feed'), say = q<HTMLFormElement>('.dlg-say'), out = q('[data-f="logout"]');
+  let room = '';
+  let shown = '';
+  let timer = 0;
+
+  const fail = (e: unknown): void => { err.hidden = false; err.textContent = String((e as Error).message ?? e); };
+  const signedIn = (on: boolean): void => { login.hidden = on; main.hidden = !on; out.hidden = !on; };
+  const close = (): void => { clearTimeout(timer); back.remove(); };
+
+  async function history(): Promise<void> {
+    const id = room;
+    if (!id) return;
+    const list = await chatCall<Msg[]>('history', { room: id, limit: 100 });
+    const key = `${id}|${list.map((m) => m.id).join()}`;
+    if (id !== room || key === shown) return;
+    shown = key;
+    feed.replaceChildren(...list.map((m) => {
+      const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
+      const head = el('div', 'dlg-msg-head');
+      head.append(el('b', '', m.mine ? 'Вы' : shortName(m.sender)), el('span', '', new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
+      const text = m.kind === 'locked' ? 'Сообщение зашифровано, ключа на этом компьютере нет' : m.kind === 'other' ? `Вложение: ${m.text}` : m.text;
+      b.append(head, el('div', 'dlg-body', text));
+      return b;
+    }));
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  async function refresh(): Promise<void> {
+    const list = await chatCall<Room[]>('rooms');
+    rooms.replaceChildren(...list.map((r) => {
+      const b = el('button', `dlg-folder${r.id === room ? ' on' : ''}`);
+      b.type = 'button';
+      b.append(el('span', 'dlg-folder-name', r.invited ? `${r.name} (приглашение)` : r.name));
+      if (r.unread) b.append(el('i', 'dlg-unread', String(r.unread)));
+      b.onclick = () => void act(async () => {
+        if (r.invited) {
+          if (!confirm(`Войти в комнату «${r.name}»?`)) return;
+          await chatCall('join', { room: r.id });
+        }
+        room = r.id;
+        say.hidden = false;
+        await refresh();
+      });
+      return b;
+    }));
+    await history();
+  }
+
+  /** Действие пользователя: ошибка показывается в окне, набранный текст не теряется. */
+  async function act(run: () => Promise<void>): Promise<void> {
+    err.hidden = true;
+    try { await run(); } catch (e) { fail(e); }
+  }
+
+  const poll = (): void => {
+    timer = window.setTimeout(() => { void (main.hidden ? Promise.resolve() : refresh().catch(fail)).finally(() => { if (back.isConnected) poll(); }); }, POLL_MS);
+  };
+  const value = (f: HTMLFormElement, name: string): string => (f.elements.namedItem(name) as HTMLInputElement).value.trim();
+  const submit = (f: HTMLFormElement, run: () => Promise<void>): void => {
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const btn = f.querySelector('button')!;
+      btn.disabled = true;
+      void act(run).finally(() => { btn.disabled = false; });
+    };
+  };
+  submit(login, async () => {
+    const password = (login.elements.namedItem('password') as HTMLInputElement).value;
+    const r = await chatCall<{ remembered: boolean }>('login', { url: value(login, 'url'), user: value(login, 'user'), password });
+    login.reset();
+    signedIn(true);
+    await refresh();
+    if (!r.remembered) fail('Системной ключницы нет: при следующем запуске придётся войти снова.');
+  });
+  submit(say, async () => {
+    await chatCall('send', { room, text: value(say, 'text') });
+    say.reset();
+    await history();
+  });
+  const create = q<HTMLFormElement>('.dlg-newroom');
+  submit(create, async () => {
+    room = await chatCall<string>('create', { name: value(create, 'name'), invite: value(create, 'invite').split(/[\s,;]+/).filter(Boolean) });
+    create.reset();
+    say.hidden = false;
+    await refresh();
+  });
+  out.onclick = () => {
+    if (!confirm('Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. Зашифрованные прежние сообщения после нового входа могут не читаться.')) return;
+    void act(async () => {
+      await chatCall('logout');
+      room = ''; shown = ''; say.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
+      signedIn(false);
+    });
+  };
+  q('[data-f="close"]').onclick = close;
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.body.append(back);
+  poll();
+  void act(async () => {
+    const s = await chatCall<{ signedIn: boolean }>('status');
+    signedIn(s.signedIn);
+    if (s.signedIn) await refresh();
+  });
+}
