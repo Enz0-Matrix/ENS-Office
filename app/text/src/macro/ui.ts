@@ -4,6 +4,7 @@
 // в выбранной пользователем папке; на диск ничего не пишет; открытый документ меняется одной отменяемой правкой.
 import type { Node as PMNode } from 'prosemirror-model';
 import type { Step } from 'prosemirror-transform';
+import { createCodeEditor } from '../../../shared/src/vba/code-editor';
 import { parseModule } from '../../../shared/src/vba/parser';
 import type { FolderEntry } from '../../../shared/src/vba/fso';
 import { choose, dialog, el, toast } from '../ui';
@@ -45,6 +46,27 @@ function pickFiles(folder: boolean): Promise<File[]> {
     input.addEventListener('cancel', () => done([]));
     input.click();
   });
+}
+
+/** .bas скачивается в Windows-1251 (так его ждёт редактор VBA); знаки вне этой кодировки оставляют файл в UTF-8. */
+export function encodeModule(text: string): Uint8Array {
+  const dec = new TextDecoder('windows-1251');
+  const map = new Map<string, number>();
+  for (let b = 0; b < 256; b++) map.set(dec.decode(new Uint8Array([b])), b);
+  const crlf = text.replace(/\r?\n/g, '\r\n');
+  const out: number[] = [];
+  for (const c of crlf) {
+    const b = map.get(c);
+    if (b === undefined) return new TextEncoder().encode(crlf);
+    out.push(b);
+  }
+  return new Uint8Array(out);
+}
+
+function downloadModule(name: string, source: string): void {
+  const a = el('a', { href: URL.createObjectURL(new Blob([encodeModule(source) as BlobPart], { type: 'application/octet-stream' })), download: /\.(bas|txt)$/i.test(name) ? name : `${name}.bas` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /** Папка, выбранная пользователем: только её файлы верхнего уровня, только чтение. */
@@ -128,10 +150,24 @@ async function execute(app: MacroApp, module: Module, name: string): Promise<voi
 export function openMacros(app: MacroApp): void {
   dialog((box, close) => {
     const body = el('div');
+    let editor: ReturnType<typeof createCodeEditor> | null = null;
+    // Esc во время правки не должен молча выбросить набранное: перехватываем раньше окна.
+    const guard = (e: KeyboardEvent) => {
+      if (!box.isConnected) { window.removeEventListener('keydown', guard, true); return; }
+      if (e.key === 'Escape' && editor?.editing()) { e.stopPropagation(); e.preventDefault(); toast('Идёт правка: «Сохранить изменения» или «Отмена».'); }
+    };
+    window.addEventListener('keydown', guard, true);
+    const shut = () => {
+      if (editor?.editing() && !window.confirm('Закрыть без сохранения изменений?')) return;
+      window.removeEventListener('keydown', guard, true);
+      close();
+    };
     const draw = () => {
-      const m = load();
+      let m = load();
       body.replaceChildren();
+      editor = null;
       const open = el('button', { textContent: 'Открыть модуль (.bas)…', onclick: async () => {
+        if (editor?.editing() && !window.confirm('Открыть другой модуль без сохранения изменений?')) return;
         const [f] = await pickFiles(false);
         if (!f) return;
         const code = decodeModule(new Uint8Array(await f.arrayBuffer()));
@@ -140,27 +176,43 @@ export function openMacros(app: MacroApp): void {
         draw();
       } });
       if (!m) {
-        body.append(el('p', { textContent: 'Откройте файл модуля VBA (.bas), чтобы увидеть список макросов.' }), el('div', { class: 'dlg-actions' }, open, el('button', { textContent: 'Закрыть', onclick: close })));
+        body.append(el('p', { textContent: 'Откройте файл модуля VBA (.bas), чтобы увидеть список макросов.' }), el('div', { class: 'dlg-actions' }, open, el('button', { textContent: 'Закрыть', onclick: shut })));
         return;
       }
-      let names: string[] = [];
-      try {
-        names = parseModule(m.code, 'Macro').procedures.filter((p) => p.kind === 'sub' && !p.isPrivate && !p.params.some((x) => !x.optional)).map((p) => p.name);
-      } catch (e) { body.append(el('p', { textContent: `Модуль не читается: ${e instanceof Error ? e.message : e}` })); }
-      const list = el('select', { class: 'macro-list', size: 8 });
+      const list = el('select', { class: 'macro-list', size: 6 });
       list.setAttribute('aria-label', 'Макросы');
-      for (const n of names) list.add(new Option(n, n));
-      list.selectedIndex = names.length ? 0 : -1;
-      const code = el('details', {}, el('summary', { textContent: 'Показать код' }), el('pre', { class: 'macro-code', textContent: m.code }));
+      const status = el('p', { class: 'macro-list-note' });
+      const fill = () => {
+        const keep = list.value;
+        let names: string[] = [];
+        status.textContent = '';
+        try {
+          names = parseModule(m!.code, 'Macro').procedures.filter((p) => p.kind === 'sub' && !p.isPrivate && !p.params.some((x) => !x.optional)).map((p) => p.name);
+        } catch (e) { status.textContent = `Модуль не читается: ${e instanceof Error ? e.message : e}`; }
+        list.replaceChildren(...names.map((n) => new Option(n, n)));
+        list.selectedIndex = names.length ? Math.max(0, names.indexOf(keep)) : -1;
+      };
+      fill();
+      editor = createCodeEditor({
+        selected: () => 0,
+        module: () => ({ name: m!.name, source: m!.code }),
+        put: (_i, source) => { m = { name: m!.name, code: source }; store(m); fill(); return null; },
+        savedText: () => 'Изменения сохранены в программе. Исходный файл не изменён: при необходимости скачайте .bas.',
+        refusedText: (why) => `Не сохранено: ${why}`,
+        download: (_i, source) => downloadModule(m!.name, source),
+        select: () => {},
+      }, box);
+      editor.refresh();
       const run = el('button', { class: 'primary', textContent: 'Выполнить', onclick: async () => {
         const name = list.value;
         if (!name) return;
-        close();
+        if (editor?.editing()) { toast('Сначала «Сохранить изменения» или «Отмена».'); return; }
+        shut();
         const ok = await choose(`Выполнить макрос «${name}»?`, 'Макрос может изменить документ и прочитать файлы из папки, которую вы выберете. Запускайте только макросы, которым доверяете.',
           [{ id: 'run', label: 'Выполнить' }, { id: 'no', label: 'Отмена', primary: true }]);
-        if (ok === 'run') await execute(app, m, name);
+        if (ok === 'run') await execute(app, m!, name);
       } });
-      body.append(el('p', { textContent: m.name }), list, code, el('div', { class: 'dlg-actions' }, run, open, el('button', { textContent: 'Закрыть', onclick: close })));
+      body.append(el('p', { textContent: m.name }), list, status, editor.view, editor.tools, el('div', { class: 'dlg-actions' }, run, open, el('button', { textContent: 'Закрыть', onclick: shut })));
     };
     box.append(el('h2', { textContent: 'Макросы' }), body);
     draw();
