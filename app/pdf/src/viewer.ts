@@ -30,7 +30,8 @@ export class Pages {
     }, { root: host, rootMargin: '300px 0px' });
   }
 
-  load(sizes: DocInfo['sizes']): void {
+  load(sizes: DocInfo['sizes'], keepScroll = false): void {
+    const top = this.host.scrollTop;
     this.watch.disconnect();
     this.visible.clear();
     this.generation++;
@@ -43,7 +44,7 @@ export class Pages {
     this.host.replaceChildren(...this.sheets.map((s) => (s as Sheet & { wrap: HTMLElement }).wrap));
     this.layout();
     for (const s of this.sheets) this.watch.observe(s.el);
-    this.host.scrollTop = 0;
+    this.host.scrollTop = keepScroll ? top : 0;
   }
 
   /** Новый масштаб: размеры листов меняются сразу, картинки перерисовываются. */

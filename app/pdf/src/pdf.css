@@ -13,6 +13,10 @@
 .thumb:hover { background: var(--hover); }
 .thumb .sheet { margin: 0; }
 .thumb.active .sheet { outline: 3px solid var(--accent); }
+.thumb.selected { background: var(--hover); color: var(--accent-dark); font-weight: 600; }
+.thumb { border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.thumb.drop-before { border-top-color: var(--accent); }
+.thumb.drop-after { border-bottom-color: var(--accent); }
 .pages { flex: 1; min-width: 0; overflow: auto; padding: 14px; text-align: center; }
 .sheet { position: relative; display: block; margin: 0 auto 14px; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.3); overflow: hidden; }
 .sheet canvas { display: block; width: 100%; height: 100%; }

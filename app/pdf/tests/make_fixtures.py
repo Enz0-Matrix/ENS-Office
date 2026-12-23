@@ -19,6 +19,20 @@ for n in range(1, 31):
     c.showPage()
 c.save()
 
+# Для действий с листами: подписанные листы A, B, C; на B поле с «секретом», на него же ссылка с листа A и закладка.
+c = canvas.Canvas('fixtures/listy.pdf', invariant=1, pageCompression=0)
+for letter in 'ABC':
+    c.setFont('Helvetica', 24)
+    c.drawString(72, 760, 'PAGE-' + letter)
+    if letter == 'A':
+        c.linkAbsolute('to B', 'b', (72, 700, 200, 720))
+    if letter == 'B':
+        c.bookmarkPage('b')
+        c.addOutlineEntry('B', 'b')
+        c.acroForm.textfield(name='s', x=72, y=600, value='FIELDSECRET')
+    c.showPage()
+c.save()
+
 c = canvas.Canvas('fixtures/parol.pdf', encrypt=StandardEncryption('tajna', strength=128), invariant=1)
 c.drawString(72, 760, 'Secret page')
 c.save()

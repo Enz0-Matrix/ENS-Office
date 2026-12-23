@@ -133,6 +133,142 @@ await test('повреждённый файл: сообщение, програ�
   await drawn(p);
 });
 
+/** Порядок листов: буква с каждого листа — по поиску (тем же движком). */
+async function order(p) {
+  const n = await p.$$eval('#pages .sheet', (l) => l.length);
+  const out = Array(n).fill('·');
+  await p.keyboard.press('Control+f');
+  for (const letter of 'ABC') {
+    const seen = new Set();
+    await p.fill('#find-input', '');
+    await p.fill('#find-input', `PAGE-${letter}`);
+    for (let k = 0; k < n; k++) {
+      await p.press('#find-input', 'Enter');
+      await p.waitForFunction(() => /^(Стр\.|Не найдено)/.test(document.getElementById('find-count').textContent));
+      const m = (await p.textContent('#find-count')).match(/Стр\. (\d+)/);
+      if (!m || seen.has(m[1])) break;
+      seen.add(m[1]);
+      out[m[1] - 1] = letter;
+    }
+    await p.click('#find-close');
+    await p.keyboard.press('Control+f');
+  }
+  await p.click('#find-close');
+  return out.join('');
+}
+const thumb = (i) => `#thumbs .thumb:nth-child(${i})`;
+const sheets = (p, n) => p.waitForFunction((k) => document.querySelectorAll('#pages .sheet').length === k, n);
+const named = (p, name) => p.waitForFunction((t) => document.getElementById('doc-name').textContent === t, name);
+async function save(p) {
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
+  return { name: d.suggestedFilename(), bytes: readFileSync(await d.path()) };
+}
+const reopen = async (p, bytes) => {
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await named(p, 'снова.pdf');
+};
+async function pagesTab(n = 'listy.pdf') {
+  const p = await page();
+  await open(p, n);
+  await drawn(p);
+  await p.click('.tab:has-text("Листы")');
+  return p;
+}
+const ribbon = (p, label) => p.click(`#ribbon button:has-text("${label}")`);
+
+await test('листы: переставить, отменить, повторить; круг сохранить — открыть', async () => {
+  const p = await pagesTab();
+  await p.click(thumb(3));
+  await ribbon(p, 'Выше');
+  await named(p, 'listy.pdf *');
+  ok(await order(p) === 'ACB', `выше: ${await order(p)}`);
+  await p.dragAndDrop(thumb(1), thumb(3), { targetPosition: { x: 40, y: 100 } });
+  await p.waitForTimeout(300);
+  ok(await order(p) === 'CBA', `перетаскивание: ${await order(p)}`);
+  await p.click('#qa-undo');
+  await p.click('#qa-undo');
+  await named(p, 'listy.pdf');
+  ok(await order(p) === 'ABC', 'отмена');
+  await p.click('#qa-redo');
+  await named(p, 'listy.pdf *');
+  const { name, bytes } = await save(p);
+  ok(name === 'listy (изменён).pdf', name);
+  await named(p, 'listy.pdf');
+  await reopen(p, bytes);
+  ok(await order(p) === 'ACB', `после открытия: ${await order(p)}`);
+});
+
+await test('листы: удаление убирает содержимое и значения полей из файла', async () => {
+  const p = await pagesTab();
+  await p.click(thumb(2));
+  await p.press(thumb(2), 'Delete');
+  await sheets(p, 2);
+  const { bytes } = await save(p);
+  ok(!bytes.includes('PAGE-B'), 'текст удалённого листа остался в файле');
+  ok(!bytes.includes('FIELDSECRET'), 'значение поля удалённого листа осталось в файле');
+  await reopen(p, bytes);
+  ok(await order(p) === 'AC', await order(p));
+  await p.click(thumb(1));
+  await p.click(thumb(2), { modifiers: ['Control'] });
+  await ribbon(p, 'Удалить');
+  await p.waitForSelector('#toast:has-text("Нельзя удалить все")');
+});
+
+await test('листы: поворот, пустой лист, листы из защищённого файла', async () => {
+  const p = await pagesTab();
+  const landscape = () => p.$$eval('#pages .sheet', (l) => l.map((e) => (e.offsetWidth > e.offsetHeight ? 1 : 0)).join(''));
+  await p.click(thumb(1));
+  await ribbon(p, 'Вправо');
+  await named(p, 'listy.pdf *');
+  await p.waitForFunction(() => { const e = document.querySelector('#pages .sheet'); return e.offsetWidth > e.offsetHeight; });
+  await ribbon(p, 'Пустой лист');
+  await sheets(p, 4);
+  await p.setInputFiles('#insert-input', fixture('parol.pdf'));
+  await p.fill('.modal input', 'tajna');
+  await p.press('.modal input', 'Enter');
+  await sheets(p, 5);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  ok(await landscape() === '11000', `ориентация: ${await landscape()}`);
+  ok(await order(p) === 'A··BC', await order(p));
+});
+
+await test('листы: поля вставленного файла остаются видны; пароль файла сохраняется', async () => {
+  const p = await pagesTab();
+  await p.setInputFiles('#insert-input', fixture('dogovor.pdf'));
+  await sheets(p, 33);
+  await p.keyboard.press('Control+f');
+  await p.fill('#find-input', 'Ivanov');
+  await p.press('#find-input', 'Enter');
+  await p.waitForSelector('#pages .sheet:nth-child(2) .hit.current');
+  const q = await pagesTab('dogovor.pdf');
+  await q.setInputFiles('#insert-input', fixture('listy.pdf'));
+  await sheets(q, 33);
+  const r = await page();
+  await open(r, 'parol.pdf');
+  await r.fill('.modal input', 'tajna');
+  await r.press('.modal input', 'Enter');
+  await drawn(r);
+  await r.click('.tab:has-text("Листы")');
+  await ribbon(r, 'Пустой лист');
+  await sheets(r, 2);
+  const { bytes } = await save(r);
+  await r.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await r.waitForSelector('.modal input[type=password]');
+});
+
+await test('несохранённые изменения: вопрос перед открытием другого файла', async () => {
+  const p = await pagesTab();
+  await ribbon(p, 'Пустой лист');
+  await sheets(p, 4);
+  await open(p, 'dogovor.pdf');
+  await p.click('.modal button.primary');
+  ok((await p.textContent('#doc-name')) === 'listy.pdf *', 'документ закрыт без спроса');
+  await open(p, 'dogovor.pdf');
+  await p.click('.modal button:has-text("без сохранения")');
+  await named(p, 'dogovor.pdf');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');
