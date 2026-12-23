@@ -26,3 +26,10 @@ mail-builder = "0.4"
 lto = true
 opt-level = "s"
 strip = true
+
+# Системная ключница (пароль только с согласия пользователя). Без C-библиотек: Secret Service через zbus.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }

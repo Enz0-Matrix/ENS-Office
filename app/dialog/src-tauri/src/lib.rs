@@ -27,6 +27,14 @@ async fn mail_save_attachment(account: Account, folder: String, uid: u32, index:
 }
 
 /// Отправка письма (только по явному действию пользователя в интерфейсе). Копия в «Отправленные» по желанию.
+/// Пароль в системной ключнице: get, set, delete.
+#[tauri::command]
+async fn mail_secret(account: Account, op: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::secret(&account, &op))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn mail_send(account: Account, outgoing: Outgoing, save_copy: bool) -> Result<Report, String> {
     tauri::async_runtime::spawn_blocking(move || send_and_file(&account, &outgoing, save_copy))
@@ -39,7 +47,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send])
+        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send, mail_secret])
         .run(tauri::generate_context!())
         .expect("не удалось запустить ENS-Dialog");
 }

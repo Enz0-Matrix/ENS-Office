@@ -140,6 +140,14 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | gethostname | 1.1.0 | имя компьютера для Message-ID (зависимость mail-builder) | Apache-2.0 | участники проекта gethostname |
 | rustix, linux-raw-sys, errno, bitflags | 1.1.6, 0.12.1, —, 2.13.2 | системные вызовы (зависимости gethostname) | Apache-2.0 с исключением LLVM или Apache-2.0 или MIT | участники проектов |
 
+## Пароль в системной ключнице, ENS-Dialog (добавлено 23.12.2026)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| keyring | 3.6.3 | Secret Service (Linux), диспетчер учётных данных (Windows) | MIT или Apache-2.0 | участники проекта keyring-rs |
+| secret-service | 4.0.0 | протокол Secret Service | MIT или Apache-2.0 | участники проекта secret-service-rs |
+| zbus | 4.4.0 | D-Bus без C-библиотек | MIT | участники проекта zbus |
+
 ## Чат ENS-Dialog, проба M0 (добавлено 23.12.2026, в выпуски пока не входит)
 
 | Компонент | Версия | Для чего | Лицензия | Авторы |
