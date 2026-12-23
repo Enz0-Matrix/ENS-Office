@@ -4,6 +4,7 @@
 import '../../shared/src/styles.css';
 import './dialog.css';
 import { busyOverlay, showStartupSplash } from '../../shared/src/splash';
+import { installProblemReport } from '../../shared/src/problem-report';
 import { dialogLogo } from './logo';
 import { APP_VERSION } from './version';
 import { FIXTURES } from './fixtures';
@@ -22,6 +23,7 @@ import { anonymizeConversation } from './headers-ui';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
+installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ zoom: document.documentElement.style.getPropertyValue('--dlg-zoom') }) });
 
 const convs = buildConversations(FIXTURES);
 const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
