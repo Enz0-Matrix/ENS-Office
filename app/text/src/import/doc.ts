@@ -7,6 +7,7 @@
 
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { schema } from '../schema';
+import type { Float } from '../floats';
 import { newMeta, type DocMeta, type HfDoc } from '../docx';
 import { readCfb } from './cfb';
 import { groupLists, type BlockItem } from './lists';
@@ -369,40 +370,138 @@ export function importDoc(bytes: Uint8Array): DocResult {
   }
 
   // ---- картинки ----
-  const blipAt = (loc: number): { src: string; w: number | null; h: number | null } | null => {
-    if (loc + 68 > data.length) return null;
-    const lcb = u32(data, loc), cbHeader = u16(data, loc + 4);
-    const dxa = u16(data, loc + 28), dya = u16(data, loc + 30), mx = u16(data, loc + 32), my = u16(data, loc + 34);
-    const end = Math.min(data.length, loc + lcb);
+  /** Первая картинка (BLIP) среди записей OfficeArt [from, to): готовая ссылка data: для PNG и JPEG, иначе null с пометкой о потере. */
+  const blipIn = (buf: Uint8Array, from: number, to: number): string | null => {
     let found: { type: string; bytes: Uint8Array } | null = null;
     const walkRec = (from: number, to: number, depth: number): void => {
       let p = from;
       while (p + 8 <= to && !found && depth < 8) {
-        const vi = u16(data, p), type = u16(data, p + 2), len = u32(data, p + 4);
+        const vi = u16(buf, p), type = u16(buf, p + 2), len = u32(buf, p + 4);
         const body = p + 8;
         if (type === 0xf01d || type === 0xf01e || type === 0xf02a || type === 0xf01f || type === 0xf01a || type === 0xf01b || type === 0xf01c || type === 0xf029) {
           const inst = vi >> 4;
           let skip = 16;
           if (type === 0xf01e && inst === 0x6e1) skip = 32;
           if ((type === 0xf01d || type === 0xf02a) && (inst === 0x46b || inst === 0x6e3)) skip = 32;
-          const raw = data.subarray(body + skip + 1, Math.min(end, body + len));
+          const raw = buf.subarray(body + skip + 1, Math.min(to, body + len));
           if (type === 0xf01e) found = { type: 'png', bytes: raw };
           else if (type === 0xf01d || type === 0xf02a) found = { type: 'jpeg', bytes: raw };
           else found = { type: type === 0xf01f ? 'bmp' : 'emf-wmf', bytes: raw };
-        } else if (type === 0xf007) walkRec(body + 36 + data[body + 33], Math.min(to, body + len), depth + 1); // FBSE: заголовок 36 байт, имя, затем сама картинка (BLIP)
+        } else if (type === 0xf007) walkRec(body + 36 + buf[body + 33], Math.min(to, body + len), depth + 1); // FBSE: заголовок 36 байт, имя, затем сама картинка (BLIP)
         else if ((vi & 0xf) === 0xf) walkRec(body, Math.min(to, body + len), depth + 1);
         p = body + len;
       }
     };
-    walkRec(loc + cbHeader, end, 0);
+    walkRec(from, Math.min(to, buf.length), 0);
     if (!found) return null;
     const f = found as { type: string; bytes: Uint8Array };
     if (f.type !== 'png' && f.type !== 'jpeg') { lose(`картинки в формате ${f.type === 'bmp' ? 'BMP/DIB' : 'WMF/EMF'}`); return null; }
     let bin = '';
     for (let i = 0; i < f.bytes.length; i += 8192) bin += String.fromCharCode(...f.bytes.subarray(i, i + 8192));
-    const w = dxa && mx ? Math.round(((dxa * mx) / 1000 / 20) * (4 / 3)) : null, h = dya && my ? Math.round(((dya * my) / 1000 / 20) * (4 / 3)) : null;
-    return { src: `data:image/${f.type};base64,${btoa(bin)}`, w, h };
+    return `data:image/${f.type};base64,${btoa(bin)}`;
   };
+
+  const blipAt = (loc: number): { src: string; w: number | null; h: number | null } | null => {
+    if (loc + 68 > data.length) return null;
+    const lcb = u32(data, loc), cbHeader = u16(data, loc + 4);
+    const dxa = u16(data, loc + 28), dya = u16(data, loc + 30), mx = u16(data, loc + 32), my = u16(data, loc + 34);
+    const end = Math.min(data.length, loc + lcb);
+    const img = blipIn(data, loc + cbHeader, end);
+    if (!img) return null;
+    const w = dxa && mx ? Math.round(((dxa * mx) / 1000 / 20) * (4 / 3)) : null, h = dya && my ? Math.round(((dya * my) / 1000 / 20) * (4 / 3)) : null;
+    return { src: img, w, h };
+  };
+
+  /** Сколько надписей перенесено картинкой (остальные считаются потерей). */
+  let boxesTaken = 0;
+  /** Надпись, в которой лежит только картинка (так Word 2003 часто ставит логотип в бланке): её ссылка; с текстом — null. */
+  const pictureOnlyBox = (index: number): string | null => {
+    const [fcTx, lcbTx] = fcLcb(56);
+    const count = Math.floor((lcbTx - 4) / 26);
+    if (index < 1 || index >= count) return null;
+    const start = ccp.text + ccp.ftn + ccp.hdd + ccp.atn + ccp.edn;
+    const from = start + u32(table, fcTx + (index - 1) * 4), to = start + u32(table, fcTx + index * 4);
+    let src: string | null = null;
+    for (let cp = from; cp < to && cp < totalCp; cp++) {
+      const ch = uni[cp];
+      if (ch === 0x01) {
+        const c = charProps(cp, paraProps(cp).istd ?? 0);
+        const b = c.special && c.pic !== undefined ? blipAt(c.pic) : null;
+        if (!b || src) return null;
+        src = b.src;
+      } else if (ch > 0x20) return null;
+    }
+    if (src) boxesTaken++;
+    return src;
+  };
+
+  // ---- плавающие картинки: PlcfSpaMom (привязка по знаку 0x08) и хранилище фигур OfficeArt ([MS-DOC] 2.8.32, [MS-ODRAW]) ----
+  const pictures = new Map<number, { src: string; w: number; h: number; float: Float }>();
+  {
+    const [fcSpa, lcbSpa] = fcLcb(40), [fcDgg, lcbDgg] = fcLcb(50);
+    const n = lcbSpa > 4 ? Math.floor((lcbSpa - 4) / 30) : 0;
+    if (n && lcbDgg > 8 && fcDgg + lcbDgg <= table.length) {
+      const end = fcDgg + lcbDgg;
+      const blips: { from: number; to: number; delay: number }[] = [];
+      const shapes = new Map<number, number>(); // spid → номер картинки в хранилище (с 1)
+      const textboxes = new Map<number, number>(); // spid → номер надписи (lTxid >> 16, с 1)
+      const walk = (from: number, to: number, depth: number): void => {
+        let p = from;
+        while (p + 8 <= to && depth < 10) {
+          const vi = u16(table, p), type = u16(table, p + 2), len = u32(table, p + 4), body = p + 8;
+          if (type === 0xf007) blips.push({ from: body, to: Math.min(to, body + len), delay: u32(table, body + 28) });
+          else if (type === 0xf004) {
+            let spid = -1, pib = 0, txid = 0;
+            for (let q = body; q + 8 <= Math.min(to, body + len);) {
+              const v2 = u16(table, q), t2 = u16(table, q + 2), l2 = u32(table, q + 4);
+              if (t2 === 0xf00a) spid = u32(table, q + 8);
+              if (t2 === 0xf00b) for (let k = 0; k < (v2 >> 4); k++) { const id = u16(table, q + 8 + k * 6); if ((id & 0x3fff) === 0x104) pib = u32(table, q + 10 + k * 6); if ((id & 0x3fff) === 0x80) txid = u32(table, q + 10 + k * 6) >>> 16; }
+              q += 8 + l2;
+            }
+            if (spid >= 0 && pib > 0) shapes.set(spid, pib);
+            if (spid >= 0 && txid > 0) textboxes.set(spid, txid);
+          } else if ((vi & 0xf) === 0xf) walk(body, Math.min(to, body + len), depth + 1);
+          p = body + len;
+        }
+      };
+      // Сначала общий контейнер (хранилище картинок), затем по рисунку на часть документа: байт-признак и DgContainer.
+      let p = fcDgg;
+      while (p + 8 <= end) {
+        if ((u16(table, p + 2) & 0xff00) !== 0xf000) { p += 1; continue; }
+        const len = u32(table, p + 4);
+        walk(p, Math.min(end, p + 8 + len), 0);
+        p += 8 + len;
+      }
+      for (let k = 0; k < n; k++) {
+        const cp = u32(table, fcSpa + k * 4);
+        const spa = fcSpa + (n + 1) * 4 + k * 26;
+        const spid = u32(table, spa);
+        const pib = shapes.get(spid);
+        const rec = pib ? blips[pib - 1] : undefined;
+        let src: string | null = null;
+        if (rec) {
+          const inline = rec.from + 36 + table[rec.from + 33] < rec.to;
+          src = inline ? blipIn(table, rec.from + 36 + table[rec.from + 33], rec.to) : blipIn(wd, rec.delay, wd.length);
+        } else if (textboxes.has(spid)) src = pictureOnlyBox(textboxes.get(spid)!);
+        if (!src) continue;
+        const i32 = (o: number) => u32(table, o) | 0;
+        const x = i32(spa + 4), y = i32(spa + 8), w = i32(spa + 12) - x, h = i32(spa + 16) - y;
+        const flags = u16(table, spa + 20);
+        const bx = (flags >> 1) & 3, by = (flags >> 3) & 3, wr = (flags >> 5) & 0xf, below = !!(flags & 0x4000);
+        const px = (tw: number) => Math.round(tw / 15);
+        const float: Float = {
+          mode: wr === 3 ? (below ? 'behind' : 'front') : 'wrap',
+          hRel: bx === 1 ? 'page' : bx === 2 ? 'column' : 'margin', hOff: px(x), hAlign: null,
+          vRel: by === 1 ? 'page' : by === 2 ? 'paragraph' : 'margin', vOff: px(y), vAlign: null,
+          dist: [0, 0, 12, 12],
+        };
+        // «Сверху и снизу» или слишком широкая картинка: по координатам, текст идёт под ней (как при чтении docx).
+        if (wr === 1 || (float.mode === 'wrap' && px(w) >= 560)) { float.mode = 'front'; float.reserve = true; }
+        if (float.mode === 'wrap') float.side = px(x) > 280 ? 'right' : 'left';
+        pictures.set(cp, { src, w: px(w), h: px(h), float });
+      }
+    }
+  }
 
   // ---- сноски, закладки ----
   const noteRefs = new Map<number, number>();
@@ -619,7 +718,12 @@ export function importDoc(bytes: Uint8Array): DocResult {
           }
           break;
         }
-        case 0x08: lose('картинки с обтеканием, фигуры и надписи (рисованные объекты)'); break;
+        case 0x08: {
+          const pic = pictures.get(cp);
+          if (pic) inl.push(schema.nodes.image.create({ src: pic.src, alt: '', width: pic.w, height: pic.h, float: pic.float }));
+          else lose('картинки с обтеканием, фигуры и надписи (рисованные объекты)');
+          break;
+        }
         default: break;
       }
     }
@@ -657,7 +761,7 @@ export function importDoc(bytes: Uint8Array): DocResult {
     if (!same(story(6), meta.hf.header) && story(6) || !same(story(10), meta.hf.header) && story(10) || !same(story(8), meta.hf.footer) && story(8) || !same(story(11), meta.hf.footer) && story(11)) lose('колонтитулы чётных и первой страницы');
   }
   if (ccp.atn > 0) lose('примечания (комментарии)');
-  if (ccp.txbx > 0) lose('надписи (текст в рамках)');
+  if (ccp.txbx > 0 && boxesTaken < Math.floor((fcLcb(56)[1] - 4) / 26) - 1) lose('надписи (текст в рамках)');
   if (ccp.edn > 0) lose('концевые сноски (текст не перенесён)');
   const doc = schema.nodes.doc.create(null, mainBlocks.length ? mainBlocks : [schema.nodes.paragraph.create()]);
   return { doc, meta, lossy: [...loss].map(([k, n]) => (n > 1 ? `${k} (${n})` : k)) };

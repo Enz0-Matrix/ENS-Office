@@ -5080,6 +5080,24 @@ await test('лента: в узком окне полоса прокрутки �
   await p.context().close();
 });
 
+await test('doc: плавающая картинка с обтеканием (PlcfSpa и хранилище фигур) читается с размером и смещением; круг docx; строки над ней во всю ширину', async () => {
+  const p = await page();
+  const arr = fixture('doc/textbox-pic.doc');
+  const r = await p.evaluate((arr) => {
+    const E = window.ens;
+    const o = E.openAny(new Uint8Array(arr), 'x.doc');
+    const imgs = (d) => { const out = []; d.descendants((n) => { if (n.type.name === 'image') { const f = n.attrs.float; out.push([n.attrs.width, n.attrs.height, f && f.mode, f && f.side, f && f.hOff, f && f.vOff]); } }); return out; };
+    const back = E.importDocx(E.exportDocx(o.doc, o.meta, 'r'));
+    E.loadDoc(o.doc, o.meta, 'doc');
+    return { a: imgs(o.doc), b: imgs(back.doc) };
+  }, arr);
+  eq(r.a, [[113, 38, 'wrap', 'left', 38, 38]], 'картинка прочитана: размер 3×1 см, смещение 1 см');
+  eq(r.b, r.a, 'после круга docx то же');
+  await p.waitForTimeout(600);
+  const css = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('.ProseMirror img.fl-wrap')); return [c.cssFloat, c.marginTop, c.shapeOutside]; });
+  eq(css, ['left', '38px', 'inset(38px 0px 0px)'], 'картинка опущена на смещение, строки выше не обтекают');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
