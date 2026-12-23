@@ -964,6 +964,33 @@ await test('диаграмма из файла: нетронутая пишет�
   ok(asked.includes('книгой Excel'), 'перед сохранением предупреждение');
 });
 
+await test('«Размер и положение» и «Обрезка»: точные значения, угол, ручки режут рисунок без растяжения, запись', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'pics.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides.some((s) => s.objs.some((o) => o.kind === 'pic')));
+  const { i, id } = await p.evaluate(() => { const i = window.ens.pres().slides.findIndex((s) => s.objs.some((o) => o.kind === 'pic')); window.ens.goSlide(i); const o = window.ens.pres().slides[i].objs.find((o) => o.kind === 'pic'); delete o.crop; delete o.rot; window.ens.goSlide(i); return { i, id: o.id }; });
+  const pic = () => p.evaluate(([i, id]) => { const o = window.ens.pres().slides[i].objs.find((o) => o.id === id); return { x: o.x, w: o.w, h: o.h, rot: o.rot ?? 0, crop: o.crop ?? null }; }, [i, id]);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`);
+  ok(await p.isVisible('#tabs >> text=Формат объекта'), 'вкладка «Формат объекта»');
+  const a = await pic();
+  await p.evaluate(() => window.ens.run('format.crop'));
+  const h = await p.locator('.handle.crop[data-h="w"]').boundingBox();
+  await p.mouse.move(h.x + 5, h.y + 5);
+  await p.mouse.down();
+  await p.mouse.move(h.x + 45, h.y + 5, { steps: 5 });
+  await p.mouse.up();
+  const b = await pic();
+  ok(b.w < a.w && b.x > a.x && b.h === a.h && b.crop[0] > 0 && Math.abs(b.w / (1 - b.crop[0]) - a.w) < 20000, 'обрезано слева, масштаб тот же');
+  await p.evaluate(() => window.ens.run('format.size'));
+  await p.fill('#of-rot', '30');
+  await p.fill('#of-w', '10');
+  await p.fill('#of-cl', '0');
+  await p.click('.modal button.primary');
+  const c = await pic();
+  eq([c.rot, c.w, c.crop], [30, 3600000, null], 'угол, ширина и обрезка из окна');
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.flatMap((s) => s.objs).find((o) => o.kind === 'pic' && o.rot === 30)?.w ?? null), 3600000, 'после записи и чтения');
+});
+
 await test('анимация по буквам и словам: каждая буква идёт своей очередью, настройка из ленты, запись и чтение', async () => {
   const p = await page();
   await p.evaluate(() => { window.ens.pres().slides[0].objs[0].text.paras = [{ runs: [{ text: 'раз два' }] }]; window.ens.goSlide(0); });

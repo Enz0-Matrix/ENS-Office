@@ -17,12 +17,13 @@ import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
 import { chartSimplified } from './chartbook';
 import { chartForm } from './chartedit';
+import { dragCrop, sizeForm } from './objformat';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { showStartupSplash } from '../../shared/src/splash';
 import { TRANSITION_COMMANDS, TRANSITION_TAB, initTransitionTab, refreshTransitionTab } from './trtab';
-import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { FONT_SIZES, FONTS, icon, onRibbonDrawn, refreshContextTabs, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
 import { exportPptx } from './pptx-write';
@@ -118,6 +119,8 @@ function redo(): void {
 
 const stage = $('stage');
 const canvas = $('canvas');
+/** Объект в режиме «Обрезка» (ручки режут рисунок, а не тянут). */
+let cropId: number | null = null;
 let scale = 1;
 
 function fitScale(): number {
@@ -175,9 +178,11 @@ function drawSelection(): void {
     Object.assign(box.style, { left: `${o.x * k}px`, top: `${o.y * k}px`, width: `${o.w * k}px`, height: `${o.h * k}px`, transform: o.rot ? `rotate(${o.rot}deg)` : '' });
     canvas.append(box);
     if (one && !editing) {
+      const cropping = cropId === o.id && o.kind === 'pic';
+      if (cropping) box.classList.add('cropping');
       for (const [h, fx, fy] of [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]] as const) {
         const d = document.createElement('div');
-        d.className = 'handle';
+        d.className = cropping ? 'handle crop' : 'handle';
         d.dataset.h = h;
         d.style.left = `${(o.x + o.w * fx) * k}px`;
         d.style.top = `${(o.y + o.h * fy) * k}px`;
@@ -517,6 +522,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (handle) { e.preventDefault(); dragResize(e, handle.dataset.h!, start); return; }
   const o = topObjAt(target);
   finishEditing();
+  if (o?.id !== cropId) cropId = null;
   if (o && painterOn()) {
     e.preventDefault();
     edit(() => { const it = findObj(o.id); if (it) paintObject(it); });
@@ -586,9 +592,11 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
   const r0 = { x: o.x, y: o.y, w: o.w, h: o.h };
   const ratio = r0.h ? r0.w / r0.h : 1;
   let before: string | null = null;
+  const base: Obj = JSON.parse(JSON.stringify(o));
   track(e, (p, ev) => {
     before ??= snapshot(pres);
     const dx = p.x - start.x, dy = p.y - start.y;
+    if (cropId === o.id && o.kind === 'pic') { dragCrop(o, base, h, dx, dy); renderCanvas(); return; }
     let { x, y, w, h: hh } = r0;
     if (h.includes('e')) w = r0.w + dx;
     if (h.includes('s')) hh = r0.h + dy;
@@ -614,6 +622,36 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
     redoStack = [];
     changed();
   });
+}
+
+/** Выбранный объект для вкладки «Формат». */
+const single = (): Obj | undefined => (sel.size === 1 && !editing ? findObj([...sel][0]) : undefined);
+function sizeDialog(): void {
+  const o = single();
+  if (!o) { toast('Выделите один объект.'); return; }
+  dialog((box, close) => {
+    const collect = sizeForm(box, o);
+    const [ok, cancel] = box.querySelectorAll('button');
+    ok.onclick = () => { const apply = collect(); close(); edit(() => { const it = findObj(o.id); if (it) apply(it); }); };
+    cancel.onclick = close;
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+  });
+}
+function toggleCrop(): void {
+  const o = single();
+  if (!o || o.kind !== 'pic') { toast('Выделите рисунок, чтобы обрезать его.'); return; }
+  cropId = cropId === o.id ? null : o.id;
+  if (cropId !== null) toast('Обрезка: тяните ручки рамки. Esc — закончить.', 3000);
+  drawSelection();
+  refreshRibbon();
+}
+function turnBy(deg: number): void {
+  const o = single();
+  if (o) edit(() => { const it = findObj(o.id)!; const a = ((((it.rot ?? 0) + deg) % 360) + 360) % 360; if (a) it.rot = a; else delete it.rot; });
+}
+function flip(k: 'flipH' | 'flipV'): void {
+  const o = single();
+  if (o) edit(() => { const it = findObj(o.id)!; if (it[k]) delete it[k]; else it[k] = true; });
 }
 
 function dragCreate(e: PointerEvent, start: { x: number; y: number }): void {
@@ -663,6 +701,7 @@ document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return; // клавишу уже обработал редактор текста (ProseMirror)
   const t = e.target as HTMLElement;
   const inField = t.matches('input, textarea, select') || (!!t.closest('.ProseMirror'));
+  if (e.key === 'Escape' && cropId !== null) { cropId = null; drawSelection(); refreshRibbon(); return; }
   if (e.key === 'Escape' && insertMode) { insertMode = null; canvas.classList.remove('insert-mode'); return; }
   if (!inField && (e.ctrlKey || e.metaKey) && !e.altKey) {
     const k = e.code;
@@ -1061,6 +1100,12 @@ register(
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
   { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
   { id: 'chart.edit', label: 'Данные и оформление диаграммы…', keywords: ['диаграмма', 'график', 'данные'], run: () => chartDialog() },
+  { id: 'format.size', label: 'Размер и положение…', keywords: ['угол', 'поворот', 'ширина', 'высота', 'обрезка'], run: () => sizeDialog() },
+  { id: 'format.crop', label: 'Обрезка', keywords: ['обрезать', 'рисунок'], run: () => toggleCrop(), checked: () => cropId !== null && sel.has(cropId) },
+  { id: 'format.rotateRight', label: 'Повернуть вправо на 90°', run: () => turnBy(90) },
+  { id: 'format.rotateLeft', label: 'Повернуть влево на 90°', run: () => turnBy(-90) },
+  { id: 'format.flipH', label: 'Отразить слева направо', run: () => flip('flipH') },
+  { id: 'format.flipV', label: 'Отразить сверху вниз', run: () => flip('flipV') },
   { id: 'format.strike', label: 'Зачёркнутый', keywords: ['зачеркнуть'], run: () => flagCmd('strike'), checked: () => !!view() && flagActive(view()!, 'strike') },
   { id: 'format.superscript', label: 'Надстрочный', keys: ['Ctrl+Shift+Equal'], run: () => flagCmd('sup'), checked: () => !!view() && flagActive(view()!, 'sup') },
   { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => flagCmd('sub'), checked: () => !!view() && flagActive(view()!, 'sub') },
@@ -1191,6 +1236,10 @@ const TABS: RibbonTab[] = [
     { name: 'Начать слайд-шоу', items: [{ type: 'large', command: 'show.start', icon: 'play', label: 'С начала' }, { type: 'large', command: 'show.current', icon: 'slide_text', label: 'С текущего слайда' }] },
     { name: 'Мониторы', items: [{ type: 'large', command: 'show.presenter', icon: 'presenter', label: 'Режим докладчика' }] },
   ] },
+  { id: 'format', label: 'Формат объекта', context: { color: 'var(--accent)', when: () => !!single() }, groups: [
+    { name: 'Размер', items: [{ type: 'large', command: 'format.crop', icon: 'crop', label: 'Обрезка' }, { type: 'large', command: 'format.size', icon: 'size', label: 'Размер и положение' }] },
+    { name: 'Поворот', items: [{ type: 'large', command: 'format.rotateLeft', icon: 'rot_left', label: 'Влево 90°' }, { type: 'large', command: 'format.rotateRight', icon: 'rot_right', label: 'Вправо 90°' }, { type: 'large', command: 'format.flipH', icon: 'flip_h', label: 'Отразить по горизонтали' }, { type: 'large', command: 'format.flipV', icon: 'flip_v', label: 'Отразить по вертикали' }] },
+  ] },
   { id: 'view', label: 'Вид', groups: [
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.fit', icon: 'zoom_fit', label: 'По размеру окна' }] },
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
@@ -1249,6 +1298,7 @@ function refreshRibbon(): void {
   if (dirSel && dirs.length) dirSel.replaceChildren(...dirs.map((d) => new Option(d.label, String(d.value))));
   setAnim('anim.dir', av?.dir || null);
   for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
+  refreshContextTabs();
   refreshTransitionTab();
   setSel('format.fontName', font);
   setSel('format.fontSize', size != null ? String(Math.round(size * 10) / 10) : null);
