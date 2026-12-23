@@ -25,7 +25,7 @@ const withSettings = (tag: string, fx: AnimEffect): string =>
 
 /** Эффект из файла годится, пока его вид, сторона и путь не меняли (длительность, запуск и задержку подставляем). */
 export const rawFits = (fx: AnimEffect): boolean =>
-  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path && fx.raw.para === fx.para;
+  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path && fx.raw.para === fx.para && fx.raw.iterate === fx.iterate?.type;
 
 /** Исходный p:cTn эффекта с новыми номерами, объектом, запуском, задержкой и (пропорционально) длительностью. */
 function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number): string {
@@ -102,7 +102,7 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
   };
 
   const effect = (fx: AnimEffect, node: string, delay: number): string =>
-    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}"${fx.para == null ? '' : ' grpId="0"'} presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst><p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
+    rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}"${fx.para == null ? '' : ' grpId="0"'} presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst>${fx.iterate ? `<p:iterate type="${fx.iterate.type}"><p:tmPct val="${Math.round(fx.iterate.gap * 100000)}"/></p:iterate>` : ''}<p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
   const stepXml = (st: Step): string => {
     const list = (st.fx ?? []).filter((f) => have.has(f.id));

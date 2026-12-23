@@ -910,6 +910,23 @@ await test('макет «Два объекта»: правая колонка н
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.slice(-3).map((o) => o.geom)), ['pentagon', 'heart', 'cloud'], 'виды фигур сохраняются');
 });
 
+await test('анимация по буквам и словам: каждая буква идёт своей очередью, настройка из ленты, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.pres().slides[0].objs[0].text.paras = [{ runs: [{ text: 'раз два' }] }]; window.ens.goSlide(0); });
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await p.evaluate(() => { window.ens.run('anim.set.1'); window.ens.run('anim.iterate', 'lt'); });
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps[0].fx[0].iterate), { type: 'lt', gap: 0.1 }, 'после записи и чтения');
+  const units = async () => {
+    await p.evaluate(() => window.ens.run('anim.preview'));
+    await p.waitForFunction(() => document.querySelector('.canvas .fx-unit')?.getAnimations().length, null, { timeout: 4000 });
+    return p.$$eval('.canvas .fx-unit', (els) => els.map((e) => [e.textContent, Math.round(e.getAnimations()[0].effect.getTiming().delay)]));
+  };
+  eq(await units(), [['р', 0], ['а', 50], ['з', 100], ['д', 150], ['в', 200], ['а', 250]], 'по буквам');
+  await p.evaluate(() => { window.ens.goSlide(0); window.ens.run('anim.iterate', 'wd'); });
+  eq(await units(), [['раз', 0], ['два', 50]], 'по словам');
+});
+
 await test('системное «уменьшить движение» не заменяет эффекты автора (как в PowerPoint); своя настройка — заменяет', async () => {
   const p = await page();
   await p.emulateMedia({ reducedMotion: 'reduce' });

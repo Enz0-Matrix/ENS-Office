@@ -149,6 +149,8 @@ export interface AnimEffect {
   repeat?: number;
   /** «Перемотать назад по завершении». */
   rewind?: boolean;
+  /** «Анимировать текст»: по буквам (lt) или словам (wd); gap — пауза между ними, доля длительности. */
+  iterate?: { type: 'lt' | 'wd'; gap: number };
   /** Триггер: эффект запускается не по порядку слайда, а щелчком по этому объекту. */
   trigger?: number;
   /** Эффект только одного абзаца надписи (номер с нуля); без него — весь объект. */
@@ -159,7 +161,7 @@ export interface AnimEffect {
    * Эффект как в файле (p:cTn с поведением) и то, каким он был при чтении. Пока вид, сторона и путь не менялись, пишется
    * именно он: незнакомые эффекты, повторы, сглаживание и «по абзацам / словам» не теряются после правки списка.
    */
-  raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string; para?: number };
+  raw?: { xml: string; cls: AnimClass; preset: number; sub: number; dur: number; path?: string; para?: number; iterate?: string };
 }
 /** Сколько эффект занимает на шкале времени: с учётом автореверса и повторов (бесконечный считается за один раз). */
 export const fxLength = (f: AnimEffect): number => f.dur * (f.autoRev ? 2 : 1) * (f.repeat && f.repeat > 0 ? f.repeat : 1);
