@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039, редактор: служебные строки Attribute скрыты при правке и возвращаются при сохранении.
-import { mergeAttributes, visibleSource } from '../src/vba/attributes.ts';
+import { mergeAttributes, visibleSource } from '../../shared/src/vba/attributes.ts';
 import { parseModule } from '../../shared/src/vba/parser.ts';
 
 let fails = 0;
