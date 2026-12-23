@@ -1762,11 +1762,12 @@ const TABS: RibbonTab[] = [
       {
         name: 'Строки и столбцы',
         items: [
+          // Компактно, в два столбика (text.css): слева строки, справа столбцы.
           { type: 'large', command: 'table.rowBefore', icon: 'row_add', label: 'Строка выше' },
           { type: 'large', command: 'table.rowAfter', icon: 'row_add', label: 'Строка ниже' },
+          { type: 'large', command: 'table.delRow', icon: 'row_del', label: 'Удалить строку' },
           { type: 'large', command: 'table.colBefore', icon: 'col_add', label: 'Столбец слева' },
           { type: 'large', command: 'table.colAfter', icon: 'col_add', label: 'Столбец справа' },
-          { type: 'large', command: 'table.delRow', icon: 'row_del', label: 'Удалить строку' },
           { type: 'large', command: 'table.delCol', icon: 'col_del', label: 'Удалить столбец' },
         ],
       },
