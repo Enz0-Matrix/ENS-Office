@@ -98,7 +98,7 @@ try {
   const real = process.env.ENS_IMAP_TEST && existsSync(CLI);
   const mk = (id, name, addr, subj, date, extra = {}) => ({ id, inReplyTo: null, references: [], from: { name, addr }, to: [{ name: 'Вы', addr: 'me@ens.test' }], date, subject: subj, text: 'Текст ' + id, html: null, mine: false, unread: true, uid: 0, attachments: [], ...extra });
   const canned = {
-    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox', delim: '/', total: 2, unseen: 2 }, { name: 'Отправленные', path: 'Sent', special: 'sent', delim: '/', total: 1, unseen: 0 }, { name: 'Проекты/Договоры', path: 'Proj/Dog', special: null, delim: '/', total: 0, unseen: 0 }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000, { uid: 7, attachments: [{ name: 'Акт сверки №5.bin', mime: 'application/octet-stream', size: 10240, index: 0 }] }), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
+    INBOX: { folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox', delim: '/', total: 2, unseen: 2 }, { name: 'Отправленные', path: 'Sent', special: 'sent', delim: '/', total: 1, unseen: 0 }, { name: 'Проекты/Договоры', path: 'Proj/Dog', special: null, delim: '/', total: 0, unseen: 0 }, { name: 'Trash', path: 'Trash', special: 'trash', delim: '/', total: 0, unseen: 0 }], mails: [mk('a1@x.test', 'Анна', 'anna@x.test', 'Отчёт', 1000, { uid: 7, attachments: [{ name: 'Акт сверки №5.bin', mime: 'application/octet-stream', size: 10240, index: 0 }] }), mk('b1@x.test', 'Борис', 'boris@x.test', 'Re: Отчёт', 2000, { inReplyTo: 'a1@x.test', references: ['a1@x.test'] })] },
     'Proj/Dog': { folders: [], mails: [] },
     Sent: { folders: [], mails: [mk('m1@ens.test', 'Вы', 'me@ens.test', 'Re: Отчёт', 3000, { mine: true, inReplyTo: 'b1@x.test', references: ['a1@x.test', 'b1@x.test'], unread: false })] },
   };
@@ -149,6 +149,24 @@ try {
   ok(!real || await conn.evaluate(() => window.__dialog.convs.every((c) => c.mails.every((m) => m.headers?.some((h) => h.name === 'Message-ID') && !m.headers.some((h) => h.name === 'Received')))), 'с настоящего сервера приходят служебные заголовки (Message-ID есть, Received нет)');
   ok((await conn.locator('.dlg-msg.mine').count()) >= 1, 'отправленное письмо из папки «Отправленные» в беседе, выделено как «Вы»');
   ok(!(await conn.content()).includes('testpass'), 'пароль не попал в страницу');
+  if (!real) {
+    // «В корзину»: только после подтверждения, с отменой.
+    const moves = [];
+    await conn.route('**/api/mail_move', (route) => { moves.push(JSON.parse(route.request().postData())); return route.fulfill({ status: 200, contentType: 'application/json', body: '99' }); });
+    const msgs = () => conn.locator('.dlg-msg').count();
+    const before = await msgs();
+    conn.once('dialog', (d) => d.dismiss());
+    await conn.locator('.dlg-do-trash').first().click();
+    ok(moves.length === 0 && await msgs() === before, 'без подтверждения письмо не трогается');
+    conn.once('dialog', (d) => d.accept());
+    await conn.locator('.dlg-do-trash').first().click();
+    await conn.waitForSelector('.dlg-undo');
+    ok(moves.length === 1 && moves[0].to === 'Trash' && moves[0].uid > 0 && await msgs() === before - 1, `письмо ушло в «Корзину» и пропало из беседы (${moves[0].from} → ${moves[0].to})`);
+    await conn.click('.dlg-undo button');
+    await conn.waitForFunction((n) => document.querySelectorAll('.dlg-msg').length === n, before);
+    ok(moves.length === 2 && moves[1].from === 'Trash' && moves[1].uid === 99, '«Отменить» возвращает письмо обратно');
+    await conn.evaluate(() => document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()));
+  }
   const syncReqs = reqs;
   await conn.click('.dlg-sync-btn');
   ok(await conn.locator('.dlg-sync input:disabled:checked').count() === 2, '«Папки для бесед»: «Входящие» и «Отправленные» отмечены всегда');
@@ -465,6 +483,21 @@ try {
   await vw.waitForSelector('canvas.dlg-page', { timeout: 15000 });
   await vw.waitForFunction(() => { const c = document.querySelector('canvas.dlg-page'); const d = c.getContext('2d').getImageData(c.width * 0.25, c.height * 0.7, 1, 1).data; return d[2] > 200 && d[0] < 50; }, null, { timeout: 15000 });
   ok(true, 'PDF из архива открывается и рисуется');
+  const pdfWin = vw.locator('.dlg-viewer').last();
+  ok(await pdfWin.locator('.dlg-notes button:has-text("Сохранить с пометками")').isDisabled(), 'без пометок сохранять нечего');
+  await pdfWin.locator('.dlg-tool', { hasText: 'Выделить' }).click();
+  const box = await pdfWin.locator('.dlg-layer').boundingBox();
+  await vw.mouse.move(box.x + 20, box.y + 10); await vw.mouse.down(); await vw.mouse.move(box.x + 120, box.y + 40); await vw.mouse.up();
+  await pdfWin.locator('.dlg-tool', { hasText: 'Надпись' }).click();
+  vw.once('dialog', (d) => d.accept('Проверено: всё верно'));
+  await vw.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
+  vw.once('dialog', (d) => d.dismiss());
+  await pdfWin.locator('header button', { hasText: 'Закрыть' }).click();
+  ok(await vw.locator('.dlg-viewer').count() === 2, 'с несохранёнными пометками окно само не закрывается');
+  await pdfWin.locator('.dlg-notes button', { hasText: 'Сохранить с пометками' }).click();
+  await vw.waitForFunction(() => window.__saved.length === 3);
+  const marked = (await vw.evaluate(() => window.__saved))[2];
+  ok(marked[0] === 'Смета (с пометками).pdf' && marked[1] > 1000, `сохраняется новый PDF с пометками (${marked[0]}, ${marked[1]} байт)`);
   const cp866 = await vw.evaluate(async () => (await import('/src/viewer-ui.ts')).zipName(String.fromCharCode(0x80, 0xaa, 0xe2)));
   ok(cp866 === 'Акт', `имена из архивов Windows (CP866) читаются (${cp866})`);
   ok(vwErrors.length === 0, `просмотрщик без ошибок страницы (${vwErrors.join('; ')})`);

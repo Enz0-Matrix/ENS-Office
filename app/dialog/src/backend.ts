@@ -99,6 +99,10 @@ export function saveBytes(path: string, data: Uint8Array): Promise<string> {
   for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode(...data.subarray(i, i + 0x8000));
   return command<string>('file_write', { path, data: btoa(bin) });
 }
+/** Перенести письмо в другую папку. Возвращает его номер там, если сервер сообщил. */
+export function moveMail(account: Account, from: string, to: string, uid: number | null, messageId: string): Promise<number | null> {
+  return command<number | null>('mail_move', { account, from, to, uid, messageId });
+}
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, save_attachment_to, Account, Security};
+use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
@@ -94,4 +94,24 @@ fn folders_have_counters_and_period_filters_mails() {
     assert!(none.is_empty(), "за последний день писем нет (письма датированы декабрём 2026): {}", none.len());
     let (_, capped) = fetch_folder_since(&acc("testpass"), "INBOX", 30_000, 2, false).unwrap();
     assert_eq!(capped.len(), 2, "cap берёт самые новые");
+}
+
+#[test]
+fn moves_to_trash_and_back() {
+    if !on() { return; }
+    let a = acc("testpass");
+    // Своё письмо в «Черновиках», чтобы не менять счёт писем в других проверках.
+    let mut im = connect(&a).unwrap();
+    let drafts = im.folders().unwrap().into_iter().find(|f| f.special.as_deref() == Some("drafts")).unwrap();
+    im.append(&drafts, b"Message-ID: <move1@ens.test>\r\nFrom: me@ens.test\r\nTo: me@ens.test\r\nSubject: move\r\n\r\ntext\r\n").unwrap();
+    im.logout();
+    let count = |folder: &str| fetch_folder(&a, folder, 50).unwrap().1.iter().filter(|m| m.id == "move1@ens.test").count();
+    assert_eq!((count("Черновики"), count("Корзина")), (1, 0));
+    let uid = move_message(&a, "Черновики", "Корзина", None, "<move1@ens.test>").unwrap();
+    assert!(uid.is_some(), "Dovecot сообщает номер в новой папке");
+    assert_eq!((count("Черновики"), count("Корзина")), (0, 1));
+    // Отмена: по номеру и Message-ID обратно.
+    move_message(&a, "Корзина", "Черновики", uid, "move1@ens.test").unwrap();
+    assert_eq!((count("Черновики"), count("Корзина")), (1, 0));
+    assert!(move_message(&a, "Черновики", "Корзина", None, "нет-такого@x").is_err());
 }

@@ -82,6 +82,8 @@ export class DialogView {
   opener?: (m: Mail, a: Attachment) => Promise<void>;
   /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
   replier?: (m: Mail) => void;
+  /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
+  mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
   /** Поле поиска живёт в начале списка и переживает его перерисовку. */
   private search = searchBox(() => this.filter());
   private none = el('div', 'dlg-nofind', 'Ничего не найдено среди загруженных писем');
@@ -185,6 +187,11 @@ export class DialogView {
       const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined, this.opener && m.uid ? (mm, aa) => this.opener!(mm, aa) : undefined);
       if (at) b.append(at);
       if (this.replier) { const rb = el('button', 'dlg-do-reply', 'Ответить'); rb.onclick = () => this.replier!(m); b.append(rb); }
+      const mover = this.mover;
+      if (mover && m.uid) {
+        if (mover.trash(m)) { const tr = el('button', 'dlg-do-trash', 'В корзину'); tr.onclick = () => mover.toTrash(m); b.append(tr); }
+        const mv = el('button', 'dlg-do-move', 'Переместить…'); mv.onclick = () => mover.move(m); b.append(mv);
+      }
       const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);
