@@ -52,7 +52,13 @@ export function shapePath(geom: string | undefined, w: number, h: number): { d: 
     case 'diamond': case 'flowChartDecision': return { d: `M${n(w / 2)},0L${n(w)},${n(h / 2)}L${n(w / 2)},${n(h)}L0,${n(h / 2)}Z`, known: true };
     case 'parallelogram': { const k = m * 0.25; return { d: `M${n(k)},0H${n(w)}L${n(w - k)},${n(h)}H0Z`, known: true }; }
     case 'trapezoid': { const k = m * 0.25; return { d: `M${n(k)},0H${n(w - k)}L${n(w)},${n(h)}H0Z`, known: true }; }
-    case 'pentagon': case 'homePlate': { const k = m * 0.5; return { d: `M0,0H${n(w - k)}L${n(w)},${n(h / 2)}L${n(w - k)},${n(h)}H0Z`, known: true }; }
+    // «pentagon» в PowerPoint — правильный пятиугольник, стрелка-пятиугольник называется «homePlate».
+    case 'pentagon': return { d: `M${n(w / 2)},0L${n(w)},${n(h * 0.382)}L${n(w * 0.809)},${n(h)}H${n(w * 0.191)}L0,${n(h * 0.382)}Z`, known: true };
+    case 'heart': {
+      const x = (v: number) => n(w * v), y = (v: number) => n(h * v);
+      return { d: `M${x(0.5)},${y(0.25)}C${x(0.6)},${y(-0.08)} ${x(1.06)},${y(-0.02)} ${x(1)},${y(0.35)}C${x(0.96)},${y(0.62)} ${x(0.66)},${y(0.82)} ${x(0.5)},${y(1)}C${x(0.34)},${y(0.82)} ${x(0.04)},${y(0.62)} ${x(0)},${y(0.35)}C${x(-0.06)},${y(-0.02)} ${x(0.4)},${y(-0.08)} ${x(0.5)},${y(0.25)}Z`, known: true };
+    }
+    case 'homePlate': { const k = m * 0.5; return { d: `M0,0H${n(w - k)}L${n(w)},${n(h / 2)}L${n(w - k)},${n(h)}H0Z`, known: true }; }
     case 'chevron': { const k = m * 0.5; return { d: `M0,0H${n(w - k)}L${n(w)},${n(h / 2)}L${n(w - k)},${n(h)}H0L${n(k)},${n(h / 2)}Z`, known: true }; }
     case 'hexagon': { const k = m * 0.25; return { d: `M${n(k)},0H${n(w - k)}L${n(w)},${n(h / 2)}L${n(w - k)},${n(h)}H${n(k)}L0,${n(h / 2)}Z`, known: true }; }
     case 'rightArrow': {
