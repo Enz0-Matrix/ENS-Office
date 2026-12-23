@@ -145,3 +145,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-fields { display: flex; flex-direction: column; gap: 8px; }
 .dlg-fields h3 { margin: 6px 0 0; font-size: 13px; color: var(--accent-dark); }
 .dlg-list, .dlg-chat { zoom: var(--dlg-zoom, 1); }
+.dlg-accounts { display: flex; align-items: flex-end; gap: 8px; }
+.dlg-accounts[hidden] { display: none; }
+.dlg-accounts label { flex: 1; }

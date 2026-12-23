@@ -96,9 +96,41 @@ export async function pickAttachment(): Promise<string | null> {
 
 /** Сохраняемая часть учётной записи (без пароля). remember: пароль лежит в системной ключнице. */
 export type SavedAccount = Omit<Account, 'pass'> & { remember?: boolean };
+/** Последний подключённый ящик и список всех сохранённых. Паролей здесь нет. */
 const KEY = 'ens-dialog.account';
-export const loadSaved = (): SavedAccount | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
-export const saveAccount = (a: Account): void => { try { const { pass: _p, ...rest } = a; const old = loadSaved(); localStorage.setItem(KEY, JSON.stringify({ ...rest, remember: !!old?.remember && old.user === a.user && old.host === a.host })); } catch { /* без сохранения */ } };
-/** Отметить в сохранённой записи, что пароль лежит в ключнице. */
-export const markRemembered = (on: boolean): void => { try { const s = loadSaved(); if (s) localStorage.setItem(KEY, JSON.stringify({ ...s, remember: on })); } catch { /* без сохранения */ } };
-export const forgetAccount = (): void => { try { localStorage.removeItem(KEY); } catch { /* нечего забывать */ } };
+const LIST = 'ens-dialog.accounts';
+export const accountId = (a: Pick<Account, 'user' | 'host' | 'port'>): string => `${a.user}@${a.host.toLowerCase()}:${a.port}`;
+const read = <T>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T; } catch { return null; } };
+const write = (key: string, v: unknown): void => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* без сохранения */ } };
+export const loadSaved = (): SavedAccount | null => read<SavedAccount>(KEY);
+/** Список ящиков; единственный ящик из прежней версии тоже попадает в него. */
+export function loadAccounts(): SavedAccount[] {
+  const list = read<SavedAccount[]>(LIST);
+  if (Array.isArray(list)) return list;
+  const one = loadSaved();
+  return one ? [one] : [];
+}
+function store(a: SavedAccount): void {
+  const list = loadAccounts();
+  const i = list.findIndex((x) => accountId(x) === accountId(a));
+  if (i < 0) list.push(a); else list[i] = a;
+  write(LIST, list);
+  write(KEY, a);
+}
+export function saveAccount(a: Account): void {
+  const { pass: _p, ...rest } = a;
+  const old = loadAccounts().find((x) => accountId(x) === accountId(a));
+  store({ ...rest, remember: !!old?.remember });
+}
+/** Отметить у последнего подключённого ящика, что пароль лежит в ключнице. */
+export function markRemembered(on: boolean): void {
+  const s = loadSaved();
+  if (s) store({ ...s, remember: on });
+}
+/** Убрать ящик из списка (письма на сервере не трогаются). */
+export function forgetAccount(a: SavedAccount): void {
+  const rest = loadAccounts().filter((x) => accountId(x) !== accountId(a));
+  write(LIST, rest);
+  const last = loadSaved();
+  if (last && accountId(last) === accountId(a)) write(KEY, rest[0] ?? null);
+}
