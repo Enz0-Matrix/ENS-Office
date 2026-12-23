@@ -123,8 +123,13 @@ export function transitionLoss(el: string, args: Record<string, string> = {}): s
   return t.approx ? `переход «${t.name}» (в показе повторяется приближённо)` : null;
 }
 
+/**
+ * «Упрощать движение в показе» (Файл → Параметры). Системную настройку «уменьшить движение» показ, как PowerPoint,
+ * не учитывает: в Windows с выключенными эффектами анимации все эффекты автора превращались в выцветание.
+ */
+export const MOTION_KEY = 'ens-slides.simpleMotion';
 export const reducedMotion = (): boolean => {
-  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+  try { return localStorage.getItem(MOTION_KEY) === '1'; } catch { return false; }
 };
 
 /** Длительность перехода, мс: p14:dur, иначе по spd (slow 1000, med 750, fast 500). */
