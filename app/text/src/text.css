@@ -442,7 +442,10 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 /* Лента ENS-Text как в Word: постоянная высота на всех вкладках (лист не прыгает при переключении), мелкие кнопки
    встают столбиками по три, крупные занимают столбик целиком, значки крупнее. Только для ENS-Text: общие стили
    ENS-Table (styles.css) не меняются. */
-#ribbon.ribbon { height: 112px; min-height: 112px; box-sizing: border-box; overflow-y: hidden; align-items: stretch; }
+/* 124 px и тонкая полоса прокрутки 8 px: в узком окне полоса не должна закрывать названия групп. */
+#ribbon.ribbon { height: 124px; min-height: 124px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; align-items: stretch; }
+#ribbon.ribbon::-webkit-scrollbar { height: 8px; }
+#ribbon.ribbon::-webkit-scrollbar-thumb { border-width: 1px; border-radius: 4px; }
 #ribbon .group { height: 100%; box-sizing: border-box; }
 /* Сетка по столбцам: три ряда по 28 px, крупная кнопка занимает столбик целиком. */
 #ribbon .group .items, #ribbon .group .items.row { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 28px);
@@ -485,6 +488,12 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 #ribbon .btn.small svg { width: 20px; height: 20px; }
 #ribbon .btn.medium { height: 28px; width: 34px; }
 #ribbon .btn.medium svg { width: 20px; height: 20px; }
+/* «Таблица», «Строки и столбцы»: не шесть крупных кнопок в ряд, а строки «значок и подпись» в два столбика по три. */
+#ribbon .group .items > .btn.large:is([data-command^="table.row"], [data-command^="table.col"], [data-command="table.delRow"], [data-command="table.delCol"]) {
+  grid-row: auto; flex-direction: row; align-self: center; justify-content: flex-start; height: 28px; min-width: 0; max-width: none; padding: 0 6px; gap: 6px; white-space: nowrap; }
+#ribbon .btn.large:is([data-command^="table.row"], [data-command^="table.col"], [data-command="table.delRow"], [data-command="table.delCol"]) > svg { width: 20px; height: 20px; }
+#ribbon .btn.large:is([data-command^="table.row"], [data-command^="table.col"], [data-command="table.delRow"], [data-command="table.delCol"]) > svg.ic-l { display: none; }
+#ribbon .btn.large:is([data-command^="table.row"], [data-command^="table.col"], [data-command="table.delRow"], [data-command="table.delCol"]) > svg.ic-m { display: inline-block; }
 /* Чёткие значки (icons.ts): рисунок под размер кнопки, без растяжения. */
 svg.ic-l, svg.ic-m { display: none; }
 #ribbon .btn.large svg.ic-l { display: block; }

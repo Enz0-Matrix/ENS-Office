@@ -5060,6 +5060,26 @@ await test('«Главная» по ADR-040: «Вставить» со стре�
   await p.keyboard.press('Escape');
 });
 
+await test('лента: в узком окне полоса прокрутки не закрывает названия групп (все вкладки); «Строки и столбцы» компактно', async () => {
+  const p = await page();
+  await p.setViewportSize({ width: 800, height: 700 });
+  await p.evaluate(() => { const E = window.ens, s = E.schema; const cell = () => s.nodes.table_cell.create(null, s.nodes.paragraph.create(null, s.text('a'))); E.loadDoc(s.nodes.doc.create(null, [s.nodes.table.create(null, [s.nodes.table_row.create(null, [cell(), cell()])])]), E.getMeta(), 't'); E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, 4))); E.view.focus(); });
+  await p.waitForTimeout(400);
+  const bad = [];
+  for (const tab of await p.$$eval('#tabs .tab:not(.file)', (e) => e.filter((x) => x.getBoundingClientRect().width > 0).map((x) => x.textContent))) {
+    await p.click(`#tabs .tab:text-is("${tab}")`);
+    await p.waitForTimeout(150);
+    // Названия прижаты к низу группы: в настоящем браузере полоса (8 px) уменьшает высоту, поэтому кнопки и название должны помещаться без неё.
+    const r = await p.evaluate(() => { const rb = document.getElementById('ribbon'); const cs = getComputedStyle(rb); const need = Math.max(...[...rb.querySelectorAll('.group')].filter((g) => g.offsetParent).map((g) => (() => { const it = g.querySelector('.items'); if (!it) return 0; const t = it.getBoundingClientRect().top; return Math.max(0, ...[...it.children].map((c) => c.getBoundingClientRect().bottom - t)); })() + (g.querySelector('.group-name')?.offsetHeight ?? 0))); return { need, room: rb.offsetHeight - parseFloat(cs.borderTopWidth) * 2 - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 8 }; });
+    if (r.need > r.room + 0.5) bad.push(`${tab}: кнопкам и названию нужно ${r.need} px, свободно ${r.room}`);
+  }
+  eq(bad, [], 'названия не под полосой прокрутки');
+  await p.click('#tabs .tab:text-is("Таблица")');
+  const g = await p.evaluate(() => [...document.querySelectorAll('#ribbon .group')].filter((x) => x.querySelector('.group-name')?.textContent === 'Строки и столбцы').map((x) => ({ w: Math.round(x.getBoundingClientRect().width), rows: new Set([...x.querySelectorAll('.btn')].map((b) => Math.round(b.getBoundingClientRect().top))).size }))[0]);
+  ok(g && g.rows === 3 && g.w < 340, `компактно в два столбика: ${JSON.stringify(g)}`);
+  await p.context().close();
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
