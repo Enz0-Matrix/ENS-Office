@@ -291,12 +291,23 @@ impl Imap {
         self.collect(&tag)
     }
 
+    /// Как `command`, но отдаёт и текст итогового ответа (в нём бывают коды вроде COPYUID).
+    fn command_full(&mut self, cmd: &str) -> Result<(Vec<Line>, String), String> {
+        let tag = self.next_tag();
+        self.write(&format!("{tag} {cmd}\r\n"))?;
+        self.collect_full(&tag)
+    }
+
     fn collect(&mut self, tag: &str) -> Result<Vec<Line>, String> {
+        self.collect_full(tag).map(|(lines, _)| lines)
+    }
+
+    fn collect_full(&mut self, tag: &str) -> Result<(Vec<Line>, String), String> {
         let mut lines = Vec::new();
         loop {
             let l = self.read_line()?;
             if let Some(rest) = l.head.strip_prefix(&format!("{tag} ")) {
-                return if rest.starts_with("OK") { Ok(lines) } else { Err(format!("сервер ответил отказом: {rest}")) };
+                return if rest.starts_with("OK") { Ok((lines, rest.to_string())) } else { Err(format!("сервер ответил отказом: {rest}")) };
             }
             lines.push(l);
         }
@@ -582,6 +593,54 @@ pub fn write_base64(path: &str, data: &str) -> Result<String, String> {
     let p = std::path::Path::new(path);
     save_attachment_to(p, &bytes, true)?;
     Ok(p.display().to_string())
+}
+
+/// Номер письма в папке назначения из ответа `[COPYUID validity откуда куда]`.
+fn copy_uid(text: &str) -> Option<u32> {
+    let rest = &text[text.find("[COPYUID ")? + 9..];
+    rest[..rest.find(']')?].split_whitespace().nth(2)?.parse().ok()
+}
+
+/// Переносит одно письмо в другую папку (в «Корзину», в «Архив» и обратно). Это единственное действие,
+/// меняющее письма на сервере, и только по явной просьбе пользователя. Ничего не уничтожается:
+/// общий EXPUNGE не выполняется никогда.
+/// `uid`: номер письма в `from`; без него письмо ищется по Message-ID. Возвращает номер в `to`, если сервер его сообщил.
+pub fn move_message(acc: &Account, from: &str, to: &str, uid: Option<u32>, message_id: &str) -> Result<Option<u32>, String> {
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let find = |name: &str| folders.iter().find(|f| f.name == name || f.path == name).cloned().ok_or_else(|| format!("папка «{name}» не найдена"));
+    let (src, dst) = (find(from)?, find(to)?);
+    if src.path == dst.path {
+        return Err("письмо уже в этой папке".into());
+    }
+    let id = message_id.trim().trim_matches(['<', '>']);
+    if id.is_empty() || id.chars().any(|c| c.is_control()) {
+        return Err("у письма нет Message-ID, перенос невозможен".into());
+    }
+    im.command(&format!("SELECT {}", quote(&src.path)))?;
+    // Номера могли измениться, поэтому всегда сверяемся с Message-ID: переносить чужое письмо нельзя.
+    let found = im.command(&format!("UID SEARCH HEADER Message-ID {}", quote(id)))?;
+    let uids: Vec<u32> = found.iter().filter_map(|l| l.head.strip_prefix("* SEARCH")).flat_map(|r| r.split_whitespace().filter_map(|n| n.parse().ok())).collect();
+    let uid = match uid {
+        Some(u) if uids.contains(&u) => u,
+        _ => *uids.last().ok_or("письмо не найдено в папке (возможно, уже перенесено)")?,
+    };
+    let caps: String = im.command("CAPABILITY")?.iter().map(|l| l.head.to_ascii_uppercase()).collect::<Vec<_>>().join(" ");
+    let has = |c: &str| caps.split_whitespace().any(|x| x == c);
+    let new_uid = if has("MOVE") {
+        let (lines, done) = im.command_full(&format!("UID MOVE {uid} {}", quote(&dst.path)))?;
+        lines.iter().find_map(|l| copy_uid(&l.head)).or_else(|| copy_uid(&done))
+    } else if has("UIDPLUS") {
+        let (_, done) = im.command_full(&format!("UID COPY {uid} {}", quote(&dst.path)))?;
+        im.command(&format!("UID STORE {uid} +FLAGS.SILENT (\\Deleted)"))?;
+        // Только это письмо: помеченные на удаление другими программами не трогаются.
+        im.command(&format!("UID EXPUNGE {uid}"))?;
+        copy_uid(&done)
+    } else {
+        return Err("сервер не умеет безопасно переносить письма (нет MOVE и UIDPLUS)".into());
+    };
+    im.logout();
+    Ok(new_uid)
 }
 
 /// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.

@@ -183,3 +183,5 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-page { align-self: center; flex: none; max-width: 100%; height: auto; box-shadow: 0 2px 10px rgba(0,0,0,.3); background: #fff; }
 .dlg-zip-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .dlg-zip-row .dlg-att-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-do-trash, .dlg-do-move { margin-right: 12px; padding: 0; border: 0; background: none; color: var(--accent-dark); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.dlg-undo { display: flex; align-items: center; gap: 12px; }

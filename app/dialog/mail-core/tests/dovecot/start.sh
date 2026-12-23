@@ -40,6 +40,10 @@ namespace inbox {
     special_use = \Sent
     auto = create
   }
+  mailbox Корзина {
+    special_use = \Trash
+    auto = subscribe
+  }
   mailbox Черновики {
     special_use = \Drafts
     auto = create
