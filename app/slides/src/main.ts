@@ -15,6 +15,7 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
+import { chartSimplified } from './chartbook';
 import { chartForm } from './chartedit';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
@@ -803,6 +804,11 @@ const copyName = (name: string) => (pres.meta.source === 'pptx' ? name.replace(/
 
 async function save(as = false): Promise<void> {
   finishEditing();
+  // Правило проекта: неподдерживаемое не пропадает молча.
+  if (pres.slides.some((s) => s.objs.some((o) => o.chart && chartSimplified(o.chart)))) {
+    const q = 'Изменённые диаграммы сохранятся с упрощённым оформлением и новой книгой Excel (только таблица данных, без формул и других листов). Сохранить?';
+    if (!(platform.isDesktop ? await platform.ask(q, 'Сохранить', 'Отмена') : confirm(q))) return;
+  }
   let bytes: Uint8Array;
   try {
     bytes = exportPptx(pres);

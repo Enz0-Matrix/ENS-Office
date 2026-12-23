@@ -930,6 +930,29 @@ await test('диаграмма: двойной щелчок открывает �
   eq((await chart()).series[0].values[0], was.series[0].values[0], 'отмена');
 });
 
+await test('диаграмма из файла: нетронутая пишется с той же разметкой и книгой Excel; изменённая — с новой книгой и предупреждением', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'chart-book.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.some((o) => o.chart));
+  ok(!(await pres(p)).meta.lossy.some((x) => x.includes('книги Excel')), 'предупреждения о потере книги нет');
+  const trip = () => p.evaluate(() => {
+    const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+    const c = r.slides[0].objs.find((o) => o.chart).chart;
+    return { xml: c.src.xml, wb: r.media[c.src.wb] ?? '', values: c.series[0].values };
+  });
+  const orig = await p.evaluate(() => { const pr = window.ens.pres(); const c = pr.slides[0].objs.find((o) => o.chart).chart; return { xml: c.src.xml, wb: pr.media[c.src.wb] }; });
+  const same = await trip();
+  ok(same.xml === orig.xml && same.wb === orig.wb, 'та же разметка и та же книга');
+  await p.evaluate(() => { window.ens.pres().slides[0].objs.find((o) => o.chart).chart.series[0].values[0] = 99; });
+  const edited = await trip();
+  ok(edited.values[0] === 99 && edited.wb && edited.wb !== orig.wb && edited.xml.includes('$B$2'), 'новая книга с новыми данными и ссылками на неё');
+  let asked = '';
+  p.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await p.evaluate(() => window.ens.run('file.save'));
+  await p.waitForTimeout(200);
+  ok(asked.includes('книгой Excel'), 'перед сохранением предупреждение');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

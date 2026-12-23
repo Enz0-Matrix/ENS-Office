@@ -18,6 +18,7 @@ export function chartForm(box: HTMLElement, chart: Chart): () => Chart {
     <div class="dlg-row"><label><input id="ch-legend" type="checkbox"${c.legend === false ? '' : ' checked'}> Легенда</label><label><input id="ch-labels" type="checkbox"${c.labels ? ' checked' : ''}> Подписи значений</label></div>
     <div class="ch-grid"></div>
     <div class="dlg-row"><button type="button" id="ch-row">Добавить категорию</button><button type="button" id="ch-col">Добавить ряд</button></div>
+    ${c.src ? '<p class="ch-note">После изменения диаграмма сохранится с упрощённым оформлением и новой книгой Excel: только эта таблица, без формул и других листов исходной.</p>' : ''}
     <div class="dlg-actions"><button class="primary">ОК</button><button>Отмена</button></div>`;
   const q = <T extends HTMLElement>(s: string) => box.querySelector<T>(s)!;
   q<HTMLSelectElement>('#ch-kind').value = c.kind;

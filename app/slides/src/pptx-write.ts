@@ -5,6 +5,7 @@
 
 import { strToU8, zipSync } from 'fflate';
 import { timingFromSteps } from './anim-xml';
+import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
 import type { AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
 
@@ -205,13 +206,13 @@ function objXml(o: Obj, ctx: SlideCtx): string {
 
 function chartXml(c: Chart): string {
   const C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
-  const cat = `<c:cat><c:strRef><c:f></c:f><c:strCache><c:ptCount val="${c.cats.length}"/>${c.cats.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>`;
-  const ser = c.series.map((s, i) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f></c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${esc(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>`
+  const cat = `<c:cat><c:strRef><c:f>${SHEET}!$A$2:$A$${c.cats.length + 1}</c:f><c:strCache><c:ptCount val="${c.cats.length}"/>${c.cats.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>`;
+  const ser = c.series.map((s, i) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>${SHEET}!$${colName(i + 1)}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${esc(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>`
     + (s.color ? `<c:spPr><a:solidFill>${clr(s.color)}</a:solidFill></c:spPr>` : '')
     + (c.kind === 'line' ? '<c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>' : '')
     + (c.kind === 'pie' || c.kind === 'doughnut' ? '<c:explosion val="0"/>' : '')
     + (s.points ?? []).map((pc, k) => (pc ? `<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr><a:solidFill>${clr(pc)}</a:solidFill><a:ln w="3175"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>` : '')).join('')
-    + `${cat}<c:val><c:numRef><c:f></c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${s.values.length}"/>${s.values.map((v, k) => `<c:pt idx="${k}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val>`
+    + `${cat}<c:val><c:numRef><c:f>${SHEET}!$${colName(i + 1)}$2:$${colName(i + 1)}$${c.cats.length + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${s.values.length}"/>${s.values.map((v, k) => `<c:pt idx="${k}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val>`
     + (c.kind === 'line' ? '<c:smooth val="0"/>' : '') + '</c:ser>').join('');
   const labels = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${c.labels ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>${c.kind === 'pie' || c.kind === 'doughnut' ? '<c:showLeaderLines val="1"/>' : ''}</c:dLbls>`;
   const axes = '<c:axId val="111111111"/><c:axId val="222222222"/>';
@@ -227,7 +228,7 @@ function chartXml(c: Chart): string {
   const legend = c.legend === false ? '' : '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>';
   const layout = c.plot ? `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${c.plot[0]}"/><c:y val="${c.plot[1]}"/><c:w val="${c.plot[2]}"/><c:h val="${c.plot[3]}"/></c:manualLayout></c:layout>` : '<c:layout/>';
   const space = c.bg === null || c.bg === undefined ? '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>' : `<c:spPr><a:solidFill>${clr(c.bg)}</a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>`;
-  return `${XML}<c:chartSpace ${C} ${NS_A} ${NS_R}><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea>${layout}${plot}${axXml}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${space}<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr><a:endParaRPr lang="ru-RU"/></a:p></c:txPr></c:chartSpace>`;
+  return `${XML}<c:chartSpace ${C} ${NS_A} ${NS_R}><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea>${layout}${plot}${axXml}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${space}<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr><a:endParaRPr lang="ru-RU"/></a:p></c:txPr><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 }
 
 // ---------- анимации и переходы ----------
@@ -348,7 +349,15 @@ export function exportPptx(pres: Pres): Uint8Array {
       },
       chart: (c) => {
         charts++;
-        put(`ppt/charts/chart${charts}.xml`, chartXml(c));
+        // Нетронутая диаграмма из файла — как была; иначе своя разметка и новая книга с данными.
+        const same = c.src && c.src.sig === chartSig(c) ? c.src : undefined;
+        const book = same ? (same.wb ? dataUrlBytes(pres.media[same.wb] ?? '').bytes : undefined) : buildWorkbook(c);
+        put(`ppt/charts/chart${charts}.xml`, same ? same.xml : chartXml(c));
+        if (book) {
+          files[`ppt/embeddings/Microsoft_Excel_Worksheet${charts}.xlsx`] = book;
+          put(`ppt/charts/_rels/chart${charts}.xml.rels`, relsXml([{ id: 'rId1', type: 'package', target: `../embeddings/Microsoft_Excel_Worksheet${charts}.xlsx` }]));
+          exts.add('xlsx');
+        }
         ct.push(`<Override PartName="/ppt/charts/chart${charts}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
         return rel('chart', `../charts/chart${charts}.xml`);
       },
@@ -386,7 +395,7 @@ export function exportPptx(pres: Pres): Uint8Array {
   put('docProps/core.xml', `${XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(pres.meta.title)}</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
   put('docProps/app.xml', `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>ENS-Slides</Application><Slides>${n}</Slides><PresentationFormat>Широкоэкранный</PresentationFormat></Properties>`);
   put('_rels/.rels', relsXml([{ id: 'rId1', type: 'officeDocument', target: 'ppt/presentation.xml' }, { id: 'rId2', type: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', target: 'docProps/core.xml' }, { id: 'rId3', type: 'extended-properties', target: 'docProps/app.xml' }]));
-  const MIME: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tiff: 'image/tiff', emf: 'image/x-emf', wmf: 'image/x-wmf', bin: 'application/octet-stream' };
+  const MIME: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tiff: 'image/tiff', emf: 'image/x-emf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', wmf: 'image/x-wmf', bin: 'application/octet-stream' };
   put('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
     + [...exts].map((e) => `<Default Extension="${e}" ContentType="${MIME[e] ?? 'application/octet-stream'}"/>`).join('')
     + '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'

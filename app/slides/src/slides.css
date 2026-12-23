@@ -228,3 +228,4 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 .ch-grid input[type=number] { width: 80px; }
 .ch-grid input[type=color] { width: 26px; height: 22px; padding: 0; vertical-align: middle; }
 .modal.small:has(.ch-grid) { width: auto; max-width: 92vw; }
+.ch-note { font-size: 12px; max-width: 520px; color: var(--muted); }
