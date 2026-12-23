@@ -261,6 +261,33 @@ try {
   await page.click('.ens-busy [data-f="cancel"]');
   await page.waitForSelector('.ens-busy', { state: 'detached', timeout: 3000 });
   ok(true, 'окно «задумчивость» закрывается по «Отмена»');
+  const tp = await browser.newPage();
+  await tp.goto(`http://127.0.0.1:${PORT}/`);
+  await tp.click('.dlg-row[data-id="a1@example.test"]');
+  await tp.click('.dlg-treebtn');
+  const tree = await tp.evaluate(() => ({ n: document.querySelectorAll('.dlg-node').length, nested: document.querySelectorAll('.dlg-tree ul ul .dlg-node').length, guess: document.querySelector('.dlg-node[data-id="x9@example.test"]')?.textContent ?? '' }));
+  ok(tree.n === 5 && tree.nested >= 2, `«Связи»: все письма беседы, есть ветвление (${tree.n}, вложенных ${tree.nested})`);
+  ok(tree.guess.includes('вероятно, ответ на письмо'), 'письмо без заголовков связи помечено «вероятно»');
+  await tp.click('.dlg-node[data-id="b1@example.test"]');
+  ok(await tp.locator('.dlg-tree').count() === 0 && await tp.locator('.dlg-msg[data-id="b1@example.test"]').isVisible(), 'щелчок по узлу возвращает к письму в переписке');
+  // Выдуманные случаи настоящей почты: Exchange без References (Thread-Index), «AW:», «[EXTERNAL] RE:», кольцо из ссылок.
+  const cases = await tp.evaluate(async () => {
+    const { buildConversations } = await import('/src/threads.ts');
+    const u = (n) => ({ name: n, addr: `${n}@x.test` });
+    const m = (id, from, to, min, subject, extra = {}) => ({ id, from: u(from), to: [u(to)], date: min * 60000, subject, text: id, references: [], mine: false, ...extra });
+    const ti = (...tail) => [{ name: 'Thread-Index', value: btoa(String.fromCharCode(...Array(22).fill(1), ...tail)) }];
+    const one = (list) => buildConversations(list).map((c) => ({ n: c.mails.length, p: Object.fromEntries(c.parent), g: [...c.guessed] }));
+    return {
+      exchange: one([m('e1', 'a', 'b', 1, 'План', { headers: ti() }), m('e2', 'b', 'a', 2, 'Тема изменена', { headers: ti(1, 2, 3, 4, 5) }), m('e3', 'a', 'b', 3, 'Ещё', { headers: ti(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) })]),
+      prefix: one([m('p1', 'a', 'b', 1, 'Смета'), m('p2', 'b', 'a', 2, 'AW: Смета'), m('p3', 'a', 'b', 3, '[EXTERNAL] RE: Смета')]),
+      cycle: one([m('c1', 'a', 'b', 1, 'Кольцо', { inReplyTo: 'c2' }), m('c2', 'b', 'a', 2, 'Re: Кольцо', { inReplyTo: 'c1' })]),
+    };
+  });
+  const [ex] = cases.exchange, [pr] = cases.prefix, [cy] = cases.cycle;
+  ok(cases.exchange.length === 1 && ex.p.e2 === 'e1' && ex.p.e3 === 'e2' && ex.g.length === 0, `Exchange без References: связи по Thread-Index (${JSON.stringify(ex.p)})`);
+  ok(cases.prefix.length === 1 && pr.p.p2 === 'p1' && pr.p.p3 === 'p2' && pr.g.length === 2, `«AW:» и «[EXTERNAL] RE:» без заголовков: одна беседа (${JSON.stringify(pr.p)})`);
+  ok(cy.n === 2 && Object.keys(cy.p).length === 1, 'кольцо из ссылок разрывается');
+  await tp.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
