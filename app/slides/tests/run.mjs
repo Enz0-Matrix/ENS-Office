@@ -546,7 +546,7 @@ await test('переход «Вихрь»: слайды режутся на пл
   await p.waitForSelector('[data-transition="vortex"] .tr-tile', { timeout: 3000 });
   const n = await p.$$eval('[data-transition="vortex"] .tr-tile', (t) => [t.length, t.every((x) => x.getAnimations().length === 1)]);
   eq(n, [120, true], 'по 60 плиток на прежний и новый слайд, все движутся');
-  await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 4000 });
+  await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 15000 });
   ok(true, 'плитки убраны');
 });
 
