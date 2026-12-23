@@ -738,10 +738,16 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       if (ctn.getAttribute('fill') === 'remove') fx.rewind = true;
       const rg = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'pRg');
       if (rg && rg.getAttribute('st') === rg.getAttribute('end')) fx.para = num(rg.getAttribute('st'), 0);
+      const it = kid(ctn, 'iterate');
+      const unit = it?.getAttribute('type');
+      if (it && (unit === 'lt' || unit === 'wd')) {
+        const abs = num(kid(it, 'tmAbs')?.getAttribute('val'), 0);
+        fx.iterate = { type: unit, gap: abs && fx.dur ? abs / fx.dur : num(kid(it, 'tmPct')?.getAttribute('val'), 10000) / 100000 };
+      }
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
-      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para };
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type };
       if (trigger != null) fx.trigger = trigger;
       step.fx!.push(fx);
       if (fx.para == null && cls === 'entr' && !step.show.includes(id)) step.show.push(id);

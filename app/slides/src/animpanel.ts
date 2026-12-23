@@ -244,6 +244,10 @@ export function setTrigger(id?: number): void {
 }
 export const currentTrigger = (): string | null => { const f = selectedRow()?.fx; return f ? String(f.trigger ?? 0) : null; };
 
+/** «Анимировать текст»: всё сразу, по словам или по буквам. */
+export const setIterate = (v: string): void => patch((r) => { if (v === 'lt' || v === 'wd') r.fx.iterate = { type: v, gap: 0.1 }; else delete r.fx.iterate; });
+export const currentIterate = (): string | null => { const f = selectedRow()?.fx; return f && host.paragraphs(f.id).length ? f.iterate?.type ?? 'all' : null; };
+
 /** Сглаживание из списка: none, in (мягкое начало), out (мягкое окончание), both. */
 export const setSmooth = (v: string): void => patch((r) => {
   delete r.fx.accel; delete r.fx.decel;
