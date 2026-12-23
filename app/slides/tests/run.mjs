@@ -533,12 +533,22 @@ await test('переход «Трансформация» (Morph, p159): чте�
   const mid = await p.evaluate(() => {
     const el = document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])')[0];
     const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
-    return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left))).length, any: !!ribbon };
+    return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left || /translate.*scale/.test(k.transform)))).length, any: !!ribbon };
   });
-  eq(mid.moving, 3, 'три ленты едут (left анимируется)');
+  eq(mid.moving, 3, 'три ленты едут');
   await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 1, null, { timeout: 6000 });
   ok(true, 'после перехода остался один слайд');
   await p.keyboard.press('Escape');
+});
+
+await test('переход «Вихрь»: слайды режутся на плитки, по окончании остаётся новый слайд', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.run('slide.new'); window.ens.run('tr.set.vortex'); window.ens.run('tr.dur', '1000'); });
+  await p.waitForSelector('[data-transition="vortex"] .tr-tile', { timeout: 3000 });
+  const n = await p.$$eval('[data-transition="vortex"] .tr-tile', (t) => [t.length, t.every((x) => x.getAnimations().length === 1)]);
+  eq(n, [120, true], 'по 60 плиток на прежний и новый слайд, все движутся');
+  await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 15000 });
+  ok(true, 'плитки убраны');
 });
 
 await test('вкладка «Переходы»: галерея, параметры эффектов, время, «Применить ко всем», отмена, запись p15 и p14:dur, все переходы проигрываются', async () => {
@@ -935,6 +945,23 @@ await test('«Размер и положение» и «Обрезка»: точ
   const c = await pic();
   eq([c.rot, c.w, c.crop], [30, 3600000, null], 'угол, ширина и обрезка из окна');
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.flatMap((s) => s.objs).find((o) => o.kind === 'pic' && o.rot === 30)?.w ?? null), 3600000, 'после записи и чтения');
+});
+
+await test('анимация по буквам и словам: каждая буква идёт своей очередью, настройка из ленты, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.pres().slides[0].objs[0].text.paras = [{ runs: [{ text: 'раз два' }] }]; window.ens.goSlide(0); });
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await p.evaluate(() => { window.ens.run('anim.set.1'); window.ens.run('anim.iterate', 'lt'); });
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps[0].fx[0].iterate), { type: 'lt', gap: 0.1 }, 'после записи и чтения');
+  const units = async () => {
+    await p.evaluate(() => window.ens.run('anim.preview'));
+    await p.waitForFunction(() => document.querySelector('.canvas .fx-unit')?.getAnimations().length, null, { timeout: 4000 });
+    return p.$$eval('.canvas .fx-unit', (els) => els.map((e) => [e.textContent, Math.round(e.getAnimations()[0].effect.getTiming().delay)]));
+  };
+  eq(await units(), [['р', 0], ['а', 50], ['з', 100], ['д', 150], ['в', 200], ['а', 250]], 'по буквам');
+  await p.evaluate(() => { window.ens.goSlide(0); window.ens.run('anim.iterate', 'wd'); });
+  eq(await units(), [['раз', 0], ['два', 50]], 'по словам');
 });
 
 await test('системное «уменьшить движение» не заменяет эффекты автора (как в PowerPoint); своя настройка — заменяет', async () => {

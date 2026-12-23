@@ -72,12 +72,48 @@ export function pathPoints(path: string): [number, number][] {
   return out;
 }
 
+/** Разбить текст на буквы или слова (в показе и просмотре); слова не разрываются при переносе строки. */
+export function splitText(el: HTMLElement, type: 'lt' | 'wd'): HTMLElement[] {
+  const done = [...el.querySelectorAll<HTMLElement>('.fx-unit')];
+  if (done.length) return done; // повторный эффект на том же объекте
+  const root = el.querySelector<HTMLElement>('.paras') ?? el;
+  const nodes: Text[] = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent?.trim() && !n.parentElement?.closest('.bullet, .fx-unit')) nodes.push(n as Text);
+  const units: HTMLElement[] = [];
+  const span = (text: string, cls: string) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; s.style.display = 'inline-block'; s.style.whiteSpace = 'pre'; return s; };
+  for (const n of nodes) {
+    const frag = document.createDocumentFragment();
+    for (const part of n.textContent!.split(/(\s+)/)) {
+      if (!part.trim()) { frag.append(part); continue; }
+      const word = span('', type === 'wd' ? 'fx-unit' : 'fx-word');
+      if (type === 'wd') { word.textContent = part; units.push(word); }
+      else for (const ch of part) { const u = span(ch, 'fx-unit'); word.append(u); units.push(u); }
+      frag.append(word);
+    }
+    n.replaceWith(frag);
+  }
+  return units;
+}
+
 /**
  * Запускает эффект на объекте. Вход: объект заранее скрыт (visibility), здесь показывается и проигрывается;
  * выход: проигрывается и объект скрывается; выделение и путь не меняют видимость.
  * w, h — размер слайда в пикселях (для вылета и пути).
  */
 export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number): void {
+  if (fx.iterate && fx.cls !== 'path') {
+    const units = splitText(el, fx.iterate.type);
+    if (units.length) {
+      const one: AnimEffect = { ...fx, iterate: undefined };
+      // Рамка и фон видны сразу, по очереди идёт текст (как в PowerPoint).
+      if (fx.cls === 'entr') el.style.visibility = '';
+      const gap = fx.iterate.gap * Math.max(fx.dur, 1);
+      units.forEach((u, i) => playEffect(u, { ...one, delay: fx.delay + i * gap }, w, h));
+      if (fx.cls === 'exit') window.setTimeout(() => { el.style.visibility = 'hidden'; }, fx.delay + (units.length - 1) * gap + fx.dur);
+      return;
+    }
+  }
   const dur = Math.max(fx.dur, 1);
   const noMove = reducedMotion();
   const easing = fx.accel || fx.decel ? `cubic-bezier(${(fx.accel ?? 0) * 0.67},0,${1 - (fx.decel ?? 0) * 0.67},1)` : 'linear';
