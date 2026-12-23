@@ -380,6 +380,107 @@ await test('объекты: сложная страница — сначала �
   await named(p, 'slozhnyj.pdf *');
 });
 
+/** Открыть поле правки строки в точке листа. */
+async function editAt(p, point) {
+  const [x, y] = await at(p, 1, ...point);
+  await p.mouse.dblclick(x, y);
+  await p.waitForSelector('.line-edit');
+  return p.inputValue('.line-edit');
+}
+/** Найти строку в документе (движком, по записанному тексту). */
+async function finds(p, q) {
+  await p.keyboard.press('Control+f');
+  await p.fill('#find-input', '');
+  await p.fill('#find-input', q);
+  await p.press('#find-input', 'Enter');
+  await p.waitForFunction(() => /^(Стр\.|Не найдено)/.test(document.getElementById('find-count').textContent));
+  const found = (await p.textContent('#find-count')) !== 'Не найдено';
+  await p.click('#find-close');
+  return found;
+}
+const TITLE = [120 / 595, 1 - 768 / 842], SUM = [100 / 595, 1 - 668 / 842];
+
+await test('текст: замена буквами, которые есть в шрифте, — шрифт тот же', async () => {
+  const p = await selecting('tekst.pdf');
+  ok(await editAt(p, TITLE) === 'Договор поставки 15', await p.inputValue('.line-edit'));
+  await p.fill('.line-edit', 'Договор поставки 51');
+  await p.press('.line-edit', 'Enter');
+  await named(p, 'tekst.pdf *');
+  ok(await p.isHidden('#notice'), `шрифт заменён без нужды: ${await p.textContent('#notice')}`);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  ok(await finds(p, 'поставки 51'), 'нового текста нет');
+  ok(!await finds(p, 'поставки 15'), 'старый текст остался');
+});
+
+await test('текст: новые буквы — похожий шрифт и предупреждение; отмена', async () => {
+  const p = await selecting('tekst.pdf');
+  await editAt(p, TITLE);
+  await p.fill('.line-edit', 'Щука жёлтая №5 «ЭЮЯ»');
+  await p.press('.line-edit', 'Enter');
+  await p.waitForSelector('#notice:has-text("Carlito")');
+  const { bytes } = await save(p);
+  await p.click('#qa-undo');
+  await named(p, 'tekst.pdf *'); // после сохранения отмена — снова несохранённое изменение
+  ok(await finds(p, 'Договор поставки 15'), 'отмена не вернула текст');
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await p.click('.modal button:has-text("без сохранения")'); // отменённое — тоже несохранённое
+  await named(p, 'снова.pdf');
+  await drawn(p);
+  ok(await finds(p, 'Щука жёлтая №5 «ЭЮЯ»'), 'новый текст не читается');
+});
+
+await test('текст: в строке из кусков меняется только затронутый, остальное сдвигается', async () => {
+  const p = await selecting('tekst.pdf');
+  const line = await editAt(p, SUM);
+  ok(line === 'Сумма: 100 рублей', `«${line}»`);
+  await p.fill('.line-edit', 'Сумма: 1000000 рублей');
+  await p.press('.line-edit', 'Enter');
+  await named(p, 'tekst.pdf *');
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  if (!await p.evaluate(() => document.getElementById('pages').classList.contains('selecting'))) await p.click('#ribbon [data-command="obj.mode"]');
+  // Три куска на месте: жирное число не слилось с соседями, «рублей» не наехало на него.
+  await p.mouse.click(...await at(p, 1, ...SUM));
+  await selected(p, '1000000');
+  await p.waitForFunction(() => document.querySelectorAll('.obj-box').length === 3);
+  const boxes = await p.$$eval('.obj-box', (l) => l.map((e) => e.getBoundingClientRect()).sort((a, b) => a.x - b.x).map((r) => [r.left, r.right]));
+  ok(boxes[2][0] >= boxes[1][1] - 1, `куски наехали друг на друга: ${JSON.stringify(boxes)}`);
+});
+
+await test('текст: две правки в строке не склеивают соседние куски', async () => {
+  const p = await selecting('tekst.pdf');
+  await editAt(p, SUM);
+  await p.fill('.line-edit', 'Сумма: 101 рублей и Щётка');
+  await p.press('.line-edit', 'Enter');
+  await named(p, 'tekst.pdf *');
+  // Заменён шрифт только у хвоста; «рублей и Щётка» не стало жирным.
+  ok(!(await p.textContent('#notice')).includes('Bold'), await p.textContent('#notice'));
+  await p.mouse.click(...await at(p, 1, ...SUM));
+  await selected(p, '«Сумма: 101 рублей и Щётка»');
+  ok(await p.locator('.obj-box').count() === 3, 'куски склеились');
+});
+
+await test('текст: новая надпись по-русски, Esc отменяет ввод', async () => {
+  const p = await selecting('tekst.pdf');
+  await p.click('#ribbon [data-command="obj.addText"]');
+  await p.mouse.click(...await at(p, 1, 0.2, 0.5));
+  await p.fill('.line-edit', 'лишнее');
+  await p.press('.line-edit', 'Escape');
+  ok(await p.textContent('#doc-name') === 'tekst.pdf', 'Esc записал надпись');
+  await p.click('#ribbon [data-command="obj.addText"]');
+  await p.mouse.click(...await at(p, 1, 0.2, 0.5));
+  await p.fill('.line-edit', 'Согласовано: Ёлкин');
+  await p.click('#qa-save'); // щелчок мимо поля записывает правку
+  await named(p, 'tekst.pdf');
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  ok(await finds(p, 'Согласовано: Ёлкин'), 'надписи нет');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');

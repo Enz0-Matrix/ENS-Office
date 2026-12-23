@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), сохранить копию. Дальше — текст
-// и перо (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
+// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), правка текста, сохранить копию.
+// Дальше — перо (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
 
 import '../../shared/src/styles.css';
 import './pdf.css';
@@ -253,9 +253,10 @@ const objects = new Objects({
   size: (i) => doc!.info.sizes[i],
   act: (op) => void act(op, []),
   status: (text) => { $('status-sel').textContent = text; },
+  toast: (text) => toast(text),
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => op.t === 'erase' || op.t === 'shift';
+const isObjectOp = (op: Op): op is ObjectOp => op.t === 'erase' || op.t === 'shift' || op.t === 'text' || op.t === 'addtext';
 
 /** После действия: объекты меняют только свою страницу, действия с листами — всю ленту. */
 function applied(op: Op, info: DocInfo, select: number[]): void {
@@ -266,13 +267,14 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
   thumbs.redraw(op.page);
   objects.reset(op.t === 'shift');
   showName();
+  if (info.note) notice(info.note);
 }
 
 function toggleSelectMode(on = !objects.on): void {
   if (on && !doc) return;
   objects.setMode(on);
   document.querySelectorAll('[data-command="obj.mode"]').forEach((b) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-  if (on) toast('Щёлкните строку, картинку или фигуру. С Alt — только кусочек строки. Двигать: мышью или стрелками, удалить: Delete.');
+  if (on) toast('Щёлкните строку, картинку или фигуру. Двойной щелчок — изменить текст. Двигать: мышью или стрелками, удалить: Delete.');
 }
 
 /** Спросить, менять ли страницу, если при перезаписи изменится и другое. */
@@ -433,6 +435,8 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
 /** Без изменений копия — это исходные байты: подпись и всё содержимое сохраняются. */
 function saveCopy(): void {
   if (!doc) return;
+  // Незаконченная правка строки должна попасть в копию.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   void serial(async () => {
     const changed = done.length > 0;
     const bytes = changed ? await call('save') : doc!.bytes;
@@ -556,6 +560,8 @@ register(
   { id: 'edit.undo', label: 'Отменить', keys: ['Ctrl+KeyZ'], keywords: ['undo', 'назад'], run: undo },
   { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
   { id: 'obj.mode', label: 'Выделить объекты', keywords: ['переместить', 'удалить текст', 'картинку', 'правка', 'выбор'], run: () => toggleSelectMode() },
+  { id: 'obj.text', label: 'Изменить текст', keywords: ['правка', 'исправить', 'редактировать', 'опечатка'], run: () => { if (!objects.on) toggleSelectMode(true); else void objects.edit(); } },
+  { id: 'obj.addText', label: 'Новая надпись', keywords: ['добавить текст', 'вписать', 'печатать'], run: () => { if (!doc) return; if (!objects.on) toggleSelectMode(true); objects.setPlacing(true); toast('Щёлкните место на странице, где начать надпись.'); } },
   { id: 'obj.delete', label: 'Удалить объект', keywords: ['стереть', 'убрать текст', 'картинку'], run: () => objects.erase() },
   { id: 'page.delete', label: 'Удалить лист', keywords: ['страницу', 'убрать'], run: deletePages },
   { id: 'page.left', label: 'Повернуть влево', keywords: ['ориентация', 'лист', 'страница'], run: () => rotatePages(3) },
@@ -575,7 +581,7 @@ register(
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: 'Сохранить копию' }] },
-    { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
+    { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
   ] },
@@ -636,7 +642,8 @@ document.addEventListener('keydown', (e) => {
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
   if (!typing && objects.on) {
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (e.code === 'Escape') { e.preventDefault(); if (objects.selection) objects.clear(); else toggleSelectMode(false); return; }
+    if (e.code === 'Enter' && objects.selection && pagesEl.contains(e.target as Node)) { e.preventDefault(); void objects.edit(); return; }
+    if (e.code === 'Escape') { e.preventDefault(); objects.setPlacing(false); if (objects.selection) objects.clear(); else toggleSelectMode(false); return; }
     if (objects.selection && !thumbsEl.contains(e.target as Node)) {
       if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); if (!e.repeat) objects.erase(); return; }
       const a = arrows[e.code];

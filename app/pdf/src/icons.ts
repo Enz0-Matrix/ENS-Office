@@ -17,7 +17,11 @@ import pageInsert24 from '@fluentui/svg-icons/icons/document_arrow_left_24_regul
 
 import select24 from '@fluentui/svg-icons/icons/select_object_24_regular.svg?raw';
 
+import textEdit24 from '@fluentui/svg-icons/icons/text_edit_style_24_regular.svg?raw';
+import textAdd24 from '@fluentui/svg-icons/icons/text_add_t_24_regular.svg?raw';
+
 Object.assign(ICONS, {
+  text_edit_24: textEdit24, text_add_24: textAdd24,
   select_object_24: select24,
   delete_24: delete24, rotate_left_24: rotateLeft24, rotate_right_24: rotateRight24, page_up_24: up24, page_down_24: down24,
   page_add_24: pageAdd24, page_insert_24: pageInsert24, zoom_fit_24: zoomFit24, zoom_in_24: zoomIn24, zoom_out_24: zoomOut24, search_24: search24 });
