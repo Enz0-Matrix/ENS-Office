@@ -130,3 +130,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-hdrbtn { margin-right: 12px; }
 .dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
 .dlg-hdrs textarea { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font: 12px/1.4 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); background: #fff; resize: vertical; }
+.dlg-fields { display: flex; flex-direction: column; gap: 8px; }
+.dlg-fields h3 { margin: 6px 0 0; font-size: 13px; color: var(--accent-dark); }
+.dlg-list, .dlg-chat { zoom: var(--dlg-zoom, 1); }

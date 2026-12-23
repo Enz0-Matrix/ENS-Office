@@ -61,6 +61,8 @@ export class DialogView {
   saver?: (m: Mail, a: Attachment) => Promise<void>;
   /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
   replier?: (m: Mail) => void;
+  /** Сколько писем открыто карточками одновременно (настройки). */
+  maxCards = 3;
   private cur: Conversation | null = null;
   private cards: { mail: Mail; card: HTMLElement; chip: HTMLElement; min: boolean }[] = [];
   private me = 'me@ens.test';
@@ -183,10 +185,10 @@ export class DialogView {
     card.focus();
   }
 
-  /** Авто-режим: показываем не больше трёх последних развёрнутых карточек, остальные уходят в чипы. */
+  /** Авто-режим: показываем не больше maxCards последних развёрнутых карточек, остальные уходят в чипы. */
   private sync(): void {
     const open = this.cards.filter((c) => !c.min);
-    const shown = new Set(open.slice(-3));
+    const shown = new Set(open.slice(-this.maxCards));
     this.cards.forEach((c, i) => {
       const on = shown.has(c);
       c.card.hidden = !on;

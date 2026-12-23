@@ -12,6 +12,8 @@ import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
 import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
+import { loadPrefs, savePrefs, type Prefs } from './prefs';
+import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
 import { anonymizeConversation } from './headers-ui';
@@ -62,8 +64,9 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
 /** Открытый ящик: папки, загруженные письма по папкам, выбранная папка. */
 interface Box { a: Account; folders: Folder[]; loaded: Map<string, Mail[]>; current: string }
 let box: Box | null = null;
-const DAYS = 14; // период загрузки по умолчанию (настройка периода появится в окне настроек)
-const CAP = 300;
+let prefs = loadPrefs();
+/** Параметры загрузки писем по настройкам: без days сервер отдаёт последние письма за всё время. */
+const period = (): { days?: number } => (prefs.days ? { days: prefs.days } : {});
 const foldersEl = document.getElementById('folders')!;
 const refreshBtn = document.getElementById('refresh')!;
 const titleOf = (path: string): string => { const f = box?.folders.find((x) => x.path === path); return f ? folderTitle(f) : path; };
@@ -77,7 +80,7 @@ function render(): void {
   renderFolders(foldersEl, box.folders, box.current, (f) => { void selectFolder(f); });
   (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
   const n = box.loaded.get(box.current)?.length ?? 0;
-  srcEl.textContent = `${box.a.user} · ${titleOf(box.current)}: писем ${n} за ${DAYS} дн.`;
+  srcEl.textContent = `${box.a.user} · ${titleOf(box.current)}: писем ${n} ${prefs.days ? `за ${prefs.days} дн.` : 'за всё время'}${n >= prefs.cap ? ' (показаны последние)' : ''}`;
 }
 
 async function selectFolder(f: Folder): Promise<void> {
@@ -86,7 +89,7 @@ async function selectFolder(f: Folder): Promise<void> {
   b.current = f.path;
   if (!b.loaded.has(f.path)) {
     const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: folderTitle(f) });
-    try { busy.update('Читаю папку…', null); b.loaded.set(f.path, tag((await fetchMail(b.a, f.path, CAP, { days: DAYS })).mails, f.path)); }
+    try { busy.update('Читаю папку…', null); b.loaded.set(f.path, tag((await fetchMail(b.a, f.path, prefs.cap, period())).mails, f.path)); }
     catch (e) { b.current = [...b.loaded.keys()][0] ?? 'INBOX'; toast(`Не удалось открыть папку: ${(e as Error).message ?? e}`, true); }
     finally { busy.close(); }
   }
@@ -98,10 +101,10 @@ async function refresh(): Promise<void> {
   if (!box) return;
   const b = box;
   const sent = b.folders.find((f) => f.special === 'sent')?.path;
-  const first = await fetchMail(b.a, b.current, CAP, { days: DAYS, status: true });
+  const first = await fetchMail(b.a, b.current, prefs.cap, { ...period(), status: true });
   b.folders = first.folders;
   b.loaded.set(b.current, tag(first.mails, b.current));
-  if (sent && sent !== b.current) b.loaded.set(sent, tag((await fetchMail(b.a, sent, CAP, { days: DAYS })).mails, sent));
+  if (sent && sent !== b.current) b.loaded.set(sent, tag((await fetchMail(b.a, sent, prefs.cap, period())).mails, sent));
   render();
 }
 refreshBtn.onclick = () => { refreshBtn.setAttribute('disabled', ''); refresh().catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true)).finally(() => refreshBtn.removeAttribute('disabled')); };
@@ -111,11 +114,11 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
   const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
   try {
     busy.update('Подключаюсь к серверу…', null);
-    const first = await fetchMail(a, 'INBOX', CAP, { days: DAYS, status: true });
+    const first = await fetchMail(a, 'INBOX', prefs.cap, { ...period(), status: true });
     const inboxPath = first.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX';
     const loaded = new Map<string, Mail[]>([[inboxPath, tag(first.mails, inboxPath)]]);
     const sent = first.folders.find((f) => f.special === 'sent');
-    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await fetchMail(a, sent.path, CAP, { days: DAYS })).mails, sent.path)); }
+    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await fetchMail(a, sent.path, prefs.cap, period())).mails, sent.path)); }
     busy.update('Собираю беседы…', 0.95);
     saveAccount(a);
     current = a;
@@ -136,6 +139,19 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     busy.close();
   }
 }
+function applyLook(): void {
+  view.maxCards = prefs.cards;
+  document.documentElement.style.setProperty('--dlg-zoom', String(prefs.zoom / 100));
+}
+function applyPrefs(next: Prefs): void {
+  const reload = next.days !== prefs.days || next.cap !== prefs.cap;
+  prefs = next;
+  savePrefs(next);
+  applyLook();
+  if (reload && box) void connectAccount(box.a).catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true));
+}
+applyLook();
+document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs);
 accBtn.onclick = () => {
   if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }
   accountDialog(connectAccount);
