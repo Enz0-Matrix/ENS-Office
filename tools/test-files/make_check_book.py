@@ -82,6 +82,17 @@ def picture():
     return buf
 
 
+def relative_links(path):
+    """Связи листов пишем относительными, как Excel: ENS-Table 2.1.x с полными путями примечаний не открывает книгу."""
+    with zipfile.ZipFile(path) as z:
+        parts = [(i, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        for item, data in parts:
+            if item.filename.startswith('xl/worksheets/_rels/'):
+                data = data.replace(b'Target="/xl/', b'Target="../')
+            z.writestr(item, data)
+
+
 def plain_book():
     wb = openpyxl.Workbook()
     start = wb.active
@@ -327,7 +338,9 @@ def plain_book():
     for s in wb.worksheets:
         s.sheet_view.tabSelected = s.title == 'Формулы'
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
-    wb.save(os.path.join(out_dir, 'ENS-Table-проверка.xlsx'))
+    path = os.path.join(out_dir, 'ENS-Table-проверка.xlsx')
+    wb.save(path)
+    relative_links(path)
 
 
 def macro_book():
