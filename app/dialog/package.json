@@ -19,6 +19,8 @@
   "dependencies": {
     "@tauri-apps/api": "2.12.1",
     "@tauri-apps/plugin-clipboard-manager": "^2.4.1",
-    "@tauri-apps/plugin-dialog": "^2.8.1"
+    "@tauri-apps/plugin-dialog": "^2.8.1",
+    "fflate": "0.8.3",
+    "pdfjs-dist": "6.5.438"
   }
 }

@@ -27,6 +27,22 @@ async fn mail_save_attachment(account: Account, folder: String, uid: u32, index:
 }
 
 /// Отправка письма (только по явному действию пользователя в интерфейсе). Копия в «Отправленные» по желанию.
+/// Вложение для просмотра.
+#[tauri::command]
+async fn mail_attachment_data(account: Account, folder: String, uid: u32, index: usize) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::attachment_base64(&account, &folder, uid, index))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Запись файла из просмотрщика по выбранному пользователем пути.
+#[tauri::command]
+async fn file_write(path: String, data: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::write_base64(&path, &data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Установлен ли модуль чата.
 #[tauri::command]
 fn chat_installed() -> bool {
@@ -61,7 +77,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send, mail_secret, chat_installed, chat_call])
+        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_attachment_data, file_write, chat_installed, chat_call])
         .run(tauri::generate_context!())
         .expect("не удалось запустить ENS-Dialog");
 }
