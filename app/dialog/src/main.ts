@@ -10,9 +10,10 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
+import { always, loadSync, saveSync, syncDialog } from './sync';
 import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
@@ -78,9 +79,34 @@ function render(): void {
   const list = buildConversations(all);
   view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
   renderFolders(foldersEl, box.folders, box.current, (f) => { void selectFolder(f); });
+  foldersEl.append(syncButton(box));
   (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
   const n = box.loaded.get(box.current)?.length ?? 0;
   srcEl.textContent = `${box.a.user} · ${titleOf(box.current)}: писем ${n} ${prefs.days ? `за ${prefs.days} дн.` : 'за всё время'}${n >= prefs.cap ? ' (показаны последние)' : ''}`;
+}
+
+function syncButton(b: Box): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = 'dlg-btn dlg-sync-btn';
+  btn.textContent = 'Папки для бесед…';
+  btn.title = 'Какие папки загружать вместе со «Входящими» и «Отправленными»';
+  const id = accountId(b.a);
+  btn.onclick = () => syncDialog(b.folders, loadSync(id), (paths) => {
+    saveSync(id, paths);
+    // Снятые папки убираются из бесед (на сервере ничего не меняется), новые дочитываются.
+    for (const p of [...b.loaded.keys()]) if (p !== b.current && !paths.includes(p) && !b.folders.some((f) => f.path === p && always(f))) b.loaded.delete(p);
+    void loadExtra(b, b.a, false).then(render);
+  });
+  return btn;
+}
+
+/** Дочитать отмеченные папки. Сбой одной папки не мешает остальным. reload: перечитать и уже загруженные. */
+async function loadExtra(b: { folders: Folder[]; loaded: Map<string, Mail[]> }, a: Account, reload: boolean): Promise<void> {
+  for (const path of loadSync(accountId(a))) {
+    if (!b.folders.some((f) => f.path === path) || (!reload && b.loaded.has(path))) continue;
+    try { b.loaded.set(path, tag((await fetchMail(a, path, prefs.cap, period())).mails, path)); }
+    catch (e) { toast(`Не удалось загрузить папку «${path}»: ${(e as Error).message ?? e}`, true); }
+  }
 }
 
 async function selectFolder(f: Folder): Promise<void> {
@@ -105,6 +131,7 @@ async function refresh(): Promise<void> {
   b.folders = first.folders;
   b.loaded.set(b.current, tag(first.mails, b.current));
   if (sent && sent !== b.current) b.loaded.set(sent, tag((await fetchMail(b.a, sent, prefs.cap, period())).mails, sent));
+  await loadExtra(b, b.a, true);
   render();
 }
 refreshBtn.onclick = () => { refreshBtn.setAttribute('disabled', ''); refresh().catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true)).finally(() => refreshBtn.removeAttribute('disabled')); };
@@ -119,6 +146,7 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     const loaded = new Map<string, Mail[]>([[inboxPath, tag(first.mails, inboxPath)]]);
     const sent = first.folders.find((f) => f.special === 'sent');
     if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await fetchMail(a, sent.path, prefs.cap, period())).mails, sent.path)); }
+    await loadExtra({ folders: first.folders, loaded }, a, false);
     busy.update('Собираю беседы…', 0.95);
     saveAccount(a);
     current = a;
