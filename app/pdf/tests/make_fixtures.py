@@ -33,6 +33,42 @@ for letter in 'ABC':
     c.showPage()
 c.save()
 
+# Объекты: две строки (первая из двух кусков), картинка; второй лист повёрнут.
+from PIL import Image
+from reportlab.lib.utils import ImageReader
+red = ImageReader(Image.new('RGB', (20, 20), (220, 30, 30)))
+c = canvas.Canvas('fixtures/obekty.pdf', invariant=1, pageCompression=0)
+for n in (1, 2):
+    if n == 2:
+        c.setPageRotation(90)
+    c.setFont('Helvetica', 24)
+    c.drawString(72, 760, 'SECRET')
+    c.drawString(72 + 100, 760, 'LINE')
+    c.drawString(72, 660, 'STAY-HERE')
+    c.drawImage(red, 300, 300, 100, 100)
+    c.showPage()
+c.save()
+
+# Сложная страница: вложенный блок наследует стиль страницы, и перезапись меняет его вид.
+c = canvas.Canvas('fixtures/slozhnyj.pdf', invariant=1)
+c.beginForm('f')
+c.setFont('Helvetica', 40)
+c.drawString(0, 0, 'INSIDE FORM')
+c.endForm()
+c.setFont('Helvetica', 24)
+c.drawString(72, 760, 'REMOVE-ME')
+t = c.beginText(72, 600)
+t.setFont('Helvetica', 24)
+t.setTextRenderMode(1)
+t.textOut('outline')
+c.drawText(t)
+c.saveState()
+c.translate(100, 300)
+c.doForm('f')
+c.restoreState()
+c.showPage()
+c.save()
+
 c = canvas.Canvas('fixtures/parol.pdf', encrypt=StandardEncryption('tajna', strength=128), invariant=1)
 c.drawString(72, 760, 'Secret page')
 c.save()

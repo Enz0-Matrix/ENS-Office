@@ -60,6 +60,14 @@ export class Pages {
 
   frame(i: number): HTMLElement | undefined { return this.sheets[i]?.el; }
 
+  /** Страница изменилась: нарисовать заново (прежняя картинка держится до замены). */
+  redraw(i: number): void {
+    const s = this.sheets[i];
+    if (!s) return;
+    s.drawn = 0;
+    if (this.visible.has(s)) this.draw(s);
+  }
+
   private draw(s: Sheet): void {
     const size = this.sizes[s.i];
     let w = Math.round(this.width(size.w) * (window.devicePixelRatio || 1));

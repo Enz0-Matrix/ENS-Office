@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы (этап 2), сохранить копию. Дальше — объекты, текст
+// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), сохранить копию. Дальше — текст
 // и перо (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
 
 import '../../shared/src/styles.css';
@@ -14,8 +14,9 @@ import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
 import { call } from './engine';
-import type { DocInfo, Op, Rect } from './engine-types';
+import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
+import { Objects } from './objects-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { APP_VERSION } from './version';
 import { cssWidth, mark, Pages } from './viewer';
@@ -136,6 +137,7 @@ const serial = (f: () => Promise<void>): Promise<void> => (busy = busy.then(f).c
 function refresh(info: DocInfo, select: number[]): void {
   doc!.info = info;
   closeFind();
+  objects.reset();
   current = Math.max(0, Math.min(select[0] ?? current, info.sizes.length - 1));
   selected.clear();
   for (const i of select) if (i < info.sizes.length) selected.add(i);
@@ -156,13 +158,15 @@ function act(op: Op, select: number[]): Promise<void> {
       info = await call('edit', [op]);
     } catch (e) {
       // Действие могло выполниться наполовину: возвращаемся к состоянию до него.
-      refresh(await call('replay', done), []);
+      const back = await call('replay', done);
+      if (isObjectOp(op)) applied(op, back, []); else refresh(back, []);
+      if (isObjectOp(op) && (e as Error).message === 'DISTORT') { askDistort(op); return; }
       throw e;
     }
     if (!done.length && doc.info.signatures) notice('В файле есть электронная подпись: после изменений она станет недействительной. Исходный файл не тронут.');
     done.push(op);
     undone = [];
-    refresh(info, select);
+    applied(op, info, select);
   });
 }
 
@@ -173,7 +177,8 @@ function undo(): void {
     const info = await call('replay', done.slice(0, -1));
     done.pop();
     undone.push(op);
-    refresh(info, []);
+    applied(op, info, []);
+    objects.clear();
   });
 }
 
@@ -184,7 +189,8 @@ function redo(): void {
     const info = await call('edit', [op]);
     undone.pop();
     done.push(op);
-    refresh(info, []);
+    applied(op, info, []);
+    objects.clear();
   });
 }
 
@@ -237,6 +243,57 @@ async function insertFile(f: File): Promise<void> {
   } catch (e) {
     toast(`«${f.name}»: ${(e as Error).message}`);
   }
+}
+
+// ---------- объекты на странице ----------
+
+const objects = new Objects({
+  root: pagesEl,
+  frame: (i) => view.frame(i),
+  size: (i) => doc!.info.sizes[i],
+  act: (op) => void act(op, []),
+  status: (text) => { $('status-sel').textContent = text; },
+});
+
+const isObjectOp = (op: Op): op is ObjectOp => op.t === 'erase' || op.t === 'shift';
+
+/** После действия: объекты меняют только свою страницу, действия с листами — всю ленту. */
+function applied(op: Op, info: DocInfo, select: number[]): void {
+  if (!isObjectOp(op)) { refresh(info, select); return; }
+  doc!.info = info;
+  closeFind();
+  view.redraw(op.page);
+  thumbs.redraw(op.page);
+  objects.reset(op.t === 'shift');
+  showName();
+}
+
+function toggleSelectMode(on = !objects.on): void {
+  if (on && !doc) return;
+  objects.setMode(on);
+  document.querySelectorAll('[data-command="obj.mode"]').forEach((b) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  if (on) toast('Щёлкните строку, картинку или фигуру. С Alt — только кусочек строки. Двигать: мышью или стрелками, удалить: Delete.');
+}
+
+/** Спросить, менять ли страницу, если при перезаписи изменится и другое. */
+function askDistort(op: ObjectOp): void {
+  dialog((box, close) => {
+    const h = document.createElement('h2');
+    h.textContent = 'Страница может исказиться';
+    const p = document.createElement('p');
+    p.textContent = 'Эта страница устроена сложно: после правки изменится вид и других её частей. Исходный файл не тронут, правку можно отменить (Ctrl+Z).';
+    const actions = document.createElement('div');
+    actions.className = 'dlg-actions';
+    const no = document.createElement('button');
+    no.className = 'primary';
+    no.textContent = 'Не менять';
+    no.onclick = close;
+    const ok = document.createElement('button');
+    ok.textContent = 'Всё равно изменить';
+    ok.onclick = () => { close(); void act({ ...op, force: true }, []); };
+    actions.append(ok, no);
+    box.append(h, p, actions);
+  });
 }
 
 // ---------- окна и сообщения ----------
@@ -362,6 +419,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
   selected.clear();
   anchor = 0;
   closeFind();
+  objects.reset();
   showName();
   const warn: string[] = [];
   if (info.signatures) warn.push('В файле есть электронная подпись. Эта версия не проверяет её; копия, сохранённая программой, совпадает с исходным файлом.');
@@ -497,6 +555,8 @@ register(
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], keywords: ['поиск', 'find', 'текст'], run: () => { if (!doc) return; $('find').hidden = false; findInput.focus(); findInput.select(); } },
   { id: 'edit.undo', label: 'Отменить', keys: ['Ctrl+KeyZ'], keywords: ['undo', 'назад'], run: undo },
   { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
+  { id: 'obj.mode', label: 'Выделить объекты', keywords: ['переместить', 'удалить текст', 'картинку', 'правка', 'выбор'], run: () => toggleSelectMode() },
+  { id: 'obj.delete', label: 'Удалить объект', keywords: ['стереть', 'убрать текст', 'картинку'], run: () => objects.erase() },
   { id: 'page.delete', label: 'Удалить лист', keywords: ['страницу', 'убрать'], run: deletePages },
   { id: 'page.left', label: 'Повернуть влево', keywords: ['ориентация', 'лист', 'страница'], run: () => rotatePages(3) },
   { id: 'page.right', label: 'Повернуть вправо', keywords: ['ориентация', 'альбомная', 'книжная'], run: () => rotatePages(1) },
@@ -515,6 +575,7 @@ register(
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: 'Сохранить копию' }] },
+    { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
   ] },
@@ -573,6 +634,16 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target instanceof HTMLInputElement;
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
+  if (!typing && objects.on) {
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (e.code === 'Escape') { e.preventDefault(); if (objects.selection) objects.clear(); else toggleSelectMode(false); return; }
+    if (objects.selection && !thumbsEl.contains(e.target as Node)) {
+      if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); if (!e.repeat) objects.erase(); return; }
+      const a = arrows[e.code];
+      const step = e.shiftKey ? 10 : 1;
+      if (a && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) objects.nudge(a[0] * step, a[1] * step); return; }
+    }
+  }
   handleKey(e);
 });
 const insertInput = $<HTMLInputElement>('insert-input');

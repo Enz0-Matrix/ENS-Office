@@ -30,8 +30,8 @@ let failed = 0;
 const errors = [];
 const fixture = (n) => join(here, 'fixtures', n);
 
-async function page() {
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 }, acceptDownloads: true });
+async function page(viewport = { width: 1300, height: 850 }) {
+  const ctx = await browser.newContext({ viewport, acceptDownloads: true });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(`http://localhost:${PORT}/`);
@@ -267,6 +267,117 @@ await test('несохранённые изменения: вопрос пере
   await open(p, 'dogovor.pdf');
   await p.click('.modal button:has-text("без сохранения")');
   await named(p, 'dogovor.pdf');
+});
+
+/** Точка на листе: доли от его ширины и высоты. */
+async function at(p, sheet, x, y) {
+  const b = await p.locator(`#pages .sheet:nth-child(${sheet})`).boundingBox();
+  return [b.x + b.width * x, b.y + b.height * y];
+}
+const status = (p) => p.textContent('#status-sel');
+const selected = (p, text) => p.waitForFunction((t) => document.getElementById('status-sel').textContent.includes(t), text);
+/** Цвет точки нарисованной страницы. */
+const color = (p, sheet, x, y) => p.$eval(`#pages .sheet:nth-child(${sheet}) canvas`, (c, [x, y]) => [...c.getContext('2d').getImageData(c.width * x, c.height * y, 1, 1).data.slice(0, 3)].join(), [x, y]);
+const RED = '220,30,30', WHITE = '255,255,255';
+const painted = (p, sheet, x, y, want) => p.waitForFunction(([s, x, y, want]) => {
+  const c = document.querySelector(`#pages .sheet:nth-child(${s}) canvas`);
+  return c && [...c.getContext('2d').getImageData(c.width * x, c.height * y, 1, 1).data.slice(0, 3)].join() === want;
+}, [sheet, x, y, want]);
+// Страница 595×842 пт; точки в долях от левого верхнего угла.
+const LINE = [100 / 595, 1 - 768 / 842], STAY = [100 / 595, 1 - 668 / 842], PIC = [350 / 595, 1 - 350 / 842];
+async function selecting(n = 'obekty.pdf') {
+  // Высокое окно, чтобы лист был виден целиком и щелчки доставали до низа.
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, n);
+  await drawn(p);
+  await p.click('#ribbon [data-command="obj.mode"]');
+  return p;
+}
+
+await test('объекты: строка из двух кусков выделяется целиком, Alt — кусок', async () => {
+  const p = await selecting();
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await selected(p, '«SECRET');
+  ok((await status(p)).includes('LINE'), await status(p));
+  ok(await p.locator('.obj-box').count() === 2, 'две рамки');
+  await p.keyboard.down('Alt');
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await p.keyboard.up('Alt');
+  await p.waitForFunction(() => document.querySelectorAll('.obj-box').length === 1);
+});
+
+await test('объекты: удалить строку — её нет в файле; отмена возвращает', async () => {
+  const p = await selecting();
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await selected(p, 'SECRET');
+  await p.keyboard.press('Delete');
+  await named(p, 'obekty.pdf *');
+  await p.click('#qa-undo');
+  await named(p, 'obekty.pdf');
+  await p.click('#qa-redo');
+  await named(p, 'obekty.pdf *');
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await p.waitForTimeout(300);
+  ok(await status(p) === '', `строка осталась: ${await status(p)}`);
+  await p.mouse.click(...await at(p, 1, ...STAY));
+  await selected(p, 'STAY-HERE');
+  // Второй лист не менялся, а на первом не должно остаться старого содержимого.
+  ok(bytes.toString('latin1').split('(SECRET) Tj').length - 1 <= 1, 'удалённый текст остался в файле');
+});
+
+await test('объекты: картинка перетаскивается и двигается стрелками, место сохраняется', async () => {
+  const p = await selecting();
+  ok(await color(p, 1, ...PIC) === RED, 'нет картинки');
+  const [x, y] = await at(p, 1, ...PIC);
+  const box = await p.locator('#pages .sheet:first-child').boundingBox();
+  const dx = box.width * 0.25;
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await selected(p, 'картинка');
+  await p.mouse.move(x + dx, y, { steps: 5 });
+  await p.mouse.up();
+  await painted(p, 1, PIC[0] + 0.25, PIC[1], RED);
+  await painted(p, 1, ...PIC, WHITE);
+  await p.keyboard.press('Shift+ArrowDown');
+  await p.waitForTimeout(400);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await painted(p, 1, PIC[0] + 0.25, PIC[1], RED);
+  await painted(p, 1, ...PIC, WHITE);
+});
+
+await test('объекты: на повёрнутом листе картинка идёт туда, куда тянут', async () => {
+  const p = await selecting();
+  await p.click('#thumbs .thumb:nth-child(2)');
+  // Лист альбомный и повёрнут на 90°, на экране он книжный: точка (x, y) страницы видна в (y/595, x/842).
+  const from = [350 / 595, 350 / 842];
+  await painted(p, 2, ...from, RED);
+  const [x, y] = await at(p, 2, ...from);
+  const box = await p.locator('#pages .sheet:nth-child(2)').boundingBox();
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await selected(p, 'картинка');
+  await p.mouse.move(x + box.width * 0.25, y, { steps: 5 });
+  await p.mouse.up();
+  await painted(p, 2, from[0] + 0.25, from[1], RED);
+  await painted(p, 2, ...from, WHITE);
+});
+
+await test('объекты: сложная страница — сначала вопрос', async () => {
+  const p = await selecting('slozhnyj.pdf');
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await selected(p, 'REMOVE-ME');
+  await p.keyboard.press('Delete');
+  await p.click('.modal button.primary');
+  ok(await p.textContent('#doc-name') === 'slozhnyj.pdf', 'изменено без согласия');
+  await p.mouse.click(...await at(p, 1, ...LINE));
+  await selected(p, 'REMOVE-ME');
+  await p.keyboard.press('Delete');
+  await p.click('.modal button:has-text("Всё равно")');
+  await named(p, 'slozhnyj.pdf *');
 });
 
 await test('темы, «Что-то не так», команды', async () => {
