@@ -38,6 +38,7 @@ import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
+import { runMacro } from './macro/run';
 import { initPainter, painterOn, togglePainter } from './painter';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
@@ -2949,7 +2950,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, runMacro, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 

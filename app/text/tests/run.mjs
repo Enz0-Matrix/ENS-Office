@@ -5098,6 +5098,34 @@ await test('doc: плавающая картинка с обтеканием (Pl
   eq(css, ['left', '38px', 'inset(38px 0px 0px)'], 'картинка опущена на смещение, строки выше не обтекают');
 });
 
+await test('макрос Word: образец MergeWordDocuments (эталон из Word): «Начало документа.», содержимое файла, «Конец документа.», разрыв страницы, файлы по очереди; открытый документ не меняется', async () => {
+  const p = await page();
+  const code = readFileSync(join(root, 'tests/VBA/MergeWordDocuments_v.2.1_.bas'));
+  const r = await p.evaluate(async (bytes) => {
+    const E = window.ens, s = E.schema;
+    const text = new TextDecoder('windows-1251').decode(new Uint8Array(bytes));
+    const make = (lines) => s.nodes.doc.create(null, lines.map((t) => s.nodes.paragraph.create(null, s.text(t))));
+    const files = { 'a.docx': ['Первый файл, строка 1.', 'Первый файл, строка 2.'], 'b.docx': ['Второй файл.'] };
+    const data = Object.fromEntries(Object.entries(files).map(([n, l]) => [n, E.exportDocx(make(l), E.getMeta(), n)]));
+    const msgs = [];
+    const current = make(['Открытый документ.']);
+    const res = await E.runMacro(text, 'MergeWordDocuments', current, {
+      openBytes: (b) => E.importDocx(b).doc,
+      msgbox: async (t) => { msgs.push(t); return 1; },
+      pickFolder: async () => '/docs',
+      list: async (path) => (path === '/docs' ? Object.keys(data).map((n) => ({ name: n, dir: false, size: 1, modified_ms: 0 })) : null),
+      read: async (path) => data[path.replace('/docs\\', '').replace('/docs/', '')] ?? null,
+    });
+    const lines = [];
+    res.active.tr.doc.forEach((n) => lines.push([n.textContent, !!n.attrs.pageBreakBefore]));
+    return { lines, msgs, isNew: res.active.isNew, docs: res.docs.length, old: res.docs[0].tr.steps.length };
+  }, [...code]);
+  eq(r.lines, [['Начало документа.', false], ['Первый файл, строка 1.', false], ['Первый файл, строка 2.', false], ['Конец документа.', false],
+    ['Начало документа.', true], ['Второй файл.', false], ['Конец документа.', false], ['', true]], 'порядок строк и разрывов как в Word');
+  eq(r.msgs, ['Объединение завершено!'], 'сообщение макроса');
+  eq([r.isNew, r.docs, r.old], [true, 2, 0], 'результат в новом документе, открытый не тронут');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');
