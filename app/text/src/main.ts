@@ -39,6 +39,7 @@ import { installInputMenu } from '../../shared/src/input-menu';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { runMacro } from './macro/run';
+import { openMacros } from './macro/ui';
 import { initPainter, painterOn, togglePainter } from './painter';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
@@ -1000,6 +1001,12 @@ register(
       { label: 'Специальная вставка…', keys: 'Ctrl+Alt+V', run: () => run('clipboard.pasteSpecial') },
     ], 'paste-menu');
   } },
+  { id: 'tools.macros', label: 'Макросы…', keys: ['Alt+F8'], keywords: ['макрос', 'vba', 'bas', 'автоматизация'], run: () => openMacros({
+    currentDoc: () => view.state.doc,
+    applySteps: (steps) => { const tr = view.state.tr; for (const s of steps) tr.step(s); view.dispatch(tr.scrollIntoView()); view.focus(); },
+    openNew: (doc, name) => void guardUnsaved(() => newFromWizard(doc, newMeta(), name)),
+    openBytes: (bytes, name) => openAny(bytes, name).doc,
+  }) },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'clipboard.copy', label: 'Копировать (Ctrl+C)', run: () => { active().focus(); document.execCommand('copy'); } },
@@ -1887,6 +1894,7 @@ const TABS: RibbonTab[] = [
   {
     id: 'view', label: 'Вид',
     groups: [
+      { name: 'Макросы', items: [{ type: 'large', command: 'tools.macros', icon: 'math_formula', label: 'Макросы' }] },
       {
         name: 'Масштаб',
         items: [
