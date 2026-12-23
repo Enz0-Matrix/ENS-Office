@@ -14,6 +14,8 @@ export function changed(before: string, after: string, spans: Span[]): { a: numb
   while (s < max - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
   let a = 0;
   spans.forEach((x, i) => { if (x.start <= p) a = i; });
+  // Вставка на стыке кусков продолжает предыдущий (как в Word: дописанное к жирному числу — жирное).
+  if (a > 0 && before.length - s <= p && p === spans[a].start && spans[a - 1].end === p && !/\s$/.test(before.slice(0, p))) a--;
   let b = spans.findIndex((x, i) => i >= a && x.end >= before.length - s);
   if (b < 0) b = spans.length - 1;
   return { a, b, text: after.slice(spans[a].start, after.length - (before.length - spans[b].end)) };

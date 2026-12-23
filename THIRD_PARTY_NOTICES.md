@@ -166,8 +166,10 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | Carlito (`app/pdf/public/fonts`) | 1.x | то же, вместо Calibri | SIL OFL 1.1 | tyPoland Lukasz Dziedzic |
 
 Шрифты, значки Fluent и пакеты Tauri — те же, что у других приложений (см. выше). PDFium включает сторонние
-библиотеки (FreeType, libjpeg-turbo, OpenJPEG, Little-CMS, zlib и др.) с разрешительными лицензиями; перед первым
-выпуском их тексты нужно приложить к сборке.
+библиотеки (FreeType, libjpeg-turbo, OpenJPEG, Little-CMS, zlib и др.) с разрешительными лицензиями: тексты лежат в
+`app/pdf/public/licenses` и попадают в сборку.
+Portions of this software are copyright (c) The FreeType Project. This software is based in part on the work of the
+Independent JPEG Group.
 
 ## Просмотр вложений, ENS-Dialog (добавлено 23.12.2026)
 

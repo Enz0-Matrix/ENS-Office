@@ -448,6 +448,8 @@ await test('текст: в строке из кусков меняется то�
   await p.waitForFunction(() => document.querySelectorAll('.obj-box').length === 3);
   const boxes = await p.$$eval('.obj-box', (l) => l.map((e) => e.getBoundingClientRect()).sort((a, b) => a.x - b.x).map((r) => [r.left, r.right]));
   ok(boxes[2][0] >= boxes[1][1] - 1, `куски наехали друг на друга: ${JSON.stringify(boxes)}`);
+  // Дописанные цифры достались жирному числу, а не соседнему «рублей».
+  ok(boxes[1][1] - boxes[1][0] > 0.8 * (boxes[0][1] - boxes[0][0]), `число не расширилось: ${JSON.stringify(boxes)}`);
 });
 
 await test('текст: две правки в строке не склеивают соседние куски', async () => {

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ENS-PDF
+GenericName=PDF
+Comment=Просмотр и правка PDF (ENS-Office)
+Exec=ens-pdf %F
+Icon=ens-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=ens-pdf
+Keywords=pdf;пдф;документ;подписать;
