@@ -11,7 +11,7 @@
 
 /// Названия и типы файлов приложения. Этот же файл собирает помощник ENS-Text
 /// (app/text/redos7, функция `text`): отличаются только названия и фильтры.
-#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
+#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog", feature = "pdf")))]
 mod ident {
     pub const NAME: &str = "ENS-Table";
     /// Папка данных (~/.local/share/<DIR>) и значение, которое возвращает `ping`.
@@ -33,6 +33,16 @@ mod ident {
     pub const KDE_SAVE: &str = "*.pptx|Презентация PowerPoint";
     pub const EXT: &str = ".pptx";
 }
+#[cfg(feature = "pdf")]
+mod ident {
+    pub const NAME: &str = "ENS-PDF";
+    pub const DIR: &str = "ens-pdf";
+    pub const PKG: &str = "ens-pdf-r7";
+    pub const ZENITY_FILTER: &str = "--file-filter=Документы PDF | *.pdf *.PDF";
+    pub const KDE_OPEN: &str = "*.pdf|Документы PDF";
+    pub const KDE_SAVE: &str = "*.pdf|Документ PDF";
+    pub const EXT: &str = ".pdf";
+}
 #[cfg(feature = "dialog")]
 mod ident {
     pub const NAME: &str = "ENS-Dialog";
@@ -43,7 +53,7 @@ mod ident {
     pub const KDE_SAVE: &str = "*.eml|Письмо";
     pub const EXT: &str = ".eml";
 }
-#[cfg(all(feature = "text", not(any(feature = "slides", feature = "dialog"))))]
+#[cfg(all(feature = "text", not(any(feature = "slides", feature = "dialog", feature = "pdf"))))]
 mod ident {
     pub const NAME: &str = "ENS-Text";
     pub const DIR: &str = "ens-text";
@@ -61,7 +71,7 @@ mod resolve;
 #[path = "../../src-tauri/src/dirs.rs"]
 mod dirs;
 // Запуск программ из макросов есть только у ENS-Table.
-#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
+#[cfg(not(any(feature = "text", feature = "slides", feature = "dialog", feature = "pdf")))]
 #[path = "../../src-tauri/src/run.rs"]
 mod run;
 #[path = "../../src-tauri/src/policy.rs"]
@@ -322,7 +332,7 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
         "resolve_path" => json_reply(json!(resolve::resolve_path(arg(&j(), "path")?)?)),
         "list_dir" => json_reply(json!(dirs::list_dir(arg(&j(), "path")?)?)),
         "make_dir" => json_reply(json!(dirs::make_dir(arg(&j(), "path")?)?)),
-        #[cfg(not(any(feature = "text", feature = "slides", feature = "dialog")))]
+        #[cfg(not(any(feature = "text", feature = "slides", feature = "dialog", feature = "pdf")))]
         "run_program" => json_reply(json!(run::run_program(arg(&j(), "command")?)?)),
         "open_target" => {
             files::open_target(arg(&j(), "target")?)?;
@@ -470,6 +480,7 @@ fn content_type(path: &Path) -> &'static str {
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
+        "ttf" => "font/ttf",
         "json" => "application/json",
         _ => "application/octet-stream",
     }
@@ -524,11 +535,30 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
                 }
             }
         };
-        let _ = match reply {
-            Ok(r) => req.respond(r),
-            Err(e) => req.respond(Response::from_string(e).with_status_code(400)),
+        let (status, r) = match reply {
+            Ok(r) => ("200 OK", r),
+            Err(e) => ("400 Bad Request", Response::from_data(e.into_bytes())),
         };
+        let _ = respond_close(req, status, r);
     }
+}
+
+/// Ответ с «Connection: close». В tiny_http 0.12 гонка в пуле потоков: при нескольких одновременных соединениях
+/// одно может остаться без потока, пока не закроется другое, — а браузер держит их открытыми, и загрузка окна
+/// зависала (шрифт или скрипт не приходил). Закрытое после ответа соединение сразу освобождает поток.
+/// Заголовок «Connection» сама библиотека из ответа выбрасывает, поэтому пишем ответ сами.
+fn respond_close(req: tiny_http::Request, status: &str, response: Response<std::io::Cursor<Vec<u8>>>) -> std::io::Result<()> {
+    use std::io::Write;
+    let headers: String = response.headers().iter().map(|h| format!("{}: {}\r\n", h.field.as_str(), h.value.as_str())).collect();
+    let mut body = Vec::new();
+    response.into_reader().read_to_end(&mut body)?;
+    let head_only = *req.method() == Method::Head;
+    let mut out = req.into_writer();
+    write!(out, "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    if !head_only {
+        out.write_all(&body)?;
+    }
+    out.flush()
 }
 
 /// Сервер на 127.0.0.1. Порт прошлого запуска занимаем снова, если он свободен: `localStorage` окна привязан к адресу вместе с портом,
