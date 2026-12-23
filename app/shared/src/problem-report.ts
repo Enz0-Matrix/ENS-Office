@@ -125,9 +125,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 };
 
 const STYLE = `
-.ens-report-button { flex: none; height: 24px; padding: 0 8px; margin-right: 6px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: var(--on-brand, #fff); font: 12px sans-serif; white-space: nowrap; opacity: .85; cursor: pointer; }
-.ens-report-button:hover { opacity: 1; background: rgba(255,255,255,.16); }
-.ens-report-button.recording { background: #a4262c; border-color: #a4262c; color: #fff; opacity: 1; }
+/* Свой фон: цвет заголовка бывает и светлым (темы, градиенты), белый по нему не читается. */
+header.titlebar button.ens-report-button { flex: none; height: 24px; padding: 0 8px; margin-right: 6px; border: 1px solid #8a8a8a; border-radius: 4px; background: #fff !important; color: #222 !important; opacity: 1; font: 12px sans-serif; white-space: nowrap; cursor: pointer; }
+header.titlebar button.ens-report-button:hover { border-color: var(--accent, #2a7a68); }
+header.titlebar button.ens-report-button.recording { background: #a4262c !important; border-color: #a4262c; color: #fff !important; }
 .ens-report-bar { position: fixed; right: 12px; bottom: 34px; z-index: 100000; display: flex; gap: 8px; align-items: center; background: #a4262c; color: #fff; padding: 6px 10px; border-radius: 6px; font: 13px sans-serif; box-shadow: 0 3px 12px rgba(0,0,0,.35); }
 .ens-report-bar button { font: inherit; padding: 3px 9px; border: 0; border-radius: 4px; cursor: pointer; background: #fff; color: #222; }
 .ens-report-panel { position: fixed; right: 12px; bottom: 76px; z-index: 100001; width: min(380px, 92vw); max-height: 70vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; background: var(--panel, #fff); color: var(--text, #222); border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 12px; font: 13px sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
