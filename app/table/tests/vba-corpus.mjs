@@ -16,9 +16,9 @@ const ok = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${
 
 /** Ожидаемый исход: 'ok', 'security' (отказ намеренный) или 'todo' (ещё не поддерживается). */
 const EXPECT = {
-  '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'todo',
+  '01': 'ok', '02': 'ok', '03': 'ok', '04': 'todo', '05': 'ok', '06': 'ok', '07': 'todo', '08': 'ok', '09': 'ok',
   10: 'ok', 11: 'ok', 12: 'ok', 13: 'ok', 14: 'todo', 15: 'security', 17: 'ok', 18: 'ok', 19: 'ok', 20: 'ok',
-  21: 'ok', 22: 'todo', 23: 'todo', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
+  21: 'ok', 22: 'ok', 23: 'ok', 24: 'security', 25: 'todo', 26: 'ok', 27: 'security', 28: 'ok',
 };
 
 function book(rows, withReport) {
@@ -35,7 +35,9 @@ const INPUT = { '06': (q) => (q.prompt.includes('диапазон') ? 'B2:B3' : 
 
 function run(module, proc, id) {
   const m = book(BOOKS[id] ?? TEXT, id === '09');
-  const ctx = new ExcelContext(m);
+  // Другие книги: пустая и «прочитанная из файла».
+  const other = () => new Model('Книга', 'ru', 'Europe/Moscow', 'ru');
+  const ctx = new ExcelContext(m, { newBook: other, loadBook: other });
   const it = new Interpreter([module], excelHost(ctx), { maxMs: 5000 });
   ctx.begin();
   try {
@@ -46,6 +48,7 @@ function run(module, proc, id) {
       ctx.fresh();
       // Папка с одним файлом: перечень не должен быть пустым, иначе цикл по файлам не проверяется.
       if (q.type === 'file' && q.op === 'list') q.entries?.([{ name: 'a.xlsx', dir: false, size: 1, modified_ms: 0 }]);
+      if (q.type === 'file' && q.op === 'load') q.deliver(new Uint8Array());
       const answer = q.type === 'msgbox' ? 6 : q.type === 'inputbox' ? (INPUT[id]?.(q) ?? (q.value || '1')) : q.type === 'file' ? (q.op === 'read' ? 'a;b\n' : 0) : q.type === 'save' ? 0 : undefined;
       step = gen.next(answer);
     }
