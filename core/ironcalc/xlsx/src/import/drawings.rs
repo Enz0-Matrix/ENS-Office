@@ -10,7 +10,7 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 const EMU_PER_PX: i64 = 9525;
 
 /// `dir` + relative `target` (`../media/a.png`) as a path inside the archive.
-fn resolve(dir: &str, target: &str) -> String {
+pub(super) fn resolve(dir: &str, target: &str) -> String {
     if let Some(t) = target.strip_prefix('/') {
         return t.to_string();
     }
