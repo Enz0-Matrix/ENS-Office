@@ -54,6 +54,7 @@ import { APP_VERSION } from './version';
 import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installProblemReport } from '../../shared/src/problem-report';
 import { logoMarkup, showStartupSplash } from '../../shared/src/splash';
 import { tableLogo } from './logo';
 import { OpenCancelled, lastOpenCurve, lastOpenStages, openErrorText, openXlsxLarge } from './open-xlsx';
@@ -4923,6 +4924,11 @@ startSeasonAuto(setTheme);
 if (themeMigrated) setTimeout(() => showToast(themeMigrated), 1500);
 // Короткая заставка при запуске (настройка «Показывать заставку при запуске»); работу не задерживает.
 installInputMenu();
+installProblemReport({ app: 'ENS-Table', version: APP_VERSION, extra: () => ({
+  zoom: grid.zoom,
+  ribbonCompact: document.body.classList.contains('ribbon-compact'),
+  sheets: model.getWorksheetsProperties().length,
+}) });
 void showStartupSplash(tableLogo);
 
 /** «Загрузить тему из файла…»: файл .json (образец — «Сохранить образец темы»). */

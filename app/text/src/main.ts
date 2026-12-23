@@ -36,6 +36,7 @@ import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './histo
 import { saveSettings, settings } from '../../shared/src/settings';
 import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installProblemReport } from '../../shared/src/problem-report';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { initPainter, painterOn, togglePainter } from './painter';
@@ -2892,6 +2893,7 @@ initFileMenu({
   applySettings: () => { updateUi(); refreshRibbon(); boltApply(); },
 });
 installInputMenu();
+installProblemReport({ app: 'ENS-Text', version: APP_VERSION, extra: () => ({ zoom: document.getElementById('zoom-val')?.textContent }) });
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
 // Лента перерисована (другая вкладка): заново выставить значения списков (шрифт, размер, стиль…) по курсору.
 onRibbonDrawn(() => { updateUi(); attachFontPicker(); });
