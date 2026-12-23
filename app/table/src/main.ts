@@ -3558,6 +3558,15 @@ fileInput.addEventListener('change', async () => {
 });
 
 /** Новая модель в окне (открыт или восстановлен файл). */
+/** Лист, активный при сохранении файла; скрытый не показываем — тогда первый видимый. */
+function initialSheet(): number {
+  const sheets = model.getWorksheetsProperties();
+  const shown = (i: number) => sheets[i]?.state === 'visible' && !isExternalSheet(sheets[i].name);
+  let saved = 0;
+  try { saved = model.getSelectedSheet(); } catch { /* старый движок */ }
+  return shown(saved) ? saved : Math.max(0, sheets.findIndex((_, i) => shown(i)));
+}
+
 function setModel(next: Model, nextDoc: desk.Doc): void {
   if (next !== model) model.free();
   model = next;
@@ -3566,7 +3575,7 @@ function setModel(next: Model, nextDoc: desk.Doc): void {
   grid.clearMarks();
   model.setRecognizeDates(settings.recognizeDates);
   syncDocTitle();
-  setSheet(0);
+  setSheet(initialSheet());
   updateMacroBar(next, macroBarHost, nextDoc.path);
   void warnMissingFonts(next);
   if (nextDoc.path) {
