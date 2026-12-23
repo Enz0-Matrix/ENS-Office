@@ -17,6 +17,7 @@ import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installProblemReport } from '../../shared/src/problem-report';
 import { showStartupSplash } from '../../shared/src/splash';
 import { TRANSITION_COMMANDS, TRANSITION_TAB, initTransitionTab, refreshTransitionTab } from './trtab';
 import { FONT_SIZES, FONTS, icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
@@ -1282,6 +1283,7 @@ document.addEventListener('drop', (e) => {
 
 // ---------- запуск ----------
 
+installProblemReport({ app: 'ENS-Slides', version: APP_VERSION, extra: () => ({ zoom: document.getElementById('zoom-val')?.textContent }) });
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();

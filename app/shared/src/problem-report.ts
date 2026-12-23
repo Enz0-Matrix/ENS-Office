@@ -27,6 +27,9 @@ export function scrub(text: string): string {
     .replace(/(?:[a-z]:)?(?:[\\/][^\\/\n:*?"<>|]+){2,}/gi, '<путь>')
     .replace(/[^\s«»"'()]+\.(xlsx?|xlsm|docx?|pptx?|odt|ods|odp|csv|txt|pdf|png|jpe?g|eml|json|zip)\b/gi, '<файл>')
     .replace(/[^\s@]+@[^\s@]+\.[a-zа-я]+/gi, '<почта>')
+    // Адреса серверов (почта, чат) и IP.
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '<узел>')
+    .replace(/\b([a-zа-я0-9-]+\.)+(ru|рф|su|com|net|org|local|lan|corp|io|by|kz)\b/gi, '<узел>')
     .replace(/\d{6,}/g, '<число>')
     .slice(0, 300);
 }
@@ -65,7 +68,7 @@ const describe = (e: Element): string => {
 /** Подсказка кнопки только там, где тексты свои: лента, вкладки, заголовок (не имена файлов и листов). */
 const hint = (e: Element): string | undefined => (e.closest('#ribbon, #tabs, .titlebar .quick-access, .window-buttons') ? e.getAttribute('title') ?? undefined : undefined);
 
-const CHROME = '.titlebar, #tabs, #ribbon, footer, .overlay:not([hidden]), .context-menu:not([hidden]), .ribbon-menu, .toast:not([hidden]), .findbar:not([hidden])';
+const CHROME = '.titlebar, #tabs, #ribbon, footer, .overlay:not([hidden]), .context-menu:not([hidden]), .ribbon-menu, .toast:not([hidden]), .findbar:not([hidden]), .dlg-folders:not([hidden]), .dlg-foot';
 
 /** Где что стоит в интерфейсе (без единой буквы из него) и что выглядит сломанным. */
 export function layoutSnapshot(): { elements: { el: string; r: number[] }[]; problems: string[] } {
