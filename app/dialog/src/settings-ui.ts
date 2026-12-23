@@ -9,7 +9,10 @@ const FIELDS: [keyof Prefs, string, string][] = [
   ['zoom', 'Вид', 'Размер списка и переписки'],
 ];
 
-export function settingsDialog(current: Prefs, apply: (p: Prefs) => void): void {
+/** Помощник и тема: общие с другими редакторами, поэтому живут не в Prefs. */
+export interface Extras { helper: boolean; setHelper: (on: boolean) => void; theme: () => void }
+
+export function settingsDialog(current: Prefs, apply: (p: Prefs) => void, extras: Extras): void {
   if (document.querySelector('.dlg-settings')) return;
   const box = document.createElement('div');
   box.className = 'dlg-modal';
@@ -26,6 +29,21 @@ export function settingsDialog(current: Prefs, apply: (p: Prefs) => void): void 
     row.append(sel);
     fields.append(row);
   }
+  const h = document.createElement('h3');
+  h.textContent = 'Оформление и помощник';
+  const theme = document.createElement('button');
+  theme.type = 'button';
+  theme.className = 'dlg-btn';
+  theme.textContent = 'Тема оформления…';
+  const helper = document.createElement('label');
+  helper.className = 'dlg-inline';
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.name = 'helper';
+  check.checked = extras.helper;
+  helper.append(check, '«У. Болт»: напомнит о забытом вложении и теме письма');
+  fields.append(h, theme, helper);
+  theme.onclick = () => { box.remove(); extras.theme(); };
   const form = box.querySelector('form')!;
   const close = () => box.remove();
   box.querySelector<HTMLElement>('[data-f="close"]')!.onclick = close;
@@ -35,6 +53,7 @@ export function settingsDialog(current: Prefs, apply: (p: Prefs) => void): void 
     const next = { ...current };
     for (const [key] of FIELDS) next[key] = Number((form.elements.namedItem(key) as HTMLSelectElement).value);
     close();
+    if (check.checked !== extras.helper) extras.setHelper(check.checked);
     apply(next);
   };
   document.body.append(box);
