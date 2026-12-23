@@ -126,7 +126,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 
 const STYLE = `
 /* Свой фон: цвет заголовка бывает и светлым (темы, градиенты), белый по нему не читается. */
-header.titlebar button.ens-report-button { flex: none; height: 24px; padding: 0 8px; margin-right: 6px; border: 1px solid #8a8a8a; border-radius: 4px; background: #fff !important; color: #222 !important; opacity: 1; font: 12px sans-serif; white-space: nowrap; cursor: pointer; }
+header.titlebar button.ens-report-button { position: relative; z-index: 50; flex: none; height: 24px; padding: 0 8px; margin-right: 6px; border: 1px solid #8a8a8a; border-radius: 4px; background: #fff !important; color: #222 !important; opacity: 1; font: 12px sans-serif; white-space: nowrap; cursor: pointer; }
 header.titlebar button.ens-report-button:hover { border-color: var(--accent, #2a7a68); }
 header.titlebar button.ens-report-button.recording { background: #a4262c !important; border-color: #a4262c; color: #fff !important; }
 .ens-report-bar { position: fixed; right: 12px; bottom: 34px; z-index: 100000; display: flex; gap: 8px; align-items: center; background: #a4262c; color: #fff; padding: 6px 10px; border-radius: 6px; font: 13px sans-serif; box-shadow: 0 3px 12px rgba(0,0,0,.35); }
