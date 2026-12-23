@@ -8,7 +8,7 @@ import type { Mail } from './mail';
 import type { Outgoing, SendReport } from './backend';
 import { pickAttachment } from './backend';
 
-export interface ComposeInit {
+export interface ComposeInit { attachments?: string[];
   to?: string; cc?: string; subject?: string; text?: string;
   inReplyTo?: string | null; references?: string[];
 }
@@ -44,7 +44,7 @@ export function replyInit(m: Mail, me: string, fmtWhen: (ms: number) => string):
 export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: { restoreDraft?: boolean } = {}): void {
   const draft = opts.restoreDraft ? readDraft() : null;
   const st = { ...init, ...(draft ?? {}) } as ComposeInit & { attachments?: string[] };
-  const files: string[] = [...(draft?.attachments ?? [])];
+  const files: string[] = [...(draft?.attachments ?? init.attachments ?? [])];
   const box = document.createElement('div');
   box.className = 'dlg-modal';
   box.innerHTML = `<form class="dlg-form dlg-compose" role="dialog" aria-label="Новое письмо">

@@ -156,9 +156,21 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | tokio | 1.x | асинхронный запуск | MIT | участники проекта Tokio |
 | keyring, getrandom, serde_json, mime | 3.6, 0.3, 1.x, 0.3 | модуль чата: ключница, случайный ключ, обмен с программой | MIT или Apache-2.0 | их авторы |
 
+## ENS-PDF (добавлено 23.12.2026, `app/pdf`)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| @embedpdf/pdfium | 2.15.1 | сборка PDFium в WebAssembly и обёртка | MIT | Bob Singor, Ji Chang |
+| PDFium (внутри `pdfium.wasm`) | из сборки 2.15.1 | разбор, показ и правка PDF | BSD-3-Clause и Apache-2.0 (`LICENSE.pdfium` пакета) | The PDFium Authors |
+
+Шрифты, значки Fluent и пакеты Tauri — те же, что у других приложений (см. выше). PDFium включает сторонние
+библиотеки (FreeType, libjpeg-turbo, OpenJPEG, Little-CMS, zlib и др.) с разрешительными лицензиями; перед первым
+выпуском их тексты нужно приложить к сборке.
+
 ## Просмотр вложений, ENS-Dialog (добавлено 23.12.2026)
 
 | Компонент | Версия | Для чего | Лицензия | Авторы |
 |---|---|---|---|---|
 | pdfjs-dist (pdf.js) | 6.5.438 | просмотр PDF | Apache-2.0 | Mozilla и участники |
 | fflate | 0.8.3 | список и распаковка ZIP | MIT | Arjun Barrett |
+| pdf-lib | 1.17.1 | запись пометок в PDF | MIT | Andrew Dillon и участники |

@@ -232,6 +232,14 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
             toast(`Сохранено: ${await saveBytes(path, bytes)}`);
             return true;
           },
+          // Сначала файл сохраняется там, где выберет пользователь, затем открывается ответ с ним.
+          reply: async (name, bytes) => {
+            const path = await pickSavePath(name);
+            if (!path) return false;
+            const done = await saveBytes(path, bytes);
+            compose({ ...replyInit(m, a.me, whenText), attachments: [done] });
+            return true;
+          },
         });
       } catch (e) { toast(`Не удалось открыть: ${(e as Error).message ?? e}`, true); }
     };
