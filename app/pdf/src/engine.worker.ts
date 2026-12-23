@@ -6,7 +6,8 @@ import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { FONT_FILES, substitute } from './fonts-subst';
 import { changes } from './linediff';
-import type { Api, DocInfo, ObjectOp, Op, PageObject, Rect, Request } from './engine-types';
+import { outline, widthAt } from './stroke';
+import type { Api, DocInfo, InkStroke, ObjectOp, Op, PageObject, Rect, Request } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -411,12 +412,99 @@ function addText(p: number, op: Extract<ObjectOp, { t: 'addtext' }>): void {
   P.FPDFPage_InsertObject(p, o);
 }
 
+// ---------- перо ----------
+
+/** Точка в долях страницы на экране → координаты страницы PDF. */
+function fromScreen(p: number, x: number, y: number): [number, number] {
+  const pt = malloc(16);
+  P.FPDF_DeviceToPage(p, 0, 0, SIDE, SIDE, 0, Math.round(x * SIDE), Math.round(y * SIDE), pt, pt + 8);
+  const out: [number, number] = [M().HEAPF64[pt >> 3], M().HEAPF64[(pt >> 3) + 1]];
+  free(pt);
+  return out;
+}
+
+/**
+ * Штрих — стандартная пометка Ink: другие программы видят её и могут удалить. Толщину по нажиму обычная Ink не умеет,
+ * поэтому внешний вид кладём свой (залитый контур), а ломаную записываем рядом.
+ */
+function addInk(p: number, op: Extract<ObjectOp, { t: 'ink' }>): void {
+  const dots = op.points.map(([x, y, pressure]) => {
+    const [px, py] = fromScreen(p, x, y);
+    return { x: px, y: py, w: op.marker ? op.width : widthAt(op.width, pressure) };
+  });
+  const annot = P.FPDFPage_CreateAnnot(p, 15);
+  if (!annot) throw new Error('не удалось добавить пометку');
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(op.color.slice(i, i + 2), 16));
+  const alpha = op.marker ? 115 : 255;
+  const rect = malloc(16);
+  const pad = Math.max(...dots.map((d) => d.w));
+  // Порядок в FS_RECTF: слева, сверху, справа, снизу.
+  M().HEAPF32.set([Math.min(...dots.map((d) => d.x)) - pad, Math.max(...dots.map((d) => d.y)) + pad, Math.max(...dots.map((d) => d.x)) + pad, Math.min(...dots.map((d) => d.y)) - pad], rect >> 2);
+  P.FPDFAnnot_SetRect(annot, rect);
+  free(rect);
+  P.FPDFAnnot_SetColor(annot, 0, r, g, b, alpha);
+  P.FPDFAnnot_SetBorder(annot, 0, 0, op.width);
+  P.FPDFAnnot_SetFlags(annot, 4); // печатать вместе со страницей
+  const line = malloc(dots.length * 8);
+  M().HEAPF32.set(dots.flatMap((d) => [d.x, d.y]), line >> 2);
+  P.FPDFAnnot_AddInkStroke(annot, line, dots.length);
+  free(line);
+  const path = P.FPDFPageObj_CreateNewPath(dots[0].x, dots[0].y);
+  outline(dots, {
+    move: (x, y) => { P.FPDFPath_MoveTo(path, x, y); },
+    line: (x, y) => { P.FPDFPath_LineTo(path, x, y); },
+    curve: (x1, y1, x2, y2, x, y) => { P.FPDFPath_BezierTo(path, x1, y1, x2, y2, x, y); },
+    close: () => { P.FPDFPath_Close(path); },
+  });
+  P.FPDFPath_SetDrawMode(path, 2, false);
+  P.FPDFPageObj_SetFillColor(path, r, g, b, alpha);
+  if (op.marker) P.FPDFPageObj_SetBlendMode(path, 'Multiply');
+  if (!P.FPDFAnnot_AppendObject(annot, path)) throw new Error('не удалось нарисовать пометку');
+  P.FPDFPage_CloseAnnot(annot);
+}
+
+/** Есть ли на странице и штрихи, и поля форм. */
+function inkOverFields(p: number): boolean {
+  let ink = false, field = false;
+  for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n && !(ink && field); k++) {
+    const a = P.FPDFPage_GetAnnot(p, k);
+    const kind = P.FPDFAnnot_GetSubtype(a);
+    if (kind === 15) ink = true;
+    if (kind === 20) field = true;
+    P.FPDFPage_CloseAnnot(a);
+  }
+  return ink && field;
+}
+
+/**
+ * PDFium рисует поля форм поверх пометок, и написанное пером по полю пряталось бы под ним (другие программы
+ * показывают штрих сверху). Возвращаем пиксели пометок наверх: это то, чем страница с пометками отличается от голой.
+ */
+function lift(p: number, out: Uint8Array, width: number, height: number): void {
+  const draw = (flags: number): Uint8Array => {
+    const bitmap = P.FPDFBitmap_Create(width, height, 1);
+    P.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
+    P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, width, height, 0, flags);
+    const at = P.FPDFBitmap_GetBuffer(bitmap);
+    const pixels = M().HEAPU8.slice(at, at + width * height * 4);
+    P.FPDFBitmap_Destroy(bitmap);
+    return pixels;
+  };
+  const plain = draw(0x10), marked = draw(0x11);
+  for (let i = 0; i < out.length; i += 4) {
+    if (plain[i] !== marked[i] || plain[i + 1] !== marked[i + 1] || plain[i + 2] !== marked[i + 2]) out.set(marked.subarray(i, i + 3), i);
+  }
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
  */
 function change(op: ObjectOp): void {
   const p = page(op.page);
+  // Пометки лежат поверх страницы: её содержимое не переписывается.
+  if (op.t === 'ink') { addInk(p, op); closePages(); return; }
+  if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
   if (op.t !== 'addtext') {
     const targets = op.objs.map((i) => P.FPDFPage_GetObject(p, i));
     if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
@@ -488,6 +576,8 @@ function apply(op: Op): void {
     case 'shift':
     case 'text':
     case 'addtext':
+    case 'ink':
+    case 'unink':
       change(op);
       break;
   }
@@ -533,7 +623,9 @@ const api: Api = {
       P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, width, height, 0, flags);
       P.FPDF_FFLDraw(doc!.form, bitmap, p, 0, 0, width, height, 0, flags); // поля форм с их значениями
       const at = P.FPDFBitmap_GetBuffer(bitmap);
-      return M().HEAPU8.slice(at, at + width * height * 4).buffer;
+      const out = M().HEAPU8.slice(at, at + width * height * 4);
+      if (inkOverFields(p)) lift(p, out, width, height);
+      return out.buffer;
     } finally {
       P.FPDFBitmap_Destroy(bitmap);
     }
@@ -602,6 +694,30 @@ const api: Api = {
 
   textLine(i, objs) {
     return pieces(page(i), objs).text;
+  },
+
+  inks(i) {
+    const p = page(i);
+    const out: InkStroke[] = [];
+    const box = malloc(12);
+    for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n; k++) {
+      const a = P.FPDFPage_GetAnnot(p, k);
+      if (P.FPDFAnnot_GetSubtype(a) === 15) {
+        const width = P.FPDFAnnot_GetBorder(a, box, box + 4, box + 8) ? M().HEAPF32[(box >> 2) + 2] : 1;
+        const paths: InkStroke['paths'] = [];
+        for (let j = 0, m = P.FPDFAnnot_GetInkListCount(a); j < m; j++) {
+          const count = P.FPDFAnnot_GetInkListPath(a, j, 0, 0);
+          const buf = malloc(count * 8);
+          P.FPDFAnnot_GetInkListPath(a, j, buf, count);
+          paths.push(Array.from({ length: count }, (_, q) => toScreen(p, M().HEAPF32[(buf >> 2) + q * 2], M().HEAPF32[(buf >> 2) + q * 2 + 1])));
+          free(buf);
+        }
+        out.push({ k, paths, width: width || 1 });
+      }
+      P.FPDFPage_CloseAnnot(a);
+    }
+    free(box);
+    return out;
   },
 
   save() {
