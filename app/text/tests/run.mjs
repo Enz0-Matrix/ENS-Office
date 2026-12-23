@@ -2,7 +2,7 @@
 // docx туда и обратно, восстановление, поиск. Запуск: npm test (Playwright должен быть доступен).
 import { spawn, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5171,6 +5171,40 @@ await test('макрос Word: поиск — подстановочные зн�
   eq(r.caseless.out, ['лист лист лист'], 'без учёта регистра');
   eq(r.marks.out, ['а | б | в'], '^p объединяет абзацы, последний знак остаётся');
   eq([r.cancel.cancelled, r.cancel.out], [true, ['не трогать']], 'отмена выбора папки');
+});
+
+await test('окно «Макросы»: модуль .bas, подтверждение, выбор папки, сообщение, результат в новом документе; без подтверждения не запускается', async () => {
+  const p = await page();
+  const dir = join(mkdtempSync(join(tmpdir(), 'ens-macro-')), 'acts');
+  mkdirSync(dir);
+  const files = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const make = (t) => s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text(t))]);
+    return { 'b.docx': [...E.exportDocx(make('Второй файл.'), E.getMeta(), 'b')], 'a.docx': [...E.exportDocx(make('Первый файл.'), E.getMeta(), 'a')] };
+  });
+  for (const [n, b] of Object.entries(files)) writeFileSync(join(dir, n), Buffer.from(b));
+  const openDialog = () => p.evaluate(() => window.ens.run('tools.macros'));
+  await openDialog();
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('.modal button:has-text("Открыть модуль")')]);
+  await chooser.setFiles(join(root, 'tests/VBA/MergeWordDocuments_v.2.1_.bas'));
+  await p.waitForSelector('.macro-list');
+  ok((await p.$$eval('.macro-list option', (o) => o.map((x) => x.value))).includes('AllExecute'), 'в списке есть AllExecute');
+  ok(!(await p.$$eval('.macro-list option', (o) => o.map((x) => x.value))).includes('ReplaceInWordDoc'), 'процедуры с параметрами не показаны');
+  ok((await p.textContent('.macro-code')).includes('Объединенеи'), 'код виден (кодировка 1251)');
+  await p.selectOption('.macro-list', 'MergeWordDocuments');
+  await p.click('.modal button.primary:has-text("Выполнить")');
+  await p.click('.modal button:has-text("Отмена")');
+  eq(await p.evaluate(() => window.ens.view.state.doc.textContent), '', 'без подтверждения ничего не происходит');
+  await openDialog();
+  await p.selectOption('.macro-list', 'MergeWordDocuments');
+  await p.click('.modal button.primary:has-text("Выполнить")');
+  const [folder] = await Promise.all([p.waitForEvent('filechooser'), p.click('.modal button:has-text("Выполнить")')]);
+  await folder.setFiles(dir);
+  await p.waitForSelector('.modal:has-text("Объединение завершено!")');
+  await p.click('.modal button:has-text("ОК")');
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Второй файл.'));
+  const lines = await p.evaluate(() => { const o = []; window.ens.view.state.doc.forEach((n) => o.push(n.textContent)); return o; });
+  eq(lines, ['Начало документа.', 'Первый файл.', 'Конец документа.', 'Начало документа.', 'Второй файл.', 'Конец документа.', ''], 'файлы по алфавиту, как в Word');
 });
 
 await test('сравнение: версия из истории против текущего документа', async () => {
