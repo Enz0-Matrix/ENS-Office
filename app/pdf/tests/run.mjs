@@ -481,6 +481,107 @@ await test('текст: новая надпись по-русски, Esc отм�
   ok(await finds(p, 'Согласовано: Ёлкин'), 'надписи нет');
 });
 
+/** Провести по листу пером с заданным нажимом (события pointer, как у стилуса). */
+const stylus = (p, from, to, pressure = 0.5, type = 'pen') => p.evaluate(([from, to, pressure, type]) => {
+  const sheet = document.querySelector('#pages .sheet');
+  const r = sheet.getBoundingClientRect();
+  const send = (name, x, y, buttons) => sheet.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: type === 'pen' ? 7 : 9, pointerType: type, button: name === 'pointermove' ? -1 : 0, buttons, pressure, clientX: r.left + r.width * x, clientY: r.top + r.height * y }));
+  send('pointerdown', ...from, 1);
+  for (let k = 1; k <= 10; k++) send('pointermove', from[0] + ((to[0] - from[0]) * k) / 10, from[1] + ((to[1] - from[1]) * k) / 10, 1);
+  send('pointerup', ...to, 0);
+}, [from, to, pressure, type]);
+/** Толщина линии в точке по вертикали: сколько пикселей холста не белые. */
+const thickness = (p, x, y) => p.$eval('#pages .sheet canvas', (c, [x, y]) => {
+  const d = c.getContext('2d').getImageData(Math.round(c.width * x), Math.round(c.height * y) - 20, 1, 40).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) n++;
+  return n;
+}, [x, y]);
+const inkDrawn = (p, x, y) => p.waitForFunction(([x, y]) => {
+  const c = document.querySelector('#pages .sheet canvas');
+  if (!c || document.querySelector('.ink-layer')) return false;
+  const d = c.getContext('2d').getImageData(Math.round(c.width * x), Math.round(c.height * y), 1, 1).data;
+  return d[0] + d[1] + d[2] < 700;
+}, [x, y]);
+async function inking(tool = 'Перо', n = 'obekty.pdf') {
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, n);
+  await drawn(p);
+  await p.click('.tab:has-text("Перо")');
+  await p.click(`#ribbon button:has-text("${tool}")`);
+  return p;
+}
+
+await test('перо: нажим меняет толщину, штрих сохраняется пометкой; отмена', async () => {
+  const p = await inking();
+  await stylus(p, [0.2, 0.45], [0.8, 0.45], 0.1);
+  await stylus(p, [0.2, 0.55], [0.8, 0.55], 1);
+  await inkDrawn(p, 0.5, 0.45);
+  await inkDrawn(p, 0.5, 0.55);
+  const thin = await thickness(p, 0.5, 0.45), thick = await thickness(p, 0.5, 0.55);
+  ok(thin > 0 && thick > thin * 1.8, `нажим не виден: ${thin} и ${thick}`);
+  const { bytes } = await save(p);
+  ok((bytes.toString('latin1').match(/\/Ink\b/g) ?? []).length >= 2, 'нет пометок Ink');
+  await p.click('#qa-undo');
+  await p.waitForTimeout(600);
+  ok(await thickness(p, 0.5, 0.55) === 0, 'отмена не убрала штрих');
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await p.click('.modal button:has-text("без сохранения")');
+  await named(p, 'снова.pdf');
+  await inkDrawn(p, 0.5, 0.55);
+});
+
+await test('маркер: полупрозрачный, текст под ним виден', async () => {
+  const p = await inking('Маркер');
+  const y = 1 - 668 / 842; // строка STAY-HERE
+  const dark = () => p.$eval('#pages .sheet canvas', (c, y) => {
+    const d = c.getContext('2d').getImageData(c.width * 0.1, c.height * y - 8, c.width * 0.3, 16).data;
+    let black = 0, yellow = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i] < 100 && d[i + 1] < 100) black++; if (d[i] > 200 && d[i + 2] < 200) yellow++; }
+    return [black, yellow];
+  }, y);
+  const [before] = await dark();
+  await stylus(p, [0.08, y], [0.45, y]);
+  await inkDrawn(p, 0.44, y);
+  const [black, yellow] = await dark();
+  ok(yellow > 500, 'нет маркера');
+  ok(black > before * 0.8, `текст под маркером пропал: ${before} → ${black}`);
+});
+
+await test('ластик: стирает задетый штрих целиком, соседний остаётся', async () => {
+  const p = await inking();
+  await stylus(p, [0.2, 0.45], [0.8, 0.45]);
+  await stylus(p, [0.2, 0.55], [0.8, 0.55]);
+  await inkDrawn(p, 0.5, 0.55);
+  await p.click('#ribbon button:has-text("Ластик")');
+  await stylus(p, [0.5, 0.42], [0.5, 0.48]);
+  await p.waitForTimeout(800);
+  ok(await thickness(p, 0.3, 0.45) === 0, 'штрих не стёрт');
+  ok(await thickness(p, 0.3, 0.55) > 0, 'стёрт соседний');
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await inkDrawn(p, 0.3, 0.55);
+  ok(await thickness(p, 0.3, 0.45) === 0, 'стёртое вернулось');
+});
+
+await test('перо: штрих поверх поля формы виден', async () => {
+  const p = await inking('Перо', 'dogovor.pdf');
+  const y = 1 - 651 / 842; // середина поля «fio»
+  await stylus(p, [0.1, y], [0.6, y], 1);
+  await p.waitForFunction(() => !document.querySelector('.ink-layer'));
+  const blue = await p.$eval('#pages .sheet canvas', (c, y) => [...c.getContext('2d').getImageData(c.width * 0.25, c.height * y, 1, 1).data], y);
+  ok(blue[2] > 150 && blue[0] < 80, `штрих под полем: ${blue}`);
+});
+
+await test('перо: после стилуса палец не рисует', async () => {
+  const p = await inking();
+  await stylus(p, [0.2, 0.45], [0.8, 0.45]);
+  await inkDrawn(p, 0.5, 0.45);
+  await stylus(p, [0.2, 0.55], [0.8, 0.55], 0.5, 'touch');
+  await p.waitForTimeout(600);
+  ok(await thickness(p, 0.5, 0.55) === 0, 'палец нарисовал');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');

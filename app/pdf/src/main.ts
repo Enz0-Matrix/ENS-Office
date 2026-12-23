@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), правка текста, сохранить копию.
-// Дальше — перо (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
+// ENS-PDF 0.0.1: открыть, листать, масштаб, миниатюры, поиск, листы, объекты на странице (выделить, подвинуть, удалить), правка текста, перо, маркер и ластик,
+// сохранить копию. Дальше — установка (docs/10-ens-pdf-plan.md). Лента, темы, помощник и «Что-то не так» — общий код (app/shared).
 
 import '../../shared/src/styles.css';
 import './pdf.css';
@@ -11,12 +11,13 @@ import { configureEggs, showCredits } from '../../shared/src/eggs';
 import { loadFonts } from '../../shared/src/fonts';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
-import { icon, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
+import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
 import { Objects } from './objects-ui';
+import { Pen, type Tool } from './pen-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { APP_VERSION } from './version';
 import { cssWidth, mark, Pages } from './viewer';
@@ -160,11 +161,13 @@ function act(op: Op, select: number[]): Promise<void> {
       // Действие могло выполниться наполовину: возвращаемся к состоянию до него.
       const back = await call('replay', done);
       if (isObjectOp(op)) applied(op, back, []); else refresh(back, []);
+      pagesEl.querySelectorAll('.ink-layer.sent').forEach((l) => l.remove());
       if (isObjectOp(op) && (e as Error).message === 'DISTORT') { askDistort(op); return; }
       throw e;
     }
     if (!done.length && doc.info.signatures) notice('В файле есть электронная подпись: после изменений она станет недействительной. Исходный файл не тронут.');
-    done.push(op);
+    // Страницу уже сверили: при повторе журнала (отмена) проверять заново незачем.
+    done.push(isObjectOp(op) ? { ...op, force: true } : op);
     undone = [];
     applied(op, info, select);
   });
@@ -256,7 +259,23 @@ const objects = new Objects({
   toast: (text) => toast(text),
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => op.t === 'erase' || op.t === 'shift' || op.t === 'text' || op.t === 'addtext';
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink'].includes(op.t);
+
+const pen = new Pen({ root: pagesEl, size: (i) => doc!.info.sizes[i], act: (op) => void act(op, []) });
+
+/** Включённым показываем кнопку выбранного инструмента. */
+function lamp(command: string, on: boolean): void {
+  document.querySelectorAll(`[data-command="${command}"]`).forEach((b) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+
+function setTool(tool: Tool | null): void {
+  if (tool && !doc) return;
+  if (tool && objects.on) toggleSelectMode(false);
+  pen.setTool(tool);
+  for (const t of ['pen', 'marker', 'eraser'] as const) lamp(`ink.${t}`, tool === t);
+}
+/** Повторное нажатие на инструмент выключает его. */
+const useTool = (tool: Tool): void => setTool(pen.tool === tool ? null : tool);
 
 /** После действия: объекты меняют только свою страницу, действия с листами — всю ленту. */
 function applied(op: Op, info: DocInfo, select: number[]): void {
@@ -266,14 +285,17 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
   view.redraw(op.page);
   thumbs.redraw(op.page);
   objects.reset(op.t === 'shift');
+  // Временный штрих или подсветка ластика уходят, когда готова новая картинка страницы.
+  view.frame(op.page)?.querySelectorAll('.ink-layer.sent').forEach((l) => l.classList.add('stale'));
   showName();
   if (info.note) notice(info.note);
 }
 
 function toggleSelectMode(on = !objects.on): void {
   if (on && !doc) return;
+  if (on && pen.tool) setTool(null);
   objects.setMode(on);
-  document.querySelectorAll('[data-command="obj.mode"]').forEach((b) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  lamp('obj.mode', on);
   if (on) toast('Щёлкните строку, картинку или фигуру. Двойной щелчок — изменить текст. Двигать: мышью или стрелками, удалить: Delete.');
 }
 
@@ -422,6 +444,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
   anchor = 0;
   closeFind();
   objects.reset();
+  setTool(null);
   showName();
   const warn: string[] = [];
   if (info.signatures) warn.push('В файле есть электронная подпись. Эта версия не проверяет её; копия, сохранённая программой, совпадает с исходным файлом.');
@@ -563,6 +586,11 @@ register(
   { id: 'obj.text', label: 'Изменить текст', keywords: ['правка', 'исправить', 'редактировать', 'опечатка'], run: () => { if (!objects.on) toggleSelectMode(true); else void objects.edit(); } },
   { id: 'obj.addText', label: 'Новая надпись', keywords: ['добавить текст', 'вписать', 'печатать'], run: () => { if (!doc) return; if (!objects.on) toggleSelectMode(true); objects.setPlacing(true); toast('Щёлкните место на странице, где начать надпись.'); } },
   { id: 'obj.delete', label: 'Удалить объект', keywords: ['стереть', 'убрать текст', 'картинку'], run: () => objects.erase() },
+  { id: 'ink.pen', label: 'Перо', keywords: ['стилус', 'рисовать', 'от руки', 'комментарий', 'подписать'], run: () => useTool('pen') },
+  { id: 'ink.marker', label: 'Маркер', keywords: ['выделить цветом', 'подчеркнуть', 'фломастер'], run: () => useTool('marker') },
+  { id: 'ink.eraser', label: 'Ластик', keywords: ['стереть штрих', 'пометку'], run: () => useTool('eraser') },
+  { id: 'ink.color', label: 'Цвет пера', run: (v) => { if (v) { pen.color = v; setTool('pen'); } } },
+  { id: 'ink.width', label: 'Толщина пера', run: (v) => { if (v) pen.width = Number(v); } },
   { id: 'page.delete', label: 'Удалить лист', keywords: ['страницу', 'убрать'], run: deletePages },
   { id: 'page.left', label: 'Повернуть влево', keywords: ['ориентация', 'лист', 'страница'], run: () => rotatePages(3) },
   { id: 'page.right', label: 'Повернуть вправо', keywords: ['ориентация', 'альбомная', 'книжная'], run: () => rotatePages(1) },
@@ -584,6 +612,13 @@ const TABS: RibbonTab[] = [
     { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
+  ] },
+  { id: 'draw', label: 'Перо', groups: [
+    { name: 'Инструменты', items: [{ type: 'large', command: 'ink.pen', icon: 'pen', label: 'Перо' }, { type: 'large', command: 'ink.marker', icon: 'marker', label: 'Маркер' }, { type: 'large', command: 'ink.eraser', icon: 'eraser', label: 'Ластик' }] },
+    { name: 'Вид линии', items: [
+      { type: 'select', command: 'ink.color', options: [['#1f3fbf', 'Синий'], ['#111111', 'Чёрный'], ['#c62828', 'Красный'], ['#2e7d32', 'Зелёный']].map(([value, label]) => ({ value, label })), width: 110 },
+      { type: 'select', command: 'ink.width', options: [['1', 'Тонкая'], ['1.6', 'Обычная'], ['3', 'Толстая'], ['5', 'Жирная']].map(([value, label]) => ({ value, label })), width: 110 },
+    ] },
   ] },
   { id: 'pages', label: 'Листы', groups: [
     { name: 'Добавить', items: [{ type: 'large', command: 'page.blank', icon: 'page_add', label: 'Пустой лист' }, { type: 'large', command: 'page.insert', icon: 'page_insert', label: 'Из файла' }] },
@@ -613,6 +648,14 @@ function fileMenu(): void {
   });
 }
 renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
+// Лента перерисовывается при смене вкладки: возвращаем подсветку включённого и значения списков.
+onRibbonDrawn(() => {
+  lamp('obj.mode', objects.on);
+  for (const t of ['pen', 'marker', 'eraser'] as const) lamp(`ink.${t}`, pen.tool === t);
+  const value = (command: string, v: string) => { const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`); if (s) s.value = v; };
+  value('ink.color', pen.color);
+  value('ink.width', String(pen.width));
+});
 
 $('qa-open').innerHTML = icon('folder_open', 20);
 $('qa-save').innerHTML = icon('save', 20);
@@ -640,6 +683,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target instanceof HTMLInputElement;
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
+  if (!typing && pen.tool && e.code === 'Escape') { e.preventDefault(); setTool(null); return; }
   if (!typing && objects.on) {
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.code === 'Enter' && objects.selection && pagesEl.contains(e.target as Node)) { e.preventDefault(); void objects.edit(); return; }
