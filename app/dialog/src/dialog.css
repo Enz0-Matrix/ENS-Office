@@ -125,8 +125,23 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-msg-head { align-items: center; gap: 8px; }
 
 .dlg-chat-head { position: relative; }
-.dlg-dbg { position: absolute; right: 14px; top: 10px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.dlg-dbg:hover { color: var(--accent-dark); border-color: var(--accent); }
+.dlg-tools { position: absolute; right: 14px; top: 10px; display: flex; gap: 6px; }
+.dlg-dbg, .dlg-treebtn { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.dlg-dbg:hover, .dlg-treebtn:hover { color: var(--accent-dark); border-color: var(--accent); }
 .dlg-hdrbtn { margin-right: 12px; }
 .dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
 .dlg-hdrs textarea { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font: 12px/1.4 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); background: #fff; resize: vertical; }
+.dlg-treebtn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dlg-feed[hidden] { display: none; }
+.dlg-tree { flex: 1; overflow: auto; padding: 14px 16px; }
+.dlg-tree ul { list-style: none; margin: 0; padding: 0; }
+.dlg-tree ul ul { margin-left: 14px; padding-left: 16px; border-left: 2px solid var(--accent); }
+.dlg-tree li { position: relative; padding: 4px 0; }
+.dlg-tree ul ul > li::before { content: ''; position: absolute; left: -16px; top: 22px; width: 16px; border-top: 2px solid var(--accent); }
+.dlg-node { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 640px; text-align: left; padding: 6px 10px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.dlg-node:hover { background: var(--hover); }
+.dlg-node span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-node.guess { border-style: dashed; border-left-style: dashed; }
+.dlg-fields { display: flex; flex-direction: column; gap: 8px; }
+.dlg-fields h3 { margin: 6px 0 0; font-size: 13px; color: var(--accent-dark); }
+.dlg-list, .dlg-chat { zoom: var(--dlg-zoom, 1); }

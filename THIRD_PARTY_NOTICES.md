@@ -147,3 +147,10 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | keyring | 3.6.3 | Secret Service (Linux), диспетчер учётных данных (Windows) | MIT или Apache-2.0 | участники проекта keyring-rs |
 | secret-service | 4.0.0 | протокол Secret Service | MIT или Apache-2.0 | участники проекта secret-service-rs |
 | zbus | 4.4.0 | D-Bus без C-библиотек | MIT | участники проекта zbus |
+
+## Чат ENS-Dialog, проба M0 (добавлено 23.12.2026, в выпуски пока не входит)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| matrix-sdk (matrix-rust-sdk) | 0.21.0 | клиент Matrix | Apache-2.0 | The Matrix.org Foundation C.I.C. и участники |
+| tokio | 1.x | асинхронный запуск | MIT | участники проекта Tokio |

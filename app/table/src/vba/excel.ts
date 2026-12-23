@@ -7,6 +7,7 @@ import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
 import { compare, deref } from './ops.ts';
 import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
 import { WordObj } from './word.ts';
+import { ChartObjectsObj, ShapesObj, type ChartObj } from './charts.ts';
 import { OutlookObj, type Draft } from './mail.ts';
 import { applyAutoFilter, criterion, removeAutoFilter, showAllData, type Predicate } from './autofilter.ts';
 import { FormatConditionsObj } from './condformat.ts';
@@ -24,7 +25,7 @@ const X = {
 };
 
 export const XL_CONSTANTS: Record<string, number> = {
-  olmailitem: 0, olto: 1, olcc: 2, olbcc: 3, olimportancehigh: 2, olimportancenormal: 1, olformatplain: 1, olformathtml: 2, xlup: X.up, xldown: X.down, xltoleft: X.toLeft, xltoright: X.toRight, xlnone: X.none, xlcontinuous: 1, xlcenter: X.center,
+  xlcolumnclustered: 51, xlcolumnstacked: 52, xlbarclustered: 57, xlbarstacked: 58, xlline: 4, xllinemarkers: 65, xlpie: 5, xldoughnut: -4120, xlarea: 1, xlxyscatter: -4169, xlcategory: 1, xlvalue: 2, xllegendpositionbottom: -4107, xllegendpositionright: -4152, xlrows: 1, xlcolumns: 2, olmailitem: 0, olto: 1, olcc: 2, olbcc: 3, olimportancehigh: 2, olimportancenormal: 1, olformatplain: 1, olformathtml: 2, xlup: X.up, xldown: X.down, xltoleft: X.toLeft, xltoright: X.toRight, xlnone: X.none, xlcontinuous: 1, xlcenter: X.center,
   xlleft: X.left, xlright: X.right, xltop: X.top, xlbottom: X.bottom, xlvalues: X.values, xlformulas: X.formulas, xlpart: X.part,
   xlwhole: X.whole, xlportrait: X.portrait, xllandscape: X.landscape, xlpaperletter: 1, xlpapera3: 8, xlpapera4: 9, xlpapera5: 11,
   xlcellvalue: 1, xlexpression: 2, xlblankscondition: 10, xlerrorscondition: 16, xlbetween: 1, xlnotbetween: 2, xlequal: 3,
@@ -112,6 +113,8 @@ export class ExcelContext {
   // Свойства окна программы (Visible и другие) запоминаются, но на окно не влияют: макрос не может спрятать книгу.
   sorts: Record<number, VbaObject> = {};
   settings = { screenupdating: true, enableevents: true, displayalerts: true, calculation: -4105, visible: true, displayformulabar: true, displaystatusbar: true };
+  /** Диаграмма после `Activate`/`Select` (`ActiveChart`). */
+  activeChart: ChartObj | null = null;
   private dirty = false;
   private paused = false;
   /** Книга запуска (с макросом); у открытых макросом книг — она же. */
@@ -261,6 +264,7 @@ const b = (v: Value): boolean => toBool(deref(v), { decimal: ',' });
 const int = (v: Value): number => Math.trunc(n(v));
 const hexOfRgb = (rgb: number) => `#${[rgb & 255, (rgb >> 8) & 255, (rgb >> 16) & 255].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 const rgbOfHex = (hex: string) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex); return m ? parseInt(m[1], 16) + parseInt(m[2], 16) * 256 + parseInt(m[3], 16) * 65536 : 0; };
+const asRange = (v: Value) => (v instanceof RangeObj ? v : null);
 const arg = (args: Value[], named: Map<string, Value>, i: number, name: string): Value => args[i] ?? named.get(name);
 
 export class RangeObj extends VbaObject {
@@ -643,6 +647,15 @@ export class RangeObj extends VbaObject {
       case 'borders': return new BordersObj(this);
       case 'numberformat': return this.ctx.model.getCellStyle(this.sheet, r1, c1).style.num_fmt;
       case 'horizontalalignment': { const h = this.ctx.model.getCellStyle(this.sheet, r1, c1).style.alignment?.horizontal; return h === 'center' ? X.center : h === 'left' ? X.left : h === 'right' ? X.right : 1; }
+      case 'left': case 'top': case 'width': case 'height': {
+        const across = name === 'left' || name === 'width';
+        const [from, to] = across ? [this.rect.c1, this.rect.c2] : [this.rect.r1, this.rect.r2];
+        const size = (i: number) => (across ? this.ctx.model.getColumnWidth(this.sheet, i) : this.ctx.model.getRowHeight(this.sheet, i));
+        const [a, z] = name === 'left' || name === 'top' ? [1, from - 1] : [from, to];
+        let total = 0;
+        for (let i = a; i <= Math.min(z, a + 20_000); i++) total += size(i);
+        return Math.round(total * 0.75 * 100) / 100;
+      }
       case 'columnwidth': return Math.round(((this.ctx.model.getColumnWidth(this.sheet, c1) - 5) / 7) * 100) / 100;
       case 'rowheight': return Math.round(this.ctx.model.getRowHeight(this.sheet, r1) * 0.75 * 100) / 100;
       case 'find': return this.find(args[0], named);
@@ -896,6 +909,8 @@ export class SheetObj extends VbaObject {
       case 'activate': case 'select': this.ctx.sheet = this.index; return true;
       case 'visible': return this.ctx.model.getWorksheetsProperties()[this.index].state === 'visible' ? X.shown : X.hidden;
       case 'delete': if (this.ctx.sheetNames().length < 2) appError('Нельзя удалить единственный лист'); this.ctx.model.deleteSheet(this.index); this.ctx.sheet = Math.max(0, Math.min(this.ctx.sheet, this.ctx.sheetNames().length - 1)); this.ctx.changed(); return true;
+      case 'chartobjects': { const all = new ChartObjectsObj(this.ctx, this.index, asRange); return args.length ? all.get('item', args, named) : all; }
+      case 'shapes': return new ShapesObj(this.ctx, this.index, asRange);
       case 'pagesetup': return new PageSetupObj(this.ctx, this.index);
       case 'copy': this.copySheet(arg(args, named, 0, 'before'), arg(args, named, 1, 'after')); return true;
       case 'sort': return (this.ctx.sorts[this.index] ??= new SortObj(this.ctx, this.index));
@@ -1330,6 +1345,7 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'names': return obj(() => new NamesObj(cur()));
       case 'activewindow': return () => new WindowObj(cur());
       case 'activesheet': return () => sheet();
+      case 'activechart': return () => cur().activeChart ?? appError('Нет выбранной диаграммы');
       case 'me': return () => ctx.me ?? appError('Me доступно только в модуле листа или книги');
       case 'activecell': return () => new RangeObj(cur(), cur().sheet, { r1: cur().sel.r1, c1: cur().sel.c1, r2: cur().sel.r1, c2: cur().sel.c1 });
       case 'selection': return () => new RangeObj(cur(), cur().sheet, cur().sel);

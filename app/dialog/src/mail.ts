@@ -38,6 +38,8 @@ export interface Conversation {
   mails: Mail[];
   /** id письма → id письма, на которое оно отвечает (только внутри беседы). */
   parent: Map<string, string>;
+  /** id писем, у которых родитель не из заголовков, а предположен по теме и участникам. */
+  guessed: Set<string>;
   /** Часть писем склеена по теме и участникам, а не по заголовкам. */
   bySubject: boolean;
   last: number;

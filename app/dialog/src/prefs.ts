@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Настройки ENS-Dialog. Хранятся на этом компьютере; паролей здесь нет.
+
+export interface Prefs {
+  /** За сколько дней загружать письма; 0: все письма (в пределах cap). */
+  days: number;
+  /** Не больше стольких писем из одной папки. */
+  cap: number;
+  /** Сколько писем одновременно открыты карточками; остальные свёрнуты в значки внизу. */
+  cards: number;
+  /** Масштаб списка бесед и переписки, проценты. */
+  zoom: number;
+}
+
+export const DEFAULT_PREFS: Prefs = { days: 14, cap: 300, cards: 3, zoom: 100 };
+
+export const CHOICES: { [K in keyof Prefs]: [number, string][] } = {
+  days: [[14, '2 недели'], [30, 'месяц'], [90, '3 месяца'], [365, 'год'], [0, 'все письма']],
+  cap: [[100, '100'], [300, '300'], [1000, '1000']],
+  cards: [[1, '1'], [2, '2'], [3, '3'], [5, '5']],
+  zoom: [[90, '90 %'], [100, '100 %'], [115, '115 %'], [130, '130 %']],
+};
+
+const KEY = 'ens-dialog.prefs';
+
+export function loadPrefs(): Prefs {
+  const out = { ...DEFAULT_PREFS };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    for (const k of Object.keys(out) as (keyof Prefs)[]) if (CHOICES[k].some(([v]) => v === s[k])) out[k] = s[k]!;
+  } catch { /* испорченные или недоступные настройки: значения по умолчанию */ }
+  return out;
+}
+
+export function savePrefs(p: Prefs): void {
+  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* действуют до закрытия */ }
+}
