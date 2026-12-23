@@ -10,6 +10,7 @@ import { boltApply } from '../../shared/src/bolt';
 import { showCredits } from '../../shared/src/eggs';
 import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 import { popMenu } from './popmenu';
+import { MOTION_KEY, reducedMotion } from './transitions';
 import { APP_VERSION } from './version';
 
 export interface FileMenuHost {
@@ -192,6 +193,7 @@ function render(section: Section): void {
     };
     check('Показывать заставку при запуске', settings.startupSplash !== false, (v) => { settings.startupSplash = v; });
     check('Показывать «Что нового» при обновлении', settings.whatsNewShow !== false, (v) => { settings.whatsNewShow = v; });
+    check('Упрощать движение в показе (эффекты заменяются выцветанием, переходы — без движения)', reducedMotion(), (v) => { try { localStorage.setItem(MOTION_KEY, v ? '1' : '0'); } catch { /* без хранилища */ } });
     add('h2', 'Помощник');
     check('«У. Болт»: замечает перегруженные слайды и мелкий шрифт (скептик, но добрый)', settings.helper, (v) => { settings.helper = v; boltApply(); });
     actions(wide('paint_brush', 'Тема оформления…', 'view.theme'));
