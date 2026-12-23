@@ -5,6 +5,8 @@ import { FormView } from './macro-form';
 import { parseForm, type UserForm } from './vba/forms';
 import type { FormObj } from './vba/userform';
 import type { Model } from './engine';
+import { newWorkbook, openCsv, openOtherFormat, openXlsx } from './engine';
+import { localeId } from '../../shared/src/settings';
 import { inspectFile, isDesktop, listDir, makeDir, openTarget, pickFolder, readFile, resolvePath, runProgram, saveFile } from '../../shared/src/platform';
 import { FileAccess, type Answer, type FileDeps } from './macro-files';
 import { ProgramAccess } from './macro-shell';
@@ -254,7 +256,12 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   overlay.id = 'macro-run';
   const at = host.position();
   const bookPath = host.path?.() ?? '';
-  const ctx = new ExcelContext(model, { ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), bookPath, notify: (text) => host.toast(text, 12000), decimal: host.decimal() });
+  const ctx = new ExcelContext(model, { loadBook: (bytes, path) => {
+    const name = path.replace(/^.*[\\/]/, '');
+    const ext = /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? '';
+    if (['csv', 'txt', 'tsv'].includes(ext)) return openCsv(bytes, name, localeId());
+    return ['xlsx', 'xlsm', 'xltx', 'xltm'].includes(ext) ? openXlsx(bytes, name, localeId()) : openOtherFormat(bytes, name, localeId());
+  }, newBook: () => newWorkbook(localeId()), ...at, workbookName: host.workbookName(), workbookPath: bookPath.replace(/[\\/][^\\/]*$/, ''), bookPath, notify: (text) => host.toast(text, 12000), decimal: host.decimal() });
   const files = fileAccess(host, overlay);
   const programs = programAccess(overlay);
   const forms: UserForm[] = [];
@@ -339,7 +346,8 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
       if (request.type === 'save') {
         if (request.format === 'print') { printRequested = true; ctx.sheet = request.sheet; state = gen.next(0); continue; }
         // Копия книги всегда без макросов: макрос не может размножать себя в другие файлы.
-        const bytes = request.format === 'csv' ? model.sheetToCsv?.(request.sheet) : (model.hasMacros?.() ? model.toXlsxWithoutMacros?.() : model.toXlsx());
+        const book = request.book ?? model;
+        const bytes = request.format === 'csv' ? book.sheetToCsv?.(request.sheet) : (book.hasMacros?.() ? book.toXlsxWithoutMacros?.() : book.toXlsx());
         state = gen.next(bytes ? await files.handle({ type: 'file', op: 'write', path: request.path, bytes }) : 429);
         continue;
       }
@@ -372,5 +380,8 @@ export async function runMacro(host: RunHost, modules: { name: string; source: s
   }
   if (printRequested && !message) host.print?.();
   if (message && ctx.mails.size && !mailNote) message += ' Письма не открывались.';
+  // Открытые макросом книги живут только до его конца.
+  const dropped = ctx.books.filter((book) => book.unsaved).map((book) => `«${book.opts.workbookName}»`);
+  if (dropped.length) mailNote = [mailNote, `Изменения в ${dropped.join(', ')} не записаны: макрос не сохранил копию.`].filter(Boolean).join(' ');
   if (message || mailNote || !event) host.toast(message || [`Макрос «${macro.name}» выполнен. Отмена: Ctrl+Z.`, mailNote].filter(Boolean).join(' '), message || mailNote ? 15000 : 4000);
 }

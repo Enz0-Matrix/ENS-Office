@@ -451,10 +451,33 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 /* Группы только из списков и мелких кнопок («Шрифт», «Абзац»): строками, как в Word — списки сверху, кнопки ниже. */
 #ribbon .group .items:has(> .ribbon-select):not(:has(> .btn.large)) { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start;
   align-items: center; max-width: 236px; }
-/* «Шрифт» и «Абзац» — две строки, как в Word: шрифт, размер, Aa / Ж К Ч…; списки, отступы, ¶ / выравнивание, интервал. */
-#ribbon .group .items.items.items:has(> [data-command="format.fontName"]) { max-width: none; width: 336px; }
-/* «Шрифт»: в первой строке списки, A↑ A↓, Aa и кисть; вторая Ж … x²; отступ после x² переносит палитры и очистку в третью. */
-#ribbon .items > [data-command="format.superscript"] { margin-right: 140px; }
+/* «Буфер обмена»: крупная «Вставить» со стрелкой по высоте равна столбику из трёх кнопок (ADR-040). */
+#ribbon .group .items > .large-split { grid-row: 1 / -1; align-self: stretch; min-height: 0; }
+#ribbon .large-split > .btn.large { height: auto; min-height: 0; padding-top: 4px; gap: 2px; }
+/* «Шрифт» по ADR-040: три ряда (название и размер; начертание; цвета, очистка, регистр, меню шрифта). Ряды разделяют два пустых элемента. */
+#ribbon .group .items.items.items:has(> [data-command="format.fontName"]) { width: 224px; max-width: none; row-gap: 1px; }
+#ribbon .items:has(> [data-command="format.fontName"])::before { content: ""; flex-basis: 100%; order: 10; }
+#ribbon .items:has(> [data-command="format.fontName"])::after { content: ""; flex-basis: 100%; order: 20; }
+#ribbon .items > [data-command="format.fontName"] { order: 1; }
+#ribbon .items > [data-command="format.fontSize"] { order: 2; }
+#ribbon .items > [data-command="format.bold"] { order: 11; }
+#ribbon .items > [data-command="format.italic"] { order: 12; }
+#ribbon .items > [data-command="format.underline"] { order: 13; }
+#ribbon .items > [data-command="format.strike"] { order: 14; }
+/* Обычный экран: кнопки размера в среднем ряду, над- и подстрочный не показаны (есть в поиске команд и по сочетаниям). */
+#ribbon .items > [data-command="format.sizeUp"] { order: 15; }
+#ribbon .items > [data-command="format.sizeDown"] { order: 16; }
+#ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: none; order: 17; }
+#ribbon .items:has(> [data-command="format.fontName"]) > .split:not(.medium) { order: 21; }
+#ribbon .items > [data-command="format.clear"] { order: 22; }
+#ribbon .items > [data-command="format.caseMenu"] { order: 23; }
+#ribbon .items > [data-command="format.fontDialog"] { order: 24; }
+@media (min-width: 1500px) {
+  #ribbon .group .items.items.items:has(> [data-command="format.fontName"]) { width: 272px; }
+  #ribbon .items > [data-command="format.sizeUp"] { order: 3; }
+  #ribbon .items > [data-command="format.sizeDown"] { order: 4; }
+  #ribbon .items > [data-command="format.superscript"], #ribbon .items > [data-command="format.subscript"] { display: inline-flex; }
+}
 #ribbon .group .items:has(> [data-command="list.bullet"]) { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start;
   align-items: center; max-width: 152px; gap: 2px 3px; }
 #ribbon .btn.large { height: auto; min-width: 60px; max-width: 96px; gap: 6px; justify-content: flex-start; padding-top: 8px; }

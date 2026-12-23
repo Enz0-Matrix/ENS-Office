@@ -174,3 +174,34 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 /* «Слайды»: большая кнопка и четыре малые в один ряд, без одинокой стрелки на второй строке. */
 .group .items:has(> [data-command="slide.up"]) { max-width: 260px; }
 .ap-trig { font-size: 11px; font-weight: 600; padding: 8px 4px 2px; color: var(--muted); }
+
+/* «Главная» по схеме пользователя (ADR-040). «Буфер обмена»: крупная «Вставить» и столбик из трёх кнопок той же высоты. */
+.group .items:has(> .large-split) { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 26px); column-gap: 2px; row-gap: 1px; }
+.group .items > .large-split { grid-row: 1 / -1; min-height: 0; }
+.large-split > .btn.large { height: auto; min-height: 0; }
+.group .items:has(> .large-split) > .btn.small { height: 26px; }
+/* «Шрифт»: три ряда. Ряды разделяют два пустых элемента во всю ширину, порядок задаёт order. */
+.group .items:has(> [data-command="format.fontName"]) { width: 204px; max-width: none; row-gap: 1px; column-gap: 1px; }
+.group .items:has(> [data-command="format.fontName"]) > .btn.small, .group .items:has(> [data-command="format.fontName"]) > .split > .btn { height: 26px; }
+.items:has(> [data-command="format.fontName"])::before { content: ""; flex-basis: 100%; order: 10; }
+.items:has(> [data-command="format.fontName"])::after { content: ""; flex-basis: 100%; order: 20; }
+.items > [data-command="format.fontName"] { order: 1; }
+.items > [data-command="format.fontSize"] { order: 2; }
+.items > [data-command="format.bold"] { order: 11; }
+.items > [data-command="format.italic"] { order: 12; }
+.items > [data-command="format.underline"] { order: 13; }
+.items > [data-command="format.strike"] { order: 14; }
+.items > [data-command="format.sizeUp"] { order: 15; }
+.items > [data-command="format.sizeDown"] { order: 16; }
+.items > [data-command="format.superscript"], .items > [data-command="format.subscript"] { display: none; order: 17; }
+.items:has(> [data-command="format.fontName"]) > .split { order: 21; }
+.items > [data-command="format.clear"] { order: 22; }
+.items > [data-command="format.caseMenu"] { order: 23; }
+.items > [data-command="format.fontDialog"] { order: 24; }
+@media (min-width: 1500px) {
+  .group .items:has(> [data-command="format.fontName"]) { width: 266px; }
+  .items > [data-command="format.sizeUp"] { order: 3; }
+  .items > [data-command="format.sizeDown"] { order: 4; }
+  .items > [data-command="format.superscript"], .items > [data-command="format.subscript"] { display: inline-flex; }
+}
+.list-menu { min-width: 200px; }
