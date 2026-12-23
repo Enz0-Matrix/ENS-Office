@@ -3,6 +3,7 @@
 // кнопка «Как письмо» открывает карточку (вариант A, ADR-037): плавающее окно поверх списка с доком внизу.
 import type { Attachment, Conversation, Mail } from './mail';
 import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
+import { renderTree } from './tree-ui';
 import { anonDialog, headersDialog } from './headers-ui';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -114,7 +115,21 @@ export class DialogView {
     this.chat.replaceChildren();
     const head = el('div', 'dlg-chat-head');
     const dbg = el('button', 'dlg-dbg', 'Заголовки беседы…'); dbg.title = 'Обезличенные заголовки беседы для отладки связей (без текстов писем)'; dbg.onclick = () => anonDialog(c);
-    head.append(dbg, el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
+    const tb = el('button', 'dlg-treebtn', 'Связи');
+    tb.title = 'Кто кому отвечал: дерево писем беседы';
+    tb.setAttribute('aria-pressed', 'false');
+    tb.onclick = () => {
+      const on = tb.getAttribute('aria-pressed') !== 'true';
+      tb.setAttribute('aria-pressed', String(on));
+      tree?.remove();
+      tree = on ? renderTree(c, fmtTime, (id) => { tb.click(); this.reveal(id); }) : undefined;
+      feed.hidden = on;
+      if (tree) this.chat.append(tree);
+    };
+    let tree: HTMLElement | undefined;
+    const tools = el('div', 'dlg-tools');
+    tools.append(tb, dbg);
+    head.append(tools, el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
     const feed = el('div', 'dlg-feed');
     for (const m of c.mails) {
       const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
@@ -126,8 +141,8 @@ export class DialogView {
       const par = c.parent.get(m.id);
       const pm = par ? c.mails.find((x) => x.id === par) : undefined;
       if (pm) {
-        const r = el('button', 'dlg-reply', `в ответ на ${pm.mine ? 'Вас' : pm.from.name}`);
-        r.onclick = () => { const t = feed.querySelector<HTMLElement>(`[data-id="${CSS.escape(pm.id)}"]`); t?.scrollIntoView({ block: 'center' }); t?.classList.add('flash'); setTimeout(() => t?.classList.remove('flash'), 900); };
+        const r = el('button', 'dlg-reply', `в ответ на письмо: ${pm.mine ? 'Вы' : pm.from.name}, ${fmtTime(pm.date)}${c.guessed.has(m.id) ? ' (вероятно)' : ''}`);
+        r.onclick = () => this.reveal(pm.id);
         b.append(r);
       }
       b.append(renderBody(m.text));
@@ -142,6 +157,14 @@ export class DialogView {
     }
     this.chat.append(head, feed);
     feed.scrollTop = feed.scrollHeight;
+  }
+
+  /** Показать письмо в переписке и подсветить его. */
+  private reveal(id: string): void {
+    const t = this.chat.querySelector<HTMLElement>(`.dlg-msg[data-id="${CSS.escape(id)}"]`);
+    t?.scrollIntoView({ block: 'center' });
+    t?.classList.add('flash');
+    setTimeout(() => t?.classList.remove('flash'), 900);
   }
 
   /** Карточка письма (вариант A): до 3 карточек плавают, остальные сворачиваются в чипы дока. */
