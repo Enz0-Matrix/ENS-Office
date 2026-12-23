@@ -539,3 +539,17 @@ body.painter-on canvas { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http:/
 .split.large-split { display: flex; flex-direction: column; align-items: stretch; }
 .split.large-split > .btn.large { flex: 1; }
 .split.large-split > .split-arrow { height: 18px; width: auto; }
+
+/* Просмотр и правка кода макросов (vba/code-editor.ts), ENS-Table и ENS-Text. */
+.macro-viewer { width: min(920px, 94vw); }
+.macro-viewer-body { display: flex; gap: 10px; height: min(46vh, 480px); min-height: 200px; }
+.macro-viewer-list { list-style: none; margin: 0; padding: 4px; width: 210px; flex: none; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.macro-viewer-list li { padding: 4px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.macro-viewer-list li:hover { background: #ececec; }
+.macro-viewer-list li[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.macro-viewer-code { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fafafa; color: #222; font: 12.5px/1.45 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; tab-size: 4; white-space: pre; }
+.macro-viewer-error { color: #a4262c; }
+.macro-run-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.macro-run-row select { font: inherit; padding: 4px; max-width: 340px; }
+.macro-run-hint, .macro-edit-status { color: var(--muted); }
+textarea.macro-editor { resize: none; outline: 2px solid var(--accent); background: #fff; }
