@@ -1125,6 +1125,7 @@ register(
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
   { id: 'anim.trigger', label: 'Триггер анимации', keywords: ['анимация', 'триггер', 'по щелчку на объект'], run: (v) => ap.setTrigger(Number(v) || undefined) },
   { id: 'anim.build', label: 'Анимация по абзацам', keywords: ['анимация', 'абзацы', 'по пунктам'], run: (v) => ap.setBuild(v === 'para') },
+  { id: 'anim.iterate', label: 'Анимировать текст по буквам или словам', keywords: ['анимация', 'по буквам', 'по словам'], run: (v) => ap.setIterate(v ?? 'all') },
   { id: 'anim.smooth', label: 'Сглаживание анимации', run: (v) => ap.setSmooth(v ?? 'none') },
   { id: 'anim.repeat', label: 'Повторение анимации', run: (v) => { const n = Number(v); if (n) ap.setRepeat(n); } },
   { id: 'anim.autoRev', label: 'Анимация в обратном порядке', run: (v) => ap.setAutoRev(v === '1') },
@@ -1174,6 +1175,7 @@ const TABS: RibbonTab[] = [
       { type: 'select', command: 'anim.delay', options: [0, 250, 500, 1000, 2000, 3000].map((v) => ({ value: String(v), label: `Задержка ${secs(v)}` })), width: 140 },
     ] },
     { name: 'Повторение и сглаживание', items: [
+      { type: 'select', command: 'anim.iterate', options: [{ value: 'all', label: 'Текст целиком' }, { value: 'wd', label: 'По словам' }, { value: 'lt', label: 'По буквам' }], width: 140 },
       { type: 'select', command: 'anim.smooth', options: [{ value: 'none', label: 'Без сглаживания' }, { value: 'in', label: 'Мягкое начало' }, { value: 'out', label: 'Мягкое окончание' }, { value: 'both', label: 'Мягко с обеих сторон' }], width: 140 },
       { type: 'select', command: 'anim.repeat', options: [{ value: '1', label: 'Без повтора' }, ...[2, 3, 4, 5, 10].map((n) => ({ value: String(n), label: `Повторов: ${n}` })), { value: '-1', label: 'До конца слайда' }], width: 140 },
       { type: 'select', command: 'anim.autoRev', options: [{ value: '0', label: 'Только вперёд' }, { value: '1', label: 'И в обратном порядке' }], width: 140 },
@@ -1233,6 +1235,9 @@ function refreshRibbon(): void {
     trigSel.value = trig ?? '0';
     trigSel.disabled = trig == null;
   }
+  const iter = ap.currentIterate();
+  setAnim('anim.iterate', iter);
+  document.querySelector<HTMLSelectElement>('select[data-command="anim.iterate"]')?.toggleAttribute('disabled', !iter);
   const build = ap.currentBuild();
   setAnim('anim.build', build);
   document.querySelector<HTMLSelectElement>('select[data-command="anim.build"]')?.toggleAttribute('disabled', !build);
