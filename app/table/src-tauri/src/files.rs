@@ -47,6 +47,14 @@ pub fn detect_kind(bytes: &[u8]) -> String {
             let mut text = String::new();
             if let Ok(mut entry) = archive.by_name("[Content_Types].xml") {
                 let _ = entry.read_to_string(&mut text);
+                // Сначала по папке главной части: в презентации и документе с диаграммами лежат книги Excel,
+                // и слово spreadsheetml в списке типов ещё не значит, что это таблица.
+                if text.contains("PartName=\"/ppt/") {
+                    return "pptx".into();
+                }
+                if text.contains("PartName=\"/word/") {
+                    return "docx".into();
+                }
                 return if text.contains("macroEnabled") && text.contains("spreadsheetml") {
                     "xlsm"
                 } else if text.contains("spreadsheetml") {
@@ -287,6 +295,21 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".ens-tmp")).collect();
         assert!(leftovers.is_empty());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn office_file_with_embedded_workbook_is_not_a_table() {
+        use std::io::Write;
+        for (part, main, kind) in [
+            ("/ppt/presentation.xml", "presentationml.presentation", "pptx"),
+            ("/word/document.xml", "wordprocessingml.document", "docx"),
+            ("/xl/workbook.xml", "spreadsheetml.sheet", "xlsx"),
+        ] {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            zip.start_file("[Content_Types].xml", zip::write::SimpleFileOptions::default()).unwrap();
+            write!(zip, "<Types><Default Extension=\"xlsx\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"/><Override PartName=\"{part}\" ContentType=\"application/vnd.openxmlformats-officedocument.{main}.main+xml\"/></Types>").unwrap();
+            assert_eq!(detect_kind(&zip.finish().unwrap().into_inner()), kind);
+        }
     }
 
     #[test]
