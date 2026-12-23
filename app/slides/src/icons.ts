@@ -31,8 +31,12 @@ import exciting24 from '@fluentui/svg-icons/icons/cube_24_regular.svg?raw';
 import dynamic24 from '@fluentui/svg-icons/icons/arrow_sync_24_regular.svg?raw';
 import click20 from '@fluentui/svg-icons/icons/cursor_click_24_regular.svg?raw';
 import all24 from '@fluentui/svg-icons/icons/square_multiple_24_regular.svg?raw';
+import highlight20 from '@fluentui/svg-icons/icons/highlight_20_regular.svg?raw';
+import case20 from '@fluentui/svg-icons/icons/text_change_case_20_regular.svg?raw';
+import fontdlg20 from '@fluentui/svg-icons/icons/text_font_20_regular.svg?raw';
 
 Object.assign(ICONS, {
+  highlight_20: highlight20, text_change_case_20: case20, text_font_20: fontdlg20,
   tr_none_24: none24, tr_subtle_24: subtle24, tr_exciting_24: exciting24, tr_dynamic_24: dynamic24, tr_click_24: click20, tr_all_24: all24,
   anim_entr_24: sparkle24, anim_emph_24: flash24, anim_exit_24: eyeOff24, anim_path_24: arrowMove24, anim_pane_24: panelRight24, anim_24: wand24,
   slide_add_24: slideAdd24, slide_dup_24: slideMultiple24, play_24: play24, presenter_24: presenter24,

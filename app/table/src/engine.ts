@@ -282,6 +282,7 @@ export interface Model {
   getCellStyle(sheet: number, row: number, column: number): ExtendedStyle;
   updateRangeStyle(range: Area, path: string, value: string): void;
   rangeClearContents(sheet: number, r1: number, c1: number, r2: number, c2: number): void;
+  rangeClearFormatting(sheet: number, r1: number, c1: number, r2: number, c2: number): void;
   pasteCsvText(area: Area, csv: string): void;
   undo(): void;
   redo(): void;

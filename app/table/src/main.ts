@@ -4330,6 +4330,10 @@ register(
     void onTargets('Очистка', () => { const s = grid.sel; model.rangeClearContents(grid.sheet, s.r1, s.c1, s.r2, s.c2); })
       .then(() => { grid.render(); updateFormulaBar(); });
   } },
+  { id: 'format.clear', label: 'Очистить формат', keywords: ['clear formats', 'сбросить оформление'], run: () => {
+    void onTargets('Очистка формата', () => { const s = grid.sel; model.rangeClearFormatting(grid.sheet, s.r1, s.c1, s.r2, s.c2); })
+      .then(() => { grid.render(); refreshRibbon(); });
+  } },
   { id: 'edit.autosum', label: 'Автосумма', keywords: ['sum', 'сумма', 'сумм', 'итог'], keys: ['Alt+Equal'], run: () => void autosum() },
   { id: 'edit.insertFunction', label: 'Вставить функцию', keywords: ['insert function', 'функция', 'fx', 'мастер функций'], keys: ['Shift+F3'],
     run: () => { search.value = 'ƒ '; search.focus(); showPicker(functionList(''), search); } },
@@ -4606,6 +4610,10 @@ register(
     run: () => { void desk.updateLinks(false); } },
   { id: 'data.filter', label: 'Фильтр', keywords: ['filter', 'автофильтр', 'отбор'], keys: ['Ctrl+Shift+KeyL'],
     checked: () => !!filterAt(grid.sheet, grid.sel.row, grid.sel.column), run: toggleFilter },
+  { id: 'clipboard.paste:menu', label: 'Вставить: параметры вставки', run: (v) => {
+    const [x, y] = String(v ?? '').split(',').map(Number);
+    pasteSpecialMenu(x || lastPointer.x, y || lastPointer.y);
+  } },
   { id: 'clipboard.pasteSpecial', label: 'Специальная вставка', keywords: ['paste special', 'вставить значения', 'транспонировать'],
     keys: ['Ctrl+Alt+KeyV'], run: () => pasteSpecialMenu(lastPointer.x, lastPointer.y) },
   { id: 'view.freeze', label: 'Закрепить области', keywords: ['freeze panes', 'закрепить', 'заморозить', 'шапка', 'фиксировать'],

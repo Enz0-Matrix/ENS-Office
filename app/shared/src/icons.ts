@@ -59,6 +59,8 @@ import textAlignCenter20 from '@fluentui/svg-icons/icons/text_align_center_20_re
 import textAlignRight20 from '@fluentui/svg-icons/icons/text_align_right_20_regular.svg?raw';
 import mathFormula20 from '@fluentui/svg-icons/icons/math_formula_20_regular.svg?raw';
 import eraser20 from '@fluentui/svg-icons/icons/eraser_20_regular.svg?raw';
+import clearFormat20 from '@fluentui/svg-icons/icons/text_clear_formatting_20_regular.svg?raw';
+import clearFormat24 from '@fluentui/svg-icons/icons/text_clear_formatting_24_regular.svg?raw';
 import search20 from '@fluentui/svg-icons/icons/search_20_regular.svg?raw';
 import sortAsc20 from '@fluentui/svg-icons/icons/text_sort_ascending_20_regular.svg?raw';
 import sortDesc20 from '@fluentui/svg-icons/icons/text_sort_descending_20_regular.svg?raw';
@@ -183,6 +185,8 @@ export const ICONS: Record<string, string> = {
   'text_align_right_20': textAlignRight20,
   'math_formula_20': mathFormula20,
   'eraser_20': eraser20,
+  'clear_format_20': clearFormat20,
+  'clear_format_24': clearFormat24,
   'search_20': search20,
   'sort_asc_20': sortAsc20,
   'sort_desc_20': sortDesc20,

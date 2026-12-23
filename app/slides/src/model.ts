@@ -12,6 +12,12 @@ export interface Run {
   b?: boolean;
   i?: boolean;
   u?: boolean;
+  /** Зачёркнутый. */
+  strike?: boolean;
+  /** Надстрочный или подстрочный. */
+  base?: 'sup' | 'sub';
+  /** Цвет выделения (маркер), #RRGGBB. */
+  hl?: string;
   /** Кегль, пт. */
   size?: number;
   /** #RRGGBB */

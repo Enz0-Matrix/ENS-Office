@@ -57,5 +57,16 @@ ok(run('ActiveSheet.ChartObjects.Add(0,0,100,100).Chart.SetSourceData Range("A1:
 ok(run('ActiveSheet.ChartObjects.Add(0,0,100,100).Chart.ChartType = xlXYScatter').error === 438, 'неподдерживаемый вид');
 ok(run('ActiveSheet.Shapes.AddShape 1, 0, 0, 10, 10').error === 438, 'прочие фигуры не поддерживаются');
 
+// Диаграмма в новой книге: `ActiveChart` берётся из активной, своя книга не меняется.
+{
+  const m = new Model('Книга', 'ru', 'Europe/Moscow', 'ru');
+  const made = [];
+  const ctx = new ExcelContext(m, { newBook: () => { const b = new Model('Новая', 'ru', 'Europe/Moscow', 'ru'); made.push(b); return b; } });
+  const it = new Interpreter([parseModule('Sub T()\nWorkbooks.Add\nRange("A1") = "м"\nRange("B1") = "v"\nRange("A2") = "я"\nRange("B2") = 1\nRange("A1:B2").Select\nActiveSheet.Shapes.AddChart2(201, xlLine).Select\nActiveChart.HasTitle = True\nActiveChart.ChartTitle.Text = "Новая"\nEnd Sub')], excelHost(ctx));
+  ctx.begin();
+  try { drive(it.run('T'), () => 1); } finally { ctx.end(); }
+  ok(made[0]?.getCharts(0)[0]?.title === 'Новая' && m.getCharts(0).length === 0, `диаграмма в новой книге: ${JSON.stringify(made[0]?.getCharts(0))}`);
+}
+
 console.log(`${count - fails} из ${count} проверок пройдено`);
 process.exit(fails ? 1 : 0);

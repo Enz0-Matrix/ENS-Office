@@ -74,6 +74,9 @@ export function parseRef(text: string): Rect | null {
 }
 
 export interface ExcelOptions {
+  /** Прочитать файл другой книги и создать пустую (`Workbooks.Open`, `Workbooks.Add`). */
+  loadBook?(bytes: Uint8Array, path: string): Model;
+  newBook?(): Model;
   /** Разделитель дробной части в книге. */
   decimal?: string;
   /** Слова «истина» и «ложь» на языке книги. */
@@ -93,7 +96,7 @@ export interface ExcelOptions {
 /** Состояние одного запуска: текущий лист, выделение, буфер, пересчёт. */
 export class ExcelContext {
   readonly model: Model;
-  readonly opts: Required<ExcelOptions>;
+  readonly opts: Required<Omit<ExcelOptions, 'loadBook' | 'newBook'>> & Pick<ExcelOptions, 'loadBook' | 'newBook'>;
   sheet: number;
   /** Что искал последний `Find`: для `FindNext`. */
   lastFind: { needle: string; whole: boolean } | null = null;
@@ -114,6 +117,13 @@ export class ExcelContext {
   activeChart: ChartObj | null = null;
   private dirty = false;
   private paused = false;
+  /** Книга запуска (с макросом); у открытых макросом книг — она же. */
+  root: ExcelContext = this;
+  /** Открытые макросом книги (только у `root`) и активная из них (`null` — своя). */
+  books: ExcelContext[] = [];
+  activeBook: ExcelContext | null = null;
+  /** Открытая макросом книга изменялась и ещё не сохранена копией. */
+  unsaved = false;
 
   constructor(model: Model, opts: ExcelOptions = {}) {
     this.model = model;
@@ -122,18 +132,35 @@ export class ExcelContext {
     this.sel = { r1: this.opts.row, c1: this.opts.column, r2: this.opts.row, c2: this.opts.column };
   }
 
+  get active(): ExcelContext { return this.root.activeBook ?? this.root; }
+
+  /** Ещё одна книга того же запуска: общие поручения, буфер и настройки. */
+  attach(model: Model, path: string, name: string): ExcelContext {
+    const root = this.root;
+    const book = new ExcelContext(model, { ...root.opts, workbookName: name, bookPath: path, workbookPath: path.replace(/[\\/][^\\/]*$/, ''), sheet: 0, row: 1, column: 1 });
+    book.root = root;
+    book.settings = root.settings;
+    for (const key of ['request', 'clipboard'] as const) Object.defineProperty(book, key, { get: () => root[key], set: (v) => { (root as unknown as Record<string, unknown>)[key] = v; } });
+    book.begin();
+    root.books.push(book);
+    root.activeBook = book;
+    return book;
+  }
+
   begin(): void { this.model.pauseEvaluation(); this.paused = true; }
 
   end(): void {
+    for (const book of this.books) book.end();
     if (!this.paused) return;
     this.paused = false;
     this.model.resumeEvaluation();
     this.model.evaluate();
   }
 
-  changed(): void { this.dirty = true; }
+  changed(): void { this.dirty = true; if (this.root !== this) this.unsaved = true; }
 
   fresh(): void {
+    for (const book of this.books) book.fresh();
     if (!this.dirty) return;
     this.dirty = false;
     this.model.resumeEvaluation();
@@ -541,7 +568,9 @@ export class RangeObj extends VbaObject {
       return;
     }
     this.ctx.fresh();
-    const src = this.ctx.clip(from.sheet, from.rect);
+    const source = from.ctx;
+    source.fresh();
+    const src = source.clip(from.sheet, from.rect);
     const h = src.r2 - src.r1 + 1;
     const w = src.c2 - src.c1 + 1;
     if (h * w > MAX_CELLS) throw new VbaError(7);
@@ -551,15 +580,15 @@ export class RangeObj extends VbaObject {
       for (let j = 0; j < w; j++) {
         const r = src.r1 + i;
         const c = src.c1 + j;
-        let input = this.ctx.model.getCellContent(from.sheet, r, c);
+        let input = source.model.getCellContent(from.sheet, r, c);
         if (mode === X.pasteValues) {
-          const v = this.ctx.read(from.sheet, r, c);
+          const v = source.read(from.sheet, r, c);
           input = v === undefined ? '' : v instanceof VbaDate ? String(v.serial) : typeof v === 'number' ? String(v).replace('.', this.ctx.opts.decimal) : typeof v === 'boolean' ? this.ctx.opts.booleans[v ? 0 : 1] : String(v);
         } else if (input.startsWith('=') && !cut) input = shiftRefs(input, r1 - src.r1, c1 - src.c1);
-        cells.push({ r: r1 + i, c: c1 + j, input, style: this.ctx.model.getCellStyle(from.sheet, r, c).style });
+        cells.push({ r: r1 + i, c: c1 + j, input, style: source.model.getCellStyle(from.sheet, r, c).style });
       }
     }
-    if (cut) this.ctx.model.rangeClearContents(from.sheet, src.r1, src.c1, src.r2, src.c2);
+    if (cut) { source.model.rangeClearContents(from.sheet, src.r1, src.c1, src.r2, src.c2); source.changed(); }
     for (const cell of cells) {
       this.ctx.model.setUserInput(this.sheet, cell.r, cell.c, cell.input);
       if (mode !== X.pasteValues) copyStyle(this.ctx, this.sheet, cell.r, cell.c, cell.style);
@@ -660,8 +689,9 @@ export class RangeObj extends VbaObject {
       case 'pastespecial': {
         const clip = this.ctx.clipboard ?? appError('Нечего вставлять: сначала Copy');
         // Лист ищем по имени: после добавления листов номера сдвигаются.
-        const source = this.ctx.sheetIndex(clip.sheet);
-        if (source !== clip.range.sheet) { const moved = new RangeObj(this.ctx, source, clip.range.rect, clip.range.unit); moved.only = clip.range.only; clip.range = moved; }
+        const from = clip.range.ctx;
+        const source = from.sheetIndex(clip.sheet);
+        if (source !== clip.range.sheet) { const moved = new RangeObj(from, source, clip.range.rect, clip.range.unit); moved.only = clip.range.only; clip.range = moved; }
         this.paste(clip.range, args.length || named.has('paste') ? n(arg(args, named, 0, 'paste')) : X.pasteAll, clip.cut);
         return true;
       }
@@ -836,7 +866,8 @@ export class SheetObj extends VbaObject {
   private copySheet(before: Value, after: Value): void {
     const target = before instanceof SheetObj ? before : after instanceof SheetObj ? after : null;
     if ((before !== undefined || after !== undefined) && !target) throw new VbaError(424);
-    if (!target) bad('Worksheet.Copy в новую книгу (укажите Before или After)');
+    if (!target) { this.copyToNewBook(); return; }
+    if (target.ctx !== this.ctx) { this.copyToBook(target.ctx, target.index + (before !== undefined ? 0 : 1)); return; }
     const names = new Set(this.ctx.sheetNames());
     this.ctx.model.duplicateSheet(this.index);
     const made = this.ctx.sheetNames().findIndex((x) => !names.has(x));
@@ -845,6 +876,25 @@ export class SheetObj extends VbaObject {
     if (to !== made) this.ctx.model.moveSheet(made, to);
     this.ctx.sheet = to;
     this.ctx.changed();
+  }
+  /** Лист целиком (с оформлением) в другую открытую книгу. */
+  private copyToBook(book: ExcelContext, at: number): void {
+    const { model } = this.ctx;
+    if (!model.exportSheet || !book.model.importSheet) bad('копирование листа в другую книгу в этом движке');
+    this.ctx.fresh();
+    const bytes = model.exportSheet!(this.index, this.ctx.opts.workbookName, this.ctx.opts.bookPath);
+    book.sheet = book.model.importSheet!(bytes, Math.min(at, book.sheetNames().length));
+    book.root.activeBook = book === book.root ? null : book;
+    book.changed();
+  }
+  /** `Worksheet.Copy` без места: новая книга из этого листа. */
+  private copyToNewBook(): void {
+    const make = this.ctx.opts.newBook ?? (() => bad('новая книга'));
+    const book = this.ctx.attach(make(), '', `Книга${this.ctx.root.books.length + 1}`);
+    book.model.renameSheet(0, '_пусто_');
+    this.copyToBook(book, 0);
+    book.model.deleteSheet(book.sheetNames().indexOf('_пусто_'));
+    book.sheet = 0;
   }
   private whole(unit: 'cells' | 'rows' | 'columns' = 'cells'): RangeObj { return new RangeObj(this.ctx, this.index, { r1: 1, c1: 1, r2: MAX_ROW, c2: MAX_COL }, unit); }
   get(name: string, args: Value[], named: Map<string, Value>): Value {
@@ -1054,10 +1104,44 @@ class NamesObj extends VbaObject {
 
 export class WorkbookObj extends VbaObject {
   readonly vbaType = 'Workbook';
-  private ctx: ExcelContext;
-  constructor(ctx: ExcelContext) { super(); this.ctx = ctx; }
-  get(name: string, args: Value[], named: Map<string, Value>): Value {
+  private source: () => ExcelContext;
+  constructor(ctx: ExcelContext | (() => ExcelContext)) { super(); this.source = typeof ctx === 'function' ? ctx : () => ctx; }
+  private get ctx(): ExcelContext { return this.source(); }
+  /** Открытая макросом книга: свой файл она не перезаписывает, закрывается без записи. */
+  private other(name: string, args: Value[], named: Map<string, Value>): Value {
+    const book = this.ctx;
+    const { root } = book;
     switch (name) {
+      case 'activate': root.activeBook = book; return true;
+      case 'saved': return !book.unsaved;
+      case 'close': {
+        const save = args[0] ?? named.get('savechanges');
+        if (save !== undefined && b(save)) throw new VbaError(1004, `Макрос не перезаписывает «${book.opts.workbookName}»: сохраните копию через SaveAs под другим именем`);
+        root.books = root.books.filter((x) => x !== book);
+        book.end();
+        if (root.activeBook === book) root.activeBook = null;
+        return true;
+      }
+      case 'save': throw new VbaError(1004, `Макрос не перезаписывает «${book.opts.workbookName}»: используйте SaveAs с новым именем`);
+      case 'saveas': case 'savecopyas': {
+        saveRequest(book, book.sheet, args, named);
+        const request = root.request as Extract<Request, { type: 'save' }>;
+        if (book.opts.bookPath && request.path.toLowerCase() === book.opts.bookPath.toLowerCase()) {
+          root.request = undefined;
+          throw new VbaError(1004, `Макрос не перезаписывает открытый файл «${book.opts.workbookName}»: задайте другое имя`);
+        }
+        request.book = book.model;
+        if (name === 'saveas') Object.assign(book.opts, { bookPath: request.path, workbookName: request.path.replace(/^.*[\\/]/, ''), workbookPath: request.path.replace(/[\\/][^\\/]*$/, '') });
+        book.unsaved = false;
+        return true;
+      }
+      default: return undefined;
+    }
+  }
+  get(name: string, args: Value[], named: Map<string, Value>): Value {
+    if (this.ctx !== this.ctx.root && ['activate', 'saved', 'close', 'save', 'saveas', 'savecopyas'].includes(name)) return this.other(name, args, named);
+    switch (name) {
+      case 'activate': this.ctx.root.activeBook = null; return true;
       case 'worksheets': case 'sheets': { const x = new SheetsObj(this.ctx); return args.length ? x.get('item', args, named) : x; }
       case 'activesheet': return new SheetObj(this.ctx, this.ctx.sheet);
       case 'names': return new NamesObj(this.ctx);
@@ -1166,9 +1250,43 @@ export class FunctionsObj extends VbaObject {
 
 class WorkbooksObj extends VbaObject {
   readonly vbaType = 'Workbooks';
-  get(name: string): Value {
-    if (name === 'count') return 1;
-    return bad(`Workbooks.${name || 'Item'} (макрос пока работает только с этой книгой)`);
+  private root: ExcelContext;
+  constructor(ctx: ExcelContext) { super(); this.root = ctx.root; }
+  private all(): ExcelContext[] { return [this.root, ...this.root.books]; }
+  iterate(): Value[] { return this.all().map((x) => new WorkbookObj(x)); }
+  get(name: string, args: Value[], named: Map<string, Value>): Value {
+    const root = this.root;
+    if (name === 'count') return this.all().length;
+    if (name === '' || name === 'item') {
+      const key = deref(args[0]);
+      const found = typeof key === 'string' ? this.all().find((x) => x.opts.workbookName.toLowerCase() === key.toLowerCase()) : this.all()[int(key) - 1];
+      if (!found) throw new VbaError(9, `Нет открытой книги «${String(key)}»`);
+      return new WorkbookObj(found);
+    }
+    if (name === 'add') {
+      const make = root.opts.newBook ?? (() => bad('новая книга'));
+      return new WorkbookObj(root.attach(make(), '', `Книга${root.books.length + 1}`));
+    }
+    if (name === 'open') {
+      const path = s(arg(args, named, 0, 'filename')).trim();
+      if (!path) appError('Не задано имя файла');
+      const same = this.all().find((x) => x.opts.bookPath.toLowerCase() === path.toLowerCase());
+      if (same) { root.activeBook = same === root ? null : same; return new WorkbookObj(same); }
+      const load = root.opts.loadBook ?? bad('открытие других книг');
+      if (root.books.length >= 20) throw new VbaError(7, 'Открыто слишком много книг');
+      let made: ExcelContext | null = null;
+      root.request = {
+        type: 'file', op: 'load', path,
+        deliver: (bytes) => {
+          let model: Model;
+          try { model = load(bytes, path); } catch (e) { throw new VbaError(1004, `Книгу «${path}» открыть не удалось: ${e instanceof Error ? e.message : String(e)}`); }
+          made = root.attach(model, path, path.replace(/^.*[\\/]/, ''));
+        },
+        failed: () => {},
+      };
+      return new WorkbookObj(() => made ?? appError(`Книга «${path}» не открыта`));
+    }
+    return bad(`Workbooks.${name}`);
   }
 }
 
@@ -1209,7 +1327,9 @@ class ApplicationObj extends VbaObject {
 
 /** Хост для исполнителя: имена книги Excel, доступные макросу. */
 export function excelHost(ctx: ExcelContext): VbaHost {
-  const sheet = () => new SheetObj(ctx, ctx.sheet);
+  // Имена без книги относятся к активной: после `Workbooks.Open` это открытая.
+  const cur = () => ctx.active;
+  const sheet = () => new SheetObj(cur(), cur().sheet);
   const obj = (make: () => VbaObject) => (args: Value[], named: Map<string, Value>): Value => {
     const o = make();
     return args.length ? o.get('item', args, named) : o;
@@ -1221,25 +1341,26 @@ export function excelHost(ctx: ExcelContext): VbaHost {
       case 'cells': return (a, m) => sheet().get('cells', a, m);
       case 'rows': return (a, m) => sheet().get('rows', a, m);
       case 'columns': return (a, m) => sheet().get('columns', a, m);
-      case 'worksheets': case 'sheets': return obj(() => new SheetsObj(ctx));
-      case 'names': return obj(() => new NamesObj(ctx));
-      case 'activewindow': return () => new WindowObj(ctx);
+      case 'worksheets': case 'sheets': return obj(() => new SheetsObj(cur()));
+      case 'names': return obj(() => new NamesObj(cur()));
+      case 'activewindow': return () => new WindowObj(cur());
       case 'activesheet': return () => sheet();
-      case 'activechart': return () => ctx.activeChart ?? appError('Нет выбранной диаграммы');
+      case 'activechart': return () => cur().activeChart ?? appError('Нет выбранной диаграммы');
       case 'me': return () => ctx.me ?? appError('Me доступно только в модуле листа или книги');
-      case 'activecell': return () => new RangeObj(ctx, ctx.sheet, { r1: ctx.sel.r1, c1: ctx.sel.c1, r2: ctx.sel.r1, c2: ctx.sel.c1 });
-      case 'selection': return () => new RangeObj(ctx, ctx.sheet, ctx.sel);
-      case 'thisworkbook': case 'activeworkbook': return () => new WorkbookObj(ctx);
+      case 'activecell': return () => new RangeObj(cur(), cur().sheet, { r1: cur().sel.r1, c1: cur().sel.c1, r2: cur().sel.r1, c2: cur().sel.c1 });
+      case 'selection': return () => new RangeObj(cur(), cur().sheet, cur().sel);
+      case 'thisworkbook': return () => new WorkbookObj(ctx);
+      case 'activeworkbook': return () => new WorkbookObj(cur());
       case 'application': return () => new ApplicationObj(ctx, global);
       case 'worksheetfunction': return () => new FunctionsObj(ctx);
       // Открыта всегда одна книга; открыть другую макрос пока не может.
-      case 'workbooks': return (a) => (a.length ? new WorkbookObj(ctx) : new WorkbooksObj());
+      case 'workbooks': return (a, m) => (a.length ? new WorkbooksObj(ctx).get('item', a, m) : new WorkbooksObj(ctx));
       case 'inchestopoints': return (a) => n(a[0]) * 72;
       case 'centimeterstopoints': return (a) => (n(a[0]) * 72) / 2.54;
       case 'intersect': return (a) => {
         const rs = a.map((x) => (x instanceof RangeObj ? x : appError('Intersect принимает диапазоны')));
         const rect = rs.reduce<Rect | null>((acc, r) => (acc === null ? { ...r.rect } : { r1: Math.max(acc.r1, r.rect.r1), c1: Math.max(acc.c1, r.rect.c1), r2: Math.min(acc.r2, r.rect.r2), c2: Math.min(acc.c2, r.rect.c2) }), null)!;
-        return rs.some((r) => r.sheet !== rs[0].sheet) || rect.r1 > rect.r2 || rect.c1 > rect.c2 ? NOTHING : new RangeObj(ctx, rs[0].sheet, rect);
+        return rs.some((r) => r.sheet !== rs[0].sheet) || rect.r1 > rect.r2 || rect.c1 > rect.c2 ? NOTHING : new RangeObj(rs[0].ctx, rs[0].sheet, rect);
       };
       default: {
         // Кодовые имена листов («Лист6.Range(...)») и книги, как они заданы в проекте VBA.
@@ -1261,6 +1382,6 @@ export function excelHost(ctx: ExcelContext): VbaHost {
   const create = (type: string) => (type.toLowerCase() === 'outlook.application' ? mail() : type.toLowerCase() === 'word.application' ? new WordObj({
     request: (r) => { ctx.request = r; }, notify: (text) => ctx.opts.notify(text), bookPath: ctx.opts.bookPath, decimal: ctx.opts.decimal,
   }) : undefined);
-  return { create, locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx, ctx.sheet, text), takeRequest };
+  return { create, locale: { decimal: ctx.opts.decimal }, global, evaluate: (text) => rangeFrom(ctx.active, ctx.active.sheet, text), takeRequest };
 }
 

@@ -16,6 +16,10 @@
   ${ElseIf} $INSTDIR == "$LOCALAPPDATA\Programs\ENS-Text"
     StrCpy $R8 "$LOCALAPPDATA\Programs\ENS-Text"
     StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Text"
+  ${ElseIf} $INSTDIR == "$LOCALAPPDATA\ENS-Text"
+    ; так шаблон Tauri называет папку при установке «только для меня»
+    StrCpy $R8 "$LOCALAPPDATA\ENS-Text"
+    StrCpy $R9 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Text"
   ${Else}
     ; папку выбрал пользователь (или уже стоит общая): не трогаем
     StrCpy $R8 ""

@@ -992,6 +992,13 @@ register(
       }).catch(() => { clearTimeout(timer); if (!late) hint(); });
     },
   },
+  { id: 'clipboard.paste:menu', label: 'Вставить: параметры вставки', run: (v) => {
+    const [x, y] = String(v ?? '').split(',').map(Number);
+    popMenu({ x: x || 100, y: y || 120 }, [
+      { label: 'Вставить', keys: 'Ctrl+V', run: () => run('clipboard.paste') },
+      { label: 'Специальная вставка…', keys: 'Ctrl+Alt+V', run: () => run('clipboard.pasteSpecial') },
+    ], 'paste-menu');
+  } },
   { id: 'clipboard.cut', label: 'Вырезать (Ctrl+X)', run: () => { active().focus(); document.execCommand('cut'); } },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'clipboard.copy', label: 'Копировать (Ctrl+C)', run: () => { active().focus(); document.execCommand('copy'); } },
@@ -1465,10 +1472,10 @@ const TABS: RibbonTab[] = [
       {
         name: 'Буфер обмена',
         items: [
-          { type: 'large', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить' },
+          { type: 'split', command: 'clipboard.paste', icon: 'clipboard_paste', label: 'Вставить', large: true },
           { type: 'small', command: 'clipboard.cut', icon: 'cut' },
           { type: 'small', command: 'clipboard.copy', icon: 'copy' },
-          { type: 'small', command: 'clipboard.pasteSpecial', icon: 'clipboard_paste' },
+          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
         ],
       },
       {
@@ -1479,7 +1486,6 @@ const TABS: RibbonTab[] = [
           { type: 'small', command: 'format.sizeUp', icon: 'text_size_up' },
           { type: 'small', command: 'format.sizeDown', icon: 'text_size_down' },
           { type: 'small', command: 'format.caseMenu', icon: 'text_change_case' },
-          { type: 'small', command: 'format.painter', icon: 'paint_brush' },
           { type: 'small', command: 'format.bold', icon: 'text_bold' },
           { type: 'small', command: 'format.italic', icon: 'text_italic' },
           { type: 'small', command: 'format.underline', icon: 'text_underline' },
