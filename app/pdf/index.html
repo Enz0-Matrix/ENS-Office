@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ENS-PDF</title>
+</head>
+<body>
+  <header class="titlebar">
+    <span class="app-mark">ENS</span>
+    <span class="quick-access">
+      <button id="qa-open" class="qa" title="Открыть (Ctrl+O)" aria-label="Открыть"></button>
+      <button id="qa-save" class="qa" title="Сохранить копию (Ctrl+S)" aria-label="Сохранить копию"></button>
+    </span>
+    <span id="doc-name" class="doc-name"></span>
+    <label class="search"><input id="search" placeholder="Поиск команд (Alt+Q)" autocomplete="off"></label>
+  </header>
+  <nav id="tabs" class="tabs"></nav>
+  <section id="ribbon" class="ribbon"></section>
+  <div id="notice" class="notice" hidden></div>
+  <div id="find" class="findbar" hidden>
+    <input id="find-input" placeholder="Найти в документе" aria-label="Найти в документе" autocomplete="off">
+    <button id="find-prev" title="Предыдущее (Shift+Enter)" aria-label="Предыдущее">↑</button>
+    <button id="find-next" title="Следующее (Enter)" aria-label="Следующее">↓</button>
+    <span id="find-count" role="status"></span>
+    <button id="find-close" title="Закрыть (Esc)" aria-label="Закрыть поиск">✕</button>
+  </div>
+  <div class="work">
+    <aside id="thumbs" class="thumbs" aria-label="Страницы"></aside>
+    <main id="pages" class="pages" tabindex="0"></main>
+  </div>
+  <footer>
+    <div class="statusbar"><span id="status-page"></span><span class="status-right">
+      <span class="zoom-box"><button id="zoom-out" title="Уменьшить масштаб" aria-label="Уменьшить масштаб">−</button><button id="zoom-val" title="Масштаб (щелчок — по ширине окна)">100%</button><button id="zoom-in" title="Увеличить масштаб" aria-label="Увеличить масштаб">+</button></span></span></div>
+  </footer>
+  <div id="toast" class="toast" hidden></div>
+  <div id="dialog" class="overlay" hidden></div>
+  <input id="file-input" type="file" accept=".pdf,application/pdf" hidden>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
