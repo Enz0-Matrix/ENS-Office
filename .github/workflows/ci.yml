@@ -740,6 +740,79 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Модуль чата ENS-Dialog (ADR-038): ставится по желанию. Артефакты называются ens-chat-module-*,
+  # чтобы выпуск ENS-Dialog (pattern ens-dialog-*) их не подхватывал. В режимах выпуска не запускается.
+  chat-module:
+    name: Модуль чата ${{ matrix.name }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+          - name: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/dialog/matrix-core -> target
+      - name: Проверка на сервере Synapse и системной ключнице
+        if: runner.os == 'Linux'
+        working-directory: app/dialog/matrix-core
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring dbus rpm
+          python3 -m venv "$RUNNER_TEMP/syn"
+          "$RUNNER_TEMP/syn/bin/pip" install -q matrix-synapse
+          mkdir -p "$RUNNER_TEMP/hs" && cd "$RUNNER_TEMP/hs"
+          "$RUNNER_TEMP/syn/bin/python" -m synapse.app.homeserver --server-name ens.test -c h.yaml --generate-config --report-stats=no
+          sed -i '/::1/d' h.yaml
+          "$RUNNER_TEMP/syn/bin/synctl" start h.yaml
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break; sleep 1; done
+          for u in proba proba2; do "$RUNNER_TEMP/syn/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008; done
+          cd "$GITHUB_WORKSPACE/app/dialog/matrix-core"
+          ENS_MATRIX_URL=http://127.0.0.1:8008 dbus-run-session -- sh -c 'echo -n x | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test --release'
+      - name: Инструменты сборки под старую glibc (РЕД ОС 7)
+        if: runner.os == 'Linux'
+        run: pip install ziglang
+      - uses: taiki-e/install-action@v2
+        if: runner.os == 'Linux'
+        with:
+          tool: cargo-zigbuild
+      - name: Сборка и пакеты (glibc 2.17+)
+        if: runner.os == 'Linux'
+        working-directory: app/dialog/matrix-core
+        run: |
+          cargo zigbuild --release --bin ens-dialog-chat --target x86_64-unknown-linux-gnu.2.17
+          bin=target/x86_64-unknown-linux-gnu/release/ens-dialog-chat
+          echo "Самая новая нужная версия glibc:"; objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          bash packaging/pack-linux.sh "$ver" "$bin" out
+      - name: Сборка и установщик
+        if: runner.os == 'Windows'
+        working-directory: app/dialog/matrix-core
+        shell: pwsh
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+        run: |
+          cargo build --release --bin ens-dialog-chat
+          if ($LASTEXITCODE) { exit 1 }
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force out | Out-Null
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $nsis /INPUTCHARSET UTF8 "/DVERSION=$ver" "/DBINARY=$PWD\target\release\ens-dialog-chat.exe" "/DOUTFILE=$PWD\out\ENS-Dialog-chat_${ver}_x64-setup.exe" packaging\chat-module.nsi
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ens-chat-module-${{ matrix.name }}
+          path: app/dialog/matrix-core/out/*
+          if-no-files-found: error
+
   release-dialog:
     name: Выпуск ENS-Dialog на GitHub
     needs: desktop-dialog
