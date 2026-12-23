@@ -139,3 +139,10 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | mail-builder | 0.4.4 | сборка исходящего письма (MIME, кодировки, вложения) | Apache-2.0 или MIT | Stalwart Labs и участники |
 | gethostname | 1.1.0 | имя компьютера для Message-ID (зависимость mail-builder) | Apache-2.0 | участники проекта gethostname |
 | rustix, linux-raw-sys, errno, bitflags | 1.1.6, 0.12.1, —, 2.13.2 | системные вызовы (зависимости gethostname) | Apache-2.0 с исключением LLVM или Apache-2.0 или MIT | участники проектов |
+
+## Чат ENS-Dialog, проба M0 (добавлено 23.12.2026, в выпуски пока не входит)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| matrix-sdk (matrix-rust-sdk) | 0.21.0 | клиент Matrix | Apache-2.0 | The Matrix.org Foundation C.I.C. и участники |
+| tokio | 1.x | асинхронный запуск | MIT | участники проекта Tokio |

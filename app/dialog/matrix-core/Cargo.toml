@@ -1,0 +1,16 @@
+[package]
+name = "matrix-probe"
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+matrix-sdk = { version = "0.21", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs"] }
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[workspace]
