@@ -26,12 +26,23 @@ async fn two_users_talk() {
     let texts: Vec<(&str, bool)> = seen.iter().map(|m| (m.text.as_str(), m.mine)).collect();
     assert_eq!(texts, [("Добрый день", false), ("Здравствуйте", true)]);
 
+    // Файл: отправка, сохранение, замена только выбранного пути.
+    let src = dir.join("Акт сверки.bin");
+    std::fs::write(&src, [7u8; 4096]).unwrap();
+    a.send_file(&room, &src).await.unwrap();
+    b.sync().await.unwrap();
+    let file = b.history(&room, 50).await.unwrap().pop().unwrap();
+    assert_eq!((file.kind, file.text.as_str(), file.size), ("file", "Акт сверки.bin", Some(4096)));
+    let dest = dir.join("saved.bin");
+    b.save_file(&room, &file.id, &dest).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), [7u8; 4096]);
+
     // Сеанс восстанавливается без пароля.
     let session = a.session().unwrap();
     drop(a);
     let a = Chat::restore(&url, session, &da, "k").await.unwrap();
     a.sync().await.unwrap();
-    assert_eq!(a.history(&room, 50).await.unwrap().len(), 2);
+    assert_eq!(a.history(&room, 50).await.unwrap().len(), 3);
 
     a.logout().await.unwrap();
     b.logout().await.unwrap();

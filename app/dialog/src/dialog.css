@@ -163,3 +163,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-talk-feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 4px; padding: 10px; }
 .dlg-say { display: flex; gap: 8px; }
 .dlg-say input { flex: 1; }
+.dlg-chat-save { margin-top: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; }

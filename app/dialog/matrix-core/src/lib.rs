@@ -5,17 +5,22 @@
 
 use std::path::Path;
 
+use matrix_sdk::attachment::{AttachmentConfig, AttachmentInfo, BaseFileInfo};
 use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::config::SyncSettings;
 use matrix_sdk::room::MessagesOptions;
 use matrix_sdk::ruma::api::client::room::create_room;
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent};
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
+use matrix_sdk::ruma::{EventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
 use matrix_sdk::{Client, Room};
 use serde::Serialize;
 
 pub type Result<T> = std::result::Result<T, String>;
+
+/// Предел размера файла в чате (ADR-038).
+pub const FILE_LIMIT: u64 = 70 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 pub struct RoomInfo {
@@ -35,8 +40,10 @@ pub struct Message {
     pub ts: u64,
     /// Пусто у нетекстовых и нерасшифрованных; тогда `kind` объясняет, что это.
     pub text: String,
-    /// "text", "other" (вложение и прочее) или "locked" (нет ключа расшифровки).
+    /// "text", "file" (`text` это имя файла), "other" или "locked" (нет ключа расшифровки).
     pub kind: &'static str,
+    /// Размер файла в байтах, если отправитель его указал.
+    pub size: Option<u64>,
 }
 
 pub struct Chat {
@@ -108,12 +115,16 @@ impl Chat {
         let mut out = Vec::new();
         for event in page.chunk.iter().rev() {
             let Ok(AnySyncTimelineEvent::MessageLike(ev)) = event.raw().deserialize() else { continue };
-            let (text, kind) = match &ev {
+            let (text, kind, size) = match &ev {
                 AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(m)) => match &m.content.msgtype {
-                    MessageType::Text(t) => (t.body.clone(), "text"),
-                    other => (other.body().to_string(), "other"),
+                    MessageType::Text(t) => (t.body.clone(), "text", None),
+                    MessageType::File(f) => (f.filename().to_owned(), "file", f.info.as_ref().and_then(|i| i.size).map(u64::from)),
+                    MessageType::Image(f) => (f.filename().to_owned(), "file", f.info.as_ref().and_then(|i| i.size).map(u64::from)),
+                    MessageType::Audio(f) => (f.filename().to_owned(), "file", f.info.as_ref().and_then(|i| i.size).map(u64::from)),
+                    MessageType::Video(f) => (f.filename().to_owned(), "file", f.info.as_ref().and_then(|i| i.size).map(u64::from)),
+                    other => (other.body().to_string(), "other", None),
                 },
-                AnySyncMessageLikeEvent::RoomEncrypted(_) => (String::new(), "locked"),
+                AnySyncMessageLikeEvent::RoomEncrypted(_) => (String::new(), "locked", None),
                 _ => continue,
             };
             out.push(Message {
@@ -123,6 +134,7 @@ impl Chat {
                 ts: ev.origin_server_ts().0.into(),
                 text,
                 kind,
+                size,
             });
         }
         Ok(out)
@@ -131,6 +143,50 @@ impl Chat {
     pub async fn send(&self, room_id: &str, text: &str) -> Result<String> {
         let sent = self.room(room_id)?.send(RoomMessageEventContent::text_plain(text)).await.map_err(say("сообщение не отправлено"))?;
         Ok(sent.response.event_id.to_string())
+    }
+
+    /// Отправить файл с диска.
+    pub async fn send_file(&self, room_id: &str, path: &Path) -> Result<String> {
+        let room = self.room(room_id)?;
+        let size = std::fs::metadata(path).map_err(say("файл не прочитан"))?.len();
+        if size > FILE_LIMIT {
+            return Err("файл больше 70 МБ".into());
+        }
+        let name = path.file_name().ok_or("у файла нет имени")?.to_string_lossy().into_owned();
+        let data = std::fs::read(path).map_err(say("файл не прочитан"))?;
+        let sent = room.send_attachment(name, &mime::APPLICATION_OCTET_STREAM, data, AttachmentConfig::new().info(AttachmentInfo::File(BaseFileInfo { size: UInt::new(size) }))).await.map_err(say("файл не отправлен"))?;
+        Ok(sent.event_id.to_string())
+    }
+
+    /// Сохранить файл из сообщения в `dest`. Путь выбирает пользователь; прежний файл заменяется
+    /// только целиком: сначала пишется временный рядом, потом переименование.
+    pub async fn save_file(&self, room_id: &str, event_id: &str, dest: &Path) -> Result<()> {
+        let id = EventId::parse(event_id).map_err(say("неверный идентификатор сообщения"))?;
+        let event = self.room(room_id)?.event(&id, None).await.map_err(say("сообщение не найдено"))?;
+        let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(m)))) = event.raw().deserialize() else {
+            return Err("в этом сообщении нет файла".into());
+        };
+        let source = match m.content.msgtype {
+            MessageType::File(f) => f.source,
+            MessageType::Image(f) => f.source,
+            MessageType::Audio(f) => f.source,
+            MessageType::Video(f) => f.source,
+            _ => return Err("в этом сообщении нет файла".into()),
+        };
+        let request = MediaRequestParameters { source, format: MediaFormat::File };
+        let data = self.client.media().get_media_content(&request, false).await.map_err(say("файл не получен"))?;
+        if data.len() as u64 > FILE_LIMIT {
+            return Err("файл больше 70 МБ".into());
+        }
+        let mut part = dest.as_os_str().to_owned();
+        part.push(".ens-part");
+        let part = std::path::PathBuf::from(part);
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(say("файл не записан"))?;
+        let done = std::io::Write::write_all(&mut file, &data).and_then(|()| file.sync_all()).and_then(|()| std::fs::rename(&part, dest));
+        done.map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            format!("файл не записан: {e}")
+        })
     }
 
     /// Новая закрытая комната с приглашёнными (полные имена вида @имя:сервер).
