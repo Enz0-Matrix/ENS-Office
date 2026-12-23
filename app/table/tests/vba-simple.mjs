@@ -49,7 +49,7 @@ for (const [name, body] of Object.entries(T)) {
   } catch (e) { bad.push(`${name}: ${e.message}`); }
 }
 // Диаграммы из макроса пока не поддерживаются: изменение этого списка должно быть заметно.
-const EXPECTED = ['диаграмма'];
+const EXPECTED = [];
 let fails = 0;
 let count = 0;
 const check = (cond, what) => { count++; if (!cond) { fails++; console.log(`FAIL ${what}`); } };
