@@ -16,6 +16,10 @@ import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { chatWindow } from './chat-ui';
+import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
+import { boltApply } from '../../shared/src/bolt';
+import './bolt-dialog';
+import { saveSettings, settings } from '../../shared/src/settings';
 import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
@@ -185,7 +189,29 @@ applyLook();
 const chatBtn = document.getElementById('chat-open')!;
 chatBtn.onclick = chatWindow;
 void chatInstalled().then((yes) => { chatBtn.hidden = !yes; });
-document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs);
+/** Окно для тем: то же оформление, что у остальных окон программы. */
+function themeWindow(build: (box: HTMLElement, close: () => void) => void): void {
+  const back = document.createElement('div');
+  back.className = 'dlg-modal';
+  const box = document.createElement('div');
+  box.className = 'dlg-form dlg-themes';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Тема оформления');
+  back.append(box);
+  const close = () => back.remove();
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  build(box, close);
+  document.body.append(back);
+  box.querySelector('button')?.focus();
+}
+bindThemeUi(themeWindow, (text) => toast(text));
+initThemes();
+boltApply();
+document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
+  helper: settings.helper,
+  setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },
+  theme: themeDialog,
+});
 accBtn.onclick = () => {
   if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }
   accountDialog(connectAccount);

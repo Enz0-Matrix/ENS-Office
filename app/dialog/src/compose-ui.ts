@@ -19,6 +19,8 @@ export interface ComposeHost {
   onSent: (r: SendReport) => void;
 }
 
+import { boltMail } from './bolt-dialog';
+
 const DRAFT = 'ens-dialog.draft';
 const COPY = 'ens-dialog.saveCopy';
 const ADDR = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
@@ -81,6 +83,8 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   let timer = 0;
   const save = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); }, 250); };
   form.addEventListener('input', save);
+  // Помощник читает черновик, когда переходят к другому полю, а не на каждой букве.
+  form.addEventListener('focusout', () => boltMail({ subject: f('subject').value, text: f('text').value, to: splitAddrs(f('to').value), files: files.length, reply: !!init.inReplyTo }));
   drawFiles();
   const close = () => { window.clearTimeout(timer); box.remove(); };
   form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); close(); };

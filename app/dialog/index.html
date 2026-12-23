@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <title>ENS-Dialog</title>
   <!-- Цвет ENS-Dialog: малиновый (ягодный). В index.html, чтобы ранняя заставка уже была малиновой. Приглушённый ягодный: тёмный градиент в заголовке, спокойный акцент; белый на акценте 6,5:1 (WCAG AA). Двойной :root, чтобы общий styles.css не перебил. -->
-  <style>:root:root{--accent:#a82d5f;--accent-dark:#7a1f47;--hover:#f8eaf0;--brand-bg:linear-gradient(100deg,#4a1230 0%,#6e1c42 55%,#8c2755 100%)}</style>
+  <style>:root:root:not([data-theme]){--accent:#a82d5f;--accent-dark:#7a1f47;--hover:#f8eaf0;--brand-bg:linear-gradient(100deg,#4a1230 0%,#6e1c42 55%,#8c2755 100%)}</style>
 </head>
 <body>
   <header class="titlebar" data-tauri-drag-region>
@@ -27,7 +27,7 @@
   </div>
   <div id="cards" class="dlg-cards"></div>
   <footer id="dock" class="dlg-dock" aria-label="Открытые письма" hidden></footer>
-  <div class="dlg-foot"><span>Версия <span id="ver"></span> (предварительная): чтение не меняет письма на сервере</span><button id="think" class="dlg-btn">Показать «задумчивость»</button></div>
+  <div class="dlg-foot statusbar"><span>Версия <span id="ver"></span> (предварительная): чтение не меняет письма на сервере</span><button id="think" class="dlg-btn">Показать «задумчивость»</button></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

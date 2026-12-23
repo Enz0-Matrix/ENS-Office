@@ -418,6 +418,30 @@ try {
   await sr.press('.dlg-search', 'Escape');
   ok(await visible() === all, 'Esc очищает поиск');
   await sr.close();
+  // Темы и помощник.
+  const th = await browser.newPage();
+  await th.goto(`http://127.0.0.1:${PORT}/`);
+  const accent = () => th.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  ok(await accent() === '#a82d5f', 'классическая тема: малиновый акцент Dialog');
+  await th.click('#prefs');
+  await th.check('.dlg-settings [name=helper]');
+  await th.click('.dlg-settings [type=submit]');
+  await th.waitForSelector('.bolt');
+  ok(true, 'помощник «У. Болт» включается в настройках');
+  await th.click('#prefs');
+  await th.click('.dlg-settings button:has-text("Тема оформления")');
+  await th.locator('.dlg-themes .theme-row').nth(1).click();
+  const picked = await th.evaluate(() => document.documentElement.dataset.theme ?? '');
+  ok(picked !== '' && await accent() !== '#a82d5f', `тема меняет оформление (${picked})`);
+  await th.reload();
+  ok(await th.evaluate(() => document.documentElement.dataset.theme) === picked && await th.locator('.bolt').count() === 1, 'тема и помощник сохраняются после перезагрузки');
+  const slips = await th.evaluate(async () => {
+    const { mailSlip } = await import('/src/bolt-dialog.ts');
+    const d = { subject: 'Акт', text: 'Акт во вложении', to: ['a@x.test'], files: 0, reply: false };
+    return [mailSlip(d), mailSlip({ ...d, files: 1 }), mailSlip({ ...d, text: '> во вложении' }), mailSlip({ ...d, text: 'Привет', subject: '' })];
+  });
+  ok(/вложение/.test(slips[0]) && slips[1] === null && slips[2] === null && /Темы нет/.test(slips[3]), 'помощник замечает забытое вложение и пустую тему, цитаты не считает');
+  await th.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
