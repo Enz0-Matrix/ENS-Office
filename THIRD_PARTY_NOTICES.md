@@ -162,3 +162,4 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 |---|---|---|---|---|
 | pdfjs-dist (pdf.js) | 6.5.438 | просмотр PDF | Apache-2.0 | Mozilla и участники |
 | fflate | 0.8.3 | список и распаковка ZIP | MIT | Arjun Barrett |
+| pdf-lib | 1.17.1 | запись пометок в PDF | MIT | Andrew Dillon и участники |
