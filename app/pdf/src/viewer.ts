@@ -87,6 +87,7 @@ export class Pages {
       canvas.height = h;
       canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
       s.el.querySelector('canvas')?.remove();
+      s.el.querySelectorAll('.ink-layer.stale').forEach((l) => l.remove());
       s.el.prepend(canvas);
     }).catch((e) => {
       s.drawn = 0;

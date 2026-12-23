@@ -26,6 +26,13 @@
 [data-command="obj.mode"].on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent); }
 .placing .sheet { cursor: text; }
 .line-edit { position: absolute; z-index: 2; box-sizing: border-box; margin: -4px 0 0 -3px; padding: 0 2px; font-family: "Liberation Sans", Arial, sans-serif; color: #000; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.inking .sheet { cursor: crosshair; touch-action: none; user-select: none; }
+.erasing .sheet { cursor: cell; }
+.ink-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ink-layer.marker { mix-blend-mode: multiply; }
+.ink-layer polyline { fill: none; stroke: rgba(220,40,40,.45); stroke-linecap: round; stroke-linejoin: round; }
+[data-command^="ink."].on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent); }
+#status-sel:not(:empty)::before { content: "  ·  "; white-space: pre; }
 .hit { position: absolute; background: rgba(255,200,0,.35); pointer-events: none; }
 .hit.current { background: rgba(255,120,0,.45); outline: 1px solid #c85a00; }
 .empty { margin-top: 18vh; color: var(--muted); }
