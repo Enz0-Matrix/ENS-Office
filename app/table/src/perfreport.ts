@@ -3,6 +3,7 @@
 // В отчёте НЕТ содержимого ячеек, имён листов, имён файлов и значений: только длительности, размеры, счётчики, версия и окружение,
 // поэтому файл можно присылать. Запись замедляет программу совсем немного (замеры вокруг вызовов движка и отрисовки).
 import type { Model, PerfBookStats } from './engine';
+import { traceCommands } from '../../shared/src/problem-report';
 import { lastRecalc } from './recalc-open';
 import { lastOpenCurve, lastOpenStages } from './open-xlsx';
 
@@ -77,6 +78,10 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
     };
     restore.push(() => { delete grid.draw; });
   }
+
+  // Команды (кнопки, сочетания, меню): сколько выполнялись и когда появился кадр.
+  const commandAgg = new Map<string, Agg>(), frameAgg = new Map<string, Agg>();
+  restore.push(traceCommands((c, _arg, ms, frameMs) => { note(commandAgg, c.id, ms); note(frameAgg, c.id, frameMs); }));
 
   // Долгие задачи, события ввода (время от нажатия до отрисовки), кадры.
   const longtasks: { ms: number; at: number }[] = [];
@@ -167,6 +172,8 @@ export async function recordPerfReport(h: PerfHost, seconds = 90): Promise<void>
     recalcAfterOpen: lastRecalc(),
     book,
     bookStatsMs: statsMs,
+    commands: top(commandAgg),
+    commandsToFrame: top(frameAgg),
     engineCalls: top(engineAgg),
     grid: top(gridAgg),
     drawCells: ds && ds0 ? { frames: ds.frames - ds0.frames, cells: ds.cells - ds0.cells, perFrame: ds.frames > ds0.frames ? Math.round((ds.cells - ds0.cells) / (ds.frames - ds0.frames)) : 0, maxPerFrame: ds.maxCells } : null,
