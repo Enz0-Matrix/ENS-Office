@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039: разбор двоичных форм (MS-OFORMS). Форма собирается здесь же по спецификации, чужие файлы не нужны.
 // Запуск: в app/table — node tests/vba-forms.mjs (без браузера).
-import { parseForm } from '../src/vba/forms.ts';
+import { parseForm } from '../../shared/src/vba/forms.ts';
 
 let fails = 0;
 let count = 0;

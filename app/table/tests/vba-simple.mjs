@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 const { default: init, Model } = await import('../src/engine-pkg/engine.js');
 await init({ module_or_path: readFileSync(new URL('../src/engine-pkg/engine_bg.wasm', import.meta.url)) });
-const { parseModule } = await import('../src/vba/parser.ts');
-const { Interpreter, drive } = await import('../src/vba/interpreter.ts');
+const { parseModule } = await import('../../shared/src/vba/parser.ts');
+const { Interpreter, drive } = await import('../../shared/src/vba/interpreter.ts');
 const { ExcelContext, excelHost } = await import('../src/vba/excel.ts');
 const data='Range("A1:D1")=Array("Дата","Машина","Км","Сумма")\nFor i = 2 To 6\nCells(i,1)=DateSerial(2026,1,i)\nCells(i,2)=Choose(((i-2) Mod 2)+1,"КамАЗ","ГАЗель")\nCells(i,3)=i*100\nCells(i,4)=i*1000\nNext';
 const T = {

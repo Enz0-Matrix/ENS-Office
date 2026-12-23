@@ -3,8 +3,8 @@
 // Запуск: npm run engine; node tests/vba-recorder.mjs
 import { readFileSync } from 'node:fs';
 import init, { Model } from '../src/engine-pkg/engine.js';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter, drive } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter, drive } from '../../shared/src/vba/interpreter.ts';
 import { ExcelContext, excelHost } from '../src/vba/excel.ts';
 import { Recorder, validMacroName } from '../src/vba/recorder.ts';
 

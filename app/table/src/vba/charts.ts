@@ -4,7 +4,7 @@
 // с накоплением, линейчатая, с областями, кольцевая. Листы диаграмм и отдельные ряды не поддерживаются.
 import type { Chart } from '../engine';
 import type { ExcelContext } from './excel.ts';
-import { VbaError, VbaObject, toBool, toNumber, toText, type Value } from './values.ts';
+import { VbaError, VbaObject, toBool, toNumber, toText, type Value } from '../../../shared/src/vba/values.ts';
 
 /** xlChartType → вид диаграммы книги. */
 const KINDS: Record<number, number> = {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039: документы из макроса без Word. Шаблон .docx собирается здесь же. Запуск: node tests/vba-word.mjs
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter } from '../../shared/src/vba/interpreter.ts';
 import { ExcelContext, excelHost } from '../src/vba/excel.ts';
 import { paragraphs, textOf, setParagraph, insertAfter } from '../src/vba/docx-paragraphs.ts';
 import { documentPath } from '../src/vba/word.ts';

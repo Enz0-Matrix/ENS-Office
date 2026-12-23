@@ -2,8 +2,8 @@
 // ADR-039: диаграммы из макроса на настоящем движке. Запуск: npm run engine, затем node tests/vba-charts.mjs
 import { readFileSync } from 'node:fs';
 import init, { Model } from '../src/engine-pkg/engine.js';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter, drive } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter, drive } from '../../shared/src/vba/interpreter.ts';
 import { ExcelContext, excelHost } from '../src/vba/excel.ts';
 
 await init({ module_or_path: readFileSync(new URL('../src/engine-pkg/engine_bg.wasm', import.meta.url)) });

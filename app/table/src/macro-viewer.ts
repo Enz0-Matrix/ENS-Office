@@ -4,7 +4,7 @@
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
 import { mergeAttributes, visibleSource } from './vba/attributes';
-import { parseModule } from './vba/parser';
+import { parseModule } from '../../shared/src/vba/parser';
 import { setRecordedSource } from './macro-record';
 import { assignKey, describeKey, effectiveKey, keyAllowed } from './macro-keys';
 import { canSaveToBook, downloadModule, isRecordedModule, ownMacrosAllowed, recordedModules, saveToBook } from './macro-record';

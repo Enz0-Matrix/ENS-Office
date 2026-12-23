@@ -16,6 +16,9 @@ import {
   UdtObj,
 } from './values.ts';
 
+/** Книга приложения, которую макрос просит сохранить: ядро её не разбирает (в ENS-Table это Model движка). */
+export type HostBook = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
 export type Request =
   | { type: 'msgbox'; text: string; buttons: number; title: string }
   | { type: 'inputbox'; prompt: string; title: string; value: string }
@@ -29,7 +32,7 @@ export type Request =
   /** Папки: перечень, проверка и создание. */
   | FolderRequest
   /** Сохранить копию книги или лист (CSV) по пути, либо открыть печать. Ответ: номер ошибки VBA (0 — успех). */
-  | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number; book?: import('../engine').Model }
+  | { type: 'save'; format: 'xlsx' | 'csv' | 'print'; path: string; sheet: number; book?: HostBook }
   /** Отладка: остановка перед оператором. Ответ: что делать дальше. */
   | { type: 'debug'; module: string; proc: string; line: number; depth: number; locals: DebugVar[] }
   /** Показать форму и дождаться действия пользователя. Ответ: событие, `close` (крестик) или ничего. */

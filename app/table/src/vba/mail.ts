@@ -2,7 +2,7 @@
 // `CreateObject("Outlook.Application")` (ADR-039): свой объект, который только составляет черновики.
 // Outlook не запускается, и ничего не отправляется: после макроса пользователь открывает черновик
 // в своей почтовой программе и отправляет сам.
-import { VbaError, VbaObject, toText, type Value } from './values.ts';
+import { VbaError, VbaObject, toText, type Value } from '../../../shared/src/vba/values.ts';
 
 export interface Draft {
   to: string[]; cc: string[]; bcc: string[];

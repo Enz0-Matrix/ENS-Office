@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import init, { Model } from '../src/engine-pkg/engine.js';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter, drive } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter, drive } from '../../shared/src/vba/interpreter.ts';
 import { ExcelContext, excelHost, parseRef, shiftRefs } from '../src/vba/excel.ts';
 
 await init({ module_or_path: readFileSync(new URL('../src/engine-pkg/engine_bg.wasm', import.meta.url)) });

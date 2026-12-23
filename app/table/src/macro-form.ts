@@ -2,7 +2,7 @@
 // ADR-039: окно формы VBA. Рисует состояние `FormObj` и передаёт действия пользователя исполнителю.
 // Окно не пересоздаётся между событиями, поэтому фокус и щелчки не теряются.
 
-import type { ControlObj, FormEvent, FormObj } from './vba/userform';
+import type { ControlObj, FormEvent, FormObj } from '../../shared/src/vba/userform';
 
 /** Системные цвета Windows, которыми пользуются формы. */
 const SYSTEM: Record<number, string> = { 5: '#ffffff', 8: '#000000', 15: '#f0f0f0', 18: '#000000', 17: '#6d6d6d' };

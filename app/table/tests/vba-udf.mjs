@@ -2,7 +2,7 @@
 // ADR-039, UDF: функции VBA в формулах настоящего движка. Запуск: npm run engine; node tests/vba-udf.mjs
 import { readFileSync } from 'node:fs';
 import init, { Model } from '../src/engine-pkg/engine.js';
-import { parseModule } from '../src/vba/parser.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
 import { udfHandler, udfNames } from '../src/vba/udf.ts';
 
 await init({ module_or_path: readFileSync(new URL('../src/engine-pkg/engine_bg.wasm', import.meta.url)) });
