@@ -3,7 +3,7 @@
 // организации). Нельзя: писать программы и сценарии, скрытые файлы, системные папки, саму открытую книгу,
 // удалять и переносить. Перечень папки и новая папка тоже только с разрешения. Кодировка как в Excel на русской системе: Windows-1251 (UTF-8, если с BOM).
 import type { Permission } from './macro-policy';
-import type { FolderEntry } from './vba/fso';
+import type { FolderEntry } from '../../shared/src/vba/fso';
 
 export interface FileRequest {
   type: 'file'; op: 'read' | 'write-open' | 'write' | 'exists' | 'load' | 'list' | 'folder' | 'stat' | 'mkdir'; path: string; data?: string; append?: boolean; bytes?: Uint8Array;

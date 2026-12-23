@@ -2,8 +2,8 @@
 // ADR-039, этап 2.1: разбор VBA. Запуск: в app/table — node tests/vba-parser.mjs (Node 22.18+, без браузера).
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseExpression, parseModule } from '../src/vba/parser.ts';
-import { tokenize, VbaSyntaxError } from '../src/vba/lexer.ts';
+import { parseExpression, parseModule } from '../../shared/src/vba/parser.ts';
+import { tokenize, VbaSyntaxError } from '../../shared/src/vba/lexer.ts';
 
 let fails = 0;
 let count = 0;

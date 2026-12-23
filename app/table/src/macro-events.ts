@@ -6,7 +6,7 @@ import type { Area, Model } from './engine';
 import { macrosAllowed } from './macro-bar';
 import { isMacroRunning, parseProject, runMacro, type RunHost } from './macro-run';
 import { readFileModules as readModules, type VbaModule } from './macro-viewer';
-import type { Module } from './vba/ast';
+import type { Module } from '../../shared/src/vba/ast';
 import type { Rect } from './vba/excel';
 
 export interface EventHost {

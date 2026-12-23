@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039, этап 2.6: текстовые файлы из макроса только с разрешения. Запуск: node tests/vba-files.mjs
 import { FileAccess, decodeFile, encodeFile, forbiddenPath } from '../src/macro-files.ts';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter } from '../../shared/src/vba/interpreter.ts';
 
 let fails = 0;
 let count = 0;

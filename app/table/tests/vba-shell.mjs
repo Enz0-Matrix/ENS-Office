@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ADR-039: Shell из макроса только с разрешения на каждый запуск. Запуск: node tests/vba-shell.mjs
 import { ProgramAccess } from '../src/macro-shell.ts';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter } from '../../shared/src/vba/interpreter.ts';
 
 let fails = 0;
 let count = 0;

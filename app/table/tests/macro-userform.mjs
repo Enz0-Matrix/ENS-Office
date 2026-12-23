@@ -2,8 +2,10 @@
 // ADR-039: окно формы VBA в браузере. Форма и код задаются здесь же, чужие файлы не нужны.
 // Запуск: npx vite --port 5173; node tests/macro-userform.mjs
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 
 const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
+const VBA = '/@fs' + fileURLToPath(new globalThis.URL('../../shared/src/vba/', import.meta.url));
 const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
 const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
 const errors = [];
@@ -15,8 +17,8 @@ let fails = 0;
 let count = 0;
 const ok = (cond, what) => { count++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
 
-await page.evaluate(async () => {
-  const [{ parseModule }, { Interpreter }, { FormView }] = await Promise.all([import('/src/vba/parser.ts'), import('/src/vba/interpreter.ts'), import('/src/macro-form.ts')]);
+await page.evaluate(async (VBA) => {
+  const [{ parseModule }, { Interpreter }, { FormView }] = await Promise.all([import(VBA + 'parser.ts'), import(VBA + 'interpreter.ts'), import('/src/macro-form.ts')]);
   const control = (type, name, top, extra = {}) => ({ type, name, left: 10, top, width: 120, height: 18, tabIndex: 0, visible: true, enabled: true, locked: false, multiline: false, ...extra });
   const def = { name: 'frm', caption: 'Проба', width: 200, height: 150, controls: [control('TextBox', 'txt', 10), control('Label', 'lbl', 40), control('CommandButton', 'ok', 70, { caption: 'Готово' }), control('CheckBox', 'chk', 100, { caption: 'Скрыть' })] };
   const code = `Private Sub txt_Change()\nlbl.Caption = "Привет, " & txt.Text\nEnd Sub\nPrivate Sub chk_Click()\ntxt.PasswordChar = IIf(chk.Value, "*", "")\nEnd Sub\nPrivate Sub ok_Click()\nresult = txt.Text\nUnload Me\nEnd Sub`;
@@ -35,7 +37,7 @@ await page.evaluate(async () => {
     view.element.remove();
     return step.value;
   })();
-});
+}, VBA);
 await page.waitForSelector('.vba-form');
 await page.fill('.vba-form [data-control="txt"] input', 'мир');
 await page.waitForTimeout(100);

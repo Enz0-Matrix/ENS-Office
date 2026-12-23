@@ -2,11 +2,11 @@
 // Функции VBA в формулах (ADR-039, UDF). Функция получает только аргументы: книгу она не читает и не
 // меняет, окон не показывает, к файлам не обращается. Аргумент-диапазон это копия значений с Cells,
 // Count, Rows, Columns, Value и For Each. Лимиты времени на вызов и на пересчёт.
-import type { Module } from './ast.ts';
+import type { Module } from '../../../shared/src/vba/ast.ts';
 import { FunctionsObj, parseRef } from './excel.ts';
-import { Interpreter, VbaStop, type VbaHost } from './interpreter.ts';
-import { listArray } from './objects.ts';
-import { VbaArray, VbaDate, VbaError, VbaObject, type Value } from './values.ts';
+import { Interpreter, VbaStop, type VbaHost } from '../../../shared/src/vba/interpreter.ts';
+import { listArray } from '../../../shared/src/vba/objects.ts';
+import { VbaArray, VbaDate, VbaError, VbaObject, type Value } from '../../../shared/src/vba/values.ts';
 
 export type UdfValue = undefined | null | number | string | boolean | UdfValue[][] | { error: string };
 export type UdfArg = { value: UdfValue } | { sheet: number; row: number; column: number; values: UdfValue[][] };

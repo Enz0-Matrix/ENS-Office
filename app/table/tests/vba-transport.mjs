@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { unzipSync, strFromU8 } from 'fflate';
 import init, { Model } from '../src/engine-pkg/engine.js';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter } from '../../shared/src/vba/interpreter.ts';
 import { ExcelContext, excelHost } from '../src/vba/excel.ts';
 import { paragraphs, textOf } from '../src/vba/docx-paragraphs.ts';
 

@@ -6,8 +6,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docToDocx, isDoc } from './doc-to-docx.ts';
 import { insertAfter, paragraphs, setParagraph, textOf } from './docx-paragraphs.ts';
-import type { Request } from './interpreter.ts';
-import { VbaError, VbaObject, toNumber, toText, type Value } from './values.ts';
+import type { Request } from '../../../shared/src/vba/interpreter.ts';
+import { VbaError, VbaObject, toNumber, toText, type Value } from '../../../shared/src/vba/values.ts';
 
 export interface WordHost {
   /** Поручить исполнителю действие с файлом после текущего вызова. */

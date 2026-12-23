@@ -2,8 +2,8 @@
 // ADR-039, этап 2.2: исполнитель языка VBA. Запуск: в app/table — node tests/vba-runtime.mjs (без браузера).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter, VbaStop, drive } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter, VbaStop, drive } from '../../shared/src/vba/interpreter.ts';
 
 let fails = 0;
 let count = 0;

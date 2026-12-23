@@ -3,9 +3,9 @@
 // оформление поверх движка ENS-Table. Только книга в памяти: файлы, сеть и программы недоступны.
 // Пересчёт на паузе, пока макрос только пишет; перед чтением пересчитываем. Отмену одним шагом делает вызывающий.
 import type { Area, Model } from '../engine.ts';
-import { VbaStop, type Request, type VbaHost } from './interpreter.ts';
-import { compare, deref } from './ops.ts';
-import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from './values.ts';
+import { VbaStop, type Request, type VbaHost } from '../../../shared/src/vba/interpreter.ts';
+import { compare, deref } from '../../../shared/src/vba/ops.ts';
+import { NOTHING, VbaArray, VbaDate, VbaError, VbaObject, MAX_ARRAY, toBool, toNumber, toText, type Value } from '../../../shared/src/vba/values.ts';
 import { WordObj } from './word.ts';
 import { ChartObjectsObj, ShapesObj, type ChartObj } from './charts.ts';
 import { OutlookObj, type Draft } from './mail.ts';

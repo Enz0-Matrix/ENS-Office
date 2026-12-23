@@ -2,8 +2,8 @@
 // ADR-039: письма из макроса только черновиками и с согласия. Запуск: node tests/vba-mail.mjs
 import { draftHow, emlFile, mailtoLink, openDrafts } from '../src/macro-mail.ts';
 import { OutlookObj } from '../src/vba/mail.ts';
-import { parseModule } from '../src/vba/parser.ts';
-import { Interpreter } from '../src/vba/interpreter.ts';
+import { parseModule } from '../../shared/src/vba/parser.ts';
+import { Interpreter } from '../../shared/src/vba/interpreter.ts';
 
 let fails = 0;
 let count = 0;

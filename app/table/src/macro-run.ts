@@ -2,8 +2,8 @@
 // Запуск макроса из окна (ADR-039, этап 2.3): только разрешённые макросы, одна отмена на запуск,
 // «Остановить», окна MsgBox и InputBox. Код исполняется в окне порциями, чтобы интерфейс не замирал.
 import { FormView } from './macro-form';
-import { parseForm, type UserForm } from './vba/forms';
-import type { FormObj } from './vba/userform';
+import { parseForm, type UserForm } from '../../shared/src/vba/forms';
+import type { FormObj } from '../../shared/src/vba/userform';
 import type { Model } from './engine';
 import { newWorkbook, openCsv, openOtherFormat, openXlsx } from './engine';
 import { localeId } from '../../shared/src/settings';
@@ -14,11 +14,11 @@ import { openDrafts, type MailDeps, type MailResult } from './macro-mail';
 import { breakpoints, debugStop } from './macro-debug';
 import { NO_POLICY, currentPolicy } from './macro-policy';
 import { ExcelContext, RangeObj, SheetObj, WorkbookObj, excelHost, type Rect, rangeFrom } from './vba/excel';
-import { Interpreter, VbaStop, type Request } from './vba/interpreter';
-import { parseModule } from './vba/parser';
-import { VbaSyntaxError } from './vba/lexer';
-import { VbaError } from './vba/values';
-import type { Module } from './vba/ast';
+import { Interpreter, VbaStop, type Request } from '../../shared/src/vba/interpreter';
+import { parseModule } from '../../shared/src/vba/parser';
+import { VbaSyntaxError } from '../../shared/src/vba/lexer';
+import { VbaError } from '../../shared/src/vba/values';
+import type { Module } from '../../shared/src/vba/ast';
 
 export interface RunHost {
   model(): Model;

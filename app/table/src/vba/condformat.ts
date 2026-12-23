@@ -2,7 +2,7 @@
 // ADR-039: `Range.FormatConditions` из макроса. Правила те же, что создаёт окно условного форматирования.
 
 import type { CfRule } from '../engine';
-import { VbaError, VbaObject, toNumber, toText, type Value } from './values.ts';
+import { VbaError, VbaObject, toNumber, toText, type Value } from '../../../shared/src/vba/values.ts';
 import type { ExcelContext, Rect } from './excel.ts';
 
 const OPERATORS: Record<number, string> = { 1: 'Between', 2: 'NotBetween', 3: 'Equal', 4: 'NotEqual', 5: 'GreaterThan', 6: 'LessThan', 7: 'GreaterThanOrEqual', 8: 'LessThanOrEqual' };

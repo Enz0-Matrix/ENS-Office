@@ -3,7 +3,7 @@
 // и область печати. Что лист сохранить не может, честно не поддерживается.
 
 import { fromSaved, toSaved, type Paper, type PrintOptions } from '../print-options.ts';
-import { VbaError, VbaObject, toBool, toNumber, toText, type Value } from './values.ts';
+import { VbaError, VbaObject, toBool, toNumber, toText, type Value } from '../../../shared/src/vba/values.ts';
 import type { ExcelContext } from './excel.ts';
 
 const PAPER: Record<number, Paper> = { 1: 'Letter', 8: 'A3', 9: 'A4', 11: 'A5' };
