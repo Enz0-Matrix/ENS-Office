@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Проба M0 (ADR-038): собирается ли matrix-rust-sdk под glibc 2.17 и что отвечает сервер.
-//! Запуск: `matrix-probe http://сервер:порт [пользователь пароль]`. Пароль не сохраняется.
-use matrix_sdk::Client;
+//! Проба ядра чата: `matrix-probe http://сервер:порт пользователь пароль`. Входит, печатает комнаты и выходит.
+use ens_dialog_matrix::Chat;
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1);
-    let url = args.next().ok_or("укажите адрес сервера Matrix")?;
-    let client = Client::builder().homeserver_url(url).build().await?;
-    let versions = client.server_versions().await?;
-    println!("Сервер отвечает, версий протокола: {}", versions.len());
-    if let (Some(user), Some(pass)) = (args.next(), args.next()) {
-        client.matrix_auth().login_username(&user, &pass).send().await?;
-        println!("Вход выполнен: {}", client.user_id().map(|u| u.to_string()).unwrap_or_default());
-        client.matrix_auth().logout().await?;
+async fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [url, user, pass] = args.as_slice() else { return Err("нужны адрес сервера, имя и пароль".into()) };
+    let store = std::env::temp_dir().join(format!("matrix-probe-{}", std::process::id()));
+    let chat = Chat::login(url, user, pass, &store, "probe").await?;
+    chat.sync().await?;
+    for room in chat.rooms().await? {
+        println!("{} {}", room.id, room.name);
     }
-    Ok(())
+    chat.logout().await?;
+    drop(chat);
+    std::fs::remove_dir_all(&store).map_err(|e| e.to_string())
 }

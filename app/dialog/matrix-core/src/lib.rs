@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Ядро чата ENS-Dialog (ADR-038, этап M1): вход, комнаты, чтение и отправка сообщений по протоколу Matrix.
+//! Пароль нужен только при входе и нигде не сохраняется. Ключи шифрования и состояние лежат в SQLite
+//! в папке `store`, зашифрованной ключом `store_key`. Токен сеанса вызывающий хранит в системной ключнице.
+
+use std::path::Path;
+
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::config::SyncSettings;
+use matrix_sdk::room::MessagesOptions;
+use matrix_sdk::ruma::api::client::room::create_room;
+use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
+use matrix_sdk::{Client, Room};
+use serde::Serialize;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Serialize)]
+pub struct RoomInfo {
+    pub id: String,
+    pub name: String,
+    pub unread: u64,
+    /// Приглашение, ещё не принятое.
+    pub invited: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Message {
+    pub id: String,
+    pub sender: String,
+    pub mine: bool,
+    /// Миллисекунды (UTC).
+    pub ts: u64,
+    /// Пусто у нетекстовых и нерасшифрованных; тогда `kind` объясняет, что это.
+    pub text: String,
+    /// "text", "other" (вложение и прочее) или "locked" (нет ключа расшифровки).
+    pub kind: &'static str,
+}
+
+pub struct Chat {
+    client: Client,
+}
+
+fn say<E: std::fmt::Display>(what: &'static str) -> impl Fn(E) -> String {
+    move |e| format!("{what}: {e}")
+}
+
+async fn build(url: &str, store: &Path, store_key: &str) -> Result<Client> {
+    Client::builder()
+        .homeserver_url(url)
+        .sqlite_store(store, Some(store_key))
+        .build()
+        .await
+        .map_err(say("не удалось подключиться к серверу чата"))
+}
+
+impl Chat {
+    /// Первый вход по паролю. `store` должна быть пустой папкой этого пользователя.
+    pub async fn login(url: &str, user: &str, pass: &str, store: &Path, store_key: &str) -> Result<Chat> {
+        let client = build(url, store, store_key).await?;
+        client.matrix_auth().login_username(user, pass).initial_device_display_name("ENS-Dialog").send().await.map_err(say("вход не выполнен"))?;
+        Ok(Chat { client })
+    }
+
+    /// Продолжить сеанс по сохранённому токену (`session`).
+    pub async fn restore(url: &str, session: MatrixSession, store: &Path, store_key: &str) -> Result<Chat> {
+        let client = build(url, store, store_key).await?;
+        client.restore_session(session).await.map_err(say("сеанс не восстановлен"))?;
+        Ok(Chat { client })
+    }
+
+    /// Токен и имя устройства для следующего запуска. Это секрет.
+    pub fn session(&self) -> Option<MatrixSession> {
+        self.client.matrix_auth().session()
+    }
+
+    /// Забрать новое с сервера (один запрос, без ожидания новых событий).
+    pub async fn sync(&self) -> Result<()> {
+        let settings = SyncSettings::default().timeout(std::time::Duration::ZERO);
+        self.client.sync_once(settings).await.map(|_| ()).map_err(say("не удалось обновить чат"))
+    }
+
+    pub async fn rooms(&self) -> Result<Vec<RoomInfo>> {
+        let mut out = Vec::new();
+        for (list, invited) in [(self.client.joined_rooms(), false), (self.client.invited_rooms(), true)] {
+            for room in list {
+                let name = room.display_name().await.map_err(say("имя комнаты"))?.to_string();
+                out.push(RoomInfo { id: room.room_id().to_string(), name, unread: room.unread_notification_counts().notification_count, invited });
+            }
+        }
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(out)
+    }
+
+    fn room(&self, id: &str) -> Result<Room> {
+        let id = RoomId::parse(id).map_err(say("неверный идентификатор комнаты"))?;
+        self.client.get_room(&id).ok_or_else(|| "комната не найдена".into())
+    }
+
+    /// Последние `limit` событий комнаты, из них сообщения; старые первыми.
+    pub async fn history(&self, room_id: &str, limit: u32) -> Result<Vec<Message>> {
+        let mut options = MessagesOptions::backward();
+        options.limit = UInt::from(limit);
+        let page = self.room(room_id)?.messages(options).await.map_err(say("не удалось прочитать комнату"))?;
+        let me = self.client.user_id();
+        let mut out = Vec::new();
+        for event in page.chunk.iter().rev() {
+            let Ok(AnySyncTimelineEvent::MessageLike(ev)) = event.raw().deserialize() else { continue };
+            let (text, kind) = match &ev {
+                AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(m)) => match &m.content.msgtype {
+                    MessageType::Text(t) => (t.body.clone(), "text"),
+                    other => (other.body().to_string(), "other"),
+                },
+                AnySyncMessageLikeEvent::RoomEncrypted(_) => (String::new(), "locked"),
+                _ => continue,
+            };
+            out.push(Message {
+                id: ev.event_id().to_string(),
+                sender: ev.sender().to_string(),
+                mine: me == Some(ev.sender()),
+                ts: ev.origin_server_ts().0.into(),
+                text,
+                kind,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn send(&self, room_id: &str, text: &str) -> Result<String> {
+        let sent = self.room(room_id)?.send(RoomMessageEventContent::text_plain(text)).await.map_err(say("сообщение не отправлено"))?;
+        Ok(sent.response.event_id.to_string())
+    }
+
+    /// Новая закрытая комната с приглашёнными (полные имена вида @имя:сервер).
+    pub async fn create_room(&self, name: &str, invite: &[&str]) -> Result<String> {
+        let invite: Vec<OwnedUserId> = invite.iter().map(|u| UserId::parse(*u).map_err(say("неверное имя пользователя"))).collect::<Result<_>>()?;
+        let mut request = create_room::v3::Request::new();
+        request.name = Some(name.to_owned());
+        request.invite = invite;
+        request.preset = Some(create_room::v3::RoomPreset::PrivateChat);
+        let room = self.client.create_room(request).await.map_err(say("комната не создана"))?;
+        Ok(room.room_id().to_string())
+    }
+
+    /// Принять приглашение.
+    pub async fn join(&self, room_id: &str) -> Result<()> {
+        let id: OwnedRoomId = RoomId::parse(room_id).map_err(say("неверный идентификатор комнаты"))?;
+        self.client.join_room_by_id(&id).await.map(|_| ()).map_err(say("не удалось войти в комнату"))
+    }
+
+    /// Выход: сервер отзывает токен. Папку `store` после этого можно удалить.
+    pub async fn logout(&self) -> Result<()> {
+        self.client.matrix_auth().logout().await.map(|_| ()).map_err(say("выход не выполнен"))
+    }
+}
