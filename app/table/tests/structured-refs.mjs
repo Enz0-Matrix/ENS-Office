@@ -19,6 +19,9 @@ const ok = (cond, what) => { console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); i
 
 await page.setInputFiles('#file-input', FILE);
 await page.waitForFunction(() => window.__ens.model().getWorksheetsProperties()[0].name === 'WithHeaders');
+// Книга сохранена с активной седьмой вкладкой и открывается на ней; проверки идут на первой.
+ok(await page.evaluate(() => window.__ens.grid.sheet) === 6, 'открылась на листе, активном при сохранении');
+await page.locator('.sheet-tab', { hasText: 'WithHeaders' }).click();
 await page.evaluate(() => { window.__ens.grid.select(2, 6); });
 await page.waitForTimeout(200);
 const bar = await page.inputValue('#formula');
