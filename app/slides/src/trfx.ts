@@ -128,7 +128,6 @@ function plan(el: string, args: Record<string, string>, W: number, H: number): P
       const out = args.dir === 'out';
       return { aTop: true, a: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(${out ? 0.5 : 1.8})` }], b: [{ transform: `scale(${out ? 1.5 : 0.5})` }, { transform: 'none' }] };
     }
-    case 'vortex': return { a: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'rotate(200deg) scale(.2)', offset: 0.6 }, { opacity: 0 }], b: [{ opacity: 0, transform: 'rotate(-200deg) scale(.2)' }, { opacity: 0, transform: 'rotate(-200deg) scale(.2)', offset: 0.4 }, { opacity: 1, transform: 'none' }] };
     case 'gallery': case 'conveyor': case 'ferris': {
       const s = el === 'conveyor' ? '.8' : '.65';
       const turn = el === 'ferris' ? ` rotate(${dx * 25}deg)` : '';
@@ -152,6 +151,60 @@ function plan(el: string, args: Record<string, string>, W: number, H: number): P
 export const maskFrames = (el: string, args: Record<string, string>, W: number, H: number): Keyframe[] => plan(el, args, W, H).b ?? [];
 
 /**
+ * «Вихрь»: прежний слайд рассыпается на плитки, они улетают по спирали, из таких же плиток собирается новый.
+ * Только transform и opacity (их считает видеокарта), плитка растрирует лишь свой кусок слайда.
+ */
+function playVortex(stage: HTMLElement, prevEl: HTMLElement, nextEl: HTMLElement, dir: string, W: number, H: number, ms: number, done: () => void): boolean {
+  const [dx, dy] = vec(dir);
+  // Тяжёлый слайд (много узлов) режем крупнее, чтобы не тормозить на слабой машине.
+  const heavy = prevEl.querySelectorAll('*').length + nextEl.querySelectorAll('*').length > 500;
+  const cols = heavy ? 6 : 10, rows = heavy ? 4 : 6;
+  const tw = W / cols, th = H / rows;
+  const order = shuffled(cols * rows);
+  const box = document.createElement('div');
+  box.className = 'tr-box';
+  box.dataset.transition = 'vortex';
+  box.style.cssText = 'perspective:1400px;background:#000';
+  const anims: Animation[] = [];
+  const tiles = (src: HTMLElement, coming: boolean) => {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c, rnd = order[i] / (cols * rows);
+      const tile = document.createElement('div');
+      tile.className = 'tr-tile';
+      tile.style.cssText = `position:absolute;overflow:hidden;left:${c * tw}px;top:${r * th}px;width:${tw + 0.6}px;height:${th + 0.6}px;will-change:transform,opacity`;
+      const inner = document.createElement('div');
+      inner.style.cssText = `position:absolute;left:${-c * tw}px;top:${-r * th}px;width:${W}px;height:${H}px`;
+      inner.append(src.cloneNode(true));
+      tile.append(inner);
+      box.append(tile);
+      // Первыми уходят (и приходят) плитки с той стороны, куда дует вихрь.
+      const along = dx ? (dx > 0 ? 1 - c / (cols - 1) : c / (cols - 1)) : dy > 0 ? 1 - r / (rows - 1) : r / (rows - 1);
+      const side = coming ? -1 : 1;
+      const frames = Array.from({ length: 11 }, (_, f) => {
+        const t = coming ? 1 - f / 10 : f / 10; // 0 — плитка на месте
+        const k = t * t, swirl = Math.sin(t * Math.PI * (1.2 + rnd)) * (0.15 + 0.3 * rnd) * (rnd > 0.5 ? 1 : -1);
+        const x = side * dx * k * W * (0.7 + rnd * 0.5) + (dy ? swirl * W * 0.6 : 0);
+        const y = side * dy * k * H * (0.7 + rnd * 0.5) + (dx ? swirl * H : 0);
+        const z = Math.sin(t * Math.PI) * (rnd * 500 - 150);
+        const turn = side * t * (220 + rnd * 320);
+        return { transform: `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,${z.toFixed(1)}px) rotateY(${(turn * (dx || 0.4)).toFixed(1)}deg) rotateX(${(turn * (dy || 0.4)).toFixed(1)}deg) scale(${(1 - 0.6 * k).toFixed(3)})`, opacity: t < 0.6 ? 1 : (1 - t) / 0.4, offset: f / 10 };
+      });
+      const delay = (coming ? 0.25 : 0) + along * 0.2 + rnd * 0.08;
+      anims.push(tile.animate(frames, { duration: ms * 0.47, delay: ms * delay, easing: 'cubic-bezier(.4,0,.4,1)', fill: 'both' }));
+    }
+  };
+  tiles(prevEl, false);
+  tiles(nextEl, true);
+  // Отдельные часы на всю длительность: по ним переход заканчивается.
+  const clock = box.animate([{ opacity: 1 }, { opacity: 1 }], { duration: ms });
+  stage.replaceChildren(box);
+  const finish = () => { if (!box.isConnected) return; for (const a of anims) a.cancel(); stage.replaceChildren(nextEl); done(); };
+  clock.onfinish = finish;
+  clock.oncancel = finish;
+  return true;
+}
+
+/**
  * Запускает переход slide.transition: в stage остаются слои с прежним (prevEl) и новым (nextEl) слайдом, в конце — только
  * новый и вызывается done. false — переход не запущен (вызывающий показывает новый слайд сразу).
  */
@@ -170,6 +223,7 @@ export function playTransition(stage: HTMLElement, prevEl: HTMLElement, nextEl: 
   if (el === 'flip' || el === 'switch') return play3d(stage, prevEl, nextEl, 'flip', args.dir, ms, done);
   const W = stage.clientWidth, H = stage.clientHeight;
   if (!W || !H) return false;
+  if (el === 'vortex') return playVortex(stage, prevEl, nextEl, args.dir || 'l', W, H, ms, done);
   const p = plan(el === 'prstTrans' ? `prstTrans:${args.prst}` : el, args, W, H);
   const layer = (child: HTMLElement) => {
     const d = document.createElement('div');

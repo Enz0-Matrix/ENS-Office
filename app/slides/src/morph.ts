@@ -44,17 +44,27 @@ export function playMorph(stage: HTMLElement, prevEl: HTMLElement, nextEl: HTMLE
   stage.replaceChildren(bgNext, bgPrev, nextEl, prevEl);
   prevEl.style.pointerEvents = 'none';
   const find = (root: HTMLElement, id: number) => root.querySelector<HTMLElement>(`:scope > .obj[data-id="${id}"]`);
-  const opts: KeyframeAnimationOptions = { duration: ms, easing: 'ease-in-out', fill: 'both' };
+  const opts: KeyframeAnimationOptions = { duration: ms, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'both' };
   const anims: Animation[] = [];
   for (const [p, n] of pairs) {
     const pe = find(prevEl, p.id), ne = find(nextEl, n.id);
     if (pe) pe.style.visibility = 'hidden';
     if (!ne) continue;
     const rot = (o: Obj) => `rotate(${o.rot ?? 0}deg)${o.flipH ? ' scaleX(-1)' : ''}${o.flipV ? ' scaleY(-1)' : ''}`;
-    anims.push(ne.animate([
-      { left: `${px(p.x)}px`, top: `${px(p.y)}px`, width: `${px(p.w)}px`, height: `${px(p.h)}px`, transform: rot(p) },
-      { left: `${px(n.x)}px`, top: `${px(n.y)}px`, width: `${px(n.w)}px`, height: `${px(n.h)}px`, transform: rot(n) },
-    ], opts));
+    // Пропорции почти те же — едем через transform: без перевёрстки на каждом кадре, текст растёт вместе с объектом.
+    const sx = p.w / n.w, sy = p.h / n.h;
+    if (sx > 0 && sy > 0 && Math.abs(sx / sy - 1) < 0.15) {
+      ne.style.willChange = 'transform';
+      anims.push(ne.animate([
+        { transform: `translate(${px(p.x + p.w / 2 - n.x - n.w / 2)}px,${px(p.y + p.h / 2 - n.y - n.h / 2)}px) ${rot(p)} scale(${sx},${sy})` },
+        { transform: `translate(0px,0px) ${rot(n)} scale(1,1)` },
+      ], opts));
+    } else {
+      anims.push(ne.animate([
+        { left: `${px(p.x)}px`, top: `${px(p.y)}px`, width: `${px(p.w)}px`, height: `${px(p.h)}px`, transform: rot(p) },
+        { left: `${px(n.x)}px`, top: `${px(n.y)}px`, width: `${px(n.w)}px`, height: `${px(n.h)}px`, transform: rot(n) },
+      ], opts));
+    }
     // Цвет заливки фигуры: из цвета предыдущей в цвет новой.
     const a = solid(p.fill), b = solid(n.fill);
     const path = ne.querySelector<SVGPathElement>('svg.shape path');
