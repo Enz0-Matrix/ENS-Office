@@ -1,6 +1,6 @@
 [package]
 name = "ens-slides"
-version = "0.2.1"
+version = "0.2.2"
 description = "ENS-Slides — презентации ENS-Office"
 edition = "2021"
 publish = false
