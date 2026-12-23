@@ -34,7 +34,14 @@ export function floatStyle(f: Float, w: number | null, h: number | null): string
   const s: string[] = ['max-width:none'];
   if (w && h) s.push(`width:${Math.round(w)}px`, `height:${Math.round(h)}px`);
   if (f.mode === 'wrap') {
-    s.push(`float:${f.side === 'right' ? 'right' : 'left'}`, `margin:${f.dist.map((x) => `${Math.round(x)}px`).join(' ')}`);
+    const side = f.side === 'right' ? 'right' : 'left';
+    s.push(`float:${side}`);
+    const [t, b, l, r] = [f.dist[0], f.dist[1], f.dist[2], f.dist[3]];
+    // Смещение от абзаца вниз и от левого края полосы вправо (Word): строки выше картинки идут во всю ширину.
+    const down = (f.vRel === 'paragraph' || f.vRel === 'line') && !f.vAlign && (f.vOff ?? 0) > 0 ? Math.round(f.vOff as number) : 0;
+    const right = side === 'left' && (f.hRel === 'column' || f.hRel === 'margin') && !f.hAlign && (f.hOff ?? 0) > 0 ? Math.round(f.hOff as number) : 0;
+    s.push(`margin:${Math.round(t) + down}px ${Math.round(r)}px ${Math.round(b)}px ${Math.round(l) + right}px`);
+    if (down) s.push(`shape-outside:inset(${down}px 0 0 0)`);
   }
   return s.join(';');
 }
