@@ -535,11 +535,30 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
                 }
             }
         };
-        let _ = match reply {
-            Ok(r) => req.respond(r),
-            Err(e) => req.respond(Response::from_string(e).with_status_code(400)),
+        let (status, r) = match reply {
+            Ok(r) => ("200 OK", r),
+            Err(e) => ("400 Bad Request", Response::from_data(e.into_bytes())),
         };
+        let _ = respond_close(req, status, r);
     }
+}
+
+/// Ответ с «Connection: close». В tiny_http 0.12 гонка в пуле потоков: при нескольких одновременных соединениях
+/// одно может остаться без потока, пока не закроется другое, — а браузер держит их открытыми, и загрузка окна
+/// зависала (шрифт или скрипт не приходил). Закрытое после ответа соединение сразу освобождает поток.
+/// Заголовок «Connection» сама библиотека из ответа выбрасывает, поэтому пишем ответ сами.
+fn respond_close(req: tiny_http::Request, status: &str, response: Response<std::io::Cursor<Vec<u8>>>) -> std::io::Result<()> {
+    use std::io::Write;
+    let headers: String = response.headers().iter().map(|h| format!("{}: {}\r\n", h.field.as_str(), h.value.as_str())).collect();
+    let mut body = Vec::new();
+    response.into_reader().read_to_end(&mut body)?;
+    let head_only = *req.method() == Method::Head;
+    let mut out = req.into_writer();
+    write!(out, "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    if !head_only {
+        out.write_all(&body)?;
+    }
+    out.flush()
 }
 
 /// Сервер на 127.0.0.1. Порт прошлого запуска занимаем снова, если он свободен: `localStorage` окна привязан к адресу вместе с портом,
