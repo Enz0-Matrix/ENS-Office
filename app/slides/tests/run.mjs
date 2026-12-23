@@ -73,7 +73,7 @@ await test('новая презентация: титульный слайд, п
   eq(s.slides.length, 1, 'один слайд');
   ok((await p.textContent('.canvas')).includes('Заголовок слайда'), 'подсказка заголовка');
   await p.evaluate(() => window.ens.run('help.about'));
-  ok((await p.textContent('#dialog')).includes(`ENS-Slides ${JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version}`), 'версия в «О программе»');
+  ok((await p.textContent('.backstage .bs-about')).includes(`ENS-Slides ${JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version}`), 'версия в «О программе»');
 });
 
 await test('текст: двойной щелчок по заголовку, ввод, полужирный; отмена одним шагом', async () => {
@@ -402,6 +402,16 @@ await test('версия для РЕД ОС 7 (помощник): копия н�
   await p3.goto(`http://127.0.0.1:${PORT}/?t=tok&open=${encodeURIComponent('/x/Док.pptx')}`);
   await p3.waitForFunction(() => window.ens && window.ens.pres().slides.length === 11, null, { timeout: 5000 });
   ok(true, 'файл по адресу open открыт');
+  // «Файл → Открыть»: открытый файл в «Последних», звёздочка добавляет в избранное, правый щелчок — меню программы
+  await p3.evaluate(() => window.ens.run('file.backstage'));
+  await p3.click('.bs-nav [data-go="open"]');
+  eq(await p3.$$eval('.bs-recent-item b', (b) => b.map((x) => x.textContent)), ['Док'], 'последние');
+  await p3.click('.bs-pin');
+  eq(await p3.$$eval('.bs-recent-item', (b) => b.length), 2, 'в избранном и в последних');
+  await p3.click('.bs-recent-item >> nth=0', { button: 'right' });
+  ok((await p3.textContent('.list-menu')).includes('Убрать из избранного'), 'меню программы на файле');
+  await p3.click('.list-menu button:has-text("Убрать из списка")');
+  eq(await p3.$$eval('.bs-recent-item', (b) => b.length), 0, 'убран из списка');
   await ctx.close();
 });
 
@@ -580,7 +590,7 @@ await test('темы оформления (общий набор): окно «В
   await p.click('.dlg-actions .primary');
   await p.waitForFunction(() => document.getElementById('dialog').hidden);
   await p.click('.tab.file');
-  await p.waitForSelector('.file-menu');
+  await p.waitForSelector('.backstage:not([hidden])');
   ok(true, 'меню «Файл» открывается под гирляндой');
   await p.keyboard.press('Escape');
   // выбранная тема переживает перезагрузку
@@ -856,6 +866,31 @@ await test('лента «Главной»: три ряда шрифта, над/
   await p.mouse.click(5, 500);
   await p.click('#ribbon [data-command="format.caseMenu"]');
   ok((await p.textContent('.list-menu')).includes('ВСЕ ПРОПИСНЫЕ'), 'меню «Регистр»');
+});
+
+await test('меню «Файл», «О программе», правый щелчок, «У. Болт», «Анимация» без прокрутки', async () => {
+  const p = await page();
+  await p.click('#tabs >> text=Файл');
+  for (const t of ['Сведения', 'Создать', 'Открыть', 'Параметры']) ok((await p.textContent('.bs-nav')).includes(t), `раздел «${t}»`);
+  ok(await p.$('.bs-about img.bs-logo'), 'логотип');
+  await p.click('.bs-nav [data-go="options"]');
+  await p.check('.bs-body label:has-text("Болт") input');
+  ok(await p.$('.bolt'), 'помощник появился');
+  await p.keyboard.press('Escape');
+  ok(await p.$eval('.backstage', (e) => e.hidden), 'Esc закрывает');
+  await p.evaluate(() => { window.ens.pres().slides[0].objs[0].text.paras = [{ runs: [{ text: 'мелко', size: 10 }] }]; window.ens.goSlide(0); });
+  await p.waitForFunction(() => document.querySelector('.bolt-bubble')?.textContent.includes('14 пт'));
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { button: 'right', position: { x: 5, y: 5 } });
+  ok((await p.textContent('.list-menu')).includes('Формат по образцу'), 'меню объекта');
+  await p.keyboard.press('Escape');
+  await p.click('.thumb', { button: 'right' });
+  ok((await p.textContent('.list-menu')).includes('Дублировать слайд'), 'меню слайда');
+  await p.keyboard.press('Escape');
+  eq(await p.evaluate(() => !document.querySelector('#tabs').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))), true, 'меню браузера подавлено');
+  await p.setViewportSize({ width: 1366, height: 768 });
+  await p.click('#tabs >> text=Анимация');
+  ok(await p.$eval('#ribbon', (e) => e.scrollWidth <= e.clientWidth), '«Анимация» помещается');
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
