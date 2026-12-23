@@ -322,12 +322,13 @@ await test('переходы p14: «Призма» читается и пише�
   ok(true, 'автопереход через 700 мс, куб завершился');
   await p.keyboard.press('Escape');
   // «уменьшить движение»: без объёмного перехода
-  await p.emulateMedia({ reducedMotion: 'reduce' });
+  // «Упрощать движение в показе» — настройка программы
+  await p.evaluate(() => localStorage.setItem('ens-slides.simpleMotion', '1'));
   await p.keyboard.press('Shift+F5');
   await p.waitForSelector('.show .show-slide');
   await p.keyboard.press('ArrowRight');
   await p.waitForTimeout(100);
-  eq(await p.evaluate(() => !!document.querySelector('.tr3d')), false, 'при «уменьшить движение» куба нет');
+  eq(await p.evaluate(() => !!document.querySelector('.tr3d')), false, 'при «Упрощать движение» куба нет');
 });
 
 await test('произвольные фигуры (custGeom): ломаная, дуга, кривые, несколько контуров; формулы — прямоугольником с предупреждением; круг сохранения', async () => {
@@ -907,6 +908,23 @@ await test('макет «Два объекта»: правая колонка н
   const d = await p.$$eval('.canvas .slide .obj-shape svg path', (els) => els.map((e) => e.getAttribute('d')));
   ok(d[0].split('L').length === 4 && d[1].includes('C') && !d[2].includes('C'), 'пятиугольник о пяти вершинах, сердце из кривых');
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.slice(-3).map((o) => o.geom)), ['pentagon', 'heart', 'cloud'], 'виды фигур сохраняются');
+});
+
+await test('системное «уменьшить движение» не заменяет эффекты автора (как в PowerPoint); своя настройка — заменяет', async () => {
+  const p = await page();
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await p.evaluate(() => window.ens.run('anim.set.2')); // вылет
+  const props = async () => {
+    await p.evaluate(() => window.ens.run('anim.preview'));
+    await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj').getAnimations().length, null, { timeout: 4000 });
+    return p.evaluate(() => document.querySelector('.canvas .slide > .obj').getAnimations()[0].effect.getKeyframes().some((k) => k.transform && k.transform !== 'none'));
+  };
+  eq(await props(), true, 'вылет остаётся вылетом');
+  await p.evaluate(() => { localStorage.setItem('ens-slides.simpleMotion', '1'); window.ens.goSlide(0); });
+  await p.waitForTimeout(100);
+  eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
