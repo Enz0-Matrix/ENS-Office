@@ -5190,7 +5190,27 @@ await test('окно «Макросы»: модуль .bas, подтвержде
   await p.waitForSelector('.macro-list');
   ok((await p.$$eval('.macro-list option', (o) => o.map((x) => x.value))).includes('AllExecute'), 'в списке есть AllExecute');
   ok(!(await p.$$eval('.macro-list option', (o) => o.map((x) => x.value))).includes('ReplaceInWordDoc'), 'процедуры с параметрами не показаны');
-  ok((await p.textContent('.macro-code')).includes('Объединенеи'), 'код виден (кодировка 1251)');
+  ok((await p.textContent('.macro-viewer-code')).includes('Объединенеи'), 'код виден (кодировка 1251)');
+  // редактор кода: правка, проверка разбора, сохранение, возврат, Esc не выбрасывает набранное
+  await p.click('#macro-edit');
+  const src = await p.inputValue('textarea.macro-editor');
+  await p.fill('textarea.macro-editor', src + '\nSub Новый()\n    MsgBox "ok"\nEnd Sub\n');
+  await p.keyboard.press('Escape');
+  ok(await p.isVisible('textarea.macro-editor'), 'Esc во время правки окно не закрывает');
+  await p.click('#macro-edit-save');
+  await p.waitForSelector('.macro-list option[value="Новый"]', { state: 'attached' });
+  await p.click('#macro-edit-revert');
+  eq(await p.$$eval('.macro-list option[value="Новый"]', (o) => o.length), 0, 'прежний текст возвращён');
+  await p.click('#macro-edit');
+  await p.fill('textarea.macro-editor', 'Sub Сломано(');
+  await p.click('#macro-edit-save');
+  ok((await p.textContent('.macro-edit-status')).includes('ещё раз'), 'ошибка разбора показана, без подтверждения не сохраняется');
+  await p.click('#macro-edit-cancel');
+  await p.click('#macro-edit');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#macro-edit-bas')]);
+  const bytes = readFileSync(await dl.path());
+  ok(new TextDecoder('windows-1251').decode(bytes).includes('Объединенеи') && dl.suggestedFilename().endsWith('.bas'), '.bas скачивается в Windows-1251');
+  await p.click('#macro-edit-cancel');
   await p.selectOption('.macro-list', 'MergeWordDocuments');
   await p.click('.modal button.primary:has-text("Выполнить")');
   await p.click('.modal button:has-text("Отмена")');
