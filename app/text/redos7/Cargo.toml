@@ -19,6 +19,7 @@ text = []
 slides = []
 dialog = []
 # Объявлена только для общего кода files.rs/recovery.rs; здесь всегда выключена.
+pdf = []
 tauri-shell = []
 
 [dependencies]
