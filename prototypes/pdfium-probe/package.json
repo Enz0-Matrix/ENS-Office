@@ -1,0 +1,8 @@
+{
+  "name": "ens-pdfium-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@embedpdf/pdfium": "2.15.1"
+  }
+}
