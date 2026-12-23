@@ -2,7 +2,8 @@
 //! Модуль чата ENS-Dialog: отдельная программа, ставится по желанию (ADR-038). Почта без неё работает как раньше.
 //! Запуск: `ens-dialog-chat <папка данных>`. Обмен строками JSON через stdin и stdout:
 //! запрос `{"id":1,"cmd":"rooms"}`, ответ `{"id":1,"ok":true,"result":…}` или `{"id":1,"ok":false,"error":"…"}`.
-//! Команды: status, login {url,user,password}, rooms, history {room,limit}, send {room,text},
+//! Команды: status, login {url,user,password}, rooms, history {room,limit}, send {room,text}, sendfile {room,path},
+//! savefile {room,event,path},
 //! create {name,invite}, join {room}, logout. Конец stdin завершает модуль.
 
 use std::io::{BufRead, Write};
@@ -116,6 +117,11 @@ impl State {
                 Ok(json!(chat.history(text(v, "room")?, limit).await?))
             }
             "send" => Ok(json!(self.chat()?.send(text(v, "room")?, text(v, "text")?).await?)),
+            "sendfile" => Ok(json!(self.chat()?.send_file(text(v, "room")?, Path::new(text(v, "path")?)).await?)),
+            "savefile" => {
+                self.chat()?.save_file(text(v, "room")?, text(v, "event")?, Path::new(text(v, "path")?)).await?;
+                Ok(Value::Null)
+            }
             "create" => {
                 let invite: Vec<&str> = v.get("invite").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
                 Ok(json!(self.chat()?.create_room(text(v, "name")?, &invite).await?))

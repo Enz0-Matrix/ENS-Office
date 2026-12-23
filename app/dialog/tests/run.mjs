@@ -377,13 +377,15 @@ try {
   await noChat.close();
   const cp2 = await browser.newPage();
   const said = [];
+  const savedFiles = [];
   let signed = false;
   await cp2.route('**/api/chat_installed', (route) => route.fulfill({ contentType: 'application/json', body: 'true' }));
   await cp2.route('**/api/chat_call', (route) => {
     const { request: r } = JSON.parse(route.request().postData());
     if (r.cmd === 'login') signed = true;
     if (r.cmd === 'send') said.push(r.text);
-    const result = { status: { signedIn: signed }, login: { remembered: true }, rooms: [{ id: '!a', name: 'Отдел кадров', unread: 0, invited: false }], history: said.map((t, i) => ({ id: `$${i}`, sender: '@proba:ens.test', mine: true, ts: 0, text: t, kind: 'text' })), send: '$x' }[r.cmd] ?? null;
+    if (r.cmd === 'savefile') savedFiles.push(r);
+    const result = { status: { signedIn: signed }, login: { remembered: true }, rooms: [{ id: '!a', name: 'Отдел кадров', unread: 0, invited: false }], history: [{ id: '$f', sender: '@anna:ens.test', mine: false, ts: 0, text: '../Акт.pdf', kind: 'file', size: 2048 }, ...said.map((t, i) => ({ id: `$${i}`, sender: '@proba:ens.test', mine: true, ts: 0, text: t, kind: 'text' }))], send: '$x' }[r.cmd] ?? null;
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result }) });
   });
   await cp2.goto(`http://127.0.0.1:${PORT}/?t=test`);
@@ -394,9 +396,13 @@ try {
   await cp2.click('.dlg-chat-login button');
   await cp2.click('.dlg-rooms .dlg-folder');
   await cp2.fill('.dlg-say [name=text]', '<b>Привет</b>');
-  await cp2.click('.dlg-say button');
-  await cp2.waitForSelector('.dlg-talk-feed .dlg-msg');
-  ok(await cp2.textContent('.dlg-talk-feed .dlg-body') === '<b>Привет</b>', 'сообщение отправлено и показано как текст, без разметки');
+  await cp2.click('.dlg-say button.primary');
+  await cp2.waitForSelector('.dlg-talk-feed .dlg-msg.mine');
+  await cp2.route('**/api/pick_save', (route) => { const b = JSON.parse(route.request().postData()); savedFiles.push(b); return route.fulfill({ contentType: 'application/json', body: JSON.stringify('/tmp/ens-test/Акт.pdf') }); });
+  await cp2.click('.dlg-chat-save');
+  await cp2.waitForFunction(() => document.querySelector('.dlg-chat-save')?.textContent === 'Сохранено');
+  ok(savedFiles.at(-1).event === '$f' && savedFiles.at(-1).path === '/tmp/ens-test/Акт.pdf' && !JSON.stringify(savedFiles[0]).includes('../'), `файл из чата сохраняется в выбранное место, путь из имени отброшен (${JSON.stringify(savedFiles[0])})`);
+  ok(await cp2.textContent('.dlg-talk-feed .mine .dlg-body') === '<b>Привет</b>', 'сообщение отправлено и показано как текст, без разметки');
   ok(!(await cp2.content()).includes('testpass') && !(await cp2.evaluate(() => JSON.stringify(localStorage))).includes('testpass'), 'пароль чата нигде не остаётся');
   await cp2.close();
   // Темы и помощник.

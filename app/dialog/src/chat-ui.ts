@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
-import { chatCall } from './backend';
+import { chatCall, pickAttachment, pickSavePath } from './backend';
 
 interface Room { id: string; name: string; unread: number; invited: boolean }
-interface Msg { id: string; sender: string; mine: boolean; ts: number; text: string; kind: 'text' | 'other' | 'locked' }
+interface Msg { id: string; sender: string; mine: boolean; ts: number; text: string; kind: 'text' | 'file' | 'other' | 'locked'; size?: number | null }
 
 /** Как часто спрашивать новое, пока окно открыто. */
 const POLL_MS = 5000;
@@ -30,7 +30,7 @@ export function chatWindow(): void {
     </form>
     <div class="dlg-chat-main" hidden>
       <nav><div class="dlg-rooms"></div><form class="dlg-newroom"><input name="name" required placeholder="Новая комната"><input name="invite" placeholder="пригласить: @имя:сервер"><button class="dlg-btn">Создать</button></form></nav>
-      <div class="dlg-talk"><div class="dlg-talk-feed"></div><form class="dlg-say" hidden><input name="text" required autocomplete="off" placeholder="Сообщение"><button class="dlg-btn primary">Отправить</button></form></div>
+      <div class="dlg-talk"><div class="dlg-talk-feed"></div><form class="dlg-say" hidden><button type="button" class="dlg-btn" data-f="file" title="Отправить файл (до 70 МБ)">Файл…</button><input name="text" required autocomplete="off" placeholder="Сообщение"><button class="dlg-btn primary">Отправить</button></form></div>
     </div>
   </section>`;
   const q = <T extends HTMLElement>(s: string): T => back.querySelector<T>(s)!;
@@ -55,8 +55,21 @@ export function chatWindow(): void {
       const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
       const head = el('div', 'dlg-msg-head');
       head.append(el('b', '', m.mine ? 'Вы' : shortName(m.sender)), el('span', '', new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
-      const text = m.kind === 'locked' ? 'Сообщение зашифровано, ключа на этом компьютере нет' : m.kind === 'other' ? `Вложение: ${m.text}` : m.text;
+      const size = m.size ? `, ${m.size < 1024 * 1024 ? `${Math.ceil(m.size / 1024)} КБ` : `${(m.size / 1024 / 1024).toFixed(1)} МБ`}` : '';
+      const text = m.kind === 'locked' ? 'Сообщение зашифровано, ключа на этом компьютере нет' : m.kind === 'file' ? `Файл: ${m.text}${size}` : m.text;
       b.append(head, el('div', 'dlg-body', text));
+      if (m.kind === 'file') {
+        const save = el('button', 'dlg-chat-save', 'Сохранить…');
+        save.type = 'button';
+        save.onclick = () => void act(async () => {
+          // Имя прислано собеседником: от пути оставляем только последнюю часть.
+          const path = await pickSavePath(m.text.split(/[\\/]/).pop() || 'файл');
+          if (!path) return;
+          await chatCall('savefile', { room: id, event: m.id, path });
+          save.textContent = 'Сохранено';
+        });
+        b.append(save);
+      }
       return b;
     }));
     feed.scrollTop = feed.scrollHeight;
@@ -96,7 +109,7 @@ export function chatWindow(): void {
   const submit = (f: HTMLFormElement, run: () => Promise<void>): void => {
     f.onsubmit = (e) => {
       e.preventDefault();
-      const btn = f.querySelector('button')!;
+      const btn = f.querySelector<HTMLButtonElement>('button:not([type="button"])')!;
       btn.disabled = true;
       void act(run).finally(() => { btn.disabled = false; });
     };
@@ -112,6 +125,15 @@ export function chatWindow(): void {
   submit(say, async () => {
     await chatCall('send', { room, text: value(say, 'text') });
     say.reset();
+    await history();
+  });
+  const attach = q<HTMLButtonElement>('[data-f="file"]');
+  attach.onclick = () => void act(async () => {
+    const id = room;
+    const path = await pickAttachment();
+    if (!path || !confirm(`Отправить файл в комнату?\n${path}`)) return;
+    attach.disabled = true;
+    try { await chatCall('sendfile', { room: id, path }); } finally { attach.disabled = false; }
     await history();
   });
   const create = q<HTMLFormElement>('.dlg-newroom');

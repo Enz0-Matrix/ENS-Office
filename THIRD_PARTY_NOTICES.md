@@ -154,4 +154,4 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 |---|---|---|---|---|
 | matrix-sdk (matrix-rust-sdk) | 0.21.0 | клиент Matrix | Apache-2.0 | The Matrix.org Foundation C.I.C. и участники |
 | tokio | 1.x | асинхронный запуск | MIT | участники проекта Tokio |
-| keyring, getrandom, serde_json | 3.6, 0.3, 1.x | модуль чата: ключница, случайный ключ, обмен с программой | MIT или Apache-2.0 | их авторы |
+| keyring, getrandom, serde_json, mime | 3.6, 0.3, 1.x, 0.3 | модуль чата: ключница, случайный ключ, обмен с программой | MIT или Apache-2.0 | их авторы |

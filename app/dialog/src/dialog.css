@@ -172,3 +172,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .theme-row.on { outline: 1px solid var(--accent); }
 .theme-row span { color: var(--muted); font-weight: 400; }
 .theme-extra { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.dlg-chat-save { margin-top: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; }
