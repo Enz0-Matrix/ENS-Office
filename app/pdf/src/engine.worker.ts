@@ -4,6 +4,8 @@
 
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
+import { FONT_FILES, substitute } from './fonts-subst';
+import { changes } from './linediff';
 import type { Api, DocInfo, ObjectOp, Op, PageObject, Rect, Request } from './engine-types';
 
 let P: WrappedPdfiumModule;
@@ -21,7 +23,7 @@ const malloc = (n: number): number => {
 };
 const free = (p: number): void => { M().wasmExports.free(p); };
 
-interface Doc { handle: number; data: number; formInfo: number; form: number; pages: Map<number, number> }
+interface Doc { handle: number; data: number; formInfo: number; form: number; pages: Map<number, number>; fonts: Map<string, number> }
 let doc: Doc | null = null;
 
 /** Исходный файл и файлы для вставки: по ним повторяется журнал. */
@@ -39,6 +41,7 @@ function close(): void {
   closePages();
   P.PDFiumExt_ExitFormFillEnvironment(doc.form);
   P.PDFiumExt_CloseFormFillInfo(doc.formInfo);
+  for (const f of doc.fonts.values()) P.FPDFFont_Close(f);
   P.FPDF_CloseDocument(doc.handle);
   free(doc.data);
   doc = null;
@@ -86,13 +89,19 @@ function sizes(handle: number): DocInfo['sizes'] {
   return out;
 }
 
-const info = (): DocInfo => ({ sizes: sizes(doc!.handle), signatures: Math.max(0, P.FPDF_GetSignatureCount(doc!.handle)), xfa: P.FPDF_GetFormType(doc!.handle) >= 2 });
+/** Замечания о выполненных действиях; забираются вместе с ответом. */
+const notes = new Set<string>();
+const info = (): DocInfo => {
+  const note = [...notes].join(' ');
+  notes.clear();
+  return { sizes: sizes(doc!.handle), signatures: Math.max(0, P.FPDF_GetSignatureCount(doc!.handle)), xfa: P.FPDF_GetFormType(doc!.handle) >= 2, ...(note ? { note } : {}) };
+};
 
 /** Заменить открытый документ. */
 function show(next: { handle: number; data: number }): void {
   close();
   const formInfo = P.PDFiumExt_OpenFormFillInfo();
-  doc = { ...next, formInfo, form: P.PDFiumExt_InitFormFillEnvironment(next.handle, formInfo), pages: new Map() };
+  doc = { ...next, formInfo, form: P.PDFiumExt_InitFormFillEnvironment(next.handle, formInfo), pages: new Map(), fonts: new Map() };
 }
 
 /** Имена полей форм на странице и сами пометки-поля (подтип 20). */
@@ -184,34 +193,248 @@ const differs = (a: Uint8Array, b: Uint8Array): boolean => {
   return false;
 };
 
+// ---------- текст ----------
+
+/** Свободные шрифты для замены; читаются перед первой правкой текста. */
+const fontFiles = new Map<string, Uint8Array>();
+async function loadFontFiles(): Promise<void> {
+  await Promise.all(FONT_FILES.filter((f) => !fontFiles.has(f)).map(async (f) => {
+    const r = await fetch(new URL(`/fonts/${f}.ttf`, self.location.origin));
+    if (!r.ok) throw new Error(`не найден шрифт ${f}`);
+    fontFiles.set(f, new Uint8Array(await r.arrayBuffer()));
+  }));
+}
+
+/** Строка из памяти PDFium: `read(буфер, размер)` отдаёт нужный размер в байтах. */
+function readString(read: (buf: number, len: number) => number, utf16 = true): string {
+  const len = read(0, 0);
+  const buf = malloc(len + 2);
+  M().HEAPU8.fill(0, buf, buf + len + 2);
+  read(buf, len);
+  const out = utf16 ? M().UTF16ToString(buf) : M().UTF8ToString(buf);
+  free(buf);
+  return out;
+}
+
+const textOf = (o: number, textPage: number): string => readString((b, n) => P.FPDFTextObj_GetText(o, textPage, b, n));
+const fontName = (font: number): string => readString((b, n) => P.FPDFFont_GetBaseFontName(font, b, n), false);
+
+/** Текст объектов страницы: textPage строится заново, чтобы видеть и только что сделанные изменения. */
+function withText<T>(p: number, f: (textPage: number) => T): T {
+  const textPage = P.FPDFText_LoadPage(p);
+  try { return f(textPage); } finally { P.FPDFText_ClosePage(textPage); }
+}
+
+/** Четыре угла объекта (с учётом поворота) в координатах страницы. */
+function quad(o: number): [number, number][] {
+  const q = malloc(32);
+  P.FPDFPageObj_GetRotatedBounds(o, q);
+  const out = [0, 1, 2, 3].map((k): [number, number] => [M().HEAPF32[(q >> 2) + k * 2], M().HEAPF32[(q >> 2) + k * 2 + 1]]);
+  free(q);
+  return out;
+}
+
+function matrix(o: number): number[] {
+  const m = malloc(24);
+  P.FPDFPageObj_GetMatrix(o, m);
+  const out = [...M().HEAPF32.subarray(m >> 2, (m >> 2) + 6)];
+  free(m);
+  return out;
+}
+
+interface Piece { i: number; o: number; text: string; from: number; to: number; size: number }
+
+/** Куски строки по порядку вдоль строки; `from`, `to` — их начало и конец на этой оси. */
+function pieces(p: number, objs: number[]): { list: Piece[]; u: [number, number]; text: string; spans: { start: number; end: number }[] } {
+  return withText(p, (textPage) => {
+    const first = P.FPDFPage_GetObject(p, objs[0]);
+    const [a, b] = matrix(first);
+    const n = Math.hypot(a, b) || 1;
+    const u: [number, number] = [a / n, b / n];
+    const list = objs.map((i): Piece => {
+      const o = P.FPDFPage_GetObject(p, i);
+      if (!o || P.FPDFPageObj_GetType(o) !== 1) throw new Error('это не строка текста');
+      const along = quad(o).map(([x, y]) => x * u[0] + y * u[1]);
+      const s = malloc(4);
+      P.FPDFTextObj_GetFontSize(o, s);
+      const [, , c, d] = matrix(o);
+      const size = M().HEAPF32[s >> 2] * Math.hypot(c, d);
+      free(s);
+      return { i, o, text: textOf(o, textPage), from: Math.min(...along), to: Math.max(...along), size };
+    }).sort((x, y) => x.from - y.from);
+    // PDFium дописывает к куску «подразумеваемый» пробел, даже если следующий кусок сам начинается с пробела.
+    list.forEach((x, k) => { if (/^\s/.test(list[k + 1]?.text ?? '')) x.text = x.text.trimEnd(); });
+    let text = '';
+    const spans = list.map((x, k) => {
+      const prev = list[k - 1];
+      // Куски нередко идут без пробела между ними, а на странице он виден как промежуток.
+      if (prev && x.from - prev.to > 0.15 * x.size && !/\s$/.test(text) && !/^\s/.test(x.text)) text += ' ';
+      const start = text.length;
+      text += x.text;
+      return { start, end: text.length };
+    });
+    return { list, u, text, spans };
+  });
+}
+
+/**
+ * Буквы, которые точно есть в шрифте: те, что уже набраны им в документе. Во вложенном подмножестве других букв
+ * нет, а PDFium всё равно отвечает «успех» и оставляет пустые знаки.
+ */
+function hasLetters(name: string, need: Set<string>): boolean {
+  const left = new Set(need);
+  left.delete(' ');
+  for (let i = 0, n = Math.min(P.FPDF_GetPageCount(doc!.handle), 300); i < n && left.size; i++) {
+    const p = page(i);
+    withText(p, (textPage) => {
+      for (let k = 0, m = P.FPDFPage_CountObjects(p); k < m && left.size; k++) {
+        const o = P.FPDFPage_GetObject(p, k);
+        if (P.FPDFPageObj_GetType(o) === 1 && fontName(P.FPDFTextObj_GetFont(o)) === name) for (const ch of textOf(o, textPage)) left.delete(ch);
+      }
+    });
+  }
+  return !left.size;
+}
+
+function loadedFont(file: string): number {
+  let font = doc!.fonts.get(file);
+  if (!font) {
+    const bytes = fontFiles.get(file)!;
+    const data = malloc(bytes.length);
+    M().HEAPU8.set(bytes, data);
+    font = P.FPDFText_LoadFont(doc!.handle, data, bytes.length, 2, true);
+    free(data);
+    if (!font) throw new Error(`не удалось подключить шрифт ${file}`);
+    doc!.fonts.set(file, font);
+  }
+  return font;
+}
+
+function setString(o: number, text: string): boolean {
+  const buf = malloc((text.length + 1) * 2);
+  M().stringToUTF16(text, buf, (text.length + 1) * 2);
+  const ok = P.FPDFText_SetText(o, buf);
+  free(buf);
+  return !!ok;
+}
+
+/** Новый объект текста с цветом и положением прежнего, но другим шрифтом. */
+function recreate(p: number, old: number, at: number, text: string): number {
+  const oldFont = P.FPDFTextObj_GetFont(old);
+  const box = malloc(24);
+  const traits = {
+    name: fontName(oldFont),
+    flags: P.FPDFFont_GetFlags(oldFont),
+    weight: P.FPDFFont_GetWeight(oldFont),
+    italicAngle: P.FPDFFont_GetItalicAngle(oldFont, box) ? M().HEAP32[box >> 2] : 0,
+  };
+  const { file, family } = substitute(traits);
+  const size = P.FPDFTextObj_GetFontSize(old, box) ? M().HEAPF32[box >> 2] : 12;
+  const o = P.FPDFPageObj_CreateTextObj(doc!.handle, loadedFont(file), size);
+  setString(o, text);
+  M().HEAPF32.set(matrix(old), box >> 2);
+  P.FPDFPageObj_SetMatrix(o, box);
+  for (const [get, set] of [[P.FPDFPageObj_GetFillColor, P.FPDFPageObj_SetFillColor], [P.FPDFPageObj_GetStrokeColor, P.FPDFPageObj_SetStrokeColor]] as const) {
+    if (get(old, box, box + 4, box + 8, box + 12)) set(o, M().HEAP32[box >> 2], M().HEAP32[(box >> 2) + 1], M().HEAP32[(box >> 2) + 2], M().HEAP32[(box >> 2) + 3]);
+  }
+  P.FPDFTextObj_SetTextRenderMode(o, P.FPDFTextObj_GetTextRenderMode(old));
+  free(box);
+  P.FPDFPage_InsertObjectAtIndex(p, o, at);
+  P.FPDFPage_RemoveObject(p, old);
+  P.FPDFPageObj_Destroy(old);
+  notes.add(`Шрифт «${traits.name.replace(/^[A-Z]{6}\+/, '') || 'без названия'}» не содержит нужных букв: изменённое набрано шрифтом ${family}.`);
+  return o;
+}
+
+/** Сменить текст объекта, сохранив его шрифт, а если нельзя — подобрав похожий. */
+function retype(p: number, o: number, at: number, text: string): number {
+  const font = P.FPDFTextObj_GetFont(o);
+  const reuse = P.FPDFFont_GetIsEmbedded(font) === 1
+    ? hasLetters(fontName(font), new Set(text))
+    : [...text].every((c) => c.charCodeAt(0) < 256);
+  // Проверка чтением: шрифт мог принять строку, но записать не те знаки.
+  if (reuse && setString(o, text) && withText(p, (t) => textOf(o, t)).trim() === text.trim()) return o;
+  return recreate(p, o, at, text);
+}
+
+function move(o: number, x: number, y: number): void {
+  P.FPDFPageObj_Transform(o, 1, 0, 0, 1, x, y);
+  // Обрезка (рамка картинки, градиента) едет вместе с объектом, иначе он «уедет из окошка».
+  if (P.FPDFClipPath_CountPaths(P.FPDFPageObj_GetClipPath(o)) > 0) P.FPDFPageObj_TransformClipPath(o, 1, 0, 0, 1, x, y);
+}
+
+function remove(p: number, o: number): void {
+  P.FPDFPage_RemoveObject(p, o);
+  P.FPDFPageObj_Destroy(o);
+}
+
+function editLine(p: number, objs: number[], text: string): void {
+  const line = pieces(p, objs);
+  const { list, u } = line;
+  const found = changes(line.text, text, line.spans);
+  /** Конец объекта и его начало вдоль строки. */
+  const along = (o: number) => quad(o).map(([x, y]) => x * u[0] + y * u[1]);
+  let shift = 0; // насколько уехал вправо остаток строки из-за уже сделанных замен
+  for (let k = 0; k < list.length; k++) {
+    const c = found.find((x) => x.a === k);
+    if (shift) move(list[k].o, u[0] * shift, u[1] * shift);
+    if (!c) continue;
+    const touched = list.slice(c.a, c.b + 1);
+    const last = touched.at(-1)!;
+    touched.slice(1).forEach((x) => remove(p, x.o));
+    if (!c.text) {
+      const next = list[c.b + 1];
+      if (next) shift -= next.from - touched[0].from;
+      remove(p, touched[0].o);
+    } else {
+      const head = touched[0].o;
+      const index = [...Array(P.FPDFPage_CountObjects(p)).keys()].find((i) => P.FPDFPage_GetObject(p, i) === head)!;
+      const o = retype(p, head, index, c.text);
+      shift += Math.max(...along(o)) - (last.to + shift);
+    }
+    k = c.b;
+  }
+}
+
+function addText(p: number, op: Extract<ObjectOp, { t: 'addtext' }>): void {
+  const pt = malloc(16);
+  P.FPDF_DeviceToPage(p, 0, 0, SIDE, SIDE, 0, Math.round(op.x * SIDE), Math.round(op.y * SIDE), pt, pt + 8);
+  const [x, y] = [M().HEAPF64[pt >> 3], M().HEAPF64[(pt >> 3) + 1]];
+  free(pt);
+  const o = P.FPDFPageObj_CreateTextObj(doc!.handle, loadedFont('LiberationSans-Regular'), op.size);
+  setString(o, op.text);
+  P.FPDFPageObj_SetFillColor(o, 0, 0, 0, 255);
+  // На повёрнутом листе надпись должна читаться так же прямо, как остальная страница на экране.
+  const angle = (P.FPDFPage_GetRotation(p) * Math.PI) / 2;
+  const [cos, sin] = [Math.round(Math.cos(angle)), Math.round(Math.sin(angle))];
+  P.FPDFPageObj_Transform(o, cos, sin, -sin, cos, x, y);
+  P.FPDFPage_InsertObject(p, o);
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
  */
 function change(op: ObjectOp): void {
   const p = page(op.page);
-  const targets = op.objs.map((i) => P.FPDFPage_GetObject(p, i));
-  if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
-  if (!op.force) {
-    const before = snapshot(p);
-    for (const o of targets) P.FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, 0);
-    P.FPDFPage_GenerateContent(p);
-    closePages(); // сверяем то, что получится после открытия файла
-    const after = page(op.page);
-    if (differs(before, snapshot(after))) throw new Error(DISTORT);
-    change({ ...op, force: true });
-    return;
-  }
-  if (op.t === 'erase') {
-    for (const o of targets) { P.FPDFPage_RemoveObject(p, o); P.FPDFPageObj_Destroy(o); }
-  } else {
-    const [x, y] = toPage(p, op.dx, op.dy);
-    for (const o of targets) {
-      P.FPDFPageObj_Transform(o, 1, 0, 0, 1, x, y);
-      // Обрезка (рамка картинки, градиента) едет вместе с объектом, иначе он «уедет из окошка».
-      if (P.FPDFClipPath_CountPaths(P.FPDFPageObj_GetClipPath(o)) > 0) P.FPDFPageObj_TransformClipPath(o, 1, 0, 0, 1, x, y);
+  if (op.t !== 'addtext') {
+    const targets = op.objs.map((i) => P.FPDFPage_GetObject(p, i));
+    if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
+    if (!op.force) {
+      const before = snapshot(p);
+      for (const o of targets) P.FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, 0);
+      P.FPDFPage_GenerateContent(p);
+      closePages(); // сверяем то, что получится после открытия файла
+      if (differs(before, snapshot(page(op.page)))) throw new Error(DISTORT);
+      change({ ...op, force: true });
+      return;
     }
-  }
+    if (op.t === 'erase') targets.forEach((o) => remove(p, o));
+    else if (op.t === 'shift') {
+      const [x, y] = toPage(p, op.dx, op.dy);
+      targets.forEach((o) => move(o, x, y));
+    } else editLine(p, op.objs, op.text);
+  } else addText(p, op);
   if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
   closePages(); // номера объектов дальше читаются из записанного: так же, как при повторе журнала
 }
@@ -263,6 +486,8 @@ function apply(op: Op): void {
       break;
     case 'erase':
     case 'shift':
+    case 'text':
+    case 'addtext':
       change(op);
       break;
   }
@@ -375,6 +600,10 @@ const api: Api = {
     return out;
   },
 
+  textLine(i, objs) {
+    return pieces(page(i), objs).text;
+  },
+
   save() {
     const writer = P.PDFiumExt_OpenFileWriter();
     try {
@@ -400,6 +629,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext')) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });

@@ -162,6 +162,8 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 |---|---|---|---|---|
 | @embedpdf/pdfium | 2.15.1 | сборка PDFium в WebAssembly и обёртка | MIT | Bob Singor, Ji Chang |
 | PDFium (внутри `pdfium.wasm`) | из сборки 2.15.1 | разбор, показ и правка PDF | BSD-3-Clause и Apache-2.0 (`LICENSE.pdfium` пакета) | The PDFium Authors |
+| Liberation Sans, Serif, Mono (`app/pdf/public/fonts`) | 2.x | замена шрифта при правке текста | SIL OFL 1.1 (`public/fonts/OFL.txt`) | Google Corporation, Red Hat, Inc. |
+| Carlito (`app/pdf/public/fonts`) | 1.x | то же, вместо Calibri | SIL OFL 1.1 | tyPoland Lukasz Dziedzic |
 
 Шрифты, значки Fluent и пакеты Tauri — те же, что у других приложений (см. выше). PDFium включает сторонние
 библиотеки (FreeType, libjpeg-turbo, OpenJPEG, Little-CMS, zlib и др.) с разрешительными лицензиями; перед первым

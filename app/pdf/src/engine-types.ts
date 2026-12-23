@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Что умеет движок (engine.worker.ts) и какими сообщениями с ним говорят.
 
-export interface DocInfo { sizes: { w: number; h: number }[]; signatures: number; xfa: boolean }
+/** `note` — о чём сказать пользователю после действия (например, о замене шрифта). */
+export interface DocInfo { sizes: { w: number; h: number }[]; signatures: number; xfa: boolean; note?: string }
 /** Объект на странице; место — в долях страницы (0…1), как она показана на экране. */
 export interface PageObject extends Rect { i: number; kind: 'text' | 'path' | 'image' | 'shading' | 'form'; text?: string }
 
@@ -11,7 +12,11 @@ export interface PageObject extends Rect { i: number; kind: 'text' | 'path' | 'i
  */
 export type ObjectOp =
   | { t: 'erase'; page: number; objs: number[]; force?: boolean }
-  | { t: 'shift'; page: number; objs: number[]; dx: number; dy: number; force?: boolean };
+  | { t: 'shift'; page: number; objs: number[]; dx: number; dy: number; force?: boolean }
+  /** Новый текст строки из кусков `objs`. */
+  | { t: 'text'; page: number; objs: number[]; text: string; force?: boolean }
+  /** Новая надпись; `x`, `y` — начало базовой линии в долях страницы, `size` — кегль в пунктах. */
+  | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean };
 
 /** Одно действие с листами. Журнал действий и есть отмена: исходник плюс повтор журнала (ADR-042). */
 export type Op =
@@ -29,6 +34,8 @@ export interface Api {
   render(page: number, width: number, height: number): ArrayBuffer;
   find(page: number, query: string): Rect[][];
   objects(page: number): PageObject[];
+  /** Текст строки из кусков `objs` — то, что пользователь правит. */
+  textLine(page: number, objs: number[]): string;
   /** Выполнить действия поверх текущего состояния. */
   edit(ops: Op[]): DocInfo;
   /** Вернуться к исходнику и повторить журнал (отмена). */

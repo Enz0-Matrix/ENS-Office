@@ -12,6 +12,7 @@ export interface Host {
   /** Размер страницы в пунктах. */
   size(page: number): { w: number; h: number };
   act(op: ObjectOp): void;
+  toast(text: string): void;
   status(text: string): void;
 }
 
@@ -23,19 +24,24 @@ export class Objects {
   private ids = new Set<number>();
   private cache = new Map<number, Promise<Loaded>>();
   private generation = 0;
+  private editor: HTMLInputElement | null = null;
+  private placing = false;
+  private pressed: Promise<void> = Promise.resolve();
   private drag: { x: number; y: number; dx: number; dy: number; pointer: number } | null = null;
 
   constructor(private host: Host) {
-    host.root.addEventListener('pointerdown', (e) => void this.down(e));
+    host.root.addEventListener('pointerdown', (e) => { this.pressed = this.down(e); });
     host.root.addEventListener('pointermove', (e) => this.move(e));
     host.root.addEventListener('pointerup', (e) => this.up(e));
     host.root.addEventListener('pointercancel', () => { this.drag = null; this.draw(); });
+    // Двойной щелчок приходит раньше, чем прочитаны объекты страницы: ждём выбора.
+    host.root.addEventListener('dblclick', (e) => { if (this.on && !(e.target instanceof HTMLInputElement)) void this.pressed.then(() => this.edit()); });
   }
 
   setMode(on: boolean): void {
     this.on = on;
     this.host.root.classList.toggle('selecting', on);
-    if (!on) this.clear();
+    if (!on) { this.cancelEditor(); this.setPlacing(false); this.clear(); }
   }
 
   /** Документ изменился: списки объектов устарели. `keep` — оставить выделение (после перемещения). */
@@ -43,6 +49,7 @@ export class Objects {
     this.generation++;
     this.cache.clear();
     this.drag = null;
+    this.cancelEditor();
     if (keep) this.draw(); else this.clear();
   }
 
@@ -69,6 +76,70 @@ export class Objects {
     this.host.act({ t: 'shift', ...s, dx: x / size.w, dy: y / size.h });
   }
 
+  /** Следующий щелчок по странице начнёт новую надпись. */
+  setPlacing(on: boolean): void {
+    this.placing = on;
+    this.host.root.classList.toggle('placing', on);
+  }
+
+  private cancelEditor(): void {
+    const e = this.editor;
+    this.editor = null; // до удаления: иначе потеря фокуса запишет отменённое
+    e?.remove();
+  }
+
+  /** Поле ввода поверх листа; место в долях страницы. Enter или щелчок мимо — записать, Esc — отменить. */
+  private openEditor(page: number, box: { x: number; y: number; w: number; h: number }, value: string, commit: (text: string) => void): void {
+    const frame = this.host.frame(page);
+    if (!frame) return;
+    this.cancelEditor();
+    const input = document.createElement('input');
+    input.className = 'line-edit';
+    input.value = value;
+    input.spellcheck = true;
+    input.setAttribute('aria-label', 'Текст строки');
+    Object.assign(input.style, {
+      left: `${box.x * 100}%`, top: `${box.y * 100}%`, minWidth: `${Math.max(box.w * 100, 25)}%`, maxWidth: `${(1 - box.x) * 100}%`,
+      height: `${box.h * frame.clientHeight + 8}px`, fontSize: `${Math.max(11, box.h * frame.clientHeight * 0.85)}px`,
+    });
+    input.size = Math.max(10, value.length + 4);
+    const done = (save: boolean) => {
+      if (this.editor !== input) return;
+      const text = input.value;
+      this.cancelEditor();
+      if (save && text !== value) commit(text);
+      this.host.root.focus({ preventScroll: true });
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); done(true); }
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    });
+    input.addEventListener('input', () => { input.size = Math.max(10, input.value.length + 4); });
+    input.addEventListener('blur', () => done(true));
+    this.editor = input;
+    frame.append(input);
+    input.focus();
+  }
+
+  /** Править текст выделенной строки. */
+  async edit(): Promise<void> {
+    const s = this.selection;
+    if (!s) { this.host.toast('Сначала щёлкните строку, которую нужно изменить.'); return; }
+    const ticket = this.generation;
+    const { list, line } = await this.load(s.page);
+    const chosen = list.filter((o) => s.objs.includes(o.i));
+    if (chosen.some((o) => o.kind !== 'text') || !chosen.every((o) => line.get(chosen[0].i)!.includes(o.i))) {
+      this.host.toast('Править текст можно по одной строке. Картинки и фигуры здесь не меняются.');
+      return;
+    }
+    const text = await call('textLine', s.page, s.objs);
+    if (ticket !== this.generation) return;
+    const x = Math.min(...chosen.map((o) => o.x)), y = Math.min(...chosen.map((o) => o.y));
+    const w = Math.max(...chosen.map((o) => o.x + o.w)) - x, h = Math.max(...chosen.map((o) => o.y + o.h)) - y;
+    this.openEditor(s.page, { x, y, w, h }, text, (next) => this.host.act(next ? { t: 'text', ...s, text: next } : { t: 'erase', ...s }));
+  }
+
   private load(page: number): Promise<Loaded> {
     let p = this.cache.get(page);
     if (!p) {
@@ -80,7 +151,7 @@ export class Objects {
   }
 
   private async down(e: PointerEvent): Promise<void> {
-    if (!this.on || e.button !== 0) return;
+    if (!this.on || e.button !== 0 || e.target instanceof HTMLInputElement) return;
     const frame = (e.target as HTMLElement).closest<HTMLElement>('.sheet');
     if (!frame) return;
     e.preventDefault();
@@ -90,6 +161,14 @@ export class Objects {
     const x = (e.clientX - r.left) / r.width;
     const y = (e.clientY - r.top) / r.height;
     const add = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (this.placing) {
+      this.setPlacing(false);
+      this.clear();
+      const size = this.host.size(page);
+      const h = 14 / size.h;
+      this.openEditor(page, { x, y: y - h / 2, w: 0.25, h }, '', (text) => { if (text.trim()) this.host.act({ t: 'addtext', page, x, y: y + h / 3, text, size: 12 }); });
+      return;
+    }
     const ticket = this.generation;
     // Палец и перо: чуть расширяем цель, иначе в тонкую строку не попасть.
     const slack = { x: (e.pointerType === 'mouse' ? 2 : 8) / r.width, y: (e.pointerType === 'mouse' ? 2 : 8) / r.height };
@@ -155,7 +234,7 @@ export class Objects {
         Object.assign(box.style, { left: `${o.x * 100}%`, top: `${o.y * 100}%`, width: `${o.w * 100}%`, height: `${o.h * 100}%` });
         frame?.append(box);
       }
-      const text = chosen.map((o) => o.text ?? '').join('').trim();
+      const text = chosen.map((o) => o.text ?? '').join('').replace(/\s+/g, ' ').trim();
       const names = { text: 'текст', image: 'картинка', path: 'фигура', shading: 'заливка', form: 'вложенный блок' };
       this.host.status(text ? `Выделено: «${text.length > 60 ? `${text.slice(0, 60)}…` : text}»` : chosen.length === 1 ? `Выделено: ${names[chosen[0].kind]}` : `Выделено объектов: ${chosen.length}`);
     });
