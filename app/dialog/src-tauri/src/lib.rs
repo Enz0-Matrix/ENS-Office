@@ -43,6 +43,14 @@ async fn file_write(path: String, data: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Перенос письма в другую папку (в «Корзину» и обратно).
+#[tauri::command]
+async fn mail_move(account: Account, from: String, to: String, uid: Option<u32>, message_id: String) -> Result<Option<u32>, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::move_message(&account, &from, &to, uid, &message_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Установлен ли модуль чата.
 #[tauri::command]
 fn chat_installed() -> bool {
@@ -77,7 +85,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_attachment_data, file_write, chat_installed, chat_call])
+        .invoke_handler(tauri::generate_handler![mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_attachment_data, file_write, chat_installed, chat_call])
         .run(tauri::generate_context!())
         .expect("не удалось запустить ENS-Dialog");
 }

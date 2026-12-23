@@ -11,7 +11,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -22,7 +22,7 @@ import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
 import { saveSettings, settings } from '../../shared/src/settings';
 import { settingsDialog } from './settings-ui';
-import { folderTitle, renderFolders } from './folders-ui';
+import { folderTitle, renderFolders, sortFolders } from './folders-ui';
 import { composeDialog, replyInit } from './compose-ui';
 import { anonymizeConversation } from './headers-ui';
 
@@ -117,6 +117,67 @@ async function loadExtra(b: { folders: Folder[]; loaded: Map<string, Mail[]> }, 
   }
 }
 
+const trashOf = (): string | undefined => box?.folders.find((f) => f.special === 'trash')?.path;
+
+/** Перенос письма: только после подтверждения, с отменой. На сервере ничего не уничтожается. */
+async function moveTo(m: Mail, to: string): Promise<void> {
+  const b = box, from = m.folder;
+  if (!b || !from) return;
+  if (!confirm(`Переместить письмо «${m.subject}» в папку «${titleOf(to)}»?`)) return;
+  try {
+    const uid = await moveMail(b.a, from, to, m.uid ?? null, m.id);
+    b.loaded.set(from, (b.loaded.get(from) ?? []).filter((x) => x.id !== m.id));
+    // Папка назначения перечитается при открытии: там у письма новый номер.
+    if (b.current !== to) b.loaded.delete(to);
+    render();
+    undoToast(`Перемещено в «${titleOf(to)}»`, async () => {
+      const back = await moveMail(b.a, to, from, uid, m.id);
+      b.loaded.set(from, [...(b.loaded.get(from) ?? []).filter((x) => x.id !== m.id), { ...m, uid: back ?? m.uid }]);
+      if (b.current !== to) b.loaded.delete(to);
+      // Без номера от сервера папку перечитываем, иначе вложения письма не откроются.
+      if (back === null) b.loaded.set(from, tag((await fetchMail(b.a, from, prefs.cap, period())).mails, from));
+      render();
+    });
+  } catch (e) { toast(`Не удалось переместить: ${(e as Error).message ?? e}`, true); }
+}
+
+function undoToast(text: string, undo: () => Promise<void>): void {
+  const t = document.createElement('div');
+  t.className = 'dlg-toast dlg-undo';
+  t.setAttribute('role', 'status');
+  const b = document.createElement('button');
+  b.className = 'dlg-btn';
+  b.textContent = 'Отменить';
+  const timer = setTimeout(() => t.remove(), 30000);
+  b.onclick = () => {
+    clearTimeout(timer);
+    b.disabled = true;
+    undo().then(() => toast('Письмо возвращено'), (e) => toast(`Не удалось вернуть: ${(e as Error).message ?? e}`, true)).finally(() => t.remove());
+  };
+  t.append(text, b);
+  document.querySelectorAll('.dlg-undo').forEach((x) => x.remove());
+  document.body.append(t);
+}
+
+/** Выбор папки для переноса. */
+function moveDialog(folders: Folder[], pick: (path: string) => void): void {
+  const back = document.createElement('div');
+  back.className = 'dlg-modal';
+  back.innerHTML = '<div class="dlg-form dlg-movewin" role="dialog" aria-label="Переместить письмо"><h2>Куда переместить?</h2><div class="dlg-sync-list"></div><div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Отмена</button></div></div>';
+  const list = back.querySelector('.dlg-sync-list')!;
+  for (const f of sortFolders(folders)) {
+    const b = document.createElement('button');
+    b.className = 'dlg-folder';
+    b.textContent = f.special ? folderTitle(f) : f.name;
+    b.onclick = () => { back.remove(); pick(f.path); };
+    list.append(b);
+  }
+  back.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => back.remove();
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.remove(); });
+  document.body.append(back);
+  back.querySelector<HTMLElement>('button')!.focus();
+}
+
 async function selectFolder(f: Folder): Promise<void> {
   if (!box) return;
   const b = box;
@@ -182,6 +243,11 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
         });
       } catch (e) { toast(`Не удалось открыть: ${(e as Error).message ?? e}`, true); }
     };
+    view.mover = {
+      trash: (m) => { const t = trashOf(); return !!t && m.folder !== t; },
+      toTrash: (m) => { const t = trashOf(); if (t) void moveTo(m, t); },
+      move: (m) => moveDialog(box!.folders.filter((f) => f.path !== m.folder), (path) => void moveTo(m, path)),
+    };
     view.saver = async (m, att) => {
       try {
         const path = await pickSavePath(att.name);
@@ -240,6 +306,7 @@ accBtn.onclick = () => {
 };
 demoBtn.onclick = () => {
   view.saver = undefined;
+  view.mover = undefined;
   view.opener = undefined;
   view.replier = undefined;
   current = null;

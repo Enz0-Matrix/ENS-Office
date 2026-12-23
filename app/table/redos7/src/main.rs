@@ -429,6 +429,13 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::write_base64(&arg(&v, "path")?, &arg(&v, "data")?)?))
         }
         #[cfg(feature = "dialog")]
+        "mail_move" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let uid = v.get("uid").and_then(Value::as_u64).map(|u| u as u32);
+            json_reply(json!(ens_dialog_mail::move_message(&account, &arg(&v, "from")?, &arg(&v, "to")?, uid, &arg(&v, "messageId")?)?))
+        }
+        #[cfg(feature = "dialog")]
         "mail_send" => {
             let v = j();
             let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;

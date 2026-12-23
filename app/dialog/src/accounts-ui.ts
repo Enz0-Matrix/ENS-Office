@@ -24,7 +24,7 @@ export function accountDialog(connect: (a: Account) => Promise<void>): void {
       <div class="dlg-two"><label>Защита<select name="ssec"><option value="tls">TLS (порт 465)</option><option value="starttls">STARTTLS (порт 587)</option><option value="none">Без шифрования (только свой компьютер)</option></select></label>
       <label>Порт<input name="sport" type="number" min="1" max="65535"></label></div></details>
     <label class="dlg-inline dlg-remember" hidden><input name="remember" type="checkbox"> Запомнить пароль в системной ключнице</label>
-    <p class="dlg-hint">Чтение почты безопасно: программа только читает почту: письма не удаляются, не перемещаются и не отмечаются прочитанными. Письма уходят только когда вы сами нажмёте «Отправить» и подтвердите адресатов. Без галочки «Запомнить» пароль хранится только пока открыто окно.</p>
+    <p class="dlg-hint">Чтение ничего не меняет на сервере: письма не отмечаются прочитанными. Перенос и «Корзина» только по вашей команде, с отменой; насовсем ничего не удаляется. Письма уходят только когда вы сами нажмёте «Отправить» и подтвердите адресатов. Без галочки «Запомнить» пароль хранится только пока открыто окно.</p>
     <p class="dlg-err" role="alert" hidden></p>
     <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="cancel">Отмена</button><button type="submit" class="dlg-btn primary">Подключиться</button></div>
   </form>`;
