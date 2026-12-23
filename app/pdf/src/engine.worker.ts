@@ -4,7 +4,7 @@
 
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
-import type { Api, DocInfo, Op, Rect, Request } from './engine-types';
+import type { Api, DocInfo, ObjectOp, Op, PageObject, Rect, Request } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -140,6 +140,82 @@ const ints = (list: number[]): number => {
   return p;
 };
 
+/** Метка ошибки: правка исказила бы страницу; окно спрашивает пользователя. */
+const DISTORT = 'DISTORT';
+const SIDE = 100000;
+
+/** Точка страницы PDF → доли страницы на экране (поворот листа учтён самим PDFium). */
+function toScreen(p: number, x: number, y: number): [number, number] {
+  const pt = malloc(8);
+  P.FPDF_PageToDevice(p, 0, 0, SIDE, SIDE, 0, x, y, pt, pt + 4);
+  const out: [number, number] = [M().HEAP32[pt >> 2] / SIDE, M().HEAP32[(pt >> 2) + 1] / SIDE];
+  free(pt);
+  return out;
+}
+
+/** Сдвиг в долях экрана → сдвиг в координатах страницы. */
+function toPage(p: number, dx: number, dy: number): [number, number] {
+  const pt = malloc(32);
+  P.FPDF_DeviceToPage(p, 0, 0, SIDE, SIDE, 0, 0, 0, pt, pt + 8);
+  P.FPDF_DeviceToPage(p, 0, 0, SIDE, SIDE, 0, Math.round(dx * SIDE), Math.round(dy * SIDE), pt + 16, pt + 24);
+  const d = M().HEAPF64;
+  const k = pt >> 3;
+  const out: [number, number] = [d[k + 2] - d[k], d[k + 3] - d[k + 1]];
+  free(pt);
+  return out;
+}
+
+/** Картинка страницы для сверки «до и после». */
+function snapshot(p: number): Uint8Array {
+  const w = 800;
+  const h = Math.max(1, Math.min(2400, Math.round((w * P.FPDF_GetPageHeightF(p)) / P.FPDF_GetPageWidthF(p))));
+  const bitmap = P.FPDFBitmap_Create(w, h, 1);
+  P.FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0xffffffff);
+  P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, w, h, 0, 0x10);
+  const at = P.FPDFBitmap_GetBuffer(bitmap);
+  const out = M().HEAPU8.slice(at, at + w * h * 4);
+  P.FPDFBitmap_Destroy(bitmap);
+  return out;
+}
+
+const differs = (a: Uint8Array, b: Uint8Array): boolean => {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 48 && ++n > 20) return true;
+  return false;
+};
+
+/**
+ * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
+ * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
+ */
+function change(op: ObjectOp): void {
+  const p = page(op.page);
+  const targets = op.objs.map((i) => P.FPDFPage_GetObject(p, i));
+  if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
+  if (!op.force) {
+    const before = snapshot(p);
+    for (const o of targets) P.FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, 0);
+    P.FPDFPage_GenerateContent(p);
+    closePages(); // сверяем то, что получится после открытия файла
+    const after = page(op.page);
+    if (differs(before, snapshot(after))) throw new Error(DISTORT);
+    change({ ...op, force: true });
+    return;
+  }
+  if (op.t === 'erase') {
+    for (const o of targets) { P.FPDFPage_RemoveObject(p, o); P.FPDFPageObj_Destroy(o); }
+  } else {
+    const [x, y] = toPage(p, op.dx, op.dy);
+    for (const o of targets) {
+      P.FPDFPageObj_Transform(o, 1, 0, 0, 1, x, y);
+      // Обрезка (рамка картинки, градиента) едет вместе с объектом, иначе он «уедет из окошка».
+      if (P.FPDFClipPath_CountPaths(P.FPDFPageObj_GetClipPath(o)) > 0) P.FPDFPageObj_TransformClipPath(o, 1, 0, 0, 1, x, y);
+    }
+  }
+  if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
+  closePages(); // номера объектов дальше читаются из записанного: так же, как при повторе журнала
+}
+
 function apply(op: Op): void {
   const handle = doc!.handle;
   const count = P.FPDF_GetPageCount(handle);
@@ -184,6 +260,10 @@ function apply(op: Op): void {
     case 'rotate':
       for (const i of op.pages) { const p = page(i); P.FPDFPage_SetRotation(p, (P.FPDFPage_GetRotation(p) + op.by) % 4); }
       closePages(); // открытая страница помнит прежний поворот
+      break;
+    case 'erase':
+    case 'shift':
+      change(op);
       break;
   }
 }
@@ -264,6 +344,34 @@ const api: Api = {
     P.FPDFText_FindClose(find);
     P.FPDFText_ClosePage(text);
     free(what); free(box); free(pt);
+    return out;
+  },
+
+  objects(i) {
+    const p = page(i);
+    const textPage = P.FPDFText_LoadPage(p);
+    const box = malloc(16);
+    const kinds: (PageObject['kind'] | undefined)[] = [undefined, 'text', 'path', 'image', 'shading', 'form'];
+    const out: PageObject[] = [];
+    for (let k = 0, n = P.FPDFPage_CountObjects(p); k < n; k++) {
+      const o = P.FPDFPage_GetObject(p, k);
+      const kind = kinds[P.FPDFPageObj_GetType(o)];
+      if (!kind || !P.FPDFPageObj_GetBounds(o, box, box + 4, box + 8, box + 12)) continue;
+      const [left, bottom, right, top] = [0, 1, 2, 3].map((j) => M().HEAPF32[(box >> 2) + j]);
+      const [x1, y1] = toScreen(p, left, top);
+      const [x2, y2] = toScreen(p, right, bottom);
+      const item: PageObject = { i: k, kind, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+      if (kind === 'text') {
+        const len = P.FPDFTextObj_GetText(o, textPage, 0, 0);
+        const buf = malloc(len + 2);
+        P.FPDFTextObj_GetText(o, textPage, buf, len);
+        item.text = M().UTF16ToString(buf);
+        free(buf);
+      }
+      out.push(item);
+    }
+    free(box);
+    P.FPDFText_ClosePage(textPage);
     return out;
   },
 
