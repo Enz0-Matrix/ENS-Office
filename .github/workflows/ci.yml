@@ -850,3 +850,33 @@ jobs:
           else
             gh release create "$tag" release/* --title "ENS-Dialog $ver" --notes-file "$notes" $target --prerelease
           fi
+
+  # ENS-PDF (ADR-042): пока только проверки; установщики появятся вместе с оболочкой (этап 6 плана).
+  pdf:
+    name: ENS-PDF (типы, сборка, тесты)
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/pdf/package-lock.json
+      - name: Зависимости (общий код — app/shared, ADR-016)
+        working-directory: app/pdf
+        run: npm ci
+      - name: Проверка типов
+        working-directory: app/pdf
+        run: npm run check
+      - name: Сборка
+        working-directory: app/pdf
+        run: npm run build
+      - name: Chromium для проверок
+        working-directory: app/pdf
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Проверки в браузере
+        working-directory: app/pdf
+        run: npm test
