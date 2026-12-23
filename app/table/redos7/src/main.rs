@@ -416,6 +416,19 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::save_attachment(&account, &arg(&v, "folder")?, uid, index, &arg(&v, "path")?, overwrite)?))
         }
         #[cfg(feature = "dialog")]
+        "mail_attachment_data" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let uid = v.get("uid").and_then(Value::as_u64).ok_or("нет uid письма")? as u32;
+            let index = v.get("index").and_then(Value::as_u64).ok_or("нет номера вложения")? as usize;
+            json_reply(json!(ens_dialog_mail::attachment_base64(&account, &arg(&v, "folder")?, uid, index)?))
+        }
+        #[cfg(feature = "dialog")]
+        "file_write" => {
+            let v = j();
+            json_reply(json!(ens_dialog_mail::write_base64(&arg(&v, "path")?, &arg(&v, "data")?)?))
+        }
+        #[cfg(feature = "dialog")]
         "mail_send" => {
             let v = j();
             let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;

@@ -164,6 +164,7 @@ try {
   await conn.waitForSelector('.dlg-att');
   ok(/Акт сверки №5\.bin/.test(await conn.locator('.dlg-att-name').first().textContent()), 'вложение показано в письме (имя)');
   ok(/10 КБ/.test(await conn.locator('.dlg-att-size').first().textContent()), 'размер вложения в понятных единицах (10 КБ)');
+  ok(await conn.locator('.dlg-att-open').count() === 0, 'для вложения неизвестного типа кнопки «Открыть» нет');
   await conn.locator('.dlg-att-save').first().click();
   await conn.waitForSelector('.dlg-toast');
   ok(/Сохранено: \/tmp\/ens-test\/Акт сверки №5\.bin/.test(await conn.textContent('.dlg-toast')), 'после сохранения показан путь файла');
@@ -442,6 +443,32 @@ try {
   });
   ok(/вложение/.test(slips[0]) && slips[1] === null && slips[2] === null && /Темы нет/.test(slips[3]), 'помощник замечает забытое вложение и пустую тему, цитаты не считает');
   await th.close();
+  // Просмотрщик: PDF рисуется, из ZIP сохраняется только имя файла, без пути из архива.
+  const { zipSync } = createRequire(join(root, 'x.js'))('fflate');
+  const pdfText = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>>endobj\n4 0 obj<</Length 24>>stream\n0 0 1 rg 10 10 80 40 re f\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
+  const zip = Buffer.from(zipSync({ '../../папка/Смета.pdf': Buffer.from(pdfText), 'readme.txt': Buffer.from('hi') })).toString('base64');
+  const vw = await browser.newPage();
+  const vwErrors = [];
+  vw.on('pageerror', (e) => vwErrors.push(String(e)));
+  await vw.goto(`http://127.0.0.1:${PORT}/`);
+  await vw.evaluate(async (b64) => {
+    const { openViewer } = await import('/src/viewer-ui.ts');
+    window.__saved = [];
+    openViewer('Документы.zip', Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { save: async (name, data) => { window.__saved.push([name, data.length]); return true; } });
+  }, zip);
+  ok(await vw.locator('.dlg-zip-row').count() === 2, 'ZIP: список файлов архива');
+  await vw.locator('.dlg-zip-row', { hasText: 'readme.txt' }).locator('.dlg-zip-save').click();
+  await vw.locator('.dlg-zip-row', { hasText: 'Смета.pdf' }).locator('.dlg-zip-save').click();
+  const got = await vw.evaluate(() => window.__saved);
+  ok(got[0][0] === 'readme.txt' && got[0][1] === 2 && got[1][0] === 'Смета.pdf', `из архива сохраняется файл без пути (${JSON.stringify(got)})`);
+  await vw.click('.dlg-zip-open');
+  await vw.waitForSelector('canvas.dlg-page', { timeout: 15000 });
+  await vw.waitForFunction(() => { const c = document.querySelector('canvas.dlg-page'); const d = c.getContext('2d').getImageData(c.width * 0.25, c.height * 0.7, 1, 1).data; return d[2] > 200 && d[0] < 50; }, null, { timeout: 15000 });
+  ok(true, 'PDF из архива открывается и рисуется');
+  const cp866 = await vw.evaluate(async () => (await import('/src/viewer-ui.ts')).zipName(String.fromCharCode(0x80, 0xaa, 0xe2)));
+  ok(cp866 === 'Акт', `имена из архивов Windows (CP866) читаются (${cp866})`);
+  ok(vwErrors.length === 0, `просмотрщик без ошибок страницы (${vwErrors.join('; ')})`);
+  await vw.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
