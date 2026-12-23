@@ -6,10 +6,15 @@ import '../../shared/src/styles.css';
 import './slides.css';
 import './icons';
 import { allCommands, handleKey, matchScore, register, run } from '../../shared/src/commands';
-import { configureEggs, confetti, showCredits } from '../../shared/src/eggs';
+import { configureEggs, confetti } from '../../shared/src/eggs';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { loadFonts } from '../../shared/src/fonts';
 import { caseRuns, caseText, clearRuns, clearText, flagActive, hasText, runsOf, sizeRuns, sizeText, toggleFlag, toggleFlagRuns, type CaseMode, type Flag } from './textformat';
+import { initFileMenu, rememberFile, showFileMenu } from './backstage';
+import { boltSlide } from './bolt-slides';
+import { initContextMenu } from './context';
+import { popMenu } from './popmenu';
+import { boltApply } from '../../shared/src/bolt';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { showStartupSplash } from '../../shared/src/splash';
@@ -230,6 +235,7 @@ function renderStatus(): void {
   $('doc-name').textContent = `${title}${mark}`;
   document.title = `${title}${mark} — ENS-Slides`;
   refreshRibbon();
+  boltSlide(slide());
 }
 
 function goSlide(i: number): void {
@@ -741,6 +747,7 @@ function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: nu
   try {
     const { pres: p } = importPptx(bytes, name.replace(/\.pptx$/i, ''));
     load(p, name, path, modified);
+    if (path) rememberFile(path);
   } catch (err) {
     alertDialog('Не удалось открыть файл', `«${name}»: ${err instanceof Error ? err.message : String(err)}. Открытая презентация не изменилась.`);
   }
@@ -749,6 +756,15 @@ function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: nu
 async function confirmDiscard(): Promise<boolean> {
   if (!dirty) return true;
   return platform.isDesktop ? platform.ask('Есть несохранённые изменения. Продолжить без сохранения?', 'Продолжить', 'Отмена') : confirm('Есть несохранённые изменения. Продолжить без сохранения?');
+}
+
+/** Открыть из «Последних» и «Избранного». */
+async function openByPath(path: string): Promise<void> {
+  if (!(await confirmDiscard())) return;
+  try {
+    const info = await platform.inspectFile(path);
+    openBytes(await platform.readFile(path), info.name, path, info.modified_ms);
+  } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
 }
 
 async function openFile(): Promise<void> {
@@ -801,6 +817,7 @@ async function save(as = false): Promise<void> {
       const m = await platform.saveFile(target, bytes, target === file.path ? (file.modified ?? 0) : 0);
       file = { path: target, modified: m, name: target.split(/[\\/]/).pop() ?? target };
       pres.meta.source = 'new';
+      rememberFile(target);
     } catch (err) {
       alertDialog('Не удалось сохранить', `${String(err)}. Попробуйте «Сохранить как…» в другую папку.`);
       return;
@@ -953,17 +970,6 @@ function tableDialog(): void {
   });
 }
 
-function aboutDialog(): void {
-  dialog((box, close) => {
-    box.innerHTML = `<h3>О программе</h3><p><b>ENS-Office · ENS-Slides ${APP_VERSION}</b> — пробная версия редактора презентаций.</p>
-      <p>© Н. С. Едренников, ENS-Office. Лицензия AGPL-3.0-or-later. Сторонние компоненты — в THIRD_PARTY_NOTICES.md.</p>
-      <p>Открывает .pptx, сохраняет новый .pptx (исходный файл не перезаписывается), показ во весь экран и режим докладчика.</p>
-      <div class="dlg-actions"><button class="credits">Авторы</button><button class="primary">Закрыть</button></div>`;
-    box.querySelector<HTMLButtonElement>('.primary')!.onclick = close;
-    box.querySelector<HTMLButtonElement>('.credits')!.onclick = () => { close(); showCredits(); };
-  });
-}
-
 function shapeMenu(at: string | undefined): void {
   const [x, y] = (at ?? '200,160').split(',').map(Number);
   const menu = document.createElement('div');
@@ -984,23 +990,9 @@ function shapeMenu(at: string | undefined): void {
 
 /** Короткое меню под кнопкой ленты («Вставить», «Регистр»). */
 function listMenu(at: string | undefined, anchor: string, items: [string, string, string?][]): void {
-  document.querySelector('.list-menu')?.remove();
   const r = document.querySelector(`[data-command="${anchor}"]`)?.getBoundingClientRect();
   const [x, y] = at ? at.split(',').map(Number) : [r?.left ?? 200, (r?.bottom ?? 158) + 2];
-  const menu = document.createElement('div');
-  menu.className = 'ribbon-menu list-menu';
-  menu.style.left = `${x}px`;
-  menu.style.top = `${y}px`;
-  for (const [label, id, arg] of items) {
-    const b = document.createElement('button');
-    b.className = 'ribbon-menu-item';
-    b.textContent = label;
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.onclick = () => { menu.remove(); run(id, arg); };
-    menu.append(b);
-  }
-  document.body.append(menu);
-  setTimeout(() => document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target as Node)) menu.remove(); }, { once: true }), 0);
+  popMenu(x, y, items.map(([label, id, arg]) => ({ label, run: () => run(id, arg) })));
 }
 
 function startInsert(mode: NonNullable<typeof insertMode>): void {
@@ -1017,23 +1009,6 @@ function startShowAt(i: number, presenter = false): void {
     if (!w) toast('Окно докладчика не открылось: разрешите всплывающие окна для ENS-Slides.');
   }
   show = startShow(pres, i, (last) => { show = null; cur = last; renderAll(); }, { presenter: false });
-}
-
-function fileMenu(): void {
-  const old = document.querySelector('.file-menu');
-  if (old) { old.remove(); return; }
-  const m = document.createElement('div');
-  m.className = 'file-menu';
-  const items: [string, string][] = [['file.new', 'Создать'], ['file.tpl.odna-mysl', 'Шаблон «Одна мысль»'], ['file.tpl.dannye', 'Шаблон «Данные говорят»'], ['file.tpl.istoriya', 'Шаблон «История»'], ['file.tpl.priyomy', 'Шаблон «Приёмы анимации»'], ['file.open', 'Открыть…'], ['file.save', 'Сохранить'], ['file.saveAs', 'Сохранить как…'], ['file.print', 'Печать / PDF…'], ['', ''], ['help.whatsNew', 'Что нового'], ['help.about', 'О программе']];
-  for (const [id, label] of items) {
-    if (!id) { m.append(document.createElement('hr')); continue; }
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.onclick = () => { m.remove(); run(id); };
-    m.append(b);
-  }
-  document.body.append(m);
-  setTimeout(() => document.addEventListener('mousedown', (e) => { if (!m.contains(e.target as Node)) m.remove(); }, { once: true }), 0);
 }
 
 // Кисть в тексте: отпустили мышь после выделения — формат применяется.
@@ -1058,7 +1033,9 @@ register(
   { id: 'file.save', label: 'Сохранить', keys: ['Ctrl+KeyS'], run: () => void save() },
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['F12'], run: () => void save(true) },
   { id: 'file.print', label: 'Печать и PDF', keywords: ['pdf', 'экспорт'], keys: ['Ctrl+KeyP'], run: printPdf },
-  { id: 'help.about', label: 'О программе', run: aboutDialog },
+  { id: 'help.about', label: 'О программе', run: () => showFileMenu('info') },
+  { id: 'file.backstage', label: 'Файл: создать, открыть, сохранить, параметры', keywords: ['файл', 'настройки', 'параметры', 'сведения', 'последние', 'избранное'], keys: ['Alt+KeyF'], run: () => showFileMenu('info') },
+  { id: 'edit.delete', label: 'Удалить объект', run: () => deleteSelection() },
   { id: 'help.whatsNew', label: 'Что нового', keywords: ['новое', 'изменения', 'версия', 'whats new'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'edit.paste:menu', label: 'Вставить: выбрать', run: (at) => listMenu(at, 'edit.paste', [['Вставить', 'edit.paste'], ['Только текст', 'edit.pasteText'], ['Специальная вставка…', 'edit.pasteSpecial']]) },
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
@@ -1169,19 +1146,18 @@ const TABS: RibbonTab[] = [
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 190 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 190 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 140 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 140 }, { type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 140 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
-      { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })), width: 165 },
-      { type: 'select', command: 'anim.delay', options: [0, 250, 500, 1000, 2000, 3000].map((v) => ({ value: String(v), label: `Задержка ${secs(v)}` })), width: 150 },
+      { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длит. ${secs(v)}` })), width: 140 },
+      { type: 'select', command: 'anim.delay', options: [0, 250, 500, 1000, 2000, 3000].map((v) => ({ value: String(v), label: `Задержка ${secs(v)}` })), width: 140 },
     ] },
     { name: 'Повторение и сглаживание', items: [
-      { type: 'select', command: 'anim.smooth', options: [{ value: 'none', label: 'Без сглаживания' }, { value: 'in', label: 'Мягкое начало' }, { value: 'out', label: 'Мягкое окончание' }, { value: 'both', label: 'Мягко с обеих сторон' }], width: 175 },
-      { type: 'select', command: 'anim.repeat', options: [{ value: '1', label: 'Без повтора' }, ...[2, 3, 4, 5, 10].map((n) => ({ value: String(n), label: `Повторов: ${n}` })), { value: '-1', label: 'До конца слайда' }], width: 175 },
-      { type: 'select', command: 'anim.autoRev', options: [{ value: '0', label: 'Только вперёд' }, { value: '1', label: 'И в обратном порядке' }], width: 175 },
-      { type: 'select', command: 'anim.rewind', options: [{ value: '0', label: 'Оставить как есть' }, { value: '1', label: 'Перемотать назад' }], width: 175 },
+      { type: 'select', command: 'anim.smooth', options: [{ value: 'none', label: 'Без сглаживания' }, { value: 'in', label: 'Мягкое начало' }, { value: 'out', label: 'Мягкое окончание' }, { value: 'both', label: 'Мягко с обеих сторон' }], width: 140 },
+      { type: 'select', command: 'anim.repeat', options: [{ value: '1', label: 'Без повтора' }, ...[2, 3, 4, 5, 10].map((n) => ({ value: String(n), label: `Повторов: ${n}` })), { value: '-1', label: 'До конца слайда' }], width: 140 },
+      { type: 'select', command: 'anim.autoRev', options: [{ value: '0', label: 'Только вперёд' }, { value: '1', label: 'И в обратном порядке' }], width: 140 },
+      { type: 'select', command: 'anim.rewind', options: [{ value: '0', label: 'Оставить как есть' }, { value: '1', label: 'Перемотать назад' }], width: 140 },
     ] },
-    { name: 'Триггер', items: [{ type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 190 }] },
     { name: 'Порядок', items: [{ type: 'small', command: 'anim.up', icon: 'up' }, { type: 'small', command: 'anim.down', icon: 'down' }, { type: 'small', command: 'anim.remove', icon: 'delete' }] },
     { name: 'Расширенная анимация', items: [
       { type: 'menu', icon: 'anim', label: 'Добавить', items: ap.PRESETS.map((p, i) => ({ command: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}` })) },
@@ -1240,7 +1216,7 @@ function refreshRibbon(): void {
   setAnim('anim.build', build);
   document.querySelector<HTMLSelectElement>('select[data-command="anim.build"]')?.toggleAttribute('disabled', !build);
   setAnim('anim.start', av?.start ?? null);
-  setAnim('anim.dur', av?.dur ?? null, (v) => `Длительность ${secs(Number(v))}`);
+  setAnim('anim.dur', av?.dur ?? null, (v) => `Длит. ${secs(Number(v))}`);
   setAnim('anim.delay', av?.delay ?? null, (v) => `Задержка ${secs(Number(v))}`);
   const dirs = ap.currentDirs();
   const dirSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.dir"]');
@@ -1268,7 +1244,7 @@ ap.initAnimPanel({
   toast: (t) => toast(t),
 });
 initTransitionTab({ pres: () => pres, index: () => cur, edit: (fn) => edit(fn), canvas: () => canvas, toast: (t) => toast(t) });
-refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
+refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu('info'), TABS);
 onRibbonDrawn(() => { refreshRibbon(); attachFontPicker({ recentKey: 'ens-slides.recentFonts' }); });
 document.addEventListener('selectionchange', () => { if (editing) refreshRibbon(); });
 
@@ -1310,6 +1286,18 @@ bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
 installInputMenu();
+initContextMenu({
+  pickObject: (id) => { if (editing) finishEditing(); if (!sel.has(id)) { sel.clear(); sel.add(id); drawSelection(); renderStatus(); } },
+  pickSlide: (i) => { if (i !== cur) goSlide(i); },
+  editObject: (id) => beginEditing(id, false),
+  canEdit: (id) => { const o = findObj(id); return !!o && canHaveText(o); },
+});
+initFileMenu({
+  info: () => ({ title: file.name.replace(/\.pptx$/i, ''), path: file.path ?? '', dirty, slides: pres.slides.length }),
+  isDesktop: platform.isDesktop,
+  openPath: (path) => void openByPath(path),
+});
+boltApply();
 renderAll();
 new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage);
 // Заставка с логотипом: не мешает работе (закрывается сама или по нажатию). В автотестах (WebDriver) только с ?splash=1.
