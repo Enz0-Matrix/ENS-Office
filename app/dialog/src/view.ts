@@ -3,6 +3,7 @@
 // кнопка «Как письмо» открывает карточку (вариант A, ADR-037): плавающее окно поверх списка с доком внизу.
 import type { Attachment, Conversation, Mail } from './mail';
 import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
+import { VIEWABLE } from './viewer-ui';
 import { renderTree } from './tree-ui';
 import { anonDialog, headersDialog } from './headers-ui';
 
@@ -40,12 +41,18 @@ export function renderBody(text: string): HTMLElement {
 export const fmtSize = (n: number): string => (n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} КБ` : `${(n / 1048576).toFixed(1)} МБ`);
 
 /** Список вложений письма: имя, размер, «Сохранить». Сохранение выполняет `save` (окно выбора файла и запись на диск). */
-export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Promise<void>): HTMLElement | null {
+export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Promise<void>, open?: (m: Mail, a: Attachment) => Promise<void>): HTMLElement | null {
   if (!m.attachments?.length) return null;
   const box = el('div', 'dlg-atts');
   for (const a of m.attachments) {
     const chip = el('span', 'dlg-att');
     chip.append(el('span', 'dlg-att-name', a.name), el('span', 'dlg-att-size', fmtSize(a.size)));
+    if (open && VIEWABLE.test(a.name)) {
+      const o = el('button', 'dlg-att-open', 'Открыть');
+      o.title = `Посмотреть «${a.name}», не сохраняя на диск`;
+      o.onclick = async () => { o.disabled = true; try { await open(m, a); } finally { o.disabled = false; } };
+      chip.append(o);
+    }
     if (save) {
       const b = el('button', 'dlg-att-save', 'Сохранить');
       b.title = `Сохранить «${a.name}» на компьютер`;
@@ -60,6 +67,8 @@ export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Pr
 export class DialogView {
   /** Сохранение вложения (задаёт main.ts, когда есть связь с почтой). */
   saver?: (m: Mail, a: Attachment) => Promise<void>;
+  /** Просмотр вложения внутри программы. */
+  opener?: (m: Mail, a: Attachment) => Promise<void>;
   /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
   replier?: (m: Mail) => void;
   /** Сколько писем открыто карточками одновременно (настройки). */
@@ -146,7 +155,7 @@ export class DialogView {
         b.append(r);
       }
       b.append(renderBody(m.text));
-      const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
+      const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined, this.opener && m.uid ? (mm, aa) => this.opener!(mm, aa) : undefined);
       if (at) b.append(at);
       if (this.replier) { const rb = el('button', 'dlg-do-reply', 'Ответить'); rb.onclick = () => this.replier!(m); b.append(rb); }
       const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
@@ -191,7 +200,7 @@ export class DialogView {
     } else {
       frame.srcdoc = frameDoc({ html: `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(m.text)}</pre>`, blockedImages: 0, blockedOther: 0 });
     }
-    const catt = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined);
+    const catt = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined, this.opener && m.uid ? (mm, aa) => this.opener!(mm, aa) : undefined);
     card.append(hd, info, ...(catt ? [catt] : []), frame);
     const chip = el('button', 'dlg-chip', m.subject);
     const rec = { mail: m, card, chip, min: false };

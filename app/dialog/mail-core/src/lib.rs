@@ -565,6 +565,25 @@ pub fn save_attachment(acc: &Account, folder: &str, uid: u32, index: usize, path
     Ok(p.display().to_string())
 }
 
+/// Вложение для просмотра в программе: base64, не больше 70 МБ.
+pub fn attachment_base64(acc: &Account, folder: &str, uid: u32, index: usize) -> Result<String, String> {
+    use base64::Engine;
+    let (_, data) = fetch_attachment(acc, folder, uid, index)?;
+    if data.len() > 70 * 1024 * 1024 {
+        return Err("вложение больше 70 МБ: сохраните его на диск".into());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(data))
+}
+
+/// Записать файл по пути, который пользователь выбрал в окне сохранения (замену он уже подтвердил там).
+pub fn write_base64(path: &str, data: &str) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("неверные данные файла: {e}"))?;
+    let p = std::path::Path::new(path);
+    save_attachment_to(p, &bytes, true)?;
+    Ok(p.display().to_string())
+}
+
 /// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.
 pub fn append_to_sent(acc: &Account, raw: &[u8]) -> Result<String, String> {
     let mut im = connect(acc)?;

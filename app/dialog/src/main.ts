@@ -11,10 +11,11 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
+import { openViewer } from './viewer-ui';
 import { chatWindow } from './chat-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
@@ -160,6 +161,19 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     box = { a, folders: first.folders, loaded, current: inboxPath };
     writeBtn.hidden = false; refreshBtn.hidden = false; foldersEl.hidden = false;
     view.replier = (m) => compose(replyInit(m, a.me, whenText));
+    view.opener = async (m, att) => {
+      try {
+        const data = await attachmentData(a, m.folder ?? inboxPath, m.uid ?? 0, att.index);
+        openViewer(att.name, data, {
+          save: async (name, bytes) => {
+            const path = await pickSavePath(name);
+            if (!path) return false;
+            toast(`Сохранено: ${await saveBytes(path, bytes)}`);
+            return true;
+          },
+        });
+      } catch (e) { toast(`Не удалось открыть: ${(e as Error).message ?? e}`, true); }
+    };
     view.saver = async (m, att) => {
       try {
         const path = await pickSavePath(att.name);
@@ -218,6 +232,7 @@ accBtn.onclick = () => {
 };
 demoBtn.onclick = () => {
   view.saver = undefined;
+  view.opener = undefined;
   view.replier = undefined;
   current = null;
   box = null;

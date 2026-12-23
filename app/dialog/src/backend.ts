@@ -87,6 +87,18 @@ async function command<T>(name: string, args: Record<string, unknown>): Promise<
   if (!res.ok) throw new Error(await res.text());
   return (await res.json()) as T;
 }
+/** Байты вложения для просмотра (не больше 70 МБ). */
+export async function attachmentData(account: Account, folder: string, uid: number, index: number): Promise<Uint8Array> {
+  const b64 = await command<string>('mail_attachment_data', { account, folder, uid, index });
+  const bin = atob(b64);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+/** Записать байты в выбранный пользователем файл. Возвращает путь. */
+export function saveBytes(path: string, data: Uint8Array): Promise<string> {
+  let bin = '';
+  for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return command<string>('file_write', { path, data: btoa(bin) });
+}
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */
