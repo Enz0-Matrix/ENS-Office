@@ -532,12 +532,22 @@ await test('переход «Трансформация» (Morph, p159): чте�
   const mid = await p.evaluate(() => {
     const el = document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])')[0];
     const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
-    return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left))).length, any: !!ribbon };
+    return { moving: [...el.querySelectorAll(':scope > .obj')].filter((o) => o.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.left || /translate.*scale/.test(k.transform)))).length, any: !!ribbon };
   });
-  eq(mid.moving, 3, 'три ленты едут (left анимируется)');
+  eq(mid.moving, 3, 'три ленты едут');
   await p.waitForFunction(() => document.querySelectorAll('.show-stage .show-slide').length === 1, null, { timeout: 6000 });
   ok(true, 'после перехода остался один слайд');
   await p.keyboard.press('Escape');
+});
+
+await test('переход «Вихрь»: слайды режутся на плитки, по окончании остаётся новый слайд', async () => {
+  const p = await page();
+  await p.evaluate(() => { window.ens.run('slide.new'); window.ens.run('tr.set.vortex'); window.ens.run('tr.dur', '1000'); });
+  await p.waitForSelector('[data-transition="vortex"] .tr-tile', { timeout: 3000 });
+  const n = await p.$$eval('[data-transition="vortex"] .tr-tile', (t) => [t.length, t.every((x) => x.getAnimations().length === 1)]);
+  eq(n, [120, true], 'по 60 плиток на прежний и новый слайд, все движутся');
+  await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 4000 });
+  ok(true, 'плитки убраны');
 });
 
 await test('вкладка «Переходы»: галерея, параметры эффектов, время, «Применить ко всем», отмена, запись p15 и p14:dur, все переходы проигрываются', async () => {
