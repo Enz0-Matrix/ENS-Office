@@ -42,7 +42,7 @@ export function initContextMenu(host: ContextHost): void {
       host.pickObject(id);
       popMenu(e.clientX, e.clientY, [
         cmd('Вырезать', 'edit.cut'), cmd('Копировать', 'edit.copy'), cmd('Вставить', 'edit.paste'), cmd('Специальная вставка…', 'edit.pasteSpecial'),
-        '-', { label: 'Изменить текст', run: () => host.editObject(id), disabled: !host.canEdit(id) }, cmd('Формат по образцу', 'format.painter'),
+        '-', { label: 'Изменить текст', run: () => host.editObject(id), disabled: !host.canEdit(id) }, cmd('Формат по образцу', 'format.painter'), ...(obj.classList.contains('obj-chart') ? [cmd('Данные и оформление диаграммы…', 'chart.edit')] : []),
         cmd('На передний план', 'arrange.front'), cmd('На задний план', 'arrange.back'), cmd('Область анимации', 'anim.pane'),
         '-', cmd('Дублировать', 'edit.duplicate'), cmd('Удалить', 'edit.delete'),
       ]);

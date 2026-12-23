@@ -15,6 +15,7 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
+import { chartForm } from './chartedit';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
@@ -540,7 +541,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('dblclick', (e) => {
   const o = topObjAt(e.target);
-  if (o && canHaveText(o)) beginEditing(o.id, false);
+  if (o?.chart) chartDialog(o.id);
+  else if (o && canHaveText(o)) beginEditing(o.id, false);
 });
 
 function track(e: PointerEvent, move: (p: { x: number; y: number }, ev: PointerEvent) => void, up: (moved: boolean) => void): void {
@@ -971,6 +973,17 @@ function tableDialog(): void {
   });
 }
 
+function chartDialog(id?: number): void {
+  const o = findObj(id ?? [...sel][0]);
+  if (!o?.chart) { toast('Выделите диаграмму.'); return; }
+  dialog((box, close) => {
+    const collect = chartForm(box, o.chart!);
+    const actions = box.querySelectorAll<HTMLButtonElement>('.dlg-actions button');
+    actions[0].onclick = () => { const next = collect(); close(); edit(() => { const it = findObj(o.id); if (it) it.chart = next; }); };
+    actions[1].onclick = close;
+  });
+}
+
 function shapeMenu(at: string | undefined): void {
   const [x, y] = (at ?? '200,160').split(',').map(Number);
   const menu = document.createElement('div');
@@ -1041,6 +1054,7 @@ register(
   { id: 'edit.paste:menu', label: 'Вставить: выбрать', run: (at) => listMenu(at, 'edit.paste', [['Вставить', 'edit.paste'], ['Только текст', 'edit.pasteText'], ['Специальная вставка…', 'edit.pasteSpecial']]) },
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
   { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
+  { id: 'chart.edit', label: 'Данные и оформление диаграммы…', keywords: ['диаграмма', 'график', 'данные'], run: () => chartDialog() },
   { id: 'format.strike', label: 'Зачёркнутый', keywords: ['зачеркнуть'], run: () => flagCmd('strike'), checked: () => !!view() && flagActive(view()!, 'strike') },
   { id: 'format.superscript', label: 'Надстрочный', keys: ['Ctrl+Shift+Equal'], run: () => flagCmd('sup'), checked: () => !!view() && flagActive(view()!, 'sup') },
   { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => flagCmd('sub'), checked: () => !!view() && flagActive(view()!, 'sub') },

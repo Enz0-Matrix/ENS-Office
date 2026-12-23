@@ -221,3 +221,10 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 .group .items.row:has(> .ribbon-select + .ribbon-select) > .large, .group .items.row:has(> .ribbon-select + .ribbon-select) > .ribbon-menu-btn { grid-row: 1 / -1; }
 .group .items:has(> [data-command="anim.up"]) { flex-direction: column; flex-wrap: nowrap; }
 .group:has(> .items > [data-command="anim.up"]) { min-width: 48px; align-items: center; }
+.ch-grid { max-height: 50vh; overflow: auto; }
+.ch-grid table { border-collapse: collapse; }
+.ch-grid td, .ch-grid th { padding: 2px; white-space: nowrap; }
+.ch-grid input[type=text] { width: 110px; }
+.ch-grid input[type=number] { width: 80px; }
+.ch-grid input[type=color] { width: 26px; height: 22px; padding: 0; vertical-align: middle; }
+.modal.small:has(.ch-grid) { width: auto; max-width: 92vw; }
