@@ -142,3 +142,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-node:hover { background: var(--hover); }
 .dlg-node span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dlg-node.guess { border-style: dashed; border-left-style: dashed; }
+.dlg-fields { display: flex; flex-direction: column; gap: 8px; }
+.dlg-fields h3 { margin: 6px 0 0; font-size: 13px; color: var(--accent-dark); }
+.dlg-list, .dlg-chat { zoom: var(--dlg-zoom, 1); }
