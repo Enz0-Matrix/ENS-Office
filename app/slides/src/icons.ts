@@ -34,8 +34,15 @@ import all24 from '@fluentui/svg-icons/icons/square_multiple_24_regular.svg?raw'
 import highlight20 from '@fluentui/svg-icons/icons/highlight_20_regular.svg?raw';
 import case20 from '@fluentui/svg-icons/icons/text_change_case_20_regular.svg?raw';
 import fontdlg20 from '@fluentui/svg-icons/icons/text_font_20_regular.svg?raw';
+import crop24 from '@fluentui/svg-icons/icons/crop_24_regular.svg?raw';
+import size24 from '@fluentui/svg-icons/icons/resize_24_regular.svg?raw';
+import rotl24 from '@fluentui/svg-icons/icons/arrow_rotate_counterclockwise_24_regular.svg?raw';
+import rotr24 from '@fluentui/svg-icons/icons/arrow_rotate_clockwise_24_regular.svg?raw';
+import fliph24 from '@fluentui/svg-icons/icons/flip_horizontal_24_regular.svg?raw';
+import flipv24 from '@fluentui/svg-icons/icons/flip_vertical_24_regular.svg?raw';
 
 Object.assign(ICONS, {
+  crop_24: crop24, size_24: size24, rot_left_24: rotl24, rot_right_24: rotr24, flip_h_24: fliph24, flip_v_24: flipv24,
   highlight_20: highlight20, text_change_case_20: case20, text_font_20: fontdlg20,
   tr_none_24: none24, tr_subtle_24: subtle24, tr_exciting_24: exciting24, tr_dynamic_24: dynamic24, tr_click_24: click20, tr_all_24: all24,
   anim_entr_24: sparkle24, anim_emph_24: flash24, anim_exit_24: eyeOff24, anim_path_24: arrowMove24, anim_pane_24: panelRight24, anim_24: wand24,

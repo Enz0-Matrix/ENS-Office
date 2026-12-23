@@ -221,3 +221,9 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 .group .items.row:has(> .ribbon-select + .ribbon-select) > .large, .group .items.row:has(> .ribbon-select + .ribbon-select) > .ribbon-menu-btn { grid-row: 1 / -1; }
 .group .items:has(> [data-command="anim.up"]) { flex-direction: column; flex-wrap: nowrap; }
 .group:has(> .items > [data-command="anim.up"]) { min-width: 48px; align-items: center; }
+.sel-box.cropping { border: 2px dashed #222; }
+.handle.crop { border-radius: 1px; border-color: #222; background: #222; }
+.of-grid { display: flex; gap: 20px; flex-wrap: wrap; }
+.of-grid input { width: 90px; }
+.of-grid .dlg-row { justify-content: space-between; margin: 4px 0; }
+.modal.small:has(.of-grid) { width: auto; max-width: 92vw; }
