@@ -295,6 +295,7 @@ export interface Model {
   canRedo(): boolean;
   newSheet(): void;
   setSelectedSheet(sheet: number): void;
+  getSelectedSheet(): number;
   getRowsWithData(sheet: number, column: number): Int32Array;
   getColumnsWithData(sheet: number, row: number): Int32Array;
   setRecognizeDates(on: boolean): void;
