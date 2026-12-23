@@ -365,12 +365,14 @@ await test('встроенные шаблоны: открываются как �
 await test('версия для РЕД ОС 7 (помощник): копия на диск после правки, восстановление по адресу recover, «Открыть с помощью» open', async () => {
   const calls = [];
   let snap = null;
+  let spare = null;
   const mock = async (route) => {
     const req = route.request();
     const cmd = new URL(req.url()).pathname.replace('/api/', '');
     calls.push(cmd);
     const json = (v) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
     if (cmd === 'recovery_snapshot') { snap = req.postDataBuffer(); return json(null); }
+    if (cmd === 'recovery_snapshot_xlsx') { spare = req.postDataBuffer(); return json(null); }
     if (cmd === 'recovery_load_snapshot') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: snap });
     if (cmd === 'recovery_load_journal') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.alloc(0) });
     if (cmd === 'recovery_list') return json([]);
@@ -389,6 +391,7 @@ await test('версия для РЕД ОС 7 (помощник): копия н�
   await p.waitForTimeout(2200);
   ok(calls.includes('recovery_begin') && calls.includes('recovery_snapshot'), 'копия записана в помощник после правки');
   ok(snap && snap.subarray(0, 2).toString() === 'PK', 'снимок — .pptx');
+  ok(spare && spare.equals(snap), 'запасная копия для «Не сохранять» — тот же .pptx');
   // восстановление: окно открыто по адресу recover (так его открывает помощник после вопроса «Сохранить изменения?»)
   const p2 = await ctx.newPage();
   await p2.goto(`http://127.0.0.1:${PORT}/?t=tok&recover=s1/d1&title=${encodeURIComponent('Моя')}&reopen=1`);
