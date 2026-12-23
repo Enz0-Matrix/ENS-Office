@@ -43,6 +43,8 @@ pub(crate) struct Sheet {
 
 pub(crate) struct WorkbookXML {
     pub(crate) worksheets: Vec<Sheet>,
+    /// ENS-Office: активная вкладка при сохранении (номер в списке всех листов книги).
+    pub(crate) active_tab: Option<usize>,
     pub(crate) defined_names: Vec<DefinedName>,
 }
 
@@ -1423,10 +1425,13 @@ pub(super) fn load_sheets<R: Read + std::io::Seek>(
     let mut sheets = Vec::new();
     let mut selected_sheet = 0;
     let mut sheet_index = 0;
+    // ENS-Office: активный лист задаёт `activeTab` книги; `tabSelected` листов (их может быть
+    // несколько при группе) нужен, только если его нет.
+    let mut active_sheet = None;
 
     let defined_names = workbook.get_defined_names_with_scope();
 
-    for sheet in &workbook.worksheets {
+    for (tab, sheet) in workbook.worksheets.iter().enumerate() {
         let sheet_name = &sheet.name;
         let rel_id = &sheet.id;
         let state = &sheet.state;
@@ -1467,11 +1472,14 @@ pub(super) fn load_sheets<R: Read + std::io::Seek>(
             if is_selected {
                 selected_sheet = sheet_index;
             }
+            if workbook.active_tab == Some(tab) {
+                active_sheet = Some(sheet_index);
+            }
             sheets.push(s);
             sheet_index += 1;
         }
     }
-    Ok((sheets, selected_sheet))
+    Ok((sheets, active_sheet.unwrap_or(selected_sheet)))
 }
 
 #[cfg(test)]

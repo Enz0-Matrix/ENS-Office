@@ -729,6 +729,8 @@ pub(crate) fn load<'a>(
     let mut table = XfTable { palette: PALETTE.to_vec(), ..Default::default() };
     let mut date1904 = false;
     let mut book_code_name = String::new();
+    // WINDOW1: активная вкладка (номер среди всех листов книги)
+    let mut active_tab = 0usize;
     let mut supbooks: Vec<bool> = Vec::new();
     let mut extnames: Vec<Vec<String>> = Vec::new();
     let mut xti: Vec<(u16, i16, i16)> = Vec::new();
@@ -749,6 +751,7 @@ pub(crate) fn load<'a>(
             0x0A => break, // EOF книги
             0x2F => return Err(XlsError::Encrypted),
             0x22 => date1904 = u16_at(d, 0) == Some(1),
+            0x003D => active_tab = u16_at(d, 10).unwrap_or(0) as usize,
             // CODENAME: имя книги для макросов («ЭтаКнига»)
             0x01BA => book_code_name = unicode_string(d, 0).unwrap_or_default(),
             0x85 => {
@@ -832,7 +835,8 @@ pub(crate) fn load<'a>(
     let mut idx = 0u32;
     let mut hidden_sheets: Vec<u32> = Vec::new();
     let mut to_read: Vec<(u32, usize)> = Vec::new();
-    for s in &sheets {
+    let mut active_sheet = 0u32;
+    for (tab, s) in sheets.iter().enumerate() {
         if s.kind != 0 {
             lose(&mut losses, "листы диаграмм и макросов");
             continue;
@@ -846,6 +850,9 @@ pub(crate) fn load<'a>(
             hidden_sheets.push(idx);
         }
         to_read.push((idx, s.offset));
+        if tab == active_tab {
+            active_sheet = idx;
+        }
         idx += 1;
     }
     // имена листов в порядке BOUNDSHEET (для ссылок на другие листы)
@@ -914,6 +921,9 @@ pub(crate) fn load<'a>(
         for h in hidden_sheets {
             let _ = m.set_sheet_state(h, SheetState::Hidden);
         }
+    }
+    if let Some(view) = m.workbook.views.get_mut(&0) {
+        view.sheet = active_sheet;
     }
     m.workbook.ens_code_name = book_code_name;
     match ironcalc_base::ens_vba_write::project_from_xls(bytes) {
@@ -1361,6 +1371,20 @@ mod tests {
         assert_eq!((button.row, button.column, button.width, button.height), (image.row, image.column, image.width, image.height));
         assert!(image.width > 100 && image.height > 50);
         println!("{} {}x{}", button.ens_macro, button.width, button.height);
+    }
+
+    /// WINDOW1 (itabCur) задаёт активный лист.
+    #[test]
+    fn active_tab_from_window1() {
+        let original: &[u8] = include_bytes!("../../tests/ens/xls/basic.xls");
+        assert_eq!(open(original).workbook.views[&0].sheet, 0);
+        // меняем itabCur в записи WINDOW1 (id 0x003D, длина 18) на второй лист
+        let mut bytes = original.to_vec();
+        let at = bytes.windows(4).position(|w| w == [0x3D, 0, 0x12, 0]).unwrap();
+        bytes[at + 4 + 10] = 1;
+        let m = open(Box::leak(bytes.into_boxed_slice()));
+        let expected = u32::from(m.workbook.worksheets.len() > 1);
+        assert_eq!(m.workbook.views[&0].sheet, expected);
     }
 
     #[test]

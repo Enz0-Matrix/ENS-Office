@@ -69,7 +69,12 @@ pub(super) fn load_workbook<R: Read + std::io::Seek>(
         })
     }
     // read the relationships file
+    let active_tab = doc
+        .descendants()
+        .find(|n| n.has_tag_name("workbookView"))
+        .map(|n| n.attribute("activeTab").and_then(|v| v.parse().ok()).unwrap_or(0));
     Ok(WorkbookXML {
+        active_tab,
         worksheets: sheets,
         defined_names,
     })
