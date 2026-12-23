@@ -5126,6 +5126,53 @@ await test('макрос Word: образец MergeWordDocuments (эталон �
   eq([r.isNew, r.docs, r.old], [true, 2, 0], 'результат в новом документе, открытый не тронут');
 });
 
+await test('макрос Word: весь образец AllExecute (поиск, замена, ^p, ^m, подстановочные знаки, Selection) даёт то, что делает код', async () => {
+  const p = await page();
+  const code = readFileSync(join(root, 'tests/VBA/MergeWordDocuments_v.2.1_.bas'));
+  const r = await p.evaluate(async (bytes) => {
+    const E = window.ens, s = E.schema;
+    const text = new TextDecoder('windows-1251').decode(new Uint8Array(bytes));
+    const make = (lines) => s.nodes.doc.create(null, lines.map((t) => s.nodes.paragraph.create(null, t ? s.text(t) : null)));
+    const files = { 'a.docx': ['Шапка акта', 'В результате осмотра установлено:', 'Обнаружены   двойные пробелы.', 'В результате осмотра выявлено следующее:', 'трещина_в стене.', 'Выводы комиссии:', 'заменить.', 'Приложения:', 'фото 1'],
+      'b.docx': ['Второй акт', 'В результате осмотра установлено:', '  Нарушений нет.', 'Члены инвентаризационной комиссии', 'Иванов'] };
+    const data = Object.fromEntries(Object.entries(files).map(([n, l]) => [n, E.exportDocx(make(l), E.getMeta(), n)]));
+    const msgs = [];
+    const res = await E.runMacro(text, 'AllExecute', make(['Открытый.']), { openBytes: (b) => E.importDocx(b).doc, msgbox: async (t) => { msgs.push(t); return 1; }, pickFolder: async () => '/docs',
+      list: async () => Object.keys(data).map((n) => ({ name: n, dir: false, size: 1, modified_ms: 0 })), read: async (path) => data[path.split(/[\\/]/).pop()] ?? null });
+    const lines = [];
+    res.active.tr.doc.forEach((n) => lines.push(n.textContent));
+    return { lines, msgs: msgs.length, last: msgs[msgs.length - 1], old: res.docs[0].tr.steps.length };
+  }, [...code]);
+  eq(r.lines, [' Обнаружены двойные пробелы.В результате осмотра выявлено следующее:', 'трещина в стене. ', 'Выводы комиссии:', 'заменить. Нарушений нет. '], 'текст после всего макроса');
+  eq([r.msgs, r.last, r.old], [10, 'Готово! Последние правки внесены.', 0], 'сообщения, открытый документ не тронут');
+});
+
+await test('макрос Word: поиск — подстановочные знаки, ^p, ^13 и {1;}, регистр, группы \\1; отмена выбора папки запоминается', async () => {
+  const p = await page();
+  const r = await p.evaluate(async () => {
+    const E = window.ens, s = E.schema;
+    const make = (lines) => s.nodes.doc.create(null, lines.map((t) => s.nodes.paragraph.create(null, t ? s.text(t) : null)));
+    const host = { openBytes: () => make(['x']), msgbox: async () => 1, pickFolder: async () => '', list: async () => [], read: async () => null };
+    const run = async (body, lines) => {
+      const res = await E.runMacro(`Sub T()\n${body}\nEnd Sub`, 'T', make(lines), host);
+      const out = []; res.active.tr.doc.forEach((n) => out.push(n.textContent)); return { out, cancelled: res.cancelled };
+    };
+    const rep = (find, to, wild) => `With ActiveDocument.Content.Find\n.Text = "${find}"\n.Replacement.Text = "${to}"\n.MatchWildcards = ${wild}\n.Execute Replace:=wdReplaceAll\nEnd With`;
+    return {
+      group: await run(rep('([0-9]{2}).([0-9]{2}).([0-9]{4})', '\\3-\\2-\\1', 'True'), ['Дата 23.12.2026 и 01.02.2027']),
+      lead: await run(rep('(^13)([ ]{1;})', '\\1', 'True'), ['первая', '   вторая']),
+      caseless: await run(rep('АКТ', 'лист', 'False'), ['акт Акт АКТ']),
+      marks: await run(rep('^p', ' | ', 'False'), ['а', 'б', 'в']),
+      cancel: await run('With Application.FileDialog(msoFileDialogFolderPicker)\nIf .Show <> -1 Then Exit Sub\nEnd With', ['не трогать']),
+    };
+  });
+  eq(r.group.out, ['Дата 2026-12-23 и 2027-02-01'], 'группы и подстановка');
+  eq(r.lead.out, ['первая', 'вторая'], 'пробелы в начале абзаца');
+  eq(r.caseless.out, ['лист лист лист'], 'без учёта регистра');
+  eq(r.marks.out, ['а | б | в'], '^p объединяет абзацы, последний знак остаётся');
+  eq([r.cancel.cancelled, r.cancel.out], [true, ['не трогать']], 'отмена выбора папки');
+});
+
 await test('сравнение: версия из истории против текущего документа', async () => {
   const p = await page();
   await p.click('.ProseMirror');

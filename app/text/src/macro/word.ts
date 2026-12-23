@@ -5,8 +5,9 @@
 import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import { Transform } from 'prosemirror-transform';
 import { AsyncObj, type FolderRequest, type Io } from '../../../shared/src/vba/fso';
-import { VbaError, VbaObject, toNumber, toText, type Value } from '../../../shared/src/vba/values';
+import { VbaError, VbaObject, toBool, toNumber, toText, type Value } from '../../../shared/src/vba/values';
 import { schema } from '../schema';
+import { findAll, linearize, replaceMatch, replacement, toRegExp } from './find';
 
 export interface WordDoc { tr: Transform; isNew: boolean; name: string }
 
@@ -24,25 +25,34 @@ const unsupported = (what: string): never => { throw new VbaError(438, `Пока
 const LOC = { decimal: '.' };
 const num = (v: Value | undefined, d: number) => (v === undefined ? d : toNumber(v, LOC));
 const str = (v: Value | undefined) => (v === undefined ? '' : toText(v, LOC));
+const bool = (v: Value | undefined) => v !== undefined && toBool(v, LOC);
 
 const emptyParagraph = () => schema.nodes.paragraph.create();
 
 export class Session {
   readonly docs: WordDoc[] = [];
   active: WordDoc;
-  selection = { from: 1, to: 1 };
+  /** Выделение: такой же диапазон, как любой другой (Selection.Find и вставки работают с ним). */
+  selection!: RangeObj;
   private env: WordEnv;
   constructor(current: PMNode, env: WordEnv) {
     this.env = env;
     this.active = { tr: new Transform(current), isNew: false, name: '' };
     this.docs.push(this.active);
+    this.home(true);
+  }
+
+  /** Курсор в начало или конец активного документа. */
+  home(start: boolean): void {
+    const p = start ? 1 : this.end(this.active);
+    this.selection = new RangeObj(this, this.active, { from: p, to: p });
   }
 
   add(): WordDoc {
     const d: WordDoc = { tr: new Transform(schema.nodes.doc.create(null, [emptyParagraph()])), isNew: true, name: `Документ${this.docs.length + 1}` };
     this.docs.push(d);
     this.active = d;
-    this.selection = { from: 1, to: 1 };
+    this.home(true);
     return d;
   }
 
@@ -111,6 +121,8 @@ class RangeObj extends AsyncObj {
   private d: WordDoc;
   private span: Span;
   private mapped: number;
+  /** Найденное последним: повторный Execute продолжает после него. */
+  private found: { from: number; to: number } | null = null;
   constructor(s: Session, d: WordDoc, span: Span) { super(); this.s = s; this.d = d; this.span = span; this.mapped = d.tr.mapping.maps.length; }
 
   /** Позиции диапазона сейчас (с учётом правок после его создания). */
@@ -126,6 +138,34 @@ class RangeObj extends AsyncObj {
     if (p >= this.d.tr.doc.content.size) return this.s.end(this.d);
     const $p = this.d.tr.doc.resolve(p);
     return $p.parent.isTextblock ? p : Math.min(p + 1, this.d.tr.doc.content.size - 1);
+  }
+
+  /** Find.Execute: искать в диапазоне (или от курсора к концу), найти — сделать диапазоном найденное; replace 2 — все. */
+  execute(o: FindState, mode: number): boolean {
+    const d = this.d;
+    let { from, to } = this.pos();
+    const again = this.found && this.found.from === from && this.found.to === to;
+    if (this.span !== 'content') {
+      if (again || from === to) { from = again ? to : from; to = d.tr.doc.content.size; }
+    }
+    const lin = linearize(d.tr.doc);
+    const re = toRegExp(o);
+    if (mode === 2) {
+      const all = findAll(lin, re, this.span === 'content' || o.wrap === 1 ? 0 : from, this.span === 'content' || o.wrap === 1 ? d.tr.doc.content.size : to);
+      for (let i = all.length - 1; i >= 0; i--) replaceMatch(d.tr, lin, all[i], replacement(o.replacement, all[i], o.wildcards), (p, t) => this.s.insertText(d, p, t));
+      return all.length > 0;
+    }
+    let m = findAll(lin, re, from, to, 1)[0];
+    if (!m && o.wrap === 1) m = findAll(lin, re, 0, d.tr.doc.content.size, 1)[0];
+    if (!m) return false;
+    const a = lin.map[m.index].from, b = lin.map[m.index + m[0].length - 1].to;
+    if (mode === 1) {
+      const text = replacement(o.replacement, m, o.wildcards);
+      replaceMatch(d.tr, lin, m, text, (p, t) => this.s.insertText(d, p, t));
+      this.set_(a, a + text.replace(/\r\n/g, '\r').length);
+    } else this.set_(a, b);
+    this.found = this.pos();
+    return true;
   }
 
   *call(name: string, args: Value[], named: Map<string, Value>): Io<Value> {
@@ -152,8 +192,20 @@ class RangeObj extends AsyncObj {
         this.s.insertText(this.d, this.insertAt(from), text);
         return undefined;
       }
-      case 'insertparagraphafter': { const { to } = this.pos(); this.s.insertText(this.d, this.insertAt(to), '\n'); return undefined; }
-      case 'insertparagraphbefore': { const { from } = this.pos(); this.s.insertText(this.d, this.insertAt(from), '\n'); return undefined; }
+      case 'insertparagraphafter': {
+        const { from, to } = this.pos();
+        const end = this.s.insertText(this.d, this.insertAt(to), '\n');
+        if (this.span !== 'content') this.set_(from, end);
+        return undefined;
+      }
+      case 'insertparagraphbefore': {
+        const { from, to } = this.pos();
+        const size = this.d.tr.doc.content.size;
+        const at = this.insertAt(from);
+        this.s.insertText(this.d, at, '\n');
+        if (this.span !== 'content') this.set_(at, to + (this.d.tr.doc.content.size - size));
+        return undefined;
+      }
       case 'insertbreak': {
         const type = num(arg(0, 'type'), 7);
         if (type !== 7) return unsupported('разрыв, кроме разрыва страницы');
@@ -174,7 +226,7 @@ class RangeObj extends AsyncObj {
       case 'text': case '': { const { from, to } = this.pos(); return this.d.tr.doc.textBetween(from, to, '\r', '\n'); }
       case 'start': return this.pos().from;
       case 'end': return this.pos().to;
-      case 'find': return unsupported('поиск и замена (следующий этап)');
+      case 'find': return new FindObj(this);
       default: return unsupported(`Range.${name}`);
     }
   }
@@ -217,19 +269,75 @@ class DocumentsObj extends VbaObject {
   }
 }
 
-class SelectionObj extends VbaObject {
+class SelectionObj extends AsyncObj {
   readonly vbaType = 'Selection';
   private s: Session;
   constructor(s: Session) { super(); this.s = s; }
-  get(name: string, args: Value[], named: Map<string, Value>): Value {
+  *call(name: string, args: Value[], named: Map<string, Value>): Io<Value> {
     if (name === 'homekey' || name === 'endkey') {
-      const unit = num(args[0] ?? named.get('unit'), 5);
-      if (unit !== 6) return unsupported('перемещение курсора, кроме начала и конца документа (wdStory)');
-      const p = name === 'homekey' ? 1 : this.s.end(this.s.active);
-      this.s.selection = { from: p, to: p };
+      if (num(args[0] ?? named.get('unit'), 5) !== 6) return unsupported('перемещение курсора, кроме начала и конца документа (wdStory)');
+      this.s.home(name === 'homekey');
       return undefined;
     }
-    return unsupported(`Selection.${name}`);
+    return yield* this.s.selection.call(name, args, named);
+  }
+  set(name: string, args: Value[], value: Value): void { this.s.selection.set(name, args, value); }
+}
+
+interface FindState { text: string; replacement: string; wildcards: boolean; matchCase: boolean; wholeWord: boolean; wrap: number }
+
+class ReplacementObj extends VbaObject {
+  readonly vbaType = 'Replacement';
+  private st: FindState;
+  constructor(st: FindState) { super(); this.st = st; }
+  get(name: string): Value {
+    if (name === 'text' || name === '') return this.st.replacement;
+    if (name === 'clearformatting') return undefined;
+    return unsupported(`Replacement.${name}`);
+  }
+  set(name: string, args: Value[], value: Value): void {
+    if (name === 'text' || name === '') { this.st.replacement = str(value); return; }
+    super.set(name, args, value);
+  }
+}
+
+class FindObj extends VbaObject {
+  readonly vbaType = 'Find';
+  private range: RangeObj;
+  private st: FindState = { text: '', replacement: '', wildcards: false, matchCase: false, wholeWord: false, wrap: 0 };
+  constructor(range: RangeObj) { super(); this.range = range; }
+  get(name: string, args: Value[], named: Map<string, Value>): Value {
+    switch (name) {
+      case 'execute': {
+        // Порядок позиционных параметров Word: FindText, MatchCase, MatchWholeWord, MatchWildcards, …, Wrap (8), ReplaceWith (10), Replace (11).
+        const at = (i: number, key: string) => args[i] ?? named.get(key);
+        const st = { ...this.st };
+        if (at(0, 'findtext') !== undefined) st.text = str(at(0, 'findtext'));
+        if (at(1, 'matchcase') !== undefined) st.matchCase = bool(at(1, 'matchcase'));
+        if (at(2, 'matchwholeword') !== undefined) st.wholeWord = bool(at(2, 'matchwholeword'));
+        if (at(3, 'matchwildcards') !== undefined) st.wildcards = bool(at(3, 'matchwildcards'));
+        if (at(7, 'wrap') !== undefined) st.wrap = num(at(7, 'wrap'), 0);
+        if (at(9, 'replacewith') !== undefined) st.replacement = str(at(9, 'replacewith'));
+        return this.range.execute(st, num(at(10, 'replace'), 0));
+      }
+      case 'replacement': return new ReplacementObj(this.st);
+      case 'text': return this.st.text;
+      case 'clearformatting': return undefined;
+      default: return unsupported(`Find.${name}`);
+    }
+  }
+  set(name: string, args: Value[], value: Value): void {
+    switch (name) {
+      case 'text': this.st.text = str(value); return;
+      case 'matchwildcards': this.st.wildcards = bool(value); return;
+      case 'matchcase': this.st.matchCase = bool(value); return;
+      case 'matchwholeword': this.st.wholeWord = bool(value); return;
+      case 'wrap': this.st.wrap = num(value, 0); return;
+      case 'forward': if (!bool(value)) unsupported('поиск назад'); return;
+      case 'format': if (bool(value)) unsupported('поиск по оформлению'); return;
+      case 'matchsoundslike': case 'matchallwordforms': if (bool(value)) unsupported(`Find.${name}`); return;
+      default: super.set(name, args, value);
+    }
   }
 }
 
