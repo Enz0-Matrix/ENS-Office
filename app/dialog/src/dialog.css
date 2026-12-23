@@ -166,6 +166,9 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-talk-feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 4px; padding: 10px; }
 .dlg-say { display: flex; gap: 8px; }
 .dlg-say input { flex: 1; }
+.dlg-search { display: block; position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: calc(100% - 16px); margin: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text); background: var(--face); }
+.dlg-nofind { padding: 24px; color: var(--muted); }
+.dlg-row[hidden], .dlg-nofind[hidden] { display: none; }
 .dlg-themes { max-height: calc(100vh - 32px); overflow: auto; }
 .theme-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 38vh; overflow: auto; }
 .theme-list button, .theme-extra button { padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--text); font: inherit; text-align: left; cursor: pointer; }

@@ -405,6 +405,19 @@ try {
   ok(await cp2.textContent('.dlg-talk-feed .mine .dlg-body') === '<b>Привет</b>', 'сообщение отправлено и показано как текст, без разметки');
   ok(!(await cp2.content()).includes('testpass') && !(await cp2.evaluate(() => JSON.stringify(localStorage))).includes('testpass'), 'пароль чата нигде не остаётся');
   await cp2.close();
+  const sr = await browser.newPage();
+  await sr.goto(`http://127.0.0.1:${PORT}/`);
+  const visible = () => sr.locator('.dlg-row:visible').count();
+  const all = await visible();
+  await sr.fill('.dlg-search', 'расхождение СТРОКЕ');
+  ok(await visible() === 1, `поиск по тексту писем оставляет подходящие беседы (${await visible()} из ${all})`);
+  await sr.fill('.dlg-search', 'ромашка скидки');
+  ok(await visible() === 1, 'поиск по участнику и теме вместе');
+  await sr.fill('.dlg-search', 'нет-такого-слова');
+  ok(await visible() === 0 && await sr.locator('.dlg-nofind').isVisible(), 'если ничего не найдено, об этом сказано');
+  await sr.press('.dlg-search', 'Escape');
+  ok(await visible() === all, 'Esc очищает поиск');
+  await sr.close();
   // Темы и помощник.
   const th = await browser.newPage();
   await th.goto(`http://127.0.0.1:${PORT}/`);
