@@ -43,7 +43,11 @@ export async function persist(): Promise<boolean> {
       tracked = true;
     }
     const at = rev;
-    await recovery.snapshot(host.id(), host.bytes());
+    const bytes = host.bytes();
+    // Запасная копия (snapshot.xlsx — общее имя помощника, внутри наш .pptx): при «Не сохранять» помощник кладёт её
+    // в копии на диске и только тогда удаляет снимок; без неё презентацию снова предлагали бы восстановить.
+    await recovery.snapshotXlsx(host.id(), bytes);
+    await recovery.snapshot(host.id(), bytes);
     persistedRev = at;
     return true;
   } catch {
