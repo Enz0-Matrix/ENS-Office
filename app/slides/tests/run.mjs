@@ -893,6 +893,19 @@ await test('меню «Файл», «О программе», правый ще�
   ok(await p.$eval('#ribbon', (e) => e.scrollWidth <= e.clientWidth), '«Анимация» помещается');
 });
 
+await test('макет «Два объекта»: правая колонка на уровне левой; пятиугольник и сердце своей формы; незнакомая фигура названа', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'ph-two.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.length === 6);
+  const s = await pres(p);
+  const [l, r] = s.slides[0].objs.filter((o) => o.ph && o.ph !== 'title');
+  eq([r.y, r.text.anchor ?? 't', r.text.defColor ?? null], [l.y, l.text.anchor ?? 't', l.text.defColor ?? null], 'колонки одинаковы по высоте, привязке и цвету');
+  ok(s.meta.lossy.some((x) => x.includes('cloud')) && !s.meta.lossy.some((x) => x.includes('heart')), 'предупреждение только о незнакомой фигуре');
+  const d = await p.$$eval('.canvas .slide .obj-shape svg path', (els) => els.map((e) => e.getAttribute('d')));
+  ok(d[0].split('L').length === 4 && d[1].includes('C') && !d[2].includes('C'), 'пятиугольник о пяти вершинах, сердце из кривых');
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.slice(-3).map((o) => o.geom)), ['pentagon', 'heart', 'cloud'], 'виды фигур сохраняются');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));

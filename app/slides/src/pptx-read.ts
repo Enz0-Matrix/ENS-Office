@@ -8,6 +8,7 @@ import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { EXTRA_FX } from './anim-fx';
+import { shapePath } from './geometry';
 import { transitionLoss } from './transitions';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -462,7 +463,10 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
     const { type, idx } = phKey(ph);
     o.ph = type;
     phLayout = findPh(ctx.layout?.ph, type, idx);
-    phMaster = findPh(ctx.masterPh, type, idx);
+    // Из образца берём по виду заполнителя, а не по номеру: номера образца и макета не связаны
+    // (idx=2 в макете — правая колонка, в образце — поле даты).
+    const kind = path(sp, 'nvSpPr', 'nvPr', 'ph')?.getAttribute('type') ?? 'body';
+    phMaster = findPh(ctx.masterPh, kind === 'obj' ? 'body' : kind, '');
     if (['dt', 'ftr', 'sldNum'].includes(type) && !kid(sp, 'txBody')) return null;
   }
   if (!placeObj(o, xfrm(kid(spPr, 'xfrm')) ?? xfrm(phLayout?.xfrm) ?? xfrm(phMaster?.xfrm), map)) return null;
@@ -473,7 +477,10 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
     if (cust) o.custom = cust;
     else { o.geom = 'rect'; lose(ctx, 'фигуры произвольной формы с формулами (показаны прямоугольником)'); }
   }
-  else if (geom) o.geom = geom;
+  else if (geom) {
+    o.geom = geom;
+    if (!shapePath(geom, 1, 1).known) lose(ctx, `фигура «${geom}» (показана прямоугольником, при сохранении остаётся собой)`);
+  }
   const style = kid(sp, 'style');
   const styleFill = color(ctx, kid(style, 'fillRef'));
   const styleLine = color(ctx, kid(style, 'lnRef'));
