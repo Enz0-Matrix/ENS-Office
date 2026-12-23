@@ -16,7 +16,14 @@ export type ObjectOp =
   /** Новый текст строки из кусков `objs`. */
   | { t: 'text'; page: number; objs: number[]; text: string; force?: boolean }
   /** Новая надпись; `x`, `y` — начало базовой линии в долях страницы, `size` — кегль в пунктах. */
-  | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean };
+  | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean }
+  /** Штрих пера: точки в долях страницы и нажим 0…1; `width` — толщина в пунктах; цвет `#rrggbb`. */
+  | { t: 'ink'; page: number; points: [number, number, number][]; color: string; width: number; marker: boolean; force?: boolean }
+  /** Убрать штрихи; `annots` — номера пометок страницы. */
+  | { t: 'unink'; page: number; annots: number[]; force?: boolean };
+
+/** Штрих на странице (пометка Ink): номер пометки, ломаные в долях страницы, толщина в пунктах. */
+export interface InkStroke { k: number; paths: [number, number][][]; width: number }
 
 /** Одно действие с листами. Журнал действий и есть отмена: исходник плюс повтор журнала (ADR-042). */
 export type Op =
@@ -36,6 +43,7 @@ export interface Api {
   objects(page: number): PageObject[];
   /** Текст строки из кусков `objs` — то, что пользователь правит. */
   textLine(page: number, objs: number[]): string;
+  inks(page: number): InkStroke[];
   /** Выполнить действия поверх текущего состояния. */
   edit(ops: Op[]): DocInfo;
   /** Вернуться к исходнику и повторить журнал (отмена). */
