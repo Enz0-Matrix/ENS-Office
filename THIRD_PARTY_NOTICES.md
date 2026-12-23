@@ -178,3 +178,7 @@ Independent JPEG Group.
 | pdfjs-dist (pdf.js) | 6.5.438 | просмотр PDF | Apache-2.0 | Mozilla и участники |
 | fflate | 0.8.3 | список и распаковка ZIP | MIT | Arjun Barrett |
 | pdf-lib | 1.17.1 | запись пометок в PDF | MIT | Andrew Dillon и участники |
+
+## Проверочные файлы
+
+- `tools/test-files/vbaProject.bin` и проверочная книга `.xlsm`: проект VBA из примера XlsxWriter (`examples/vbaProject.bin`), BSD 2-Clause, Copyright (c) 2013-2025, John McNamara. Тексты модулей заменены на свои.
