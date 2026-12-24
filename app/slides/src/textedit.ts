@@ -10,6 +10,7 @@ import { Schema, type Mark, type MarkType, type Node as PMNode } from 'prosemirr
 import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { fontStack } from '../../shared/src/fonts';
+import { proofEnabled } from '../../shared/src/proof/proof';
 import type { Para, Run, TextBody } from './model';
 import { numberLabel } from './render';
 
@@ -145,6 +146,8 @@ export function startEditing(host: HTMLElement, t: TextBody, opts: { selectAll?:
   const start = doc;
   const view = new EditorView(host, {
     state,
+    // Пока работает наша проверка орфографии, проверка браузера выключена.
+    attributes: (): Record<string, string> => ({ spellcheck: proofEnabled() ? 'false' : 'true', lang: 'ru' }),
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       decorateBullets(view.dom);

@@ -25,7 +25,7 @@ const withSettings = (tag: string, fx: AnimEffect): string =>
 
 /** Эффект из файла годится, пока его вид, сторона и путь не меняли (длительность, запуск и задержку подставляем). */
 export const rawFits = (fx: AnimEffect): boolean =>
-  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path && fx.raw.para === fx.para && fx.raw.iterate === fx.iterate?.type;
+  !!fx.raw && fx.raw.cls === fx.cls && fx.raw.preset === fx.preset && fx.raw.sub === fx.sub && fx.raw.path === fx.path && fx.raw.para === fx.para && fx.raw.iterate === fx.iterate?.type && fx.raw.color === fx.color;
 
 /** Исходный p:cTn эффекта с новыми номерами, объектом, запуском, задержкой и (пропорционально) длительностью. */
 function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number): string {
@@ -96,6 +96,16 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
         return [480000, -960000, 840000, -600000, 240000].map((by, i) => `<p:animRot by="${by}"><p:cBhvr><p:cTn id="${nid()}" dur="${step}" fill="hold"><p:stCondLst><p:cond delay="${step * i}"/></p:stCondLst></p:cTn>${tgt(fx.id)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`).join('');
       }
       if (fx.preset === 9) return `<p:set><p:cBhvr rctx="PPT"><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="0.5"/></p:to></p:set><p:animEffect filter="image" prLst="opacity: 0.5"><p:cBhvr rctx="IE"><p:cTn id="${nid()}" dur="${d}"/>${tgt(fx.id)}</p:cBhvr></p:animEffect>`;
+      const names = (a: string) => `<p:attrNameLst><p:attrName>${a}</p:attrName></p:attrNameLst>`;
+      const set = (a: string, v: string) => `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}${names(a)}</p:cBhvr><p:to><p:strVal val="${v}"/></p:to></p:set>`;
+      const paint = (a: string, dur: number, rev = false) => `<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn id="${nid()}" dur="${dur}"${rev ? ' autoRev="1"' : ''} fill="hold"/>${tgt(fx.id)}${names(a)}</p:cBhvr><p:to><a:srgbClr val="${(fx.color ?? '#F28C28').slice(1, 7).toUpperCase()}"/></p:to></p:animClr>`;
+      if (fx.preset === 1) return paint('fillcolor', d) + set('fill.type', 'solid') + set('fill.on', 'true');
+      if (fx.preset === 3) return paint('style.color', d);
+      if (fx.preset === 7) return paint('stroke.color', d) + set('stroke.on', 'true');
+      if (fx.preset === 27) return paint('fillcolor', Math.max(Math.round(d / 2), 1), true) + set('fill.type', 'solid') + set('fill.on', 'true');
+      // Затемнение, осветление, обесцвечивание, дополнительный цвет: сдвиг цвета в пространстве HSL.
+      const hsl: Record<number, [number, number, number]> = { 24: [0, 0, -12549], 30: [0, 0, 12549], 25: [0, -70588, 0], 21: [10800000, 0, 0] };
+      if (hsl[fx.preset]) { const [h, s, l] = hsl[fx.preset]; return `<p:animClr clrSpc="hsl" dir="cw"><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}${names('fillcolor')}</p:cBhvr><p:by><p:hsl h="${h}" s="${s}" l="${l}"/></p:by></p:animClr>` + set('fill.type', 'solid'); }
       return scale(110000, Math.max(Math.round(d / 2), 1), true);
     }
     return `<p:animMotion origin="layout" path="${esc(fx.path ?? 'M 0 0 L 0.25 0 E')}" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion>`;

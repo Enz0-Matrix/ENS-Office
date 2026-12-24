@@ -730,7 +730,7 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
 const KNOWN_IN_OUT = [1, 2, 10, 22, 53, ...EXTRA_FX.map((f) => f.preset)];
-const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 9, 26, 32], path: [0] };
+const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [1, 3, 6, 7, 8, 9, 21, 24, 25, 26, 27, 30, 32], path: [0] };
 
 function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');
@@ -766,6 +766,9 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
       if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      const paint = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animClr');
+      const to = paint && color(ctx, kid(paint, 'to'));
+      if (to && cls === 'emph') fx.color = to;
       const accel = num(ctn.getAttribute('accel'), 0), decel = num(ctn.getAttribute('decel'), 0), repeat = ctn.getAttribute('repeatCount');
       if (accel) fx.accel = accel / 100000;
       if (decel) fx.decel = decel / 100000;
@@ -783,7 +786,7 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
-      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type };
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type, color: fx.color };
       if (trigger != null) fx.trigger = trigger;
       step.fx!.push(fx);
       if (fx.para == null && cls === 'entr' && !step.show.includes(id)) step.show.push(id);

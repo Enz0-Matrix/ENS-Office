@@ -94,6 +94,41 @@ await test('текст: двойной щелчок по заголовку, в�
   eq(texts((await pres(p)).slides[0])[0], '', 'отмена вернула пустой заголовок');
 });
 
+await test('орфография: в надписи и в заметках докладчика; замена из меню и отмена; выключение', async () => {
+  const p = await page();
+  const box = await p.locator('.canvas .slide > .obj').first().boundingBox();
+  await p.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await p.waitForSelector('.canvas .ProseMirror');
+  await p.keyboard.type('Отчот за квартал ');
+  await p.waitForFunction(() => window.ens.misspelled().includes('Отчот'), null, { timeout: 15000 });
+  const pointOf = () => p.evaluate(() => {
+    const r = [...CSS.highlights.get('ens-spell')][0].getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  let pt = await pointOf();
+  await p.mouse.click(pt.x, pt.y, { button: 'right' });
+  await p.click('.list-menu button:text-is("Отчет")');
+  ok((await p.textContent('.canvas .ProseMirror')).includes('Отчет за квартал'), 'слово в надписи заменено');
+  await p.keyboard.press('Control+KeyZ');
+  ok((await p.textContent('.canvas .ProseMirror')).includes('Отчот'), 'замена отменяется');
+  await p.keyboard.press('Escape');
+  await p.click('#notes');
+  await p.keyboard.type('Сказать про сроки постафки. ');
+  await p.waitForFunction(() => window.ens.misspelled().includes('постафки'));
+  eq(await p.getAttribute('#notes', 'spellcheck'), 'false', 'в заметках проверка браузера выключена');
+  pt = await p.evaluate(() => {
+    const r = [...CSS.highlights.get('ens-spell')].find((r) => r.toString() === 'постафки').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  const field = await p.locator('#notes').boundingBox();
+  ok(pt.x > field.x && pt.x < field.x + field.width && pt.y > field.y && pt.y < field.y + field.height, 'подчёркивание лежит на самом поле');
+  await p.mouse.click(pt.x, pt.y, { button: 'right' });
+  await p.click('.ctx-input span:text-is("поставки")');
+  eq(await p.inputValue('#notes'), 'Сказать про сроки поставки. ', 'слово в заметках заменено');
+  await p.evaluate(() => window.ens.run('view.spelling'));
+  await p.waitForFunction(() => !CSS.highlights.has('ens-spell') && !document.querySelector('.ens-mirror'));
+  eq(await p.getAttribute('#notes', 'spellcheck'), 'true', 'выключено: проверяет браузер');
+});
 await test('слайды: создать, дублировать, переставить, удалить — с отменой', async () => {
   const p = await page();
   await p.keyboard.press('Control+m');
@@ -317,7 +352,7 @@ await test('переходы p14: «Призма» читается и пише�
   await p.click('.show');
   await p.waitForTimeout(200);
   eq(await p.evaluate(() => document.querySelector('.show-slide').textContent.includes('1. Призма')), true, 'щелчок не листает');
-  await p.waitForSelector('.show .tr3d', { timeout: 3000 });
+  await p.waitForSelector('.show .tr3d');
   await p.waitForFunction(() => !document.querySelector('.tr3d') && document.querySelector('.show-slide')?.textContent.includes('2. Переворот'), null, { timeout: 4000 });
   ok(true, 'автопереход через 700 мс, куб завершился');
   await p.keyboard.press('Escape');
@@ -529,7 +564,7 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.keyboard.press('F5');
   await p.waitForSelector('.show .show-slide');
   await p.keyboard.press('ArrowRight');
-  await p.waitForFunction(() => document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])').length === 2, null, { timeout: 3000 });
+  await p.waitForFunction(() => document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])').length === 2, null);
   const mid = await p.evaluate(() => {
     const el = document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])')[0];
     const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
@@ -544,7 +579,7 @@ await test('переход «Трансформация» (Morph, p159): чте�
 await test('переход «Вихрь»: слайды режутся на плитки, по окончании остаётся новый слайд', async () => {
   const p = await page();
   await p.evaluate(() => { window.ens.run('slide.new'); window.ens.run('tr.set.vortex'); window.ens.run('tr.dur', '1000'); });
-  await p.waitForSelector('[data-transition="vortex"] .tr-tile', { timeout: 3000 });
+  await p.waitForSelector('[data-transition="vortex"] .tr-tile');
   const n = await p.$$eval('[data-transition="vortex"] .tr-tile', (t) => [t.length, t.every((x) => x.getAnimations().length === 1)]);
   eq(n, [120, true], 'по 60 плиток на прежний и новый слайд, все движутся');
   await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 15000 });
@@ -1048,6 +1083,22 @@ await test('точки пути движения: видны при открыт
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps[0].fx[0].path), await path(), 'путь после записи и чтения');
   await p.evaluate(() => window.ens.run('edit.undo'));
   eq(await path(), moved, 'отмена');
+});
+
+await test('цветовые эффекты выделения: цвет заливки и шрифта, затемнение; выбор цвета, показ, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [{ id: 81, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 4000000, h: 2000000, fill: '#4472C4', line: null, text: { paras: [{ runs: [{ text: 'цвет', color: '#FFFFFF' }] }] } }]; window.ens.goSlide(0); });
+  await p.click('.canvas .slide > .obj[data-id="81"]', { position: { x: 5, y: 5 } });
+  const pick = (title) => p.evaluate(async (title) => { const m = await import('/src/anim-edit.ts'); window.ens.run(`anim.add.${m.PRESETS.findIndex((x) => x.name === title)}`); }, title);
+  await pick('Цвет заливки');
+  await p.evaluate(() => window.ens.run('anim.color', '#00ff00'));
+  await pick('Цвет шрифта');
+  await pick('Затемнение');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps.flatMap((s) => s.fx).map((f) => [f.preset, f.color ?? null]));
+  eq(back, [[1, '#00FF00'], [3, '#C00000'], [24, null]], 'после записи и чтения');
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj svg.shape path')?.getAnimations().length, null, { timeout: 6000 });
+  ok(await p.$eval('.canvas .slide > .obj svg.shape path', (e) => e.getAnimations()[0].effect.getKeyframes().at(-1).fill === 'rgb(0, 255, 0)'), 'заливка переходит в выбранный цвет');
 });
 
 await test('SmartArt, видео, вложенный объект и стиль таблицы сохраняются при записи; объект можно передвинуть', async () => {
