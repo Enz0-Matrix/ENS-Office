@@ -404,6 +404,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 @media print { .tbl-move, .tbl-drop { display: none !important; } }
 
 /* Контекстное меню документа (contextmenu.ts); основа — .context-menu из общих стилей ENS-Table. */
+/* Выше окон программы (.overlay, 50): варианты замены нужны и в окне сноски. */
+.context-menu.ctx-text { z-index: 60; }
 .context-menu.ctx-text .ctx-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
 .context-menu.ctx-text > button { display: flex; gap: 24px; align-items: baseline; }
 .context-menu.ctx-text > button.ctx-hint { font-size: 12px; }
