@@ -15,11 +15,14 @@ export interface ComposeInit { attachments?: string[];
 export interface ComposeHost {
   me: string;
   fromName: string;
+  /** Адреса из переписки для подсказки. */
+  seen?: () => { name: string; addr: string }[];
   send: (o: Outgoing, saveCopy: boolean) => Promise<SendReport>;
   onSent: (r: SendReport) => void;
 }
 
 import { boltMail } from './bolt-dialog';
+import { addressHints } from './contacts-ui';
 
 const DRAFT = 'ens-dialog.draft';
 const COPY = 'ens-dialog.saveCopy';
@@ -118,6 +121,7 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
       }
     });
   };
+  for (const name of ['to', 'cc', 'bcc']) { const i = form.elements.namedItem(name); if (i) addressHints(i as HTMLInputElement, host.seen ?? (() => [])); }
   document.body.append(box);
   (f('to').value ? f('text') : f('to')).focus();
 }

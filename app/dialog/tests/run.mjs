@@ -502,6 +502,32 @@ try {
   ok(cp866 === 'Акт', `имена из архивов Windows (CP866) читаются (${cp866})`);
   ok(vwErrors.length === 0, `просмотрщик без ошибок страницы (${vwErrors.join('; ')})`);
   await vw.close();
+  // Контакты: добавление из письма, подсказка адреса, импорт vCard из Outlook, удаление с отменой.
+  const bk = await browser.newPage();
+  await bk.goto(`http://127.0.0.1:${PORT}/`);
+  await bk.click('.dlg-row[data-id="a1@example.test"]');
+  await bk.locator('.dlg-do-contact').first().click();
+  ok(await bk.inputValue('.dlg-book-card [name=emails]') === 'anna@example.test', '«В контакты» подставляет имя и адрес отправителя');
+  await bk.click('.dlg-book-card button.primary');
+  const qp = 'BEGIN:VCARD\r\nVERSION:2.1\r\nFN;CHARSET=windows-1251;ENCODING=QUOTED-PRINTABLE:=CF=E5=F2=F0=\r\n=EE=E2\r\nEMAIL;PREF;INTERNET:petrov@x.test\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Анна\r\nEMAIL:anna@example.test\r\nTEL:+7 900\r\nEND:VCARD\r\n';
+  await bk.setInputFiles('.dlg-book input[type=file]', { name: 'book.vcf', mimeType: 'text/vcard', buffer: Buffer.from(qp) });
+  await bk.waitForFunction(() => /Импорт/.test(document.querySelector('.dlg-book .dlg-hint').textContent));
+  const stat = await bk.textContent('.dlg-book .dlg-hint');
+  ok(/добавлено 1, дополнено 1/.test(stat) && /Петров/.test(await bk.textContent('.dlg-book-list')), `импорт vCard из Outlook: русское имя читается, совпавший адрес дополняется (${stat})`);
+  await bk.locator('.dlg-book-list button', { hasText: 'Петров' }).click();
+  bk.once('dialog', (d) => d.accept());
+  await bk.locator('.dlg-book-actions button', { hasText: 'Удалить' }).click();
+  ok(!/Петров/.test(await bk.textContent('.dlg-book-list')), 'контакт удаляется');
+  await bk.locator('.dlg-book .dlg-hint button').click();
+  ok(/Петров/.test(await bk.textContent('.dlg-book-list')), 'удаление можно отменить');
+  const vc = await bk.evaluate(async () => {
+    const { parseVcard, toVcard, suggest } = await import('/src/contacts.ts');
+    const c = [{ id: '1', name: 'Иван; «Ко»', emails: ['i@x.test'], phones: ['1'], org: 'ООО, Ромашка', note: 'две\nстроки' }];
+    const back = parseVcard(toVcard(c))[0];
+    return { same: back.name === c[0].name && back.org === c[0].org && back.note === c[0].note, hint: suggest('петр', []).map((a) => a.addr) };
+  });
+  ok(vc.same && vc.hint[0] === 'petrov@x.test', `vCard читается обратно без потерь, подсказка по имени (${vc.hint})`);
+  await bk.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
