@@ -203,7 +203,7 @@
 
 /* Яркие светлые темы (Медицина, Детская, Весна, Лето, Осень): на светлом акценте текст заголовка, пункты «Правил отмены»
    и вкладка «Файл» были белыми или цвета акцента (контраст 1,1-3,5:1). Теперь тёмно-серо-синий чернильный цвет (не чёрный)
-   и более тёмные вторичные тексты; проверка: app/table/tests/theme-contrast.mjs. Селекторы с :root, чтобы перебить css сезонных тем. */
+   и более тёмные вторичные тексты; проверка: app/shared/tests/theme-contrast.mjs. Селекторы с :root, чтобы перебить css сезонных тем. */
 :root[data-theme="clinic"], :root[data-theme="bubbles"], :root[data-theme="spring"], :root[data-theme="summer"], :root[data-theme="autumn"] { --ink: #14212e; }
 :root[data-theme="clinic"] .titlebar, :root[data-theme="bubbles"] .titlebar, :root[data-theme="spring"] .titlebar,
 :root[data-theme="summer"] .titlebar,

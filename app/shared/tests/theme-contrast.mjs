@@ -65,6 +65,9 @@ function collect() {
 
 let shot = 0;
 async function measure(page, found, scene) {
+  // Без наведения и рамки фокуса на нажатой кнопке: меряем обычный вид.
+  await page.mouse.move(1399, 799);
+  await page.evaluate(() => { if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur(); });
   await page.waitForTimeout(120);
   const items = await page.evaluate(collect);
   if (!items.length) return;
