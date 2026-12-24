@@ -683,6 +683,26 @@ try {
   await fm.click('.dlg-confirm [data-f="go"]');
   await fm.waitForSelector('.dlg-compose', { state: 'detached' });
   ok(/^Добрый день\n\n-- \nИмя Фамилия/.test(sentMail.at(-1).text) && /<table/.test(sentMail.at(-1).html), 'в письме есть подпись текстом и оформленная');
+  // Дела: из письма, список «Сегодня», журнал.
+  const journal = new Map();
+  await fm.route('**/api/mail_tasks', (route) => { for (const c of JSON.parse(route.request().postData()).add) if (!journal.has(c.uid)) journal.set(c.uid, c); return route.fulfill({ contentType: 'application/json', body: JSON.stringify([...journal.values()]) }); });
+  await fm.locator('.dlg-totask').first().click();
+  await fm.click('.dlg-tasks-body .dlg-btn.primary');
+  await fm.fill('.dlg-task-form [name=title]', 'Ответить по отчёту');
+  await fm.fill('.dlg-task-form [name=due]', '2020-01-01');
+  await fm.click('.dlg-task-form button[type=submit]');
+  await fm.waitForSelector('.dlg-task');
+  ok(/Просрочено: 1/.test(await fm.textContent('.dlg-tasks-body')) && /Ответить по отчёту/.test(await fm.textContent('.dlg-task')), 'дело из письма попадает в «Просрочено»');
+  ok([...journal.values()].some((c) => c.field === 'mails' && c.value.length === 1), 'в деле есть ссылка на письмо');
+  await fm.click('.dlg-task-open');
+  await fm.selectOption('.dlg-task-form [name=status]', 'Сделано');
+  await fm.click('.dlg-task-form button[type=submit]');
+  await fm.waitForSelector('.dlg-tasks-body .dlg-hint');
+  ok([...journal.values()].filter((c) => c.field === 'status').length === 1 && [...journal.values()].filter((c) => c.field === 'title').length === 1, 'сделанное уходит из «Сегодня», в журнал пишутся только изменения');
+  await fm.click('.dlg-tasks [data-view=all]');
+  await fm.click('.dlg-task-open');
+  await fm.click('.dlg-task-mail');
+  ok(await fm.locator('.dlg-tasks').count() === 0, 'из дела открывается беседа с письмом');
   await fm.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);

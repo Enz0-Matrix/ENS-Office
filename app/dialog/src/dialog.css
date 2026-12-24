@@ -37,7 +37,7 @@
 .dlg-text, .dlg-quote div { white-space: pre-wrap; }
 .dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
 .dlg-quote summary { cursor: pointer; font-size: 12px; }
-.dlg-do-reply, .dlg-hdrbtn, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-do-reply, .dlg-totask, .dlg-hdrbtn, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-do-reply, .dlg-do-all, .dlg-do-fwd { margin-right: 12px; }
 .dlg-do-all, .dlg-do-fwd { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-cards { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
@@ -134,7 +134,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-tools { position: absolute; right: 14px; top: 10px; display: flex; gap: 6px; }
 .dlg-dbg, .dlg-treebtn { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .dlg-dbg:hover, .dlg-treebtn:hover { color: var(--accent-text); border-color: var(--accent); }
-.dlg-hdrbtn { margin-right: 12px; }
+.dlg-totask, .dlg-hdrbtn { margin-right: 12px; }
 .dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
 .dlg-hdrs textarea { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font: 12px/1.4 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); background: var(--face); resize: vertical; }
 .dlg-treebtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
@@ -231,3 +231,21 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-sig-edit { flex: none; min-height: 130px; max-height: 40vh; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #222; }
 .dlg-sig-preview { max-height: 110px; overflow: auto; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 4px; background: #fff; color: #222; }
 .dlg-sig-preview img, .dlg-sig-edit img { max-width: 100%; }
+
+/* Дела. */
+.dlg-tasks-modal { z-index: 55; }
+.dlg-tasks { width: min(720px, calc(100vw - 32px)); height: min(620px, calc(100vh - 32px)); display: flex; flex-direction: column; }
+.dlg-sig-row button.on { border-color: var(--accent); font-weight: 600; }
+.dlg-tasks-gap { flex: 1; }
+.dlg-tasks-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.dlg-tasks-body > * { flex: none; }
+.dlg-tasks-body h3 { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.dlg-task { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.dlg-task-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dlg-task-open:hover, .dlg-task-mail:hover { background: var(--hover); }
+.dlg-task-open small { color: var(--muted); }
+.dlg-task-form { display: flex; flex-direction: column; gap: 8px; }
+.dlg-task-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dlg-task-mails { display: flex; flex-direction: column; gap: 2px; }
+.dlg-task-mail { padding: 4px; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: left; cursor: pointer; }
+.dlg-task-history ul { margin: 4px 0; padding-left: 18px; color: var(--muted); font-size: 12px; }

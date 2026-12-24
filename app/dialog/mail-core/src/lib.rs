@@ -22,6 +22,8 @@ pub use cache::mail_cache;
 mod secrets;
 pub use secrets::secret;
 pub mod smtp;
+mod tasks;
+pub use tasks::{tasks_log, Change};
 pub use smtp::{build as build_mail, send_and_file, send_mail, Forwarded, Inline, Outgoing, Report, Sent};
 
 use base64::Engine;
