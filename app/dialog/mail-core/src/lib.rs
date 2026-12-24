@@ -564,6 +564,19 @@ pub fn fetch_attachment(acc: &Account, folder_name: &str, uid: u32, index: usize
     Ok((safe_file_name(&name), part.contents().to_vec()))
 }
 
+/// Письмо целиком, как на сервере (для «Сохранить письмо»), base64. Только чтение.
+pub fn raw_base64(acc: &Account, folder_name: &str, uid: u32) -> Result<String, String> {
+    use base64::Engine;
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
+    im.command(&format!("EXAMINE {}", quote(&f.path)))?;
+    let lines = im.command(&format!("UID FETCH {uid} (UID BODY.PEEK[])"))?;
+    im.logout();
+    let raw = lines.iter().find_map(|l| l.literal.as_ref()).ok_or("письмо не найдено на сервере (возможно, удалено)")?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(raw))
+}
+
 /// Записывает вложение в файл. Существующий файл заменяется только при `overwrite` (пользователь подтвердил замену
 /// в окне сохранения), иначе ошибка. Запись через временный файл и переименование: при сбое не остаётся половины файла.
 pub fn save_attachment_to(path: &std::path::Path, data: &[u8], overwrite: bool) -> Result<(), String> {
