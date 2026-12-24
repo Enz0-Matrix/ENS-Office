@@ -710,6 +710,41 @@ try {
   ok(true, 'заставка с логотипом ENS-Dialog показывается (?splash=1)');
   await splash.waitForFunction(() => window.__ensSplashDone === true, null, { timeout: 8000 });
   ok(true, 'после заставки выставлен __ensSplashDone');
+  // Орфография: письмо, тема и подпись; замена из меню, отмена.
+  {
+    const p = await browser.newPage();
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.goto(`http://127.0.0.1:${PORT}/`);
+    await p.evaluate(async () => {
+      const { composeDialog } = await import('/src/compose-ui.ts');
+      composeDialog({ me: 'me@ens.test', fromName: '', send: async () => '', onSent: () => {} }, { to: 'a@ens.test' });
+    });
+    await p.click('.dlg-compose [name=subject]');
+    await p.keyboard.type('Отчот ');
+    await p.click('.dlg-compose [name=text]');
+    await p.keyboard.type('Направляем грфик работ. ');
+    await p.waitForFunction(() => window.__dialog.misspelled().length === 2, null, { timeout: 15000 });
+    ok(true, 'орфография: ошибки в теме и тексте письма найдены');
+    const point = (word) => p.evaluate((w) => { const r = [...CSS.highlights.get('ens-spell')].find((r) => r.toString() === w).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, word);
+    const inside = async (pt, sel) => { const b = await p.locator(sel).boundingBox(); return pt.x > b.x && pt.x < b.x + b.width && pt.y > b.y && pt.y < b.y + b.height; };
+    const pt = await point('грфик');
+    ok(await inside(pt, '.dlg-compose [name=text]') && await inside(await point('Отчот'), '.dlg-compose [name=subject]'), 'орфография: черта лежит на своих полях');
+    await p.mouse.click(pt.x, pt.y, { button: 'right' });
+    await p.click('.ctx-input span:text-is("график")');
+    ok((await p.inputValue('.dlg-compose [name=text]')) === 'Направляем график работ. ', 'орфография: слово заменено');
+    await p.keyboard.press('Control+KeyZ');
+    ok((await p.inputValue('.dlg-compose [name=text]')).includes('грфик'), 'орфография: замена отменяется');
+    await p.click('.dlg-compose [data-f=sig]');
+    await p.click('.dlg-sig-edit');
+    await p.keyboard.type('С уважением, инжинер ');
+    await p.waitForFunction(() => window.__dialog.misspelled().includes('инжинер'));
+    const q = await point('инжинер');
+    await p.mouse.click(q.x, q.y, { button: 'right' });
+    await p.click('.ctx-input span:text-is("инженер")');
+    ok((await p.textContent('.dlg-sig-edit')).includes('инженер'), 'орфография: замена в подписи');
+    await p.close();
+  }
+
 } finally {
   await browser.close();
   server.kill();
