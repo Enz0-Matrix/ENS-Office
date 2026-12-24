@@ -82,6 +82,9 @@ export class DialogView {
   opener?: (m: Mail, a: Attachment) => Promise<void>;
   /** Ответ на письмо (задаёт main.ts, когда есть связь с почтой). */
   replier?: (m: Mail) => void;
+  /** «Ответить всем» и «Переслать». */
+  replierAll?: (m: Mail) => void;
+  forwarder?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
   /** Поле поиска живёт в начале списка и переживает его перерисовку. */
@@ -187,6 +190,10 @@ export class DialogView {
       const at = renderAttachments(m, this.saver && m.uid ? (mm, aa) => this.saver!(mm, aa) : undefined, this.opener && m.uid ? (mm, aa) => this.opener!(mm, aa) : undefined);
       if (at) b.append(at);
       if (this.replier) { const rb = el('button', 'dlg-do-reply', 'Ответить'); rb.onclick = () => this.replier!(m); b.append(rb); }
+      // «Всем» нужно, только если кроме отправителя есть ещё хотя бы один чужой получатель.
+      const others = new Set([m.from, ...m.to, ...(m.cc ?? [])].map((a) => a.addr.toLowerCase()).filter((a) => a !== this.me));
+      if (this.replierAll && others.size > 1) { const ra = el('button', 'dlg-do-all', 'Ответить всем'); ra.onclick = () => this.replierAll!(m); b.append(ra); }
+      if (this.forwarder) { const fw = el('button', 'dlg-do-fwd', 'Переслать'); fw.onclick = () => this.forwarder!(m); b.append(fw); }
       const mover = this.mover;
       if (mover && m.uid) {
         if (mover.trash(m)) { const tr = el('button', 'dlg-do-trash', 'В корзину'); tr.onclick = () => mover.toTrash(m); b.append(tr); }
