@@ -53,7 +53,7 @@
 .obj .txt.anchor-b { justify-content: flex-end; }
 .obj-text > .txt, .obj-shape > .txt { pointer-events: none; }
 .paras p, .ProseMirror p { margin: 0; line-height: 1.2; }
-.paras p.hint { color: #8a8a8a; }
+.paras p.hint { color: #666; }
 .obj .pic { position: absolute; inset: 0; overflow: hidden; }
 .obj .pic img { position: absolute; display: block; max-width: none; }
 .obj table.tbl { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 18px; }

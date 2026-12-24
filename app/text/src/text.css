@@ -235,7 +235,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .insp-note { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
 .insp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dotted var(--border); }
 .insp-row span:first-child { color: var(--muted); }
-.insp-row .man { font-weight: 700; color: var(--accent); }
+.insp-row .man { font-weight: 700; color: var(--accent-text); }
 .insp-actions { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .check-modal { width: min(860px, 96vw) !important; }
 .check-note { font-size: 12px; }
@@ -530,7 +530,7 @@ svg.ic-l, svg.ic-m { display: none; }
 /* Выпадающие меню у кнопок ленты (popmenu.ts). */
 .pop-menu { position: fixed; z-index: 60; }
 .pop-menu > button { gap: 8px !important; }
-.pop-menu .pm-check { width: 14px; font-style: normal; color: var(--accent); flex: none; }
+.pop-menu .pm-check { width: 14px; font-style: normal; color: var(--accent-text); flex: none; }
 .pop-menu > button small { margin-left: auto; color: var(--muted); }
 
 /* Символ и формула. */
@@ -742,7 +742,7 @@ svg.ic-l, svg.ic-m { display: none; }
 
 /* Формат по образцу (кисть): пока режим включён, у указателя в тексте кисть. */
 body.painter-on .ProseMirror { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M3 21c3 0 5-1 5-4l-2-2c-3 0-3 3-3 6z' fill='%23d9731f'/><path d='M8.5 15.5 19 5a1.6 1.6 0 0 1 2.3 2.3L10.8 17.8z' fill='%232b7a6b'/></svg>") 3 21, copy; }
-.bs-whatsnew { color: var(--accent); cursor: pointer; text-decoration: underline; }
+.bs-whatsnew { color: var(--accent-text); cursor: pointer; text-decoration: underline; }
 .bs-whatsnew:hover { filter: brightness(.85); }
 
 /* Окно «Макросы». */

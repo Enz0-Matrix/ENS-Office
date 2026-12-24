@@ -9,6 +9,7 @@
     repeating-linear-gradient(90deg, rgba(255,255,255,.045) 0 1px, transparent 1px 42px),
     linear-gradient(100deg, #24695c 0%, #2b7a6b 45%, #3a8c79 100%);
   --accent-dark: #1d5a4f;
+  --accent-text: var(--accent-dark); /* мелкий текст и ссылки «цветом акцента»; тёмные темы подставляют светлый */
   --bg: #f3f3f3;
   --panel: #ffffff;
   --border: #d6d6d6;
@@ -150,7 +151,7 @@ footer { display: flex; flex-direction: column; }
 .swatch { width: 18px; height: 18px; border: 1px solid #d0d0d0; border-radius: 2px; cursor: pointer; padding: 0; }
 .swatch:hover { outline: 2px solid #f0a000; }
 .palette-none { width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: 4px 6px; font: inherit; cursor: pointer; border-radius: 4px; }
-.palette-none:hover { background: #ececec; }
+.palette-none:hover { background: var(--hover, #ececec); }
 .stat { padding: 1px 8px; border-radius: 10px; margin-left: 8px; color: #222; border-left: 4px solid; }
 .stat.avg { background: #cfe2fa; border-color: #4a86d4; }
 .stat.cnt { background: #cdeed6; border-color: #3fa45f; }

@@ -22,6 +22,15 @@
 
 /* --- Общее для тёмных тем --- */
 [data-theme-dark] body { background: var(--bg); }
+/* Читаемость на тёмном: ссылки и подписи не «тёмным акцентом», кнопкам без своего цвета не достаётся системный чёрный,
+   подсказки в полях не тёмно-серые. :where() не поднимает вес: свои цвета кнопок сильнее. */
+:root[data-theme-dark] { --accent-text: var(--hi); --accent-ink: var(--hi); }
+:where([data-theme-dark]) :where(button, summary) { color: var(--text); }
+[data-theme-dark] input::placeholder, [data-theme-dark] textarea::placeholder { color: var(--muted); opacity: 1; }
+[data-theme-dark] .modal p.anon-warn { color: #3b2f00; }
+[data-theme-dark] .check-row.ok .check-mark { color: #6fd58a; }
+[data-theme-dark] .check-row.bad .check-mark { color: #ff9a9e; }
+:root[data-theme="dark"] .sheet-tab.active, :root[data-theme="blueprint"] .sheet-tab.active { color: var(--hi); }
 [data-theme-dark] .tabs { background: var(--bg); }
 [data-theme-dark] .tab { color: var(--muted); }
 [data-theme-dark] .tab:hover { background: var(--hover); color: var(--text); }
