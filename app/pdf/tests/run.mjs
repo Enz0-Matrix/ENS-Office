@@ -617,6 +617,34 @@ await test('меню «Файл»: сведения, открыть, парам�
   ok(await p.locator('#ens-early').count() === 0, 'отключённая заставка показалась');
 });
 
+await test('экспорт в картинки: размер по разрешению, диапазон, JPEG; с правками', async () => {
+  const p = await pagesTab();
+  await ribbon(p, 'Пустой лист');
+  await sheets(p, 4);
+  await p.click('.tab:has-text("Главная")');
+  await ribbon(p, 'В картинки');
+  await p.selectOption('.modal [name=range]', 'custom');
+  await p.fill('.modal [name=pages]', '9');
+  ok(await p.isDisabled('.modal [name=ok]'), 'несуществующий лист принят');
+  await p.fill('.modal [name=pages]', '2-3');
+  await p.selectOption('.modal [name=dpi]', '96');
+  ok((await p.textContent('.modal .export-note')).includes('794×1123'), await p.textContent('.modal .export-note'));
+  const files = [];
+  p.on('download', (d) => files.push(d));
+  await p.click('.modal [name=ok]');
+  await p.waitForSelector('#toast:has-text("Сохранено картинок: 2")');
+  await p.waitForTimeout(500);
+  ok(files.map((d) => d.suggestedFilename()).join() === 'listy - лист 2.png,listy - лист 3.png', files.map((d) => d.suggestedFilename()).join());
+  const png = readFileSync(await files[0].path());
+  ok(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 794 && png.readUInt32BE(20) === 1123, 'размер PNG');
+  await ribbon(p, 'В картинки');
+  await p.selectOption('.modal [name=format]', 'jpeg');
+  await p.selectOption('.modal [name=range]', 'current');
+  const [one] = await Promise.all([p.waitForEvent('download'), p.click('.modal [name=ok]')]);
+  ok(one.suggestedFilename().endsWith('.jpg'), one.suggestedFilename());
+  ok(readFileSync(await one.path()).readUInt16BE(0) === 0xffd8, 'не JPEG');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');
