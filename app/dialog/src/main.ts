@@ -16,6 +16,7 @@ import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
+import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
@@ -62,6 +63,7 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
   if (!a) return;
   composeDialog({
     me: a.me, fromName: '',
+    seen: () => [...(box?.loaded.values() ?? [])].flat().flatMap((x) => [x.from, ...x.to]).filter((x) => x.addr.toLowerCase() !== a.me.toLowerCase()),
     send: (o, saveCopy) => sendMail(a, o, saveCopy),
     onSent: (r) => {
       toast(r.copy_error ? `Письмо отправлено. Копию в «Отправленные» сохранить не удалось: ${r.copy_error}` : r.copy ? `Письмо отправлено, копия в «${r.copy}»` : 'Письмо отправлено', !!r.copy_error);
@@ -360,6 +362,17 @@ function themeWindow(build: (box: HTMLElement, close: () => void) => void): void
 bindThemeUi(themeWindow, (text) => toast(text));
 initThemes();
 boltApply();
+const book: ContactsHost = {
+  export: async (name, data) => {
+    const path = await pickSavePath(name);
+    if (!path) return false;
+    await saveBytes(path, data);
+    return true;
+  },
+  write: (address) => { if (current) compose({ to: address }); else toast('Сначала подключите почтовый ящик', true); },
+};
+document.getElementById('book')!.onclick = () => contactsWindow(book);
+view.contact = (a) => contactsWindow(book, a);
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
   helper: settings.helper,
   setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },
