@@ -1166,6 +1166,29 @@ await test('«Формат фигуры»: заливка с прозрачно�
   eq(l.line.tail, { t: 'triangle', w: 'lg', l: 'lg' }, 'стрелка после записи');
 });
 
+await test('направляющие и примагничивание, выравнивание, равные отступы и размеры', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [1, 2, 3].map((i) => ({ id: 50 + i, kind: 'shape', geom: 'rect', x: [1000000, 4000000, 9000000][i - 1], y: [1000000, 3000000, 4500000][i - 1], w: i === 2 ? 1500000 : 1000000, h: 800000, fill: '#4472C4', line: null })); window.ens.goSlide(0); });
+  const objs = () => p.evaluate(() => window.ens.pres().slides[0].objs.map((o) => [o.x, o.y, o.w]));
+  const k = await p.$eval('.canvas .slide', (e) => e.getBoundingClientRect().width / window.ens.pres().w);
+  const b = await p.locator('.canvas .slide > .obj[data-id="52"]').boundingBox();
+  await p.mouse.move(b.x + 20, b.y + 20);
+  await p.mouse.down();
+  // Почти к верхнему краю первого объекта: не хватает 3 px.
+  await p.mouse.move(b.x + 20, b.y + 20 - (3000000 - 1000000) * k + 3, { steps: 6 });
+  ok(await p.locator('.canvas .smart-guide').count() > 0, 'направляющая показана');
+  await p.mouse.up();
+  eq((await objs())[1][1], 1000000, 'примагнитилось к верхнему краю соседа');
+  eq(await p.locator('.canvas .smart-guide').count(), 0, 'после отпускания линий нет');
+  await p.evaluate(() => window.ens.run('arrange.align.center'));
+  eq((await objs())[1][0], (12192000 - 1500000) / 2, 'один объект — по центру слайда');
+  await p.keyboard.press('Control+KeyA');
+  await p.evaluate(() => { window.ens.run('arrange.align.bottom'); window.ens.run('arrange.distributeX'); window.ens.run('arrange.sameW'); });
+  const o = await objs();
+  eq(new Set(o.map((x) => x[1])).size, 1, 'по нижнему краю');
+  eq(new Set(o.map((x) => x[2])).size, 1, 'одинаковая ширина');
+});
+
 await test('значок окна: страница даёт favicon (Chromium на РЕД ОС 7 берёт из него значок на панели задач)', async () => {
   const p = await page();
   const got = await p.evaluate(async () => { const l = document.querySelector('link[rel="icon"]'); if (!l) return null; const r = await fetch(l.href); return [r.ok, r.headers.get('content-type')]; });

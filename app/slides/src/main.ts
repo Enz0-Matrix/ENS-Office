@@ -17,6 +17,7 @@ import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
 import { chartSimplified } from './chartbook';
 import { chartForm } from './chartedit';
+import { align, distribute, drawGuides, sameSize, shift, snapDrag, snapResize } from './arrange';
 import { dragCrop, sizeForm } from './objformat';
 import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
@@ -567,10 +568,23 @@ function track(e: PointerEvent, move: (p: { x: number; y: number }, ev: PointerE
   window.addEventListener('pointerup', onUp);
 }
 
+const slideBox = () => ({ left: 0, top: 0, w: pres.w, h: pres.h });
+/** Расстояние примагничивания: 6 px экрана, в EMU. */
+const snapTolerance = () => (6 / scale) * EMU_PER_PX;
+
+/** Выровнять, распределить или уравнять выделенные объекты. */
+function arrangeSelected(fn: (list: Obj[]) => void, min = 1): void {
+  if (editing) return;
+  const list = slide().objs.filter((o) => sel.has(o.id));
+  if (list.length < min) { toast(min > 1 ? 'Выделите несколько объектов (Ctrl+щелчок).' : 'Выделите объект.'); return; }
+  edit(() => fn(slide().objs.filter((o) => sel.has(o.id))));
+}
+
 function dragMove(e: PointerEvent, start: { x: number; y: number }): void {
   const picked = slide().objs.filter((o) => sel.has(o.id));
   const orig = picked.map((o) => ({ o, x: o.x, y: o.y, kids: o.children?.map((c) => ({ c, x: c.x, y: c.y })) }));
   let before: string | null = null;
+  const others = slide().objs.filter((o) => !sel.has(o.id));
   track(e, (p, ev) => {
     before ??= snapshot(pres);
     let dx = p.x - start.x, dy = p.y - start.y;
@@ -579,8 +593,13 @@ function dragMove(e: PointerEvent, start: { x: number; y: number }): void {
       r.o.x = Math.round(r.x + dx); r.o.y = Math.round(r.y + dy);
       r.kids?.forEach((k) => { k.c.x = Math.round(k.x + dx); k.c.y = Math.round(k.y + dy); });
     }
+    // Alt отключает примагничивание.
+    const snap = ev.altKey || !picked.length ? null : snapDrag(picked, others, slideBox(), snapTolerance());
+    if (snap) picked.forEach((o) => shift(o, ev.shiftKey && !dx ? 0 : snap.dx, ev.shiftKey && !dy ? 0 : snap.dy));
     renderCanvas();
+    drawGuides(canvas, snap?.guides ?? [], scale / EMU_PER_PX);
   }, (moved) => {
+    drawGuides(canvas, [], 1);
     if (!moved || !before) return;
     undoStack.push({ slides: before, cur });
     redoStack = [];
@@ -617,8 +636,12 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
     }
     Object.assign(o, { x: Math.round(x), y: Math.round(y), w: Math.round(Math.max(line ? w : 9525, w)), h: Math.round(line ? hh : Math.max(9525, hh)) });
     if (o.text?.autofit === 'norm') delete o.text.fontScale;
+    const snaps = !ev.altKey && !o.rot && /^[nsew]{1,2}$/.test(h) && o.kind !== 'group' && !(ev.shiftKey || o.kind === 'pic');
+    const guides = snaps ? snapResize(o, h, slide().objs.filter((x) => x.id !== o.id), slideBox(), snapTolerance()) : [];
     renderCanvas();
+    drawGuides(canvas, guides, scale / EMU_PER_PX);
   }, (moved) => {
+    drawGuides(canvas, [], 1);
     if (!moved || !before) return;
     undoStack.push({ slides: before, cur });
     redoStack = [];
@@ -1157,6 +1180,12 @@ register(
   ...GEOMS.map((g) => ({ id: `insert.shape.${g.id}`, label: `Фигура: ${g.label}`, run: () => insertShape(g.id) })),
   { id: 'insert.picture', label: 'Рисунок', run: () => $('image-input').click() },
   { id: 'insert.table', label: 'Таблица', run: tableDialog },
+  ...(([['left', 'Выровнять по левому краю'], ['center', 'Выровнять по центру'], ['right', 'Выровнять по правому краю'], ['top', 'Выровнять по верхнему краю'], ['middle', 'Выровнять по середине'], ['bottom', 'Выровнять по нижнему краю']] as const)
+    .map(([m, label]) => ({ id: `arrange.align.${m}`, label, keywords: ['выравнивание', 'объект', 'слайд'], run: () => arrangeSelected((l) => align(l, m, slideBox())) }))),
+  { id: 'arrange.distributeX', label: 'Распределить по горизонтали', keywords: ['равные отступы', 'интервалы'], run: () => arrangeSelected((l) => distribute(l, 'x', slideBox())) },
+  { id: 'arrange.distributeY', label: 'Распределить по вертикали', keywords: ['равные отступы', 'интервалы'], run: () => arrangeSelected((l) => distribute(l, 'y', slideBox())) },
+  { id: 'arrange.sameW', label: 'Одинаковая ширина', keywords: ['равные размеры'], run: () => arrangeSelected((l) => sameSize(l, 'w'), 2) },
+  { id: 'arrange.sameH', label: 'Одинаковая высота', keywords: ['равные размеры'], run: () => arrangeSelected((l) => sameSize(l, 'h'), 2) },
   { id: 'arrange.front', label: 'На передний план', run: () => arrange(true) },
   { id: 'arrange.back', label: 'На задний план', run: () => arrange(false) },
   { id: 'show.start', label: 'С начала', keys: ['F5'], run: () => startShowAt(0) },
@@ -1241,7 +1270,10 @@ const TABS: RibbonTab[] = [
     { name: 'Начать слайд-шоу', items: [{ type: 'large', command: 'show.start', icon: 'play', label: 'С начала' }, { type: 'large', command: 'show.current', icon: 'slide_text', label: 'С текущего слайда' }] },
     { name: 'Мониторы', items: [{ type: 'large', command: 'show.presenter', icon: 'presenter', label: 'Режим докладчика' }] },
   ] },
-  { id: 'format', label: 'Формат объекта', context: { color: 'var(--accent)', when: () => !!single() }, groups: [
+  { id: 'format', label: 'Формат объекта', context: { color: 'var(--accent)', when: () => sel.size > 0 && !editing }, groups: [
+    { name: 'Расстановка', items: [
+      { type: 'menu', icon: 'align_middle', label: 'Выровнять', items: [...(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((m) => ({ command: `arrange.align.${m}`, label: { left: 'По левому краю', center: 'По центру', right: 'По правому краю', top: 'По верхнему краю', middle: 'По середине', bottom: 'По нижнему краю' }[m] })), { command: 'arrange.distributeX', label: 'Распределить по горизонтали' }, { command: 'arrange.distributeY', label: 'Распределить по вертикали' }, { command: 'arrange.sameW', label: 'Одинаковая ширина' }, { command: 'arrange.sameH', label: 'Одинаковая высота' }] },
+    ] },
     { name: 'Стили фигуры', items: [{ type: 'large', command: 'format.shape', icon: 'paint_brush', label: 'Формат фигуры' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }] },
     { name: 'Размер', items: [{ type: 'large', command: 'format.crop', icon: 'crop', label: 'Обрезка' }, { type: 'large', command: 'format.size', icon: 'size', label: 'Размер и положение' }] },
     { name: 'Поворот', items: [{ type: 'large', command: 'format.rotateLeft', icon: 'rot_left', label: 'Влево 90°' }, { type: 'large', command: 'format.rotateRight', icon: 'rot_right', label: 'Вправо 90°' }, { type: 'large', command: 'format.flipH', icon: 'flip_h', label: 'Отразить по горизонтали' }, { type: 'large', command: 'format.flipV', icon: 'flip_v', label: 'Отразить по вертикали' }] },
