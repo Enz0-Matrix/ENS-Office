@@ -659,7 +659,7 @@ try {
   await fm.click('.dlg-row');
   await fm.click('#file');
   await fm.click('.backstage [data-go="save"]');
-  await fm.click('.backstage .bs-wide');
+  await fm.click('.backstage .bs-body .bs-wide');
   await fm.waitForSelector('.dlg-toast');
   ok(raws[0].uid === 5 && raws[0].folder === 'INBOX' && /Сохранено/.test(await fm.textContent('.dlg-toast')) && !/[:№]1\.eml.*:/.test(JSON.stringify(saved3)), `письмо сохраняется файлом .eml (${saved3[0]?.name})`);
   await fm.click('#file');

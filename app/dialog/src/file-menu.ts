@@ -8,6 +8,9 @@ import folder_open_20 from '@fluentui/svg-icons/icons/folder_open_20_regular.svg
 import save_20 from '@fluentui/svg-icons/icons/save_20_regular.svg?raw';
 import document_add_20 from '@fluentui/svg-icons/icons/document_add_20_regular.svg?raw';
 import contact_card_20 from '@fluentui/svg-icons/icons/contact_card_20_regular.svg?raw';
+import arrow_download_20 from '@fluentui/svg-icons/icons/arrow_download_20_regular.svg?raw';
+import compose_24 from '@fluentui/svg-icons/icons/compose_24_regular.svg?raw';
+import mail_24 from '@fluentui/svg-icons/icons/mail_24_regular.svg?raw';
 import settings_20 from '@fluentui/svg-icons/icons/settings_20_regular.svg?raw';
 import document_24 from '@fluentui/svg-icons/icons/document_24_regular.svg?raw';
 import settings_24 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw';
@@ -22,6 +25,7 @@ import { APP_VERSION } from './version';
 export interface FileMenuHost {
   /** Строки раздела «Сведения»: название и значение. */
   info(): [string, string][];
+  write(): void;
   accounts(): void;
   openEml(): void;
   archive(): void;
@@ -33,10 +37,10 @@ export interface FileMenuHost {
   saveMail(m: Mail): Promise<void>;
 }
 
-const ICONS: Record<string, string> = { arrow_left_24, info_20, person_accounts_20, folder_open_20, save_20, document_add_20, contact_card_20, settings_20, document_24, settings_24, paint_brush_24 };
+const ICONS: Record<string, string> = { arrow_left_24, info_20, person_accounts_20, folder_open_20, save_20, document_add_20, compose_24, mail_24, arrow_download_20, contact_card_20, settings_20, document_24, settings_24, paint_brush_24 };
 const icon = (name: string): string => ICONS[name] ?? '';
 
-type Section = 'info' | 'save' | 'options';
+type Section = 'info' | 'new' | 'open' | 'save' | 'options';
 
 const root = document.createElement('div');
 root.className = 'backstage';
@@ -63,11 +67,13 @@ export function show(section: Section = 'info'): void {
     <nav class="bs-nav">
       <button class="bs-back" data-go="back" title="Назад (Esc)" aria-label="Закрыть меню">${icon('arrow_left_24')}</button>
       ${nav('info', 'info', 'Сведения')}
-      ${nav('accounts', 'person_accounts', 'Учётные записи')}
+      ${nav('new', 'document_add', 'Создать')}
+      ${nav('open', 'folder_open', 'Открыть')}
       <hr>
-      ${nav('openEml', 'folder_open', 'Открыть письмо')}
-      ${nav('save', 'save', 'Сохранить письмо')}
-      ${nav('archive', 'document_add', 'Импорт и архив')}
+      ${nav('save', 'save', 'Сохранить как')}
+      ${nav('archive', 'arrow_download', 'Импорт и архив')}
+      <hr>
+      ${nav('accounts', 'person_accounts', 'Учётные записи')}
       ${nav('contacts', 'contact_card', 'Контакты')}
       <div class="bs-spacer"></div>
       ${nav('options', 'settings', 'Параметры')}
@@ -75,8 +81,6 @@ export function show(section: Section = 'info'): void {
         <img class="bs-logo" src="${logoUrl}" alt="ENS-Office" width="64" height="64"><br>
         ENS-Office · ENS-Dialog <span class="bs-ver"></span><br>
         Автор: Н. С. Едренников<br>
-        Лицензия: GNU AGPL-3.0-or-later<br>
-        или коммерческая лицензия<br>
         Обратная связь: <a href="mailto:n.edrennikov@yandex.ru">n.edrennikov@yandex.ru</a><br>
         Новости: <a href="https://t.me/ENS_Office" target="_blank" rel="noopener">t.me/ENS_Office</a>
       </div>
@@ -93,10 +97,9 @@ export function show(section: Section = 'info'): void {
 }
 
 function go(target: string): void {
-  if (target === 'info' || target === 'save' || target === 'options') { render(target); return; }
+  if (target === 'info' || target === 'new' || target === 'open' || target === 'save' || target === 'options') { render(target); return; }
   root.hidden = true;
   if (target === 'accounts') host.accounts();
-  else if (target === 'openEml') host.openEml();
   else if (target === 'archive') host.archive();
   else if (target === 'contacts') host.contacts();
 }
@@ -118,8 +121,15 @@ function render(section: Section): void {
     add('h1', 'Сведения');
     for (const [name, value] of host.info()) add('p', `${name}: ${value}`);
     add('p', 'Чтение почты ничего не меняет на сервере. Письма уходят только по «Отправить» с подтверждением.', 'bs-muted');
+    add('p', 'Лицензия: GNU AGPL-3.0-or-later или коммерческая лицензия.', 'bs-muted');
+  } else if (section === 'new') {
+    add('h1', 'Создать');
+    wide('compose', 'Новое письмо', () => { root.hidden = true; host.write(); });
+  } else if (section === 'open') {
+    add('h1', 'Открыть');
+    wide('mail', 'Письмо из файла .eml…', () => { root.hidden = true; host.openEml(); });
   } else if (section === 'save') {
-    add('h1', 'Сохранить письмо');
+    add('h1', 'Сохранить как');
     const list = host.savable();
     if (!list.length) add('p', 'Откройте беседу из своего ящика или из архива: здесь появится список её писем.', 'bs-muted');
     else add('p', 'Письмо сохраняется файлом .eml вместе с вложениями.', 'bs-muted');
