@@ -210,3 +210,10 @@ Independent JPEG Group.
 | Словарь en_US (пакет `dictionary-en`, файлы `dict/en.*`) | 4.0.0 | английская орфография | MIT и BSD, `dict/LICENSE-en.txt` | K. Atkinson, G. Titus и др. (SCOWL) |
 
 Исходный код spellbook: <https://github.com/helix-editor/spellbook>. Словари сжаты gzip, содержимое не менялось.
+
+## Модуль «Запятые» (добавлено 24.12.2026; отдельный файл, в программы не входит)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| RUPunct_small (квантован int8) | с huggingface.co/RUPunct/RUPunct_small | где нужна запятая | MIT (по карточке модели; происхождение обучающих данных не проверялось) | авторы RUPunct |
+| ONNX Runtime Web | 1.31.1 | запуск модели | MIT | Microsoft Corporation |
