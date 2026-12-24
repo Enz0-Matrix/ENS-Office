@@ -4,7 +4,7 @@
 
 import { call } from './engine';
 import type { InkStroke, ObjectOp } from './engine-types';
-import { distance, outline, widthAt } from './stroke';
+import { curve, distance, outline, simplify, widthAt, type Sample } from './stroke';
 
 export type Tool = 'pen' | 'marker' | 'eraser';
 
@@ -15,10 +15,14 @@ export interface PenHost {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Насколько линия за один шаг догоняет указатель (1 — без стабилизации). */
+const FOLLOW = 0.55;
 
 interface Draw { pointer: number; page: number; frame: HTMLElement; tool: Tool; points: [number, number, number][]; layer: SVGSVGElement; path: SVGPathElement;
   /** Только у ластика: штрихи страницы, чтение их и то, что уже задето. */
-  inks?: InkStroke[]; loaded?: Promise<void>; doomed: Set<number> }
+  inks?: InkStroke[]; loaded?: Promise<void>; doomed: Set<number>;
+  /** Последнее положение указателя как есть (`points` — сглаженные) и ждущая перерисовка. */
+  raw?: [number, number, number]; frameAsked?: number }
 
 export class Pen {
   tool: Tool | null = null;
@@ -45,6 +49,7 @@ export class Pen {
 
   /** Бросить незаконченный штрих (смена инструмента или документа). */
   abort(): void {
+    if (this.draw?.frameAsked) cancelAnimationFrame(this.draw.frameAsked);
     this.draw?.layer.remove();
     this.draw = null;
     this.scroll = null;
@@ -92,22 +97,38 @@ export class Pen {
   private add(e: PointerEvent): void {
     const d = this.draw!;
     const r = d.frame.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
+    let x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    let pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
+    d.raw = [x, y, pressure];
     const last = d.points.at(-1);
+    if (last && d.tool !== 'eraser') {
+      // Стабилизация: линия чуть тянется за указателем и не повторяет мелкую дрожь. Нажим выравниваем сильнее.
+      x = last[0] + (x - last[0]) * FOLLOW;
+      y = last[1] + (y - last[1]) * FOLLOW;
+      pressure = last[2] + (pressure - last[2]) * 0.35;
+    }
     const size = this.host.size(d.page);
     // Точки ближе трети пункта ничего не добавляют, а файл растёт.
     if (last && Math.hypot((x - last[0]) * size.w, (y - last[1]) * size.h) < 0.35) return;
     d.points.push([x, y, pressure]);
     if (d.tool === 'eraser') this.rub(d, d.points.length - 1);
-    else this.preview(d);
+    // Перерисовка — не чаще кадра экрана: иначе на длинном штрихе линия отстаёт и идёт рывками.
+    else d.frameAsked ||= requestAnimationFrame(() => { d.frameAsked = 0; if (this.draw === d) this.preview(d); });
+  }
+
+  /** Точки штриха в пунктах страницы; `done` — указатель отпущен: дотянуть до него и убрать дрожь. */
+  private shape(d: Draw, done: boolean): Sample[] {
+    const size = this.host.size(d.page);
+    const all = done && d.raw ? [...d.points, d.raw] : d.points;
+    let line = all.map(([x, y, p]) => ({ x: x * size.w, y: y * size.h, p }));
+    if (done) line = simplify(line, 0.55);
+    return curve(line, 1.5);
   }
 
   private preview(d: Draw): void {
-    const size = this.host.size(d.page);
     let s = '';
     const f = (...n: number[]) => n.map((v) => v.toFixed(2)).join(' ');
-    outline(d.points.map(([x, y, p]) => ({ x: x * size.w, y: y * size.h, w: d.tool === 'marker' ? this.width * 7 : widthAt(this.width, p) })), {
+    outline(this.shape(d, false).map(({ x, y, p }) => ({ x, y, w: d.tool === 'marker' ? this.width * 7 : widthAt(this.width, p) })), {
       move: (x, y) => { s += `M${f(x, y)}`; },
       line: (x, y) => { s += `L${f(x, y)}`; },
       curve: (a, b, c, e2, x, y) => { s += `C${f(a, b, c, e2, x, y)}`; },
@@ -163,6 +184,11 @@ export class Pen {
     // Слой остаётся до перерисовки страницы, чтобы штрих не мигал.
     d.layer.classList.add('sent');
     if (d.tool === 'eraser') this.host.act({ t: 'unink', page: d.page, annots: [...d.doomed] });
-    else this.host.act({ t: 'ink', page: d.page, points: d.points, color: d.tool === 'marker' ? this.markerColor : this.color, width: d.tool === 'marker' ? this.width * 7 : this.width, marker: d.tool === 'marker' });
+    else {
+      if (d.frameAsked) cancelAnimationFrame(d.frameAsked);
+      const size = this.host.size(d.page);
+      const points = this.shape(d, true).map(({ x, y, p }): [number, number, number] => [x / size.w, y / size.h, p]);
+      this.host.act({ t: 'ink', page: d.page, points, color: d.tool === 'marker' ? this.markerColor : this.color, width: d.tool === 'marker' ? this.width * 7 : this.width, marker: d.tool === 'marker' });
+    }
   }
 }
