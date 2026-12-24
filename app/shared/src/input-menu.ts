@@ -36,7 +36,7 @@ async function paste(f: Field): Promise<void> {
   }
 }
 
-function build(f: Field): HTMLElement {
+function shell(): HTMLElement {
   if (!menu) {
     menu = document.createElement('div');
     menu.className = 'context-menu ctx-input';
@@ -46,6 +46,11 @@ function build(f: Field): HTMLElement {
     menu.addEventListener('mousedown', (e) => e.preventDefault());
     document.body.append(menu);
   }
+  return menu;
+}
+
+function build(f: Field): HTMLElement {
+  const menu = shell();
   const hasSel = (f.selectionStart ?? 0) !== (f.selectionEnd ?? 0);
   const ro = f.readOnly || f.disabled;
   const items: [string, string, boolean, () => void][] = [
@@ -68,9 +73,44 @@ function build(f: Field): HTMLElement {
   return menu;
 }
 
+export type ExtraItem = [label: string, act: () => void];
+let extra: ((f: Field, x: number, y: number) => Promise<ExtraItem[]> | null) | null = null;
+
+/** Добавить пункты над обычными (варианты замены слова с ошибкой). Они могут прийти чуть позже открытия меню. */
+export function setInputMenuExtra(f: typeof extra): void {
+  extra = f;
+}
+
+const button = (label: string, act: () => void): HTMLButtonElement => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'menuitem');
+  b.append(Object.assign(document.createElement('span'), { textContent: label }));
+  b.addEventListener('click', () => { hideInputMenu(); act(); });
+  return b;
+};
+
+/** Показать меню только из своих пунктов (редактируемая область без своего меню). */
+export function showItemsMenu(items: ExtraItem[], x: number, y: number): void {
+  const m = shell();
+  m.replaceChildren(...items.map(([label, act]) => button(label, act)));
+  place(m, x, y);
+}
+
 /** Показать меню у точки (x, y) для поля f. */
 export function showInputMenu(f: Field, x: number, y: number): void {
   const m = build(f);
+  place(m, x, y);
+  const first = m.firstElementChild;
+  void extra?.(f, x, y)?.then((items) => {
+    // Пока ждали, меню закрыли или открыли для другого поля.
+    if (m.hidden || m.firstElementChild !== first || !items.length) return;
+    m.prepend(...items.map(([label, act]) => button(label, act)), Object.assign(document.createElement('hr'), { className: 'ctx-sep' }));
+    place(m, x, y);
+  });
+}
+
+function place(m: HTMLElement, x: number, y: number): void {
   m.hidden = false;
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`;
