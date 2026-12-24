@@ -11,7 +11,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -306,6 +306,31 @@ accBtn.onclick = () => {
   if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }
   accountDialog(connectAccount);
 };
+/** Письмо из файла .eml: показывается как беседа из одного письма; ящик для этого не нужен. */
+async function openEml(path: string): Promise<void> {
+  const mail = await readEml(path);
+  // uid нужен, чтобы у вложений были кнопки; на сервере такого письма нет.
+  const m: Mail = { ...mail, uid: mail.attachments?.length ? 1 : 0 };
+  const give = async (name: string, bytes: Uint8Array): Promise<boolean> => {
+    const to = await pickSavePath(name);
+    if (!to) return false;
+    toast(`Сохранено: ${await saveBytes(to, bytes)}`);
+    return true;
+  };
+  const get = async (index: number, run: (data: Uint8Array) => unknown): Promise<void> => {
+    try { await run(await emlAttachment(path, index)); }
+    catch (e) { toast(`Не удалось открыть вложение: ${(e as Error).message ?? e}`, true); }
+  };
+  view.opener = (_, att) => get(att.index, (data) => openViewer(att.name, data, { save: give }));
+  view.saver = (_, att) => get(att.index, (data) => give(att.name, data));
+  const list = buildConversations([m]);
+  view.setConversations(list, current?.me ?? '');
+  view.open(list[0]);
+  srcEl.textContent = `Файл: ${path.split(/[\\/]/).pop()}`;
+  demoBtn.hidden = false;
+}
+void startupEml().then((path) => (path ? openEml(path) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true));
+
 demoBtn.onclick = () => {
   view.saver = undefined;
   view.mover = undefined;
