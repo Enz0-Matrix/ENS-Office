@@ -22,6 +22,15 @@
 
 /* --- Общее для тёмных тем --- */
 [data-theme-dark] body { background: var(--bg); }
+/* Читаемость на тёмном: ссылки и подписи не «тёмным акцентом», кнопкам без своего цвета не достаётся системный чёрный,
+   подсказки в полях не тёмно-серые. :where() не поднимает вес: свои цвета кнопок сильнее. */
+:root[data-theme-dark] { --accent-text: var(--hi); --accent-ink: var(--hi); }
+:where([data-theme-dark]) :where(summary) { color: var(--text); }
+:where([data-theme-dark]) :where(button) { color: var(--text); background-color: var(--panel-alt, var(--hover)); }
+[data-theme-dark] .modal p.anon-warn { color: #3b2f00; }
+[data-theme-dark] .check-row.ok .check-mark { color: #6fd58a; }
+[data-theme-dark] .check-row.bad .check-mark { color: #ff9a9e; }
+:root[data-theme="dark"] .sheet-tab.active, :root[data-theme="blueprint"] .sheet-tab.active { color: var(--hi); }
 [data-theme-dark] .tabs { background: var(--bg); }
 [data-theme-dark] .tab { color: var(--muted); }
 [data-theme-dark] .tab:hover { background: var(--hover); color: var(--text); }
@@ -34,7 +43,8 @@
 [data-theme-dark] .btn:hover { background: var(--hover); border-color: var(--accent2, var(--accent)); }
 [data-theme-dark] .btn.on, [data-theme-dark] .btn.active { background: var(--on-bg); border-color: var(--accent); color: var(--hi); }
 [data-theme-dark] select,
-[data-theme-dark] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]) { background: var(--input-bg); color: var(--text); border-color: var(--border); }
+[data-theme-dark] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-theme-dark] textarea { background: var(--input-bg); color: var(--text); border-color: var(--border); }
 [data-theme-dark] .search { background: var(--input-bg); border: 1px solid var(--border); }
 [data-theme-dark] .search input { color: var(--text); }
 [data-theme-dark] .formula-bar { background: var(--bg); }
@@ -53,7 +63,7 @@
 [data-theme-dark] .modal button, [data-theme-dark] .cf-menu button { color: var(--text); background-color: var(--hover); border-color: var(--border); }
 [data-theme-dark] .context-menu > button { color: var(--text); background-color: transparent; }
 [data-theme-dark] .modal button:hover, [data-theme-dark] .context-menu > button:hover, [data-theme-dark] .cf-menu button:hover { background-color: var(--on-bg); }
-[data-theme-dark] .modal button.primary { background: var(--accent); border-color: var(--accent2, var(--accent)); color: #fff; }
+[data-theme-dark] .modal button.primary { background: var(--accent); border-color: var(--accent2, var(--accent)); color: var(--on-accent); }
 [data-theme-dark] .context-menu > button.checked { background: var(--on-bg); }
 [data-theme-dark] .context-menu > button .menu-icon { color: var(--hi); }
 [data-theme-dark] .overlay { background: rgba(0,0,0,.55); }
@@ -193,7 +203,7 @@
 
 /* Яркие светлые темы (Медицина, Детская, Весна, Лето, Осень): на светлом акценте текст заголовка, пункты «Правил отмены»
    и вкладка «Файл» были белыми или цвета акцента (контраст 1,1-3,5:1). Теперь тёмно-серо-синий чернильный цвет (не чёрный)
-   и более тёмные вторичные тексты; проверка: app/table/tests/theme-contrast.mjs. Селекторы с :root, чтобы перебить css сезонных тем. */
+   и более тёмные вторичные тексты; проверка: app/shared/tests/theme-contrast.mjs. Селекторы с :root, чтобы перебить css сезонных тем. */
 :root[data-theme="clinic"], :root[data-theme="bubbles"], :root[data-theme="spring"], :root[data-theme="summer"], :root[data-theme="autumn"] { --ink: #14212e; }
 :root[data-theme="clinic"] .titlebar, :root[data-theme="bubbles"] .titlebar, :root[data-theme="spring"] .titlebar,
 :root[data-theme="summer"] .titlebar,
@@ -220,3 +230,31 @@
 :root[data-theme="bubbles"] .tab.active { color: #8f2c5c; }
 :root[data-theme="summer"] .tab.active { color: #7a3f00; }
 :root[data-theme="spring"] .tab.active { color: #245c36; }
+
+/* --- Читаемость (проверка: app/shared/tests/theme-contrast.mjs) --- */
+/* Светлый акцент: текст на нём тёмный (кнопки «Готово», счётчики писем, выбранные отмены). */
+:root[data-theme="autumn"], :root[data-theme="blueprint"], :root[data-theme="bubbles"], :root[data-theme="clinic"],
+:root[data-theme="dark"], :root[data-theme="spring"], :root[data-theme="summer"], :root[data-theme="winter"] { --on-accent: #0c1a28; }
+/* Акцент как цвет мелкого текста на светлом фоне. */
+:root[data-theme="summer"] { --accent-dark: #8a4700 !important; }
+:root[data-theme="bubbles"] { --accent-dark: #a32c66 !important; }
+:root[data-theme="spring"] { --accent-dark: #256a39 !important; }
+:root[data-theme="autumn"] { --accent-dark: #8f3a0a !important; }
+:root[data-theme="winter"] { --muted: #3f607d !important; }
+:root[data-theme="winter"] .group-name { color: #2b5c86; }
+:root[data-theme="winter"] .tab.file { color: #1f5f94; }
+:root[data-theme="teacher"] { --muted: #55544a !important; }
+:root[data-theme="blueprint"] { --muted: #c3d8f5 !important; }
+/* Светлые шапки: в меню «Файл» и на кнопках заголовка тёмный текст, как в самом заголовке. */
+:root[data-theme="clinic"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src),
+:root[data-theme="bubbles"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src),
+:root[data-theme="spring"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src),
+:root[data-theme="summer"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src) { color: var(--ink); }
+:root[data-theme="blueprint"] .bs-nav button.active, :root[data-theme="winter"] .bs-nav button.active { background: #174a7a; color: #fff; }
+:root[data-theme="dark"] { --muted: #bcc2cc !important; }
+:root[data-theme="finance"] { --muted: #48536a !important; }
+/* Кнопки в шапке ENS-Dialog: на светлой шапке подложка светлая. */
+:root:is([data-theme="clinic"], [data-theme="bubbles"], [data-theme="spring"], [data-theme="summer"]) .dlg-hbtn { background: rgba(255,255,255,.4); }
+/* Угловые рисунки не должны ложиться на надписи: в меню «Файл» верхний левый убираем. */
+body:has(.backstage:not([hidden])) .ens-decor-top-left { display: none; }
+body:has(.context-menu:not([hidden]), .ribbon-menu:not([hidden]), .cf-menu:not([hidden]), .modal) .ens-decor-bottom-right { display: none; }

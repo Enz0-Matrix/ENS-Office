@@ -53,7 +53,7 @@
 .obj .txt.anchor-b { justify-content: flex-end; }
 .obj-text > .txt, .obj-shape > .txt { pointer-events: none; }
 .paras p, .ProseMirror p { margin: 0; line-height: 1.2; }
-.paras p.hint { color: #8a8a8a; }
+.paras p.hint { color: #666; }
 .obj .pic { position: absolute; inset: 0; overflow: hidden; }
 .obj .pic img { position: absolute; display: block; max-width: none; }
 .obj table.tbl { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 18px; }
@@ -146,6 +146,9 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 /* Область анимации (справа): список эффектов слайда. */
 .animpane { width: 280px; flex: none; display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; overflow: hidden; }
 .animpane[hidden] { display: none; }
+/* Ёлка, ветка и сугроб в правом нижнем углу не должны закрывать панель анимации. */
+body:has(.animpane:not([hidden])) .ens-decor-bottom-right { display: none; }
+
 .ap-head { display: flex; align-items: center; justify-content: space-between; }
 .ap-x { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: var(--muted); border-radius: 4px; width: 24px; height: 24px; }
 .ap-x:hover { background: var(--hover); }
