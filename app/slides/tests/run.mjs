@@ -1060,6 +1060,31 @@ await test('системное «уменьшить движение» не за
   eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
+await test('точки пути движения: видны при открытой области, перетаскиваются, добавляются; отмена и запись', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await p.evaluate(async () => { const m = await import('/src/anim-edit.ts'); window.ens.run(`anim.set.${m.PRESETS.findIndex((x) => x.name === 'Линия вправо')}`); window.ens.run('anim.pane'); });
+  const path = () => p.evaluate(() => window.ens.pres().slides[0].steps[0].fx[0].path);
+  const was = await path();
+  const end = p.locator('.path-edit [data-node="1:0"]');
+  // Открытие области сужает холст: ждём, пока слайд перерисуется и точка встанет на место.
+  await p.waitForFunction(async () => { const at = () => JSON.stringify(document.querySelector('.path-edit [data-node="1:0"]')?.getBoundingClientRect()); const was = at(); await new Promise((r) => setTimeout(r, 500)); return !!was && was === at(); });
+  const b = await end.boundingBox();
+  await p.mouse.move(b.x + 5, b.y + 5);
+  await p.mouse.down();
+  await p.mouse.move(b.x + 5, b.y + 65, { steps: 4 });
+  await p.mouse.up();
+  const moved = await path();
+  ok(moved !== was && +moved.split(' ')[5] > 0.05, `узел сдвинут вниз: ${moved}`);
+  const n = await p.locator('.path-edit .pe-node').count();
+  await p.locator('.path-edit .pe-hit').first().dispatchEvent('dblclick', { clientX: b.x - 40, clientY: b.y + 80 });
+  eq(await p.locator('.path-edit .pe-node').count(), n + 1, 'узел добавлен');
+  eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps[0].fx[0].path), await path(), 'путь после записи и чтения');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq(await path(), moved, 'отмена');
+});
+
 await test('звук анимации и перехода: выбор WAV, запись в PPTX и чтение обратно', async () => {
   const p = await page();
   const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
