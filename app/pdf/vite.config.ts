@@ -6,7 +6,7 @@ import { pdfLogo } from './src/logo';
 // Общий код интерфейса лежит в ../shared/src (ADR-016). Движок PDFium (WASM) работает в отдельном потоке (ADR-042).
 export default defineConfig({
   base: '/',
-  plugins: [sharedDeps(fileURLToPath(new URL('.', import.meta.url))), earlySplash({ spec: pdfLogo, settingsKey: 'ens-pdf.settings', skipWebdriver: true })],
+  plugins: [sharedDeps(fileURLToPath(new URL('.', import.meta.url))), earlySplash({ spec: pdfLogo, settingsKey: 'ens-table.settings', skipWebdriver: true })],
   build: { target: 'es2022' },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@embedpdf/pdfium'] },
