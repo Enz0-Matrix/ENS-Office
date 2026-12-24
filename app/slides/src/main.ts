@@ -18,6 +18,7 @@ import { boltApply } from '../../shared/src/bolt';
 import { chartSimplified } from './chartbook';
 import { chartForm } from './chartedit';
 import { dragCrop, sizeForm } from './objformat';
+import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
@@ -1100,6 +1101,7 @@ register(
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
   { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
   { id: 'chart.edit', label: 'Данные и оформление диаграммы…', keywords: ['диаграмма', 'график', 'данные'], run: () => chartDialog() },
+  { id: 'format.shape', label: 'Формат фигуры…', keywords: ['заливка', 'контур', 'прозрачность', 'стрелка', 'тень', 'градиент'], run: () => { toggleShapePane(); refreshRibbon(); }, checked: () => shapePaneOpen() },
   { id: 'format.size', label: 'Размер и положение…', keywords: ['угол', 'поворот', 'ширина', 'высота', 'обрезка'], run: () => sizeDialog() },
   { id: 'format.crop', label: 'Обрезка', keywords: ['обрезать', 'рисунок'], run: () => toggleCrop(), checked: () => cropId !== null && sel.has(cropId) },
   { id: 'format.rotateRight', label: 'Повернуть вправо на 90°', run: () => turnBy(90) },
@@ -1237,6 +1239,7 @@ const TABS: RibbonTab[] = [
     { name: 'Мониторы', items: [{ type: 'large', command: 'show.presenter', icon: 'presenter', label: 'Режим докладчика' }] },
   ] },
   { id: 'format', label: 'Формат объекта', context: { color: 'var(--accent)', when: () => !!single() }, groups: [
+    { name: 'Стили фигуры', items: [{ type: 'large', command: 'format.shape', icon: 'paint_brush', label: 'Формат фигуры' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }] },
     { name: 'Размер', items: [{ type: 'large', command: 'format.crop', icon: 'crop', label: 'Обрезка' }, { type: 'large', command: 'format.size', icon: 'size', label: 'Размер и положение' }] },
     { name: 'Поворот', items: [{ type: 'large', command: 'format.rotateLeft', icon: 'rot_left', label: 'Влево 90°' }, { type: 'large', command: 'format.rotateRight', icon: 'rot_right', label: 'Вправо 90°' }, { type: 'large', command: 'format.flipH', icon: 'flip_h', label: 'Отразить по горизонтали' }, { type: 'large', command: 'format.flipV', icon: 'flip_v', label: 'Отразить по вертикали' }] },
   ] },
@@ -1263,6 +1266,7 @@ function refreshRibbon(): void {
     if (![...s.options].some((x) => x.value === value)) s.add(new Option(value, value));
     s.value = value;
   };
+  renderShapePane();
   // Анимация: область и значения полей вкладки по выбранному эффекту.
   ap.renderPane();
   const av = ap.currentValues();
@@ -1307,6 +1311,13 @@ function refreshRibbon(): void {
 initPainter(() => refreshRibbon(), (t) => toast(t));
 initWhatsNew(WHATS_NEW);
 
+initShapePanel({
+  objs: () => {
+    const flat = (o: Obj): Obj[] => (o.kind === 'group' ? (o.children ?? []).flatMap(flat) : [o]);
+    return editing ? [] : slide().objs.filter((o) => sel.has(o.id)).flatMap(flat);
+  },
+  edit: (fn) => edit(fn),
+});
 ap.initAnimPanel({
   pres: () => pres,
   slide: () => slide(),

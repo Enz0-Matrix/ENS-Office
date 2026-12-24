@@ -7,6 +7,7 @@ import { strToU8, zipSync } from 'fflate';
 import { timingFromSteps } from './anim-xml';
 import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
+import { DEFAULT_SHADOW, shadowXml } from './shadow';
 import type { Sound, AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -145,7 +146,7 @@ function spXml(o: Obj, ctx: SlideCtx): string {
   const nv = isLine
     ? `<p:nvCxnSpPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Линия ${o.id}`)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>`
     : `<p:nvSpPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Фигура ${o.id}`)}"/><p:cNvSpPr${txBox}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>`;
-  const effect = o.fx ?? (o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '');
+  const effect = o.fx ?? (o.shadow ? `<a:effectLst>${shadowXml(o.shdw ?? DEFAULT_SHADOW)}</a:effectLst>` : '');
   const defaultFill = o.kind === 'shape' && o.fill === undefined && !isLine ? '#4472C4' : undefined;
   const defaultLine = o.kind === 'shape' && o.line === undefined ? { color: isLine ? '#4472C4' : '#2F528F', width: 12700 } : undefined;
   const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>`;
@@ -158,7 +159,7 @@ function picXml(o: Obj, ctx: SlideCtx): string {
   const rid = o.media ? ctx.media(o.media) : '';
   const c = o.crop;
   const src = c && c.some((v) => v) ? `<a:srcRect l="${int(c[0] * 100000)}" t="${int(c[1] * 100000)}" r="${int(c[2] * 100000)}" b="${int(c[3] * 100000)}"/>` : '';
-  const effect = o.fx ?? (o.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '');
+  const effect = o.fx ?? (o.shadow ? `<a:effectLst>${shadowXml(o.shdw ?? DEFAULT_SHADOW)}</a:effectLst>` : '');
   return `<p:pic><p:nvPicPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Рисунок ${o.id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
     + `<p:blipFill><a:blip r:embed="${rid}">${o.blipFx ?? ''}</a:blip>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`
     + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="${esc(o.geom ?? 'rect')}"><a:avLst/></a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
