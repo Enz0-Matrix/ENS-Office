@@ -71,11 +71,14 @@ export interface LineEnd { t: string; w?: string; l?: string }
 /** Цвета заливок и линий: #RRGGBB, при прозрачности #RRGGBBAA. */
 export interface Line { color: string; width: number; dash?: string; head?: LineEnd; tail?: LineEnd }
 
+/** Связь части пакета: внутренняя (part — имя в Pres.parts) или внешняя (url). */
+export interface Keep { id: string; type: string; part?: string; url?: string }
+
 /** Внешняя тень: цвет с прозрачностью, размытие и смещение в EMU, направление в градусах. */
 export interface Shadow { color: string; blur: number; dist: number; dir: number }
 
 export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
-export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean }
+export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string }
 
 export interface Series { name: string; values: number[]; color?: string; /** Цвета отдельных точек (секторов), по индексу. */ points?: (string | undefined)[] }
 export interface Chart {
@@ -127,6 +130,8 @@ export interface Obj {
   children?: Obj[];
   /** Заполнитель макета: title, ctrTitle, subTitle, body… */
   ph?: string;
+  /** Разметка и связи объекта, который не редактируется (SmartArt, видео, вложенный объект): пишутся как были. */
+  keep?: { xml: string; rels: Keep[] };
   /** Что это за объект, если ENS-Slides его не понимает (SmartArt, видео…): показываем рамку с подписью. */
   note?: string;
 }
@@ -201,6 +206,10 @@ export interface Pres {
   slides: Slide[];
   /** Картинки: ключ → data:URL. Не входят в снимки отмены (только добавляются). */
   media: Record<string, string>;
+  /** Части пакета сохраняемых объектов: имя → тип, содержимое (base64), связи. Не входят в снимки отмены. */
+  parts?: Record<string, { type: string; data: string; rels?: Keep[] }>;
+  /** Свои стили таблиц файла (ppt/tableStyles.xml). */
+  tableStyles?: string;
   meta: { lossy: string[]; title: string; source?: 'pptx' | 'new' };
 }
 
