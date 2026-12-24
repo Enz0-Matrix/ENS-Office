@@ -8,6 +8,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import { schedule as recheck } from '../../shared/src/proof/proof';
 import { declineFullName } from './russian';
 
 const STORE = 'ens-text.dict';
@@ -88,6 +89,7 @@ function save(view: EditorView | null): void {
   user = [...new Set(user)].sort((a, b) => a.localeCompare(b, 'ru'));
   try { localStorage.setItem(STORE, JSON.stringify(user)); } catch { /* без хранилища — до закрытия окна */ }
   rebuild();
+  recheck(0);
   if (view) view.dispatch(view.state.tr.setMeta(key, true).setMeta('addToHistory', false));
 }
 
