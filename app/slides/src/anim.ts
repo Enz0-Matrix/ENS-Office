@@ -159,6 +159,7 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
   }
   if (fx.cls === 'emph') {
     if (noMove) return;
+    if (emphColor(el, fx, opts, settle)) return;
     const k: Keyframe[] = fx.preset === 8 ? [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }]
       : fx.preset === 6 ? [{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }]
       : fx.preset === 32 ? [0, 8, -8, 6, -4, 0].map((d) => ({ rotate: `${d}deg` }))
@@ -178,6 +179,36 @@ export function playEffect(el: HTMLElement, fx: AnimEffect, w: number, h: number
   // translate, а не transform: поворот самой фигуры сохраняется и путь не поворачивается вместе с ней.
   const k: Keyframe[] = all.map(([x, y], i) => ({ translate: `${x * w}px ${y * h}px`, offset: len[i] / total }));
   settle(el.animate(k, opts));
+}
+
+/** Сдвиг цвета фильтром: затемнение, осветление, обесцвечивание, дополнительный цвет. */
+const TINT: Record<number, string> = { 24: 'brightness(.7)', 30: 'brightness(1.35)', 25: 'saturate(.2)', 21: 'hue-rotate(180deg)' };
+
+/** Цветовые эффекты выделения; false — эффект не из них. */
+function emphColor(el: HTMLElement, fx: AnimEffect, opts: KeyframeAnimationOptions, settle: (a: Animation) => void): boolean {
+  if (TINT[fx.preset]) {
+    const base = el.style.filter;
+    settle(el.animate([{ filter: `${base} ${base ? '' : TINT[fx.preset].replace(/\(.*\)/, fx.preset === 21 ? '(0deg)' : '(1)')}`.trim() || 'none' }, { filter: `${base} ${TINT[fx.preset]}`.trim() }], opts));
+    return true;
+  }
+  const to = fx.color;
+  if (!to || ![1, 3, 7, 27].includes(fx.preset)) return false;
+  const run = (targets: Iterable<Element>, prop: 'fill' | 'stroke' | 'color' | 'backgroundColor') => {
+    for (const t of targets) {
+      const from = getComputedStyle(t)[prop];
+      const k: Keyframe[] = fx.preset === 27 ? [{ [prop]: from }, { [prop]: to }, { [prop]: from }] : [{ [prop]: from }, { [prop]: to }];
+      settle(t.animate(k, opts));
+    }
+  };
+  if (fx.preset === 3) {
+    // У фрагментов свой цвет, поэтому красится каждый, а не только надпись.
+    run(el.matches('p, .para') ? [el, ...el.querySelectorAll('span')] : el.querySelectorAll('.paras, .paras span'), 'color');
+  } else {
+    const shapes = el.querySelectorAll('svg.shape path');
+    if (shapes.length) run(shapes, fx.preset === 7 ? 'stroke' : 'fill');
+    else if (fx.preset !== 7) run([el], 'backgroundColor');
+  }
+  return true;
 }
 
 /** Начало «Развертки»: с какой стороны открывается объект (маска сторон как у вылета; по умолчанию слева). */

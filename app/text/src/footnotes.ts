@@ -12,6 +12,7 @@ import { DOMSerializer, type Node as PMNode } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { schema } from './schema';
+import { proofView, spellAttributes } from './spelling';
 import { dialog, el } from './ui';
 
 export interface NoteInfo { pos: number; n: number; label: string; end: boolean; text: string }
@@ -110,8 +111,9 @@ export function noteDialog(view: EditorView, pos: number, fresh = false): void {
     const host = el('div', { class: 'note-editor' });
     const mini = new EditorView(host, {
       state: EditorState.create({ doc, plugins: [history(), keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Mod-Shift-z': redo, 'Mod-b': toggle('strong'), 'Mod-i': toggle('em') }), keymap(baseKeymap)] }),
-      attributes: { 'aria-label': 'Текст сноски', spellcheck: 'true', lang: 'ru' },
+      attributes: spellAttributes('Текст сноски'),
     });
+    proofView(mini);
     const label = listNotes(view.state.doc).find((n) => n.pos === pos);
     const save = () => {
       const cur = view.state.doc.nodeAt(pos);

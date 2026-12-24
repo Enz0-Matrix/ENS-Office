@@ -7,6 +7,8 @@ import { fxLength } from './model';
 import type { AnimClass, AnimEffect, Slide, Step } from './model';
 
 export interface PresetInfo {
+  /** Цвет по умолчанию у цветовых эффектов. */
+  color?: string;
   cls: AnimClass;
   preset: number;
   name: string;
@@ -55,6 +57,14 @@ export const PRESETS: PresetInfo[] = [
   { cls: 'emph', preset: 6, name: 'Увеличение и уменьшение', dur: 500 },
   { cls: 'emph', preset: 32, name: 'Качание', dur: 1000 },
   { cls: 'emph', preset: 9, name: 'Прозрачность', dur: 500 },
+  { cls: 'emph', preset: 1, name: 'Цвет заливки', dur: 2000, color: '#F28C28' },
+  { cls: 'emph', preset: 3, name: 'Цвет шрифта', dur: 2000, color: '#C00000' },
+  { cls: 'emph', preset: 7, name: 'Цвет линии', dur: 2000, color: '#C00000' },
+  { cls: 'emph', preset: 27, name: 'Цветовая пульсация', dur: 500, color: '#FFC000' },
+  { cls: 'emph', preset: 24, name: 'Затемнение', dur: 500 },
+  { cls: 'emph', preset: 30, name: 'Осветление', dur: 500 },
+  { cls: 'emph', preset: 25, name: 'Обесцвечивание', dur: 500 },
+  { cls: 'emph', preset: 21, name: 'Дополнительный цвет', dur: 500 },
   { cls: 'exit', preset: 1, name: 'Исчезновение', dur: 0 },
   { cls: 'exit', preset: 10, name: 'Выцветание', dur: 500 },
   { cls: 'exit', preset: 2, name: 'Вылет', dur: 500, dir: 4 },
@@ -90,6 +100,7 @@ export const effectName = (fx: AnimEffect): string => presetOf(fx)?.name ?? (fx.
 
 export function newEffect(id: number, p: PresetInfo, start: AnimEffect['start'] = 'click'): AnimEffect {
   const fx: AnimEffect = { id, cls: p.cls, preset: p.preset, sub: p.dir ?? 0, start, delay: 0, dur: p.dur };
+  if (p.color) fx.color = p.color;
   // Пути в PowerPoint по умолчанию идут с мягким началом и окончанием.
   const path = p.d ?? (p.move ? pathOf(p.move) : undefined);
   if (path) Object.assign(fx, { path, accel: 0.5, decel: 0.5 });

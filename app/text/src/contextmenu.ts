@@ -2,8 +2,8 @@
 // Контекстные меню ENS-Text (правый щелчок, Shift+F10, клавиша «Меню»), как в Word/Р7: набор пунктов зависит от того,
 // где щёлкнули — текст, выделение, ссылка, рисунок или надпись, таблица. Меню WebView (в нём «Обновить», которое
 // перезапускает программу и уносит несохранённое) в документе не показывается.
-// Орфография: подсказки проверки правописания знает только сам браузер, странице он их не отдаёт. Поэтому
-// Shift+правый щелчок по тексту открывает системное меню с вариантами исправления — об этом сказано в нашем меню.
+// Орфография: по подчёркнутому слову меню начинается с вариантов замены (spelling.ts). Если нашу проверку выключили,
+// варианты есть в системном меню браузера (Shift+правый щелчок).
 
 import { NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
@@ -11,6 +11,7 @@ import type { EditorView } from 'prosemirror-view';
 import { command, keyLabel, run } from '../../shared/src/commands';
 import { schema } from './schema';
 import { addWords, isKnownWord, wordAt } from './dict';
+import { proofEnabled, skipWord, spellingAt, suggestions } from './spelling';
 
 export interface CtxHost {
   view: () => EditorView;
@@ -24,7 +25,7 @@ export interface CtxHost {
 
 export type CtxKind = 'text' | 'selection' | 'link' | 'image' | 'table';
 
-interface Item { label: string; run: () => void; keys?: string; disabled?: boolean; hint?: boolean }
+interface Item { label: string; run: () => void; keys?: string; disabled?: boolean; hint?: boolean; suggest?: boolean }
 type Entry = Item | '-';
 
 let H: CtxHost;
@@ -122,11 +123,25 @@ function items(kinds: CtxKind[]): Entry[] {
   if (!kinds.includes('link')) out.push('-', cmd('insert.link', 'Ссылка…'));
   out.push(cmd('list.bullet', 'Маркированный список'), cmd('list.ordered', 'Нумерованный список'), '-', cmd('review.inspector', 'Рентген форматирования'));
   const word = wordAt(v.state);
-  if (word && !isKnownWord(word)) {
+  if (word && !isKnownWord(word) && !proofEnabled()) {
     out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(v, word, true); } });
   }
-  out.push('-', { label: 'Орфография: Shift + правый щелчок по слову', run: () => undefined, disabled: true, hint: true });
+  if (word && !isKnownWord(word) && proofEnabled()) out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(v, word, true); } });
+  if (!proofEnabled()) out.push('-', { label: 'Орфография: Shift + правый щелчок по слову', run: () => undefined, disabled: true, hint: true });
   return out;
+}
+
+type Spelling = NonNullable<ReturnType<typeof spellingAt>>;
+
+/** Пункты для подчёркнутого слова. Варианты замены приходят из фонового потока и встают на место «Подбираю…». */
+function spellItems(s: Spelling): Entry[] {
+  const word = s.miss.word;
+  return [
+    { label: 'Подбираю варианты…', run: () => undefined, disabled: true, hint: true, suggest: true },
+    '-',
+    { label: 'Пропустить слово', run: () => skipWord(word) },
+    { label: `Добавить «${word}» в словарь`, run: () => { addWords(H.view(), word, true); } },
+  ];
 }
 
 export function hideContextMenu(): void {
@@ -134,12 +149,14 @@ export function hideContextMenu(): void {
 }
 
 /** Показать меню для текущего выделения в точке экрана (x, y). */
-export function showContextMenu(x: number, y: number): void {
+export function showContextMenu(x: number, y: number, spelling = spellingAt(x, y), only = false): void {
   const kinds = contextKinds(H.view().state);
   lastKinds = kinds;
   menu.replaceChildren();
   let prevSep = true;
-  for (const e of items(kinds)) {
+  // Для слова с ошибкой «Добавить в словарь» уже есть сверху, второй раз не повторяем.
+  const rest = only ? [] : items(kinds).filter((e) => !spelling || e === '-' || !e.label.startsWith('Добавить «'));
+  for (const e of spelling ? [...spellItems(spelling), '-' as const, ...rest] : rest) {
     if (e === '-') {
       if (!prevSep) menu.append(Object.assign(document.createElement('hr'), { className: 'ctx-sep' }));
       prevSep = true;
@@ -154,7 +171,8 @@ export function showContextMenu(x: number, y: number): void {
     span.textContent = e.label;
     b.append(span);
     if (e.keys) { const k = document.createElement('small'); k.textContent = e.keys; b.append(k); }
-    b.addEventListener('click', () => { hideContextMenu(); H.view().focus(); e.run(); });
+    b.addEventListener('click', () => { hideContextMenu(); (only ? spelling!.view : H.view()).focus(); e.run(); });
+    if (e.suggest) b.dataset.suggest = '1';
     menu.append(b);
     prevSep = false;
   }
@@ -165,6 +183,28 @@ export function showContextMenu(x: number, y: number): void {
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - width - 4))}px`;
   menu.style.top = `${Math.max(4, y + height > window.innerHeight - 4 ? y - height : y)}px`;
   (menu.querySelector('button:not(:disabled)') as HTMLElement | null)?.focus({ preventScroll: true });
+  if (spelling) void showSuggestions(spelling);
+}
+
+async function showSuggestions(s: Spelling): Promise<void> {
+  const wait = menu.querySelector<HTMLButtonElement>('[data-suggest]');
+  const list = await suggestions(s.miss).catch(() => []);
+  // Меню уже закрыли или открыли другое.
+  if (!wait?.isConnected || menu.hidden) return;
+  if (!list.length) { wait.firstElementChild!.textContent = 'Нет вариантов замены'; return; }
+  const buttons = list.map((text) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ctx-suggest';
+    b.setAttribute('role', 'menuitem');
+    b.append(Object.assign(document.createElement('span'), { textContent: text }));
+    b.addEventListener('click', () => { hideContextMenu(); s.replace(text); });
+    return b;
+  });
+  wait.replaceWith(...buttons);
+  const box = menu.getBoundingClientRect();
+  if (box.bottom > window.innerHeight - 4) menu.style.top = `${Math.max(4, window.innerHeight - 4 - box.height)}px`;
+  buttons[0].focus({ preventScroll: true });
 }
 
 /** Правый щелчок: курсор встаёт в точку щелчка, если она вне выделения (как в Word); по рисунку — рисунок выделяется. */
@@ -218,6 +258,9 @@ export function initContextMenu(host: CtxHost): void {
     if (!t || t.closest('input, textarea, select')) return; // в полях ввода — обычное меню с «Вставить»
     if (menu.contains(t)) { e.preventDefault(); return; }
     const inHf = !!t.closest('.hf-edit');
+    // Подчёркнутое слово в колонтитуле или сноске: меню только с вариантами замены.
+    const other = spellingAt(e.clientX, e.clientY);
+    if (other && other.view !== H.view()) { e.preventDefault(); showContextMenu(e.clientX, e.clientY, other, true); return; }
     const inDoc = H.sheet.contains(t) && !inHf;
     // Shift+правый щелчок по тексту (и в колонтитуле) — системное меню: в нём варианты исправления орфографии.
     if (e.shiftKey && (inHf || (inDoc && H.view().dom.contains(t)))) { hideContextMenu(); return; }
