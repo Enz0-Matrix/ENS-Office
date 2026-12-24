@@ -57,4 +57,4 @@
 
 ## Копия писем и поиск без сети
 
-`mail-core/src/cache.rs`: SQLite с FTS5 по файлу на учётную запись в `…/ens-office/dialog-cache`; команда `mail_cache` (put, load, search, remove, forget). Хранятся разобранные письма без содержимого вложений. Сервер источник правды: копия только кэш. Отключается в «Настройках».
+`mail-core/src/cache.rs`: SQLCipher с FTS5, ключ в системной ключнице (без неё копии нет), команда `mail_cache` (put, load, search, remove, forget). Сменил схему: подними `SCHEMA` (копия построится заново). Замер: `cargo run --release --example cache-bench`; проверка ключницы: `ENS_KEYRING_TEST=1 cargo test --test cache_keyring`. Вложения без сети не хранятся. Отключается в «Настройках».

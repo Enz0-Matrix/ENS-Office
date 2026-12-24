@@ -72,6 +72,7 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
 
 /** Открытый ящик: папки, загруженные письма по папкам, выбранная папка. */
 let offline = false;
+let cacheWarned = false;
 interface Box { a: Account; folders: Folder[]; loaded: Map<string, Mail[]>; current: string }
 let box: Box | null = null;
 let prefs = loadPrefs();
@@ -84,6 +85,7 @@ const tag = (mails: Mail[], path: string): Mail[] => mails.map((m) => ({ ...m, f
 
 function render(): void {
   if (!box) return;
+  view.found = false;
   const all = [...box.loaded.values()].flat();
   const list = buildConversations(all);
   view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
@@ -187,7 +189,10 @@ async function load(a: Account, folder: string, cap: number, opts: { days?: numb
     // Если пришло меньше предела, то за период пришло всё: чего нет, того нет и на сервере (сутки запаса на часовые пояса).
     const since = got.mails.length >= cap ? null : opts.days ? Date.now() - (opts.days - 1) * 86_400_000 : 0;
     const path = got.folders.find((f) => f.name === folder || f.path === folder)?.path ?? folder;
-    await mailCache(a, 'put', { folder: path, folders: got.folders, mails: got.mails, since }).catch((e) => console.warn('копия писем не записана', e));
+    await mailCache(a, 'put', { folder: path, folders: got.folders, mails: got.mails, since }).catch((e) => {
+      // Например, нет системной ключницы: говорим один раз, почта при этом работает.
+      if (!cacheWarned) { cacheWarned = true; toast(String((e as Error).message ?? e), true); }
+    });
   }
   return got;
 }
@@ -212,16 +217,17 @@ async function openOffline(a: Account): Promise<boolean> {
 }
 
 function deepSearch(a: Account): NonNullable<typeof view.deepSearch> {
-  let deep = false;
+  let shown = '';
   return {
     run: (query) => {
       void mailCache<Mail[]>(a, 'search', { query, limit: 500 }).then((found) => {
-        deep = true;
+        shown = query;
+        view.found = true;
         view.setConversations(buildConversations(found), a.me); // по всем папкам, без отбора по выбранной
         srcEl.textContent = `Найдено в сохранённых письмах: ${found.length}`;
       }, (e) => toast(`Поиск не удался: ${(e as Error).message ?? e}`, true));
     },
-    changed: (query) => { if (deep && !query.trim()) { deep = false; render(); } },
+    changed: (query) => { if (view.found && query !== shown) render(); },
   };
 }
 

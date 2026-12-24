@@ -86,6 +86,8 @@ export class DialogView {
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
   /** Поиск по всей копии писем на компьютере (кнопка под списком); `changed`: изменился запрос. */
   deepSearch?: { run: (query: string) => void; changed: (query: string) => void };
+  /** Показаны результаты поиска по копии: их уже отобрала база (с учётом форм слов), здесь не фильтруем. */
+  found = false;
   private deepBtn = el('button', 'dlg-btn dlg-deep', 'Искать во всех сохранённых письмах');
   /** Поле поиска живёт в начале списка и переживает его перерисовку. */
   private search = searchBox(() => { this.filter(); this.deepSearch?.changed(this.search.value); });
@@ -145,11 +147,11 @@ export class DialogView {
     let found = 0;
     for (const row of this.list.querySelectorAll<HTMLElement>('.dlg-row')) {
       const c = this.convs.find((x) => x.id === row.dataset.id);
-      row.hidden = !c || !matches(c, this.search.value);
+      row.hidden = !c || (!this.found && !matches(c, this.search.value));
       if (!row.hidden) found++;
     }
     this.none.hidden = found > 0 || !this.search.value.trim();
-    this.deepBtn.hidden = !this.deepSearch || !this.search.value.trim();
+    this.deepBtn.hidden = !this.deepSearch || this.found || !this.search.value.trim();
   }
 
   open(c: Conversation): void {
