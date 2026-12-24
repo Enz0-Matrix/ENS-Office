@@ -575,6 +575,30 @@ await test('перо: штрих поверх поля формы виден', a
   ok(blue[2] > 150 && blue[0] < 80, `штрих под полем: ${blue}`);
 });
 
+await test('перо: дрожь сглаживается, угол остаётся, конец доходит до указателя', async () => {
+  const p = await page();
+  const r = await p.evaluate(async () => {
+    const { simplify, curve } = await import('/src/stroke.ts');
+    // Ломаная с дрожью ±0,4 пт и прямым углом посередине.
+    const raw = [];
+    for (let x = 0; x <= 100; x += 4) raw.push({ x, y: (x / 4) % 2 ? 0.4 : -0.4, p: 0.5 });
+    for (let y = 4; y <= 100; y += 4) raw.push({ x: 100 + ((y / 4) % 2 ? 0.4 : -0.4), y, p: 0.5 });
+    const out = curve(simplify(raw, 0.9), 1.5);
+    const turn = (l) => l.slice(2).reduce((s, c, i) => {
+      const a = l[i], b = l[i + 1];
+      const d = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
+      return s + Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    }, 0);
+    const corner = Math.min(...out.map((q) => Math.hypot(q.x - 100, q.y)));
+    const gap = Math.max(...out.slice(1).map((q, i) => Math.hypot(q.x - out[i].x, q.y - out[i].y)));
+    return { before: turn(raw), after: turn(out), corner, gap, end: [out.at(-1).x, out.at(-1).y], last: [raw.at(-1).x, raw.at(-1).y] };
+  });
+  ok(r.after < r.before / 3, `не сгладилось: ${r.before} → ${r.after}`);
+  ok(r.corner < 2, `угол срезан: ${r.corner}`);
+  ok(r.gap < 3, `ломаная крупными кусками: ${r.gap}`);
+  ok(r.end.join() === r.last.join(), 'конец не на месте');
+});
+
 await test('перо: после стилуса палец не рисует', async () => {
   const p = await inking();
   await stylus(p, [0.2, 0.45], [0.8, 0.45]);
