@@ -6,8 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { join, relative } from 'node:path';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-// ENS-Dialog проверяет свой тест (app/dialog/tests/run.mjs): у него свои окна вопроса.
-const SKIP = new Set(['dialog']);
 const bad = [];
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {
@@ -22,7 +20,6 @@ const walk = (dir) => {
   }
 };
 for (const app of readdirSync(root)) {
-  if (SKIP.has(app)) continue;
   const src = join(root, app, 'src');
   try { walk(src); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 }
