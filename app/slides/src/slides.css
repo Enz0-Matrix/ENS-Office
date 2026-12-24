@@ -154,6 +154,11 @@ body:has(.animpane:not([hidden])) .ens-decor-bottom-right { display: none; }
 .path-edit .pe-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
 .path-edit .pe-arm { stroke: #777; stroke-width: 1; fill: none; }
 .path-edit .pe-node, .path-edit .pe-ctrl { fill: #fff; stroke: #d2691e; stroke-width: 2; pointer-events: all; cursor: move; }
+.shapepane .sp-body { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.shapepane h4 { margin: 8px 0 2px; font-size: 13px; }
+.sp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-row select, .sp-row input[type=number] { width: 130px; font: inherit; }
+.sp-row input[type=color] { width: 56px; height: 24px; padding: 0; }
 .ap-head { display: flex; align-items: center; justify-content: space-between; }
 .ap-x { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: var(--muted); border-radius: 4px; width: 24px; height: 24px; }
 .ap-x:hover { background: var(--hover); }
