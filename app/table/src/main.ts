@@ -39,7 +39,7 @@ import { showThemeHelp } from '../../shared/src/themes-help';
 import { migrateRemovedTheme, THEMES, isBuiltinTheme, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
-import { copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
+import { ask, copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
 import { Grid, type OutlineGroup } from './grid';
 import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
@@ -284,8 +284,12 @@ function startEdit(initial?: string): void {
   editor.setSelectionRange(editor.value.length, editor.value.length);
 }
 
+/** Значение, с которым пользователь согласился вопреки проверке данных. */
+let approvedValue: string | null = null;
+let askingNotice = false;
+
 function commitEdit(dRow: number, dCol: number): void {
-  if (!editing) return;
+  if (!editing || askingNotice) return;
   endPoint();
   const s = editCell;
   // «:» не у ячеек — деление (=10:2, =(A1+B1):C1): при вводе заменяем на «/» (Р7 и школьная запись); диапазоны не трогаем.
@@ -295,8 +299,18 @@ function commitEdit(dRow: number, dCol: number): void {
   const before = model.getCellStyle(s.sheet, s.row, s.column).style.num_fmt;
   const mark = model.undoMark();
   const notice = value.startsWith('=') ? null : model.getValidationNotice(s.sheet, s.row, s.column, value);
-  if (notice && !confirm(`${notice.title ? `${notice.title}\n\n` : ''}${notice.message}\n\n${notice.style === 1 ? 'Продолжить?' : 'ОК — оставить значение, Отмена — править.'}`)) {
-    (editor.classList.contains('away') ? formula : editor).focus();
+  if (notice && approvedValue !== value) {
+    // Вопрос асинхронный: правка остаётся открытой, после согласия ввод повторяется.
+    askingNotice = true;
+    const soft = notice.style === 1;
+    void ask(`${notice.title ? `${notice.title}\n\n` : ''}${notice.message}\n\n${soft ? 'Продолжить?' : 'Оставить это значение?'}`, soft ? 'Продолжить' : 'Оставить', soft ? 'Отмена' : 'Править').then((yes) => {
+      askingNotice = false;
+      if (!editing || editCell !== s) return;
+      if (yes) {
+        approvedValue = fixColonDivision(activeValue(), colonDividesCells()).fixed;
+        try { commitEdit(dRow, dCol); } finally { approvedValue = null; }
+      } else (editor.classList.contains('away') ? formula : editor).focus();
+    });
     return;
   }
   try {
@@ -1179,9 +1193,12 @@ function sheetMenu(index: number, x: number, y: number): void {
   const hidden = props.map((p, i) => ({ p, i })).filter(({ p }) => p.state === 'hidden');
   const items: { label: string; run: () => void; disabled?: boolean }[] = [
     { label: 'Вставить лист', run: () => run('sheet.new') },
-    { label: 'Удалить', disabled: visible <= 1, run: () => {
-      if (!confirm(`Удалить лист «${props[index].name}»? Отменить удаление можно сочетанием Ctrl+Z.`)) return;
-      model.deleteSheet(index); setSheet(Math.max(0, Math.min(index, model.getWorksheetsProperties().length - 1)));
+    { label: 'Удалить', disabled: visible <= 1, run: async () => {
+      const id = props[index].sheet_id, book = model;
+      if (!(await ask(`Удалить лист «${props[index].name}»? Отменить удаление можно сочетанием Ctrl+Z.`, 'Удалить', 'Отмена'))) return;
+      const at = model.getWorksheetsProperties().findIndex((p) => p.sheet_id === id);
+      if (model !== book || at < 0) return;
+      model.deleteSheet(at); setSheet(Math.max(0, Math.min(at, model.getWorksheetsProperties().length - 1)));
     } },
     { label: 'Переименовать', run: () => renameSheet(index) },
     { label: 'Копировать лист', run: () => { model.duplicateSheet(index); setSheet(index + 1); } },
@@ -1243,11 +1260,14 @@ function groupMenu(x: number, y: number): void {
   const names = sheets.map((i) => `«${props[i].name}»`).join(', ');
   const allVisible = n >= visible;
   const items: MenuItem[] = [
-    { label: `Удалить листы (${n})`, disabled: allVisible, run: () => {
-      if (!confirm(`Удалить листы ${names}? Отменить удаление можно сочетанием Ctrl+Z.`)) return;
+    { label: `Удалить листы (${n})`, disabled: allVisible, run: async () => {
+      const ids = sheets.map((i) => props[i].sheet_id), book = model;
+      if (!(await ask(`Удалить листы ${names}? Отменить удаление можно сочетанием Ctrl+Z.`, 'Удалить', 'Отмена'))) return;
+      if (model !== book) return;
+      const now = model.getWorksheetsProperties().map((p, i) => (ids.includes(p.sheet_id) ? i : -1)).filter((i) => i >= 0);
       const mark = model.undoMark();
       try {
-        for (const i of [...sheets].sort((a, b) => b - a)) model.deleteSheet(i);
+        for (const i of now.sort((a, b) => b - a)) model.deleteSheet(i);
       } catch (e) { showToast(`Не удалось удалить: ${e}`); }
       model.mergeUndoSince(mark);
       sheetGroup.clear();
@@ -1333,7 +1353,7 @@ async function moveCopyDialog(sheets: number[]): Promise<void> {
     if (target === '') { moveCopyHere(ids, before, copy); return; }
     if (!copy) {
       const refs = referencedFromOutside(sheets);
-      if (refs.length && !confirm(`На ${refs.length > 1 ? 'листы' : 'лист'} ${refs.map((n) => `«${n}»`).join(', ')} ссылаются формулы других листов этой книги. После переноса они покажут #ССЫЛКА!.\n\nПеренести всё равно? («Отмена» — ничего не делать; копия листа ссылок не ломает.)`)) return;
+      if (refs.length && !(await ask(`На ${refs.length > 1 ? 'листы' : 'лист'} ${refs.map((n) => `«${n}»`).join(', ')} ссылаются формулы других листов этой книги. После переноса они покажут #ССЫЛКА!.\n\nПеренести всё равно? («Отмена» — ничего не делать; копия листа ссылок не ломает.)`, 'Перенести', 'Отмена'))) return;
     }
     let pkgs: Uint8Array[];
     try { pkgs = sheets.map((i) => model.exportSheet!(i, doc.title, doc.path)); } catch (e) { showToast(`Не удалось подготовить лист: ${e}`); return; }
@@ -2644,7 +2664,21 @@ function inMerge(): boolean {
 /** Объединение ячеек, как в Excel: если данных несколько — останется левое верхнее значение. */
 /** Объединение — для каждого выделенного диапазона (Ctrl): каждый станет своей ячейкой. */
 function merge(kind: 'center' | 'plain' | 'across' | 'undo'): void {
-  forEachRange(() => mergeOne(kind));
+  const ranges = [...grid.extraRanges, grid.sel];
+  if (!ranges.some((r) => valuesLost(r, kind).length)) { forEachRange(() => mergeOne(kind)); return; }
+  const book = model, sheet = grid.sheet;
+  void ask('В объединённой ячейке сохранится только значение из левой верхней заполненной ячейки, остальные значения будут удалены. Продолжить?', 'Объединить', 'Отмена')
+    .then((yes) => { if (yes && model === book && grid.sheet === sheet) forEachRange(() => mergeOne(kind)); });
+}
+
+/** Ячейки, значения которых объединение удалит (кроме левой верхней заполненной). */
+function valuesLost(s: Rect, kind: 'center' | 'plain' | 'across' | 'undo'): [number, number][] {
+  if (kind === 'undo' || (kind === 'center' && mergedIn(s.r1, s.c1, s.r2, s.c2).length)) return [];
+  const filled: [number, number][] = [];
+  for (let r = s.r1; r <= Math.min(s.r2, s.r1 + 2000); r++) {
+    for (const c of model.getColumnsWithData(grid.sheet, r)) if (c >= s.c1 && c <= s.c2) filled.push([r, c]);
+  }
+  return kind === 'across' ? filled.filter(([r, c]) => filled.some(([r2, c2]) => r2 === r && c2 < c)) : filled.slice(1);
 }
 
 function mergeOne(kind: 'center' | 'plain' | 'across' | 'undo'): void {
@@ -2655,18 +2689,7 @@ function mergeOne(kind: 'center' | 'plain' | 'across' | 'undo'): void {
     if (kind === 'undo' || (kind === 'center' && inside.length)) {
       model.unmergeCells(area);
     } else {
-      const filled: [number, number][] = [];
-      for (let r = s.r1; r <= Math.min(s.r2, s.r1 + 2000); r++) {
-        for (const c of model.getColumnsWithData(grid.sheet, r)) if (c >= s.c1 && c <= s.c2) filled.push([r, c]);
-      }
-      const perRow = kind === 'across';
-      const extra = perRow
-        ? filled.filter(([r, c]) => filled.some(([r2, c2]) => r2 === r && c2 < c))
-        : filled.slice(1);
-      if (extra.length) {
-        if (!confirm('В объединённой ячейке сохранится только значение из левой верхней заполненной ячейки, остальные значения будут удалены. Продолжить?')) return;
-        for (const [r, c] of extra) model.rangeClearContents(grid.sheet, r, c, r, c);
-      }
+      for (const [r, c] of valuesLost(s, kind)) model.rangeClearContents(grid.sheet, r, c, r, c);
       if (kind === 'center') model.mergeCellsCenter(area);
       else if (kind === 'across') model.mergeCellsAcross(area);
       else model.mergeCells(area);
@@ -5192,7 +5215,7 @@ async function autosum(): Promise<void> {
 
 async function newBook(): Promise<void> {
   if (isDesktop) { await desk.newWindow(); return; }
-  if (doc.dirty && !confirm('Текущая книга не сохранена. Создать новую? Несохранённые изменения пропадут.')) return;
+  if (doc.dirty && !(await ask('Текущая книга не сохранена. Создать новую? Несохранённые изменения пропадут.', 'Создать', 'Отмена'))) return;
   setModel(newWorkbook(localeId()), desk.newDoc());
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Центр управления безопасностью: макросы» (ADR-039): уровни и доверенные расположения, как в Office.
+import { ask } from '../../shared/src/platform';
 import {
   LEVEL_LABELS, isTrustablePath, loadSecurity, saveSecurity, type MacroLevel, type MacroSecurity,
 } from './macro-security';
@@ -76,12 +77,12 @@ export function openMacroSecurity(focus: () => void, onChange?: () => void): voi
   const ok = el('button', { className: 'primary', id: 'macro-sec-ok', textContent: 'ОК' });
   const cancel = el('button', { id: 'macro-sec-cancel', textContent: 'Отмена' });
   cancel.addEventListener('click', close);
-  ok.addEventListener('click', () => {
+  ok.addEventListener('click', async () => {
     const picked = levels.querySelector<HTMLInputElement>('input[name="macro-level"]:checked')?.value as MacroLevel | undefined;
     // Уровень, заданный администратором, не записывается поверх личной настройки пользователя.
     const level = levelLocked || picked === shown.level ? sec.level : picked ?? sec.level;
     if (level === 'enableAll' && sec.level !== 'enableAll' &&
-      !window.confirm('Включить все макросы? Любой файл сможет запускать свой код. Это опасно. Продолжить?')) return;
+      !(await ask('Включить все макросы? Любой файл сможет запускать свой код. Это опасно. Продолжить?', 'Включить', 'Отмена'))) return;
     saveSecurity({ level, trustedLocations: sec.trustedLocations });
     close();
     onChange?.();

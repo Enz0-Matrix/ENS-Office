@@ -798,7 +798,7 @@ function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: nu
 
 async function confirmDiscard(): Promise<boolean> {
   if (!dirty) return true;
-  return platform.isDesktop ? platform.ask('Есть несохранённые изменения. Продолжить без сохранения?', 'Продолжить', 'Отмена') : confirm('Есть несохранённые изменения. Продолжить без сохранения?');
+  return platform.ask('Есть несохранённые изменения. Продолжить без сохранения?', 'Продолжить', 'Отмена');
 }
 
 /** Открыть из «Последних» и «Избранного». */
@@ -846,7 +846,7 @@ async function save(as = false): Promise<void> {
   // Правило проекта: неподдерживаемое не пропадает молча.
   if (pres.slides.some((s) => s.objs.some((o) => o.chart && chartSimplified(o.chart)))) {
     const q = 'Изменённые диаграммы сохранятся с упрощённым оформлением и новой книгой Excel (только таблица данных, без формул и других листов). Сохранить?';
-    if (!(platform.isDesktop ? await platform.ask(q, 'Сохранить', 'Отмена') : confirm(q))) return;
+    if (!(await platform.ask(q, 'Сохранить', 'Отмена'))) return;
   }
   let bytes: Uint8Array;
   try {
