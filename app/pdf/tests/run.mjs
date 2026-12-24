@@ -584,6 +584,12 @@ await test('перо: после стилуса палец не рисует', a
   ok(await thickness(p, 0.5, 0.55) === 0, 'палец нарисовал');
 });
 
+await test('значок окна: PNG, как у остальных программ (иначе на панели задач значок браузера)', async () => {
+  const p = await page();
+  const type = await p.evaluate(async () => (await fetch(document.querySelector('link[rel=icon][type="image/png"]').href)).headers.get('content-type'));
+  ok(type === 'image/png', type);
+});
+
 await test('меню «Файл»: сведения, открыть, параметры; Esc закрывает; листы за меню не трогаются', async () => {
   const p = await pagesTab();
   await p.click('.tab.file');
