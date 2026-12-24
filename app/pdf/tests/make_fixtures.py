@@ -84,6 +84,17 @@ c.drawString(x, 660, ' рублей')
 c.showPage()
 c.save()
 
+# Область: секрет, соседняя строка, картинка и синяя фигура.
+c = canvas.Canvas('fixtures/oblast.pdf', invariant=1, pageCompression=0)
+c.setFont('Helvetica', 24)
+c.drawString(72, 760, 'SECRETWORD')
+c.drawString(330, 760, 'KEEPWORD')
+c.drawImage(red, 72, 500, 100, 100)
+c.setFillColorRGB(0, 0, 1)
+c.rect(330, 500, 100, 100, fill=1, stroke=0)
+c.showPage()
+c.save()
+
 c = canvas.Canvas('fixtures/parol.pdf', encrypt=StandardEncryption('tajna', strength=128), invariant=1)
 c.drawString(72, 760, 'Secret page')
 c.save()
