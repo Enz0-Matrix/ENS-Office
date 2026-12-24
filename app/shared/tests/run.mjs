@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Тесты общего кода без браузера: движок обезличивания, ограничение ожидания (timeout.ts). Запуск: node app/shared/tests/run.mjs
+// Тесты общего кода без браузера: движок обезличивания, ограничение ожидания (timeout.ts), орфография. Запуск: node app/shared/tests/run.mjs
 // TypeScript собирается в CommonJS во временную папку (tsc берётся из app/text/node_modules или app/table/node_modules).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -29,7 +29,8 @@ try {
     { stdio: 'inherit' },
   );
   const r = spawnSync(process.execPath, ['--test', join(here, 'anonymize.test.cjs'), join(here, 'timeout.test.cjs')], { stdio: 'inherit', env: { ...process.env, ENS_ANON_DIST: out, ENS_TIMEOUT_DIST: outTimeout } });
-  process.exitCode = r.status ?? 1;
+  const p = spawnSync(process.execPath, [join(here, 'proof.test.cjs')], { stdio: 'inherit' });
+  process.exitCode = r.status || p.status || 0;
 } finally {
   rmSync(out, { recursive: true, force: true });
 }
