@@ -37,6 +37,17 @@ pub struct Outgoing {
     /// Пути файлов-вложений на компьютере пользователя.
     #[serde(default)]
     pub attachments: Vec<String>,
+    /// Вложения пересылаемого письма: берутся с сервера прямо перед отправкой.
+    #[serde(default)]
+    pub forward: Option<Forwarded>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Forwarded {
+    pub folder: String,
+    pub uid: u32,
+    /// Номера вложений в письме.
+    pub indexes: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +89,10 @@ fn new_id(domain: &str) -> String {
 
 /// Собирает письмо (без отправки). Вложения читаются с диска.
 pub fn build(acc: &Account, out: &Outgoing) -> Result<Sent, String> {
+    build_with(acc, out, Vec::new())
+}
+
+fn build_with(acc: &Account, out: &Outgoing, extra: Vec<(String, Vec<u8>)>) -> Result<Sent, String> {
     let me = clean_addr(if acc.me.is_empty() { &acc.user } else { &acc.me })?;
     let to: Vec<String> = out.to.iter().map(|a| clean_addr(a)).collect::<Result<_, _>>()?;
     let cc: Vec<String> = out.cc.iter().map(|a| clean_addr(a)).collect::<Result<_, _>>()?;
@@ -104,6 +119,9 @@ pub fn build(acc: &Account, out: &Outgoing) -> Result<Sent, String> {
     for path in &out.attachments {
         let data = std::fs::read(path).map_err(|e| format!("не удалось прочитать файл «{path}»: {e}"))?;
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "вложение".into());
+        b = b.attachment("application/octet-stream", name, data);
+    }
+    for (name, data) in extra {
         b = b.attachment("application/octet-stream", name, data);
     }
     let raw = b.write_to_vec().map_err(|e| format!("не удалось собрать письмо: {e}"))?;
@@ -202,7 +220,14 @@ fn auth(s: &mut Smtp, caps: &[String], user: &str, pass: &str) -> Result<(), Str
 
 /// Отправляет письмо. Возвращает Message-ID и готовое письмо. Все получатели проверяются до передачи текста.
 pub fn send_mail(acc: &Account, out: &Outgoing) -> Result<Sent, String> {
-    let sent = build(acc, out)?;
+    // Сначала все вложения: если хоть одно не получено, письмо не уходит.
+    let mut extra = Vec::new();
+    if let Some(f) = &out.forward {
+        for &index in &f.indexes {
+            extra.push(crate::fetch_attachment(acc, &f.folder, f.uid, index)?);
+        }
+    }
+    let sent = build_with(acc, out, extra)?;
     let me = clean_addr(if acc.me.is_empty() { &acc.user } else { &acc.me })?;
     let rcpts: Vec<String> = out.to.iter().chain(&out.cc).chain(&out.bcc).map(|a| clean_addr(a)).collect::<Result<_, _>>()?;
     let srv = smtp_server(acc);
