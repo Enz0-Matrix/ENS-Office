@@ -50,7 +50,7 @@ body { display: flex; flex-direction: column; }
 .tab.ctx { position: relative; margin-left: 6px; }
 .tab.ctx[hidden] { display: none; }
 .tab.ctx::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--ctx-color, var(--accent)); }
-.tab.ctx { color: var(--ctx-color, var(--text)); }
+.tab.ctx { color: color-mix(in srgb, var(--ctx-color, var(--text)) 62%, var(--text)); }
 @media (forced-colors: active) { .tab.ctx::before { background: Highlight; } .tab.ctx { color: ButtonText; } }
 
 /* Полосы прокрутки: ползунок заметно темнее дорожки, по краям тонкая рамка, при наведении темнеет (темы переопределяют цвета). */
@@ -212,14 +212,16 @@ footer { display: flex; flex-direction: column; }
 .bs-spacer { flex: 1; }
 .bs-about { padding: 12px 20px 4px; font-size: 12px; line-height: 1.5; color: rgba(255,255,255,.85); border-top: 1px solid rgba(255,255,255,.25); margin-top: 8px; user-select: text; }
 .bs-about a { color: var(--on-brand); }
+.bs-about .bs-whatsnew { color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .bs-body { flex: 1; padding: 28px 40px; overflow: auto; }
 .bs-body h1 { font-weight: 400; font-size: 30px; margin: 0 0 20px; }
 .bs-body h2 { font-weight: 600; font-size: 15px; margin: 20px 0 8px; }
 .bs-muted { color: var(--muted); }
-.bs-tile { display: inline-flex; flex-direction: column; align-items: center; gap: 8px; border: 1px solid var(--border); background: #fff; padding: 12px; cursor: pointer; font: inherit; }
+.bs-tile { display: inline-flex; flex-direction: column; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 12px; cursor: pointer; font: inherit; }
 .bs-tile:hover { border-color: var(--accent); }
 .bs-blank { width: 140px; height: 100px; background: repeating-linear-gradient(0deg, #fff 0 19px, #e1e1e1 19px 20px), repeating-linear-gradient(90deg, transparent 0 46px, #e1e1e1 46px 47px); background-blend-mode: multiply; border: 1px solid #d0d0d0; }
-.bs-wide { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #fafafa; padding: 10px 16px; font: inherit; cursor: pointer; border-radius: 4px; }
+.bs-wide { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); padding: 10px 16px; font: inherit; cursor: pointer; border-radius: 4px; }
 .bs-wide svg, .bs-recent-item svg { fill: var(--accent); }
 .bs-recent { display: flex; flex-direction: column; gap: 2px; max-width: 760px; }
 .bs-recent-item { display: flex; align-items: center; gap: 12px; border: 0; background: none; text-align: left; padding: 8px 10px; font: inherit; cursor: pointer; border-radius: 4px; }
@@ -485,7 +487,7 @@ footer { display: flex; flex-direction: column; }
 .us-track { position: relative; display: flex; flex-direction: column; background: #e4e8ec; border-radius: 9px; height: 54px; }
 .us-thumb { position: absolute; left: 0; top: 0; width: 100%; height: 33.333%; background: var(--accent); border-radius: 9px; transition: transform .18s ease; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 .us-stop { position: relative; z-index: 1; flex: 1; border: 0; background: transparent; font: inherit; font-size: 11px; color: #444; cursor: pointer; padding: 0 6px; border-radius: 9px; text-align: left; }
-.us-stop.on { color: #fff; font-weight: 600; }
+.us-stop.on { color: var(--on-accent); font-weight: 600; }
 .us-rule { font-size: 10px; line-height: 1.1; color: var(--text); font-weight: 600; }
 
 /* «У. Болт» — необязательный помощник */

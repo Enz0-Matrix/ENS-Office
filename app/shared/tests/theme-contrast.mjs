@@ -25,7 +25,9 @@ function collect() {
   const seen = (el) => !el.closest('canvas, script, style, [hidden], :disabled, [aria-disabled="true"], .disabled');
   const opacity = (el) => { let o = 1; for (let e = el; e; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; };
   const add = (el, txt, b, color, extra = 1) => {
-    if (el.closest('.cf-menu b, .cf-icons')) return; // образцы значков условного форматирования: те же, что в ячейках
+    // Не оформление программы: образцы значков условного форматирования, линейка и текст самого документа;
+    // всплывающее сообщение гаснет за время снимка.
+    if (el.closest('.cf-menu b, .cf-icons, [class*=ruler], .ProseMirror, .toast')) return;
     if (getComputedStyle(el).overflowX !== 'visible') { // обрезанный многоточием текст меряем по видимой части
       const c = el.getBoundingClientRect(), w = Math.min(b.right, c.right) - Math.max(b.left, c.left);
       if (w > 0) b = new DOMRect(Math.max(b.left, c.left), b.top, w, b.height);

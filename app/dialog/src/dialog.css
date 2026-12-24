@@ -5,19 +5,19 @@
 .titlebar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--brand-bg); color: #fff; }
 .titlebar .doc-name { font-weight: 600; }
 .dlg-btn { padding: 4px 12px; border: 1px solid var(--accent); background: transparent; color: var(--accent-text); border-radius: 4px; cursor: pointer; font: inherit; }
-.dlg-btn:hover { background: var(--accent); color: #fff; }
+.dlg-btn:hover { background: var(--accent); color: var(--on-accent); }
 .dlg-work { display: flex; height: calc(100% - 40px - 30px); }
 .dlg-list { width: 330px; min-width: 240px; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); }
 .dlg-row { display: flex; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
 .dlg-row:hover { background: var(--hover); }
 .dlg-row.on { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
-.dlg-ava { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 600; }
+.dlg-ava { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 600; }
 .dlg-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dlg-mid b, .dlg-who, .dlg-snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dlg-who { color: var(--muted); font-size: 12px; }
 .dlg-snip { color: var(--muted); }
 .dlg-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.dlg-unread { font-style: normal; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; text-align: center; font-size: 11px; line-height: 18px; }
+.dlg-unread { font-style: normal; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); text-align: center; font-size: 11px; line-height: 18px; }
 .dlg-chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .dlg-chat-head { padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .dlg-chat-head h2 { margin: 0; font-size: 16px; }
@@ -52,7 +52,7 @@
 .dlg-chip.on { border-color: var(--accent); background: var(--hover); }
 .dlg-foot { position: fixed; left: 0; right: 0; bottom: 0; height: 30px; z-index: 22; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--bg); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
 .dlg-src { flex: 1; font-size: 12px; opacity: .85; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlg-hbtn { padding: 3px 10px; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; background: rgba(255,255,255,.12); color: #fff; font: inherit; cursor: pointer; }
+.dlg-hbtn { padding: 3px 10px; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; background: rgba(0,0,0,.18); color: #fff; font: inherit; cursor: pointer; }
 .dlg-hbtn:hover { background: rgba(255,255,255,.28); }
 .dlg-hbtn[hidden] { display: none; }
 .dlg-modal { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.35); display: grid; place-items: center; }
@@ -65,7 +65,7 @@
 .dlg-err { margin: 0; padding: 6px 8px; border-radius: 4px; background: #fde8e8; color: #8a1c1c; font-size: 12px; }
 .dlg-err[hidden] { display: none; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.dlg-btn.primary { background: var(--accent); color: #fff; }
+.dlg-btn.primary { background: var(--accent); color: var(--on-accent); }
 .dlg-btn:disabled { opacity: .6; cursor: default; }
 .dlg-none { padding: 24px; color: var(--muted); }
 
@@ -101,7 +101,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .dlg-att-size { color: var(--muted); white-space: nowrap; }
 .dlg-att-open, .dlg-att-save { padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; }
-.dlg-att-save:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.dlg-att-save:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .dlg-att-save:disabled { opacity: .6; cursor: default; }
 .dlg-toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 90vw); padding: 8px 14px; border-radius: 6px; background: #2f2a2c; color: #fff; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow-wrap: anywhere; }
 .dlg-toast.bad { background: #8a1c1c; }
@@ -135,7 +135,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-hdrbtn { margin-right: 12px; }
 .dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
 .dlg-hdrs textarea { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font: 12px/1.4 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; color: var(--text); background: var(--face); resize: vertical; }
-.dlg-treebtn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dlg-treebtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .dlg-feed[hidden] { display: none; }
 .dlg-tree { flex: 1; overflow: auto; padding: 14px 16px; }
 .dlg-tree ul { list-style: none; margin: 0; padding: 0; }
@@ -187,7 +187,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-do-trash, .dlg-do-move { margin-right: 12px; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
 .dlg-undo { display: flex; align-items: center; gap: 12px; }
 .dlg-notes { display: flex; flex-wrap: wrap; gap: 6px; }
-.dlg-tool[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dlg-tool[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .dlg-sheet { position: relative; align-self: center; flex: none; max-width: 100%; }
 .dlg-sheet .dlg-page { display: block; }
 .dlg-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
