@@ -1170,6 +1170,7 @@ register(
   { id: 'anim.start', label: 'Начало анимации', run: (v) => { if (v === 'click' || v === 'with' || v === 'after') ap.setStart(v); } },
   { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
   { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
+  { id: 'anim.color', label: 'Цвет эффекта анимации', keywords: ['анимация', 'цвет'], run: (c) => ap.setColor(c ?? '') },
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
   { id: 'anim.trigger', label: 'Триггер анимации', keywords: ['анимация', 'триггер', 'по щелчку на объект'], run: (v) => ap.setTrigger(Number(v) || undefined) },
   { id: 'anim.build', label: 'Анимация по абзацам', keywords: ['анимация', 'абзацы', 'по пунктам'], run: (v) => ap.setBuild(v === 'para') },
@@ -1217,7 +1218,7 @@ const TABS: RibbonTab[] = [
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 140 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 140 }, { type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 140 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.color', options: [['#F28C28', 'Мандариновый'], ['#C00000', 'Красный'], ['#FFC000', 'Жёлтый'], ['#00B050', 'Зелёный'], ['#0070C0', 'Синий'], ['#7030A0', 'Фиолетовый'], ['#000000', 'Чёрный'], ['#FFFFFF', 'Белый']].map(([value, label]) => ({ value, label })), width: 140 }, { type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 140 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 140 }, { type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 140 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длит. ${secs(v)}` })), width: 140 },
@@ -1304,6 +1305,13 @@ function refreshRibbon(): void {
   const dirSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.dir"]');
   if (dirSel && dirs.length) dirSel.replaceChildren(...dirs.map((d) => new Option(d.label, String(d.value))));
   setAnim('anim.dir', av?.dir || null);
+  // Цветовым эффектам сторона не нужна: вместо неё показываем цвет.
+  const color = ap.currentColor();
+  setAnim('anim.color', color);
+  for (const [cmd, show] of [['anim.color', !!color], ['anim.dir', !color]] as const) {
+    const s = document.querySelector<HTMLElement>(`select[data-command="${cmd}"]`);
+    if (s) s.style.display = show ? '' : 'none';
+  }
   for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
   refreshContextTabs();
   refreshTransitionTab();

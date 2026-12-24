@@ -1060,6 +1060,22 @@ await test('системное «уменьшить движение» не за
   eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
+await test('цветовые эффекты выделения: цвет заливки и шрифта, затемнение; выбор цвета, показ, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [{ id: 81, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 4000000, h: 2000000, fill: '#4472C4', line: null, text: { paras: [{ runs: [{ text: 'цвет', color: '#FFFFFF' }] }] } }]; window.ens.goSlide(0); });
+  await p.click('.canvas .slide > .obj[data-id="81"]', { position: { x: 5, y: 5 } });
+  const pick = (title) => p.evaluate(async (title) => { const m = await import('/src/anim-edit.ts'); window.ens.run(`anim.add.${m.PRESETS.findIndex((x) => x.name === title)}`); }, title);
+  await pick('Цвет заливки');
+  await p.evaluate(() => window.ens.run('anim.color', '#00ff00'));
+  await pick('Цвет шрифта');
+  await pick('Затемнение');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps.flatMap((s) => s.fx).map((f) => [f.preset, f.color ?? null]));
+  eq(back, [[1, '#00FF00'], [3, '#C00000'], [24, null]], 'после записи и чтения');
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj svg.shape path')?.getAnimations().length, null, { timeout: 6000 });
+  ok(await p.$eval('.canvas .slide > .obj svg.shape path', (e) => e.getAnimations()[0].effect.getKeyframes().at(-1).fill === 'rgb(0, 255, 0)'), 'заливка переходит в выбранный цвет');
+});
+
 await test('SmartArt, видео, вложенный объект и стиль таблицы сохраняются при записи; объект можно передвинуть', async () => {
   const p = await page();
   await p.setInputFiles('#file-input', join(here, 'fixtures', 'keep.pptx'));
