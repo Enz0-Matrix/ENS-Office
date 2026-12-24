@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Встроенный просмотр вложений: PDF (pdf.js) и список файлов ZIP. Только чтение: на диск пишется
 // лишь то, что пользователь сам сохранит. Содержимое вложения чужое: ничего из него не исполняется.
+import { ask, askText } from './ask';
 import { unzipSync } from 'fflate';
 import { drawNotes, notesToPdf, type Frame, type Note, type Tool } from './pdf-notes';
 
@@ -100,8 +101,7 @@ function noteBar(name: string, data: Uint8Array, sheets: Map<number, Sheet>, hos
       e.preventDefault();
       if (tool === 'text') {
         const point = at(e);
-        const text = prompt('Текст пометки');
-        if (text?.trim()) add({ tool: 'text', at: point, text: text.trim() });
+        void askText('Текст пометки').then((text) => { if (text?.trim()) add({ tool: 'text', at: point, text: text.trim() }); });
         return;
       }
       layer.setPointerCapture(e.pointerId);
@@ -177,9 +177,9 @@ export function openViewer(name: string, data: Uint8Array, host: ViewerHost): vo
   save.onclick = () => void keep(save, name, () => data);
   let dirty = (): boolean => false;
   let saved = false;
-  const leave = (): void => { if (!dirty() || saved || confirm('Пометки не сохранены. Закрыть без сохранения?')) back.remove(); };
-  close.onclick = leave;
-  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); leave(); } });
+  const leave = async (): Promise<void> => { if (!dirty() || saved || await ask('Пометки не сохранены. Закрыть без сохранения?', 'Закрыть')) back.remove(); };
+  close.onclick = () => void leave();
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); void leave(); } });
   head.append(el('h2', '', name), save, close);
   box.append(head, err, body);
   back.append(box);

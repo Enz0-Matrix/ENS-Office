@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Контакты» и подсказка адресов в полях письма.
+import { ask } from './ask';
 import { loadContacts, mergeContacts, newContact, parseVcard, saveContacts, suggest, toVcard, type Contact } from './contacts';
 
 export interface ContactsHost {
@@ -14,10 +15,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   e.textContent = text;
   return e;
 };
-const button = (label: string, run: () => void, cls = 'dlg-btn'): HTMLButtonElement => {
+const button = (label: string, run: () => unknown, cls = 'dlg-btn'): HTMLButtonElement => {
   const b = el('button', cls, label);
   b.type = 'button';
-  b.onclick = run;
+  b.onclick = () => { void run(); };
   return b;
 };
 const lines = (s: string): string[] => s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
@@ -62,8 +63,8 @@ export function contactsWindow(host: ContactsHost, add?: { name: string; addr: s
     const save = el('button', 'dlg-btn primary', 'Сохранить');
     acts.replaceChildren(save,
       ...(c.emails[0] ? [button('Написать', () => { back.remove(); host.write(c.emails[0]); })] : []),
-      button('Удалить', () => {
-        if (!confirm(`Удалить контакт «${c.name}»?`)) return;
+      button('Удалить', async () => {
+        if (!await ask(`Удалить контакт «${c.name}»?`, 'Удалить')) return;
         if (!store(loadContacts().filter((x) => x.id !== c.id))) return;
         removed = c; current = null; form.hidden = true; draw();
         status.replaceChildren(`Контакт «${c.name}» удалён. `, button('Отменить', () => { if (removed && store([...loadContacts(), removed])) { show(removed); removed = null; status.textContent = ''; } }));

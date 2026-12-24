@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // ENS-Dialog: версия 0.0.2, предварительная. Окно на общем коде app/shared (ADR-016): заставка при запуске
 // и окно «задумчивость» из общего каркаса логотипа. Почты пока нет, это ADR-037.
+import { ask } from './ask';
 import '../../shared/src/styles.css';
 import './dialog.css';
 import { busyOverlay, showStartupSplash } from '../../shared/src/splash';
@@ -128,7 +129,7 @@ const trashOf = (): string | undefined => box?.folders.find((f) => f.special ===
 async function moveTo(m: Mail, to: string): Promise<void> {
   const b = box, from = m.folder;
   if (!b || !from) return;
-  if (!confirm(`Переместить письмо «${m.subject}» в папку «${titleOf(to)}»?`)) return;
+  if (!await ask(`Переместить письмо «${m.subject}» в папку «${titleOf(to)}»?`, 'Переместить')) return;
   try {
     const uid = await moveMail(b.a, from, to, m.uid ?? null, m.id);
     b.loaded.set(from, (b.loaded.get(from) ?? []).filter((x) => x.id !== m.id));
@@ -270,7 +271,7 @@ function archiveWindow(): void {
     } finally { busy.close(); }
   });
   on('drop', async () => {
-    if (!confirm('Удалить архив писем с этого компьютера? Исходные файлы, из которых он сделан, не трогаются.')) return;
+    if (!await ask('Удалить архив писем с этого компьютера? Исходные файлы, из которых он сделан, не трогаются.', 'Удалить')) return;
     await mailCache(ARCHIVE, 'forget');
     back.remove();
     toast('Архив удалён');
