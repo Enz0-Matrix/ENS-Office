@@ -14,6 +14,7 @@ export interface Mail {
   references: string[];
   from: Address;
   to: Address[];
+  cc?: Address[];
   /** Время в миллисекундах (UTC). */
   date: number;
   subject: string;

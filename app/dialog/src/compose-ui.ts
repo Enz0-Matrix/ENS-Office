@@ -9,6 +9,9 @@ import type { Outgoing, SendReport } from './backend';
 import { pickAttachment } from './backend';
 
 export interface ComposeInit { attachments?: string[];
+  bcc?: string;
+  /** Вложения пересылаемого письма (остаются на сервере до отправки). */
+  forward?: { folder: string; uid: number; files: { index: number; name: string }[] };
   to?: string; cc?: string; subject?: string; text?: string;
   inReplyTo?: string | null; references?: string[];
 }
@@ -35,6 +38,27 @@ const readDraft = (): (ComposeInit & { attachments?: string[] }) | null => { try
 const writeDraft = (d: unknown): void => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch { /* без черновика на диске */ } };
 const clearDraft = (): void => { try { localStorage.removeItem(DRAFT); } catch { /* нечего стирать */ } };
 
+/** «Ответить всем»: отправитель и получатели в «Кому», копия остаётся в «Копии», свой адрес не повторяется. */
+export function replyAllInit(m: Mail, me: string, fmtWhen: (ms: number) => string): ComposeInit {
+  const seen = new Set([me.toLowerCase()]);
+  const take = (list: string[]): string[] => list.filter((a) => a && !seen.has(a.toLowerCase()) && !!seen.add(a.toLowerCase()));
+  const to = take([...(m.mine ? [] : [m.from.addr]), ...m.to.map((a) => a.addr)]);
+  const cc = take((m.cc ?? []).map((a) => a.addr));
+  return { ...replyInit(m, me, fmtWhen), to: to.join(', '), cc: cc.join(', ') };
+}
+
+/** «Переслать»: новое письмо с текстом и вложениями исходного; в ветку ответов не входит. */
+export function forwardInit(m: Mail, fmtWhen: (ms: number) => string): ComposeInit {
+  const who = (a: { name: string; addr: string }) => (a.name ? `${a.name} <${a.addr}>` : a.addr);
+  const head = [`От: ${who(m.from)}`, `Дата: ${fmtWhen(m.date)}`, `Тема: ${m.subject}`, `Кому: ${m.to.map(who).join(', ')}`, ...(m.cc?.length ? [`Копия: ${m.cc.map(who).join(', ')}`] : [])];
+  const files = (m.attachments ?? []).map((a) => ({ index: a.index, name: a.name }));
+  return {
+    subject: /^\s*(fwd?|пересл)\s*:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`,
+    text: `\n\n---------- Пересылаемое письмо ----------\n${head.join('\n')}\n\n${m.text}`,
+    ...(files.length && m.uid && m.folder ? { forward: { folder: m.folder, uid: m.uid, files } } : {}),
+  };
+}
+
 /** Заготовка ответа: кому, тема с «Re:», цитата, цепочка для заголовков. */
 export function replyInit(m: Mail, me: string, fmtWhen: (ms: number) => string): ComposeInit {
   const to = m.mine ? m.to.map((a) => a.addr).join(', ') : m.from.addr;
@@ -51,10 +75,11 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   const box = document.createElement('div');
   box.className = 'dlg-modal';
   box.innerHTML = `<form class="dlg-form dlg-compose" role="dialog" aria-label="Новое письмо">
-    <h2>${init.inReplyTo ? 'Ответ' : 'Новое письмо'}</h2>
+    <h2>${init.inReplyTo ? 'Ответ' : init.forward ? 'Пересылка' : 'Новое письмо'}</h2>
     <label>От<input name="from" disabled></label>
     <label>Кому (через запятую)<input name="to" autocomplete="off"></label>
     <label>Копия<input name="cc" autocomplete="off"></label>
+    <label>Скрытая копия<input name="bcc" autocomplete="off"></label>
     <label>Тема<input name="subject" autocomplete="off"></label>
     <label>Текст<textarea name="text" rows="9"></textarea></label>
     <div class="dlg-atts" data-f="files"></div>
@@ -67,22 +92,25 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   const form = box.querySelector('form')!;
   const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement & HTMLTextAreaElement;
   f('from').value = `${host.fromName ? host.fromName + ' ' : ''}<${host.me}>`;
-  f('to').value = st.to ?? ''; f('cc').value = st.cc ?? ''; f('subject').value = st.subject ?? ''; f('text').value = st.text ?? '';
+  f('to').value = st.to ?? ''; f('cc').value = st.cc ?? ''; f('bcc').value = st.bcc ?? ''; f('subject').value = st.subject ?? ''; f('text').value = st.text ?? '';
   try { f('copy').checked = localStorage.getItem(COPY) !== '0'; } catch { f('copy').checked = true; }
   const err = form.querySelector<HTMLElement>('.dlg-err')!;
   const showErr = (t: string) => { err.hidden = !t; err.textContent = t; };
   const filesEl = form.querySelector<HTMLElement>('[data-f="files"]')!;
   const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
-  const drawFiles = () => {
-    filesEl.replaceChildren(...files.map((p, i) => {
-      const c = document.createElement('span'); c.className = 'dlg-att';
-      const n = document.createElement('span'); n.className = 'dlg-att-name'; n.textContent = base(p); n.title = p;
-      const x = document.createElement('button'); x.type = 'button'; x.className = 'dlg-att-save'; x.textContent = 'Убрать';
-      x.onclick = () => { files.splice(i, 1); drawFiles(); save(); };
-      c.append(n, x); return c;
-    }));
+  let forward = st.forward;
+  const chip = (label: string, title: string, remove: () => void): HTMLElement => {
+    const c = document.createElement('span'); c.className = 'dlg-att';
+    const n = document.createElement('span'); n.className = 'dlg-att-name'; n.textContent = label; n.title = title;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'dlg-att-save'; x.textContent = 'Убрать';
+    x.onclick = () => { remove(); drawFiles(); save(); };
+    c.append(n, x); return c;
   };
-  const state = () => ({ to: f('to').value, cc: f('cc').value, subject: f('subject').value, text: f('text').value, inReplyTo: init.inReplyTo ?? null, references: init.references ?? [], attachments: files });
+  const drawFiles = () => {
+    const kept = (forward?.files ?? []).map((a) => chip(a.name, 'Вложение пересылаемого письма', () => { forward = { ...forward!, files: forward!.files.filter((x) => x.index !== a.index) }; }));
+    filesEl.replaceChildren(...kept, ...files.map((p, i) => chip(base(p), p, () => { files.splice(i, 1); })));
+  };
+  const state = () => ({ forward, to: f('to').value, cc: f('cc').value, bcc: f('bcc').value, subject: f('subject').value, text: f('text').value, inReplyTo: init.inReplyTo ?? null, references: init.references ?? [], attachments: files });
   let timer = 0;
   const save = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); }, 250); };
   form.addEventListener('input', save);
@@ -99,12 +127,13 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   form.onsubmit = (e) => {
     e.preventDefault();
     showErr('');
-    const to = splitAddrs(f('to').value), cc = splitAddrs(f('cc').value);
-    if (!to.length && !cc.length) return showErr('Укажите, кому отправить письмо.');
-    const bad = badAddr([...to, ...cc]);
+    const to = splitAddrs(f('to').value), cc = splitAddrs(f('cc').value), bcc = splitAddrs(f('bcc').value);
+    if (!to.length && !cc.length && !bcc.length) return showErr('Укажите, кому отправить письмо.');
+    const bad = badAddr([...to, ...cc, ...bcc]);
     if (bad) return showErr(`Неверный адрес: «${bad}».`);
     const subject = f('subject').value.trim();
-    const o: Outgoing = { from_name: host.fromName, to, cc, bcc: [], subject, text: f('text').value, in_reply_to: init.inReplyTo ?? null, references: init.references ?? [], attachments: files };
+    const o: Outgoing = { from_name: host.fromName, to, cc, bcc, subject, text: f('text').value, in_reply_to: init.inReplyTo ?? null, references: init.references ?? [], attachments: files,
+      forward: forward?.files.length ? { folder: forward.folder, uid: forward.uid, indexes: forward.files.map((a) => a.index) } : null };
     confirmSend(host.me, o, subject === '', async () => {
       const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       btn.disabled = true;
@@ -138,8 +167,10 @@ function confirmSend(me: string, o: Outgoing, noSubject: boolean, go: () => void
   const row = (k: string, v: string) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); };
   row('От', me); row('Кому', o.to.join(', ') || 'нет');
   if (o.cc.length) row('Копия', o.cc.join(', '));
+  if (o.bcc.length) row('Скрытая копия', o.bcc.join(', '));
   row('Тема', noSubject ? '(без темы)' : o.subject);
-  if (o.attachments.length) row('Вложения', String(o.attachments.length));
+  const count = o.attachments.length + (o.forward?.indexes.length ?? 0);
+  if (count) row('Вложения', String(count));
   const back = d.querySelector<HTMLButtonElement>('[data-f="back"]')!;
   back.onclick = () => d.remove();
   d.querySelector<HTMLButtonElement>('[data-f="go"]')!.onclick = () => { d.remove(); go(); };

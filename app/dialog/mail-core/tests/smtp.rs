@@ -12,7 +12,7 @@ fn acc(pass: &str) -> Account {
 }
 fn out(to: &[&str]) -> Outgoing {
     Outgoing { from_name: "Вы".into(), to: to.iter().map(|s| s.to_string()).collect(), cc: vec![], bcc: vec![], subject: "Re: Отчёт за ноябрь".into(),
-        text: "Привет!\n.строка с точкой в начале\nКонец.".into(), in_reply_to: Some("b1@example.test".into()), references: vec!["a1@example.test".into()], attachments: vec![] }
+        text: "Привет!\n.строка с точкой в начале\nКонец.".into(), in_reply_to: Some("b1@example.test".into()), references: vec!["a1@example.test".into()], attachments: vec![], forward: None }
 }
 fn count(d: &PathBuf) -> usize { std::fs::read_dir(d).unwrap().filter(|e| e.as_ref().unwrap().path().extension().map(|x| x == "eml").unwrap_or(false)).count() }
 
@@ -86,4 +86,21 @@ fn copy_goes_to_sent_folder_on_imap() {
     let (_, sent) = fetch_folder(&acc("testpass"), "Отправленные", 50).unwrap();
     let m = sent.iter().find(|m| m.id == r.message_id).expect("копия на сервере");
     assert!(m.mine && !m.unread);
+}
+
+#[test]
+fn forwards_attachment_from_server() {
+    // Нужны и Dovecot, и приёмник SMTP: вложение берётся с сервера и уходит в новом письме.
+    if std::env::var("ENS_IMAP_TEST").is_err() || dir().is_none() { return; }
+    let d = dir().unwrap();
+    let (_, mails) = ens_dialog_mail::fetch_folder(&acc("testpass"), "INBOX", 50).unwrap();
+    let m = mails.iter().find(|m| !m.attachments.is_empty()).expect("письмо с вложением");
+    let mut o = out(&["bob@example.test"]);
+    o.forward = Some(ens_dialog_mail::Forwarded { folder: "INBOX".into(), uid: m.uid, indexes: vec![0] });
+    let before = count(&d);
+    send_mail(&acc("testpass"), &o).unwrap();
+    assert_eq!(count(&d), before + 1);
+    o.forward = Some(ens_dialog_mail::Forwarded { folder: "INBOX".into(), uid: m.uid, indexes: vec![7] });
+    assert!(send_mail(&acc("testpass"), &o).is_err(), "нет такого вложения: письмо не уходит");
+    assert_eq!(count(&d), before + 1);
 }

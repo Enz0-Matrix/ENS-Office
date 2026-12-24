@@ -198,6 +198,28 @@ try {
   // Отправка: ответ, подтверждение, ошибка без потери текста, черновик
   ok(await conn.locator('#write').isVisible(), 'кнопка «Написать» появилась после подключения');
   await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+  // Переслать: тема «Fwd:», вложение исходного письма остаётся за сервером; скрытая копия видна в подтверждении.
+  await conn.locator('.dlg-msg', { has: conn.locator('.dlg-att') }).first().locator('.dlg-do-fwd').click();
+  await conn.waitForSelector('.dlg-compose');
+  ok(/^Fwd: /.test(await conn.inputValue('.dlg-compose [name=subject]')) && /Пересылаемое письмо/.test(await conn.inputValue('.dlg-compose [name=text]')), '«Переслать»: тема «Fwd:» и шапка исходного письма');
+  ok(/Акт сверки/.test(await conn.textContent('.dlg-compose .dlg-atts')), '«Переслать»: вложение перенесено');
+  await conn.fill('.dlg-compose [name=bcc]', 'boss@x.test');
+  const sentBefore = sends.length;
+  await conn.click('.dlg-compose button[type=submit]');
+  await conn.waitForSelector('.dlg-confirm');
+  ok(/boss@x\.test/.test(await conn.textContent('.dlg-confirm')), 'скрытая копия показана в подтверждении');
+  await conn.click('.dlg-confirm [data-f="go"]');
+  await conn.waitForSelector('.dlg-compose', { state: 'detached' });
+  const fwd = sends[sentBefore].outgoing;
+  ok(fwd.bcc[0] === 'boss@x.test' && fwd.to.length === 0 && fwd.forward.indexes.length === 1 && fwd.forward.uid > 0 && fwd.in_reply_to === null, `пересылка ушла с вложением и скрытой копией (${JSON.stringify(fwd.forward)})`);
+  sends.length = sentBefore;
+  await conn.evaluate(() => document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()));
+  const rall = await conn.evaluate(async () => {
+    const { replyAllInit } = await import('/src/compose-ui.ts');
+    const u = (a) => ({ name: '', addr: a });
+    return replyAllInit({ id: 'x', references: [], from: u('a@x.test'), to: [u('me@ens.test'), u('b@x.test')], cc: [u('c@x.test'), u('A@x.test')], date: 0, subject: 'Тема', text: 't', mine: false }, 'me@ens.test', () => '');
+  });
+  ok(rall.to === "a@x.test, b@x.test" && rall.cc === "c@x.test", `«Ответить всем»: без себя и без повторов (${rall.to} | ${rall.cc})`);
   await conn.locator('.dlg-msg:not(.mine) .dlg-do-reply').first().click();
   await conn.waitForSelector('.dlg-compose');
   const toVal = await conn.inputValue('.dlg-compose [name=to]');
@@ -528,6 +550,20 @@ try {
   });
   ok(vc.same && vc.hint[0] === 'petrov@x.test', `vCard читается обратно без потерь, подсказка по имени (${vc.hint})`);
   await bk.close();
+  // Двойной щелчок по .eml: письмо открывается, вложение сохраняется.
+  const em = await browser.newPage();
+  const writes = [];
+  await em.route('**/api/eml_read', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'e@x.test', references: [], from: { name: 'Анна', addr: 'a@x.test' }, to: [{ name: '', addr: 'me@ens.test' }], cc: [], date: 0, subject: 'Письмо из файла', text: 'Здравствуйте из файла', mine: false, uid: 0, attachments: [{ name: 'a.pdf', mime: 'application/pdf', size: 3, index: 0 }] }) }));
+  await em.route('**/api/eml_attachment', (route) => route.fulfill({ contentType: 'application/json', body: '"UERG"' }));
+  await em.route('**/api/pick_save', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }));
+  await em.route('**/api/file_write', (route) => { writes.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }); });
+  await em.goto(`http://127.0.0.1:${PORT}/?t=test&open=%2Ftmp%2Fletter.eml`);
+  await em.waitForSelector('.dlg-msg');
+  ok(/Здравствуйте из файла/.test(await em.textContent('.dlg-msg')) && /letter\.eml/.test(await em.textContent('#src')), 'файл .eml открывается письмом');
+  await em.click('.dlg-att-save');
+  await em.waitForSelector('.dlg-toast');
+  ok(writes.length === 1 && writes[0].data === 'UERG', 'вложение из .eml сохраняется');
+  await em.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
