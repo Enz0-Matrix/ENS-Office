@@ -17,8 +17,16 @@ export interface ProofHost {
 export interface Misspelled {
   word: string;
   lang: 'ru' | 'en';
+  /** Где подчёркнуто. Для поля ввода — в его «зеркале», а не в самом поле. */
   range: Range;
+  /** Поле ввода и место слова в его значении (если это не редактируемая область DOM). */
+  field?: Field;
+  from?: number;
+  to?: number;
 }
+
+export type Field = HTMLInputElement | HTMLTextAreaElement;
+const isField = (el: Element): el is Field => el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
 
 interface Segment { node: Text; start: number }
 interface Block { text: string; segments: Segment[] }
@@ -40,6 +48,49 @@ const watched = new Set<HTMLElement>();
 /** Есть ли в браузере подсветка диапазонов (Chromium 105+). Без неё остаётся проверка самого браузера. */
 export const proofSupported = (): boolean => typeof Highlight !== 'undefined' && !!CSS.highlights;
 export const proofEnabled = (): boolean => enabled && proofSupported();
+
+// В поле ввода подсветить диапазон нельзя, поэтому поверх него лежит прозрачный слой с тем же текстом и переносами
+// строк («зеркало»): подчёркивается он. Само поле не меняется, мышь проходит сквозь слой.
+const mirrors = new Map<Field, HTMLElement>();
+const COPY_STYLES = ['font', 'letter-spacing', 'word-spacing', 'text-align', 'text-indent', 'text-transform', 'tab-size', 'direction',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'box-sizing'];
+
+function mirrorOf(field: Field): HTMLElement {
+  let m = mirrors.get(field);
+  if (!m?.isConnected) {
+    m?.remove();
+    m = document.createElement('div');
+    m.className = 'ens-mirror';
+    m.setAttribute('aria-hidden', 'true');
+    field.after(m);
+    mirrors.set(field, m);
+  }
+  const cs = getComputedStyle(field);
+  for (const p of COPY_STYLES) m.style.setProperty(p, cs.getPropertyValue(p));
+  const area = field instanceof HTMLTextAreaElement;
+  m.style.whiteSpace = area ? 'pre-wrap' : 'pre';
+  m.style.overflowWrap = area ? 'break-word' : 'normal';
+  if (!area) m.style.lineHeight = `${field.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)}px`;
+  // Ширина без полосы прокрутки, иначе строки переносятся не там, где в поле.
+  const bars = field.offsetWidth - field.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+  Object.assign(m.style, { left: `${field.offsetLeft}px`, top: `${field.offsetTop}px`, width: `${field.offsetWidth - Math.max(0, bars)}px`, height: `${field.offsetHeight}px` });
+  if (m.textContent !== field.value) m.textContent = field.value;
+  m.scrollTop = field.scrollTop;
+  m.scrollLeft = field.scrollLeft;
+  return m;
+}
+
+/** Полям и простым областям отключаем проверку браузера, пока работает наша (ProseMirror это делает сам атрибутами). */
+const muted = new Set<Element>();
+function mute(el: Element): void {
+  if (el.classList.contains('ProseMirror') || el.getAttribute('spellcheck') === 'false') return;
+  el.setAttribute('spellcheck', 'false');
+  muted.add(el);
+}
+
+function dropMirrors(keep: Set<Element>): void {
+  for (const [f, m] of mirrors) if (!keep.has(f) || !f.isConnected) { m.remove(); mirrors.delete(f); }
+}
 
 /** Абзацы области: текст и куски DOM, из которых он собран. Вложенные нередактируемые вставки разрывают слово. */
 function blocks(root: HTMLElement): Block[] {
@@ -89,24 +140,33 @@ function toRange(b: Block, w: Word): Range {
 let inTyping = false;
 
 /** Слово, которое сейчас набирают (курсор в его конце или внутри), не подчёркиваем, пока не ушли из него. */
-function typing(r: Range): boolean {
+function typing(m: Misspelled): boolean {
+  if (!inTyping) return false;
+  if (m.field) {
+    const at = m.field.selectionStart;
+    return document.activeElement === m.field && at === m.field.selectionEnd && at !== null && at > m.from! && at <= m.to!;
+  }
   const s = getSelection();
-  if (!inTyping || !s?.isCollapsed || !s.anchorNode) return false;
-  try { return r.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; }
+  if (!s?.isCollapsed || !s.anchorNode) return false;
+  try { return m.range.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; }
 }
 
 async function scan(): Promise<void> {
   if (running) { again = true; return; }
   running = true;
   try {
-    const list: { block: Block; word: Word }[] = [];
+    const list: { block: Block; word: Word; field?: Field }[] = [];
     if (host && proofEnabled()) {
       const roots = host.roots().filter((r) => r.isConnected);
+      dropMirrors(new Set(roots));
       for (const root of roots) {
-        if (!watched.has(root)) { watched.add(root); observer?.observe(root, { subtree: true, childList: true, characterData: true }); }
-        for (const block of blocks(root)) {
+        const field = isField(root) ? root : undefined;
+        mute(root);
+        const area = field ? mirrorOf(field) : root;
+        if (!field && !watched.has(root)) { watched.add(root); observer?.observe(root, { subtree: true, childList: true, characterData: true }); }
+        for (const block of blocks(area)) {
           if (!visible(block)) continue;
-          for (const word of words(block.text)) list.push({ block, word });
+          for (const word of words(block.text)) list.push({ block, word, field });
         }
       }
       await learn(list.map((x) => x.word));
@@ -116,8 +176,13 @@ async function scan(): Promise<void> {
     found = list
       .filter(({ word }) => known(word.text) === false && !skipped.has(word.text.toLowerCase()) && !host!.ignored(word.text))
       .filter(({ block }) => block.segments.every((s) => s.node.isConnected && s.start + s.node.length <= block.text.length))
-      .map(({ block, word }) => ({ word: word.text, lang: word.lang, range: toRange(block, word) }));
+      .map(({ block, word, field }) => ({ word: word.text, lang: word.lang, range: toRange(block, word), field, from: word.from, to: word.to }));
     paint();
+    if (!proofEnabled()) {
+      dropMirrors(new Set());
+      for (const el of muted) el.setAttribute('spellcheck', 'true');
+      muted.clear();
+    }
   } catch (e) {
     console.warn('Проверка орфографии недоступна', e);
   } finally {
@@ -128,7 +193,7 @@ async function scan(): Promise<void> {
 
 function paint(): void {
   if (!proofSupported()) return;
-  const show = found.filter((m) => !typing(m.range));
+  const show = found.filter((m) => !typing(m));
   if (show.length) CSS.highlights.set(NAME, new Highlight(...show.map((m) => m.range)));
   else CSS.highlights.delete(NAME);
 }
@@ -143,7 +208,15 @@ export function schedule(delay = 200): void {
 export function startProof(h: ProofHost): void {
   host = h;
   if (!proofSupported()) return;
-  document.addEventListener('scroll', () => schedule(), { capture: true, passive: true });
+  document.addEventListener('scroll', (e) => {
+    // Зеркало прокручиваемого поля двигаем сразу, чтобы черта не отставала от слова.
+    const m = e.target instanceof Element ? mirrors.get(e.target as Field) : undefined;
+    if (m) { m.scrollTop = (e.target as Field).scrollTop; m.scrollLeft = (e.target as Field).scrollLeft; }
+    schedule();
+  }, { capture: true, passive: true });
+  document.addEventListener('input', () => schedule());
+  // Окна с полями открываются и закрываются без смены фокуса: следим и за щелчками.
+  document.addEventListener('click', () => schedule(), true);
   document.addEventListener('selectionchange', () => paint());
   document.addEventListener('beforeinput', () => { inTyping = true; }, true);
   document.addEventListener('mousedown', () => { inTyping = false; paint(); }, true);
@@ -164,6 +237,28 @@ export function misspelledAt(x: number, y: number): Misspelled | null {
   return found.find((m) => [...m.range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) ?? null;
 }
 
+/**
+ * Заменить слово там, где редактор не ProseMirror: поле ввода или простая редактируемая область.
+ * Через execCommand, чтобы замена отменялась Ctrl+Z.
+ */
+export function replaceWord(m: Misspelled, text: string): void {
+  const f = m.field;
+  if (f) {
+    if (!f.isConnected || f.readOnly || f.value.slice(m.from, m.to).replace(/[\u00AD\u200B]/g, '').replace(/’/g, "'") !== m.word) return;
+    f.focus();
+    f.setSelectionRange(m.from!, m.to!);
+  } else {
+    const root = m.range.startContainer.parentElement?.closest<HTMLElement>('[contenteditable="true"]');
+    if (!root || m.range.toString() !== m.word) return;
+    root.focus();
+    const s = getSelection()!;
+    s.removeAllRanges();
+    s.addRange(m.range);
+  }
+  document.execCommand('insertText', false, text);
+  schedule(0);
+}
+
 /** «Пропустить всё»: до закрытия программы. */
 export function skipWord(word: string): void {
   skipped.add(word.toLowerCase());
@@ -178,4 +273,4 @@ export async function suggestions(m: Misspelled): Promise<string[]> {
 }
 
 /** Для проверок: что сейчас подчёркнуто. */
-export const misspelledWords = (): string[] => found.filter((m) => !typing(m.range)).map((m) => m.word);
+export const misspelledWords = (): string[] => found.filter((m) => !typing(m)).map((m) => m.word);
