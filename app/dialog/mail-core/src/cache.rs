@@ -19,6 +19,8 @@ use crate::{Folder, Mail};
 
 /// Версия схемы. Другая версия: копия строится заново (это кэш).
 const SCHEMA: i64 = 1;
+/// «Учётная запись» архива импортированной почты. Это не кэш: его нельзя строить заново и удалять без спроса.
+pub const ARCHIVE: &str = "import@local:0";
 /// Младшие биты номера строки различают письма одной секунды.
 const SEQ: i64 = 1 << 20;
 /// Поля письма, которые нужны только при показе: лежат сжатыми в отдельной таблице.
@@ -36,7 +38,7 @@ fn base() -> Result<PathBuf, String> {
 }
 
 /// FNV-1a: для имени файла и для сравнения тел (не для защиты).
-fn sum(parts: &[&[u8]]) -> u64 {
+pub(crate) fn sum(parts: &[&[u8]]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for b in part.iter().chain(&[0]) {
@@ -139,10 +141,11 @@ fn try_open(path: &Path, key: &str) -> rusqlite::Result<Option<Connection>> {
              COMMIT;"
         ))?;
     }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS raw(rowid INTEGER PRIMARY KEY, data BLOB NOT NULL);")?;
     Ok(Some(db))
 }
 
-fn open(path: &Path) -> Result<Connection, String> {
+fn open(path: &Path, keep: bool) -> Result<Connection, String> {
     let key = key(path)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("не удалось создать папку копии писем: {e}"))?;
@@ -150,6 +153,10 @@ fn open(path: &Path) -> Result<Connection, String> {
     let db = match try_open(path, &key).map_err(fail)? {
         Some(db) => db,
         None => {
+            // Архив не выбрасываем: откладываем в сторону, чтобы его можно было восстановить.
+            if keep {
+                std::fs::rename(path, path.with_extension("db.old")).map_err(|e| format!("архив не открывается и не переименовывается: {e}"))?;
+            }
             remove_files(path)?;
             try_open(path, &key).map_err(fail)?.ok_or("копия писем не создаётся")?
         }
@@ -204,6 +211,7 @@ fn unpack(data: &[u8]) -> Option<Map<String, Value>> {
 fn delete(db: &Connection, rowid: i64) -> rusqlite::Result<()> {
     db.prepare_cached("DELETE FROM words WHERE rowid = ?1")?.execute([rowid])?;
     db.prepare_cached("DELETE FROM body WHERE rowid = ?1")?.execute([rowid])?;
+    db.prepare_cached("DELETE FROM raw WHERE rowid = ?1")?.execute([rowid])?;
     db.prepare_cached("DELETE FROM msg WHERE rowid = ?1")?.execute([rowid])?;
     Ok(())
 }
@@ -276,6 +284,34 @@ fn put(db: &mut Connection, path: &str, mails: &[Mail], since: Option<i64>) -> r
     Ok(())
 }
 
+fn row_of(db: &Connection, folder: &str, id: &str) -> rusqlite::Result<Option<i64>> {
+    db.prepare_cached("SELECT rowid FROM msg WHERE folder = (SELECT id FROM folder WHERE path = ?1) AND id = ?2")?.query_row(params![folder, id], |r| r.get(0)).optional()
+}
+
+/// Добавить импортированные письма вместе с исходным текстом (из него берутся вложения).
+pub(crate) fn add_to_archive(folder: &str, batch: &[(Mail, Vec<u8>)]) -> Result<(), String> {
+    with(ARCHIVE, |db| {
+        let list: Vec<Mail> = batch.iter().map(|(m, _)| m.clone()).collect();
+        put(db, folder, &list, None).map_err(fail)?;
+        let tx = db.transaction().map_err(fail)?;
+        for (m, raw) in batch {
+            if let Some(rowid) = row_of(&tx, folder, &m.id).map_err(fail)? {
+                let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+                std::io::Write::write_all(&mut z, raw).map_err(|e| format!("не удалось сжать письмо: {e}"))?;
+                let data = z.finish().map_err(|e| format!("не удалось сжать письмо: {e}"))?;
+                tx.prepare_cached("INSERT OR REPLACE INTO raw(rowid, data) VALUES (?1, ?2)").map_err(fail)?.execute(params![rowid, data]).map_err(fail)?;
+            }
+        }
+        // Список папок архива.
+        let mut folders: Vec<Value> = tx.query_row("SELECT value FROM meta WHERE key = 'folders'", [], |r| r.get::<_, String>(0)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if !folders.iter().any(|f| f["path"] == folder) {
+            folders.push(json!({ "name": folder, "path": folder, "special": null, "delim": "/", "total": null, "unseen": null }));
+            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('folders', ?1)", params![Value::Array(folders).to_string()]).map_err(fail)?;
+        }
+        tx.commit().map_err(fail)
+    })
+}
+
 /// Письмо целиком по номеру строки.
 fn mail_at(db: &Connection, rowid: i64) -> rusqlite::Result<Option<Value>> {
     let row: Option<(String, String, Vec<u8>)> = db
@@ -334,6 +370,19 @@ fn run(db: &mut Connection, op: &str, args: &Value) -> Result<Value, String> {
             let found = mails(db, "SELECT rowid FROM words WHERE words MATCH ?1 ORDER BY rowid DESC LIMIT ?2", params![query, limit]).map_err(fail)?;
             Ok(Value::Array(found))
         }
+        // Вложение письма из архива, base64.
+        "attachment" => {
+            use base64::Engine;
+            use std::io::Read;
+            let index = args.get("index").and_then(Value::as_u64).ok_or("нет номера вложения")? as usize;
+            let rowid = row_of(db, text("folder"), text("id")).map_err(fail)?.ok_or("письмо не найдено")?;
+            let data: Vec<u8> = db.query_row("SELECT data FROM raw WHERE rowid = ?1", [rowid], |r| r.get(0)).optional().map_err(fail)?.ok_or("содержимое этого письма не сохранено")?;
+            let mut raw = Vec::new();
+            flate2::read::DeflateDecoder::new(data.as_slice()).read_to_end(&mut raw).map_err(|e| format!("письмо в архиве повреждено: {e}"))?;
+            let msg = mail_parser::MessageParser::default().parse(raw.as_slice()).ok_or("письмо не удалось разобрать")?;
+            let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
+            Ok(Value::String(base64::engine::general_purpose::STANDARD.encode(part.contents())))
+        }
         "remove" => {
             let row: Option<i64> = db
                 .query_row("SELECT rowid FROM msg WHERE folder = (SELECT id FROM folder WHERE path = ?1) AND id = ?2", params![text("folder"), text("id")], |r| r.get(0))
@@ -350,11 +399,10 @@ fn run(db: &mut Connection, op: &str, args: &Value) -> Result<Value, String> {
 
 /// Единая команда для оболочек: `op` это put, load, search, remove или forget.
 pub fn mail_cache(account: &str, op: &str, args: &Value) -> Result<Value, String> {
-    let path = file(account)?;
-    let mut all = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    let all = all.get_or_insert_with(HashMap::new);
     if op == "forget" {
-        all.remove(&path);
+        let path = file(account)?;
+        let mut all = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        all.get_or_insert_with(HashMap::new).remove(&path);
         remove_files(&path)?;
         #[cfg(any(target_os = "linux", windows))]
         if std::env::var_os("ENS_DIALOG_CACHE").is_none() {
@@ -362,13 +410,20 @@ pub fn mail_cache(account: &str, op: &str, args: &Value) -> Result<Value, String
         }
         return Ok(Value::Null);
     }
+    with(account, |db| run(db, op, args))
+}
+
+/// Выполнить с открытой базой учётной записи (соединение открывается один раз).
+fn with<T>(account: &str, work: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
+    let path = file(account)?;
+    let mut all = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    let all = all.get_or_insert_with(HashMap::new);
     // Файл удалили снаружи: прежнее соединение писало бы в никуда.
     if !path.exists() {
         all.remove(&path);
     }
     if !all.contains_key(&path) {
-        all.insert(path.clone(), open(&path)?);
+        all.insert(path.clone(), open(&path, account == ARCHIVE)?);
     }
-    let db = all.get_mut(&path).ok_or("копия писем не открыта")?;
-    run(db, op, args)
+    work(all.get_mut(&path).ok_or("копия писем не открыта")?)
 }

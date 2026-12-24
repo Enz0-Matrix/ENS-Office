@@ -104,7 +104,7 @@ export function moveMail(account: Account, from: string, to: string, uid: number
   return command<number | null>('mail_move', { account, from, to, uid, messageId });
 }
 /** Копия писем на этом компьютере (только в установленной программе). */
-export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget', args: Record<string, unknown> = {}): Promise<T> {
+export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget' | 'attachment', args: Record<string, unknown> = {}): Promise<T> {
   if (!isTauri && !token) return Promise.reject(new Error('Копия писем есть только в установленной программе.'));
   return command<T>('mail_cache', { account: accountId(account), op, args });
 }
@@ -116,6 +116,13 @@ export async function startupEml(): Promise<string | null> {
 }
 export const readEml = (path: string): Promise<Mail> => command<Mail>('eml_read', { path });
 export const emlAttachment = async (path: string, index: number): Promise<Uint8Array> => fromBase64(await command<string>('eml_attachment', { path, index }));
+/** «Архив» импортированной почты: не настоящий ящик, сервера у него нет. */
+export const ARCHIVE: Account = { host: 'local', port: 0, security: 'tls', user: 'import', pass: '', me: '' };
+export const importMbox = (path: string): Promise<{ imported: number; skipped: number; folders: string[] }> => command('mail_import', { path });
+/** Вложение письма из архива. */
+export async function archiveAttachment(folder: string, id: string, index: number): Promise<Uint8Array> {
+  return fromBase64(await mailCache<string>(ARCHIVE, 'attachment', { folder, id, index }));
+}
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */

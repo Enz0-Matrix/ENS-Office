@@ -211,3 +211,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-do-contact { margin-right: 12px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-deep { display: block; margin: 8px auto; }
 .dlg-deep[hidden] { display: none; }
+.dlg-arch .dlg-btn { align-self: stretch; }
