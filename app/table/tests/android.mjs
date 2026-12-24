@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Телефон (docs/07-android.md, этап 1): открыть → поправить ячейку → сохранить. Команды оболочки подменены в странице:
+// проверяется интерфейс, а не Android. Запуск: npm run engine, npx vite --port 5173; node tests/android.mjs
+import { chromium, devices } from 'playwright';
+
+const URL = process.env.ENS_URL ?? 'http://localhost:5173/';
+const browser = await chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM, args: ['--no-sandbox'] } : {});
+const context = await browser.newContext({ ...devices['Pixel 7'] });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+let fails = 0;
+const ok = (cond, what) => { console.log(`${cond ? 'OK  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
+
+await page.addInitScript(() => {
+  const files = new Map();
+  const calls = [];
+  window.__mock = { files, calls };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+    transformCallback: () => 1,
+    convertFileSrc: (p) => p,
+    async invoke(cmd, args, options) {
+      calls.push(cmd);
+      const header = () => decodeURIComponent(options.headers.path);
+      if (cmd === 'plugin:dialog|open') return 'content://docs/1';
+      if (cmd === 'plugin:dialog|save') return 'content://docs/2';
+      if (cmd === 'content_inspect') return { kind: 'xlsx', size: files.get(args.path)?.length ?? 0, modified_ms: 0, readonly: false, name: args.path.endsWith('/1') ? 'Смета.xlsx' : 'Смета (1).xlsx' };
+      if (cmd === 'content_read') return files.get(args.path).slice().buffer;
+      if (cmd === 'content_save') { files.set(header(), new Uint8Array(args)); return 0; }
+      if (cmd === 'recovery_list') return [];
+      if (cmd === 'read_policy') return { policy: null, source: '' };
+      if (cmd === 'user_name' || cmd === 'recovery_root') return '';
+      return null;
+    },
+  };
+});
+await page.goto(URL);
+await page.waitForFunction(() => window.__ens?.model);
+ok(await page.evaluate(() => document.documentElement.classList.contains('android')), 'режим телефона включён');
+ok(!(await page.locator('#window-buttons').isVisible()), 'кнопок окна нет');
+
+// Исходный файл: книга с A1 = «было».
+await page.evaluate(() => {
+  const m = window.__ens.model();
+  m.setUserInput(0, 1, 1, 'было');
+  window.__mock.files.set('content://docs/1', m.toXlsx());
+  m.setUserInput(0, 1, 1, '');
+});
+const original = await page.evaluate(() => Array.from(window.__mock.files.get('content://docs/1')));
+await page.keyboard.press('Control+o');
+await page.locator('.bs-body').getByText('Обзор').first().click({ timeout: 3000 }).catch(() => {});
+await page.waitForFunction(() => document.title.startsWith('Смета'), null, { timeout: 15000 }).catch(() => {});
+ok((await page.title()).startsWith('Смета'), `файл открыт: ${await page.title()}`);
+ok(await page.evaluate(() => window.__ens.model().getFormattedCellValue(0, 1, 1)) === 'было', 'A1 прочитана');
+
+// Поправить ячейку двойным касанием.
+const box = await page.locator('#grid').boundingBox();
+await page.touchscreen.tap(box.x + 70, box.y + 30);
+await page.touchscreen.tap(box.x + 70, box.y + 30);
+await page.locator('#cell-editor').fill('стало');
+await page.keyboard.press('Enter');
+ok(await page.evaluate(() => window.__ens.model().getFormattedCellValue(0, 1, 1)) === 'стало', 'A1 исправлена');
+
+await page.waitForTimeout(1500); // правка должна дойти до журнала (tick раз в секунду)
+await page.locator('#qa-save').click();
+await page.waitForFunction(() => window.__mock.files.has('content://docs/2'), null, { timeout: 15000 }).catch(() => {});
+const r = await page.evaluate(async () => {
+  const { openXlsx } = await import('/src/engine.ts');
+  const b = window.__mock.files.get('content://docs/2');
+  return { saved: b ? openXlsx(b, 'x', 'ru').getFormattedCellValue(0, 1, 1) : null, original: Array.from(window.__mock.files.get('content://docs/1')), title: document.title };
+});
+ok(r.saved === 'стало', 'сохранено в новый файл, круг «открыть → сохранить → открыть»');
+ok(JSON.stringify(r.original) === JSON.stringify(original), 'исходный файл не изменён');
+ok(r.title.startsWith('Смета (1)') && !r.title.includes('*'), `заголовок после сохранения: ${r.title}`);
+
+await page.screenshot({ path: process.env.ENS_SHOT ?? 'android.png' });
+ok(errors.length === 0, `ошибок JS нет ${errors.join('; ')}`);
+await browser.close();
+process.exit(fails ? 1 : 0);

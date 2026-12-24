@@ -2,6 +2,8 @@
 //! здесь — то, чего нельзя сделать в браузере: надёжная работа с файлами
 //! (files.rs) и восстановление после сбоя (recovery.rs).
 
+#[cfg(target_os = "android")]
+mod android;
 mod files;
 mod history;
 mod policy;
@@ -48,7 +50,11 @@ fn round_corners<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Android: чтение и запись content:// (android.rs).
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -86,6 +92,12 @@ pub fn run() {
             run::run_program,
             files::read_file,
             files::save_file,
+            #[cfg(target_os = "android")]
+            android::content_inspect,
+            #[cfg(target_os = "android")]
+            android::content_read,
+            #[cfg(target_os = "android")]
+            android::content_save,
             history::history_store,
             history::history_list,
             recovery::recovery_heartbeat,

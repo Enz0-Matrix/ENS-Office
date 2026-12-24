@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Только телефон: всё под html.android (класс ставит mobile.ts), на ПК не действует. */
+.android .titlebar { height: calc(36px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); gap: 8px; padding-right: 8px; }
+.android .statusbar { height: calc(24px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.android .backstage { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: var(--brand-bg); }
+.android .bs-nav { overflow-y: auto; }
+.android .bs-body { min-width: 0; background: #fff; }
+.android .window-buttons { display: none; }
+.android #qa-print { display: none; } /* window.print в WebView Android не работает */
+.android .search { width: auto; flex: 1 1 0; min-width: 48px; margin: 0 0 0 auto; }
+.android .doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.android .bolt-bubble { position: absolute; right: 0; bottom: calc(100% + 4px); width: max-content; max-width: min(260px, calc(100vw - 16px)); }
+@media (max-width: 600px) {
+  /* Меню «Файл» узкое: 412 px экрана — не 210 px под список команд. */
+  .android .bs-nav { width: 132px; flex: none; }
+  .android .bs-nav button, .android .bs-nav .bs-back { padding: 10px 10px; gap: 8px; font-size: 14px; }
+  .android .bs-nav hr { margin: 8px 10px; }
+  .android .bs-about { padding: 10px 10px 4px; font-size: 11px; overflow-wrap: anywhere; }
+  .android .bs-donate { margin: 8px 6px; padding: 8px 6px; }
+  .android .bs-body { padding: 16px 12px; }
+  .android .bs-body h1 { font-size: 24px; margin-bottom: 12px; }
+  .android .bs-body input, .android .bs-body select, .android .bs-body textarea { max-width: 100%; }
+  .android .bs-body * { overflow-wrap: anywhere; }
+  .android .bs-row { flex-wrap: wrap; }
+  .android .bs-row:has(> input[type="checkbox"]) { flex-wrap: nowrap; align-items: flex-start; }
+  .android .tabs { overflow-x: auto; scrollbar-width: none; flex: none; }
+  .android .tab { flex: none; white-space: nowrap; }
+  .android .group { flex: none; }
+}

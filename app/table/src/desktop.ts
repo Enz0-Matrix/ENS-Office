@@ -12,7 +12,8 @@ import { OpenCancelled, openErrorText, openXlsxLarge } from './open-xlsx';
 import { bookCells, HUGE_SAVE_CELLS, skipXlsxSnapshot } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
 import { xlsxInWorker } from './snapshot-xlsx';
-import { ask, closeGuardLocal, setDialogProfile, inspectFile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, pickOpen, pickSave, readFile, recovery, saveFile, type RecoverableDoc } from '../../shared/src/platform';
+import { ask, closeGuardLocal, setDialogProfile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, recovery, type RecoverableDoc } from '../../shared/src/platform';
+import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from './mobile';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
 export interface Doc {
@@ -68,7 +69,7 @@ let changedSinceSnapshot = false;
 /** Снимок этой книги уже есть: без него восстанавливать нечего. */
 let hasSnapshot = false;
 
-const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(xlsx|xlsm)$/i, '');
+const baseName = (path: string) => fileName(path).replace(/\.(xlsx|xlsm)$/i, '');
 
 /** Начать вести книгу: метаданные и первый снимок. */
 async function track(): Promise<void> {
@@ -163,7 +164,23 @@ async function tick(): Promise<void> {
   if (due || idle) await snapshot().catch((e) => host.toast(String(e)));
 }
 
+/** Телефон: окно одно, поэтому перед заменой книги спрашиваем. `false` — остаёмся в текущей. */
+async function leaveBook(): Promise<boolean> {
+  await tick();
+  const doc = host.doc();
+  if (doc.dirty) {
+    const choice = await askSave(doc.title);
+    if (choice === 'cancel' || (choice === 'save' && !(await save()))) return false;
+  }
+  await recovery.forget(doc.id).catch(() => {});
+  return true;
+}
+
 export async function newWindow(): Promise<void> {
+  if (isMobile) {
+    if (await leaveBook()) location.reload();
+    return;
+  }
   await openWindow('new=1', 'Книга');
 }
 
@@ -215,7 +232,10 @@ export async function start(h: Host): Promise<void> {
   setInterval(() => void tick(), 1000);
   if (isDesktop) {
     setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
-    if (isTauri) {
+    if (isMobile) {
+      // Android может убить приложение в фоне без предупреждения: пишем всё, когда уходим.
+      setupMobile(() => void tick().then(() => (changedSinceSnapshot ? snapshot() : undefined)));
+    } else if (isTauri) {
       await setupClose();
       await setupWindowButtons();
     } else {
@@ -260,7 +280,9 @@ export async function openDialog(): Promise<void> {
 
 export async function openPath(path: string): Promise<void> {
   const doc = host.doc();
-  if (doc.dirty || doc.path) {
+  if (isMobile) {
+    if ((doc.dirty || doc.path) && !(await leaveBook())) return;
+  } else if (doc.dirty || doc.path) {
     // Текущая книга не пустая — открываем рядом, в новом окне, как Excel.
     await openWindow(`open=${encodeURIComponent(path)}`, baseName(path));
     return;
@@ -284,18 +306,19 @@ export async function openPath(path: string): Promise<void> {
     const t2 = performance.now();
     if (isDesktop) await recovery.forget(doc.id).catch(() => {});
     const lost = lostOf(model);
-    host.setModel(model, { id: newId(), path, title: baseName(path), modifiedMs: info.modified_ms, dirty: false, lost: lost.length ? lost : undefined });
+    host.setModel(model, { id: newId(), path: isMobile ? '' : path, title: baseName(path), modifiedMs: info.modified_ms, dirty: false, lost: lost.length ? lost : undefined });
     const t3 = performance.now();
     await track();
     const t4 = performance.now();
     try { model.clearEnsChanges(); } catch { /* старый движок */ } // подготовка листа после открытия — не правка
-    onOpened(model, path, await currentUser(), host);
+    onOpened(model, isMobile ? '' : path, await currentUser(), host);
     const t5 = performance.now();
     await updateLinks(true); // как Excel: значения из закрытых книг-источников — свежие
     scheduleRecalcOnOpen(model, () => host.model(), () => host.refresh?.(), (t) => host.toast(t));
     const t6 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: Math.round(t4 - t3), afterOpenMs: Math.round(t5 - t4), linksMs: Math.round(t6 - t5), totalMs: Math.round(t6 - t0) });
     boltSlowOpen(t6 - t0);
+    if (isMobile) host.toast('Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
     if (info.readonly) host.toast('Файл только для чтения: изменения можно сохранить под другим именем.');
     if (lost.length) {
       host.toast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. ` +
@@ -353,7 +376,9 @@ export async function saveSheetCsv(): Promise<void> {
   if (!m.sheetToCsv) return;
   if (isDesktop) {
     const picked = await pickSave(`${doc.title}.csv`);
-    if (picked) await exportCsv(/\.csv$/i.test(picked) ? picked : `${picked}.csv`);
+    if (!picked) return;
+    if (isMobile) await inspectFile(picked).catch(() => {}); // имя выбранного файла; к content:// расширение не приписывают
+    await exportCsv(isMobile || /\.csv$/i.test(picked) ? picked : `${picked}.csv`);
     return;
   }
   const a = document.createElement('a');
@@ -467,6 +492,14 @@ export async function saveAs(): Promise<boolean> {
   const macros = hasMacros(host.model());
   const ext = macros ? '.xlsm' : '.xlsx';
   const name = `${doc.title.replace(/ \(восстановлено\)$/, '')}${ext}`;
+  if (isMobile) {
+    const uri = await pickSave(name);
+    if (!uri) return false;
+    await inspectFile(uri).catch(() => {}); // узнать имя, выбранное в системном окне
+    if (macros && !/\.xlsm$/i.test(fileName(uri)) &&
+      !(await ask('Имя файла не .xlsm: макросы в него не сохранятся. Сохранить без макросов?', 'Без макросов', 'Отмена'))) return false;
+    return writeTo(uri, true);
+  }
   const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
   const picked = await pickSave(dir ? `${dir}${doc.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!picked) return false;
@@ -498,6 +531,17 @@ export async function saveAnonymizedFiles(files: { name: string; bytes: Uint8Arr
       URL.revokeObjectURL(a.href);
     }
     return files.map((f) => f.name);
+  }
+  if (isMobile) {
+    // Каждый файл пользователь создаёт сам в системном окне: исходный так не перезаписать.
+    const saved: string[] = [];
+    for (const f of files) {
+      const uri = await pickSave(f.name);
+      if (!uri) return saved.length ? saved : null;
+      try { await saveFile(uri, f.bytes, 0); } catch (e) { host.toast(String(e)); return saved.length ? saved : null; }
+      saved.push(f.name);
+    }
+    return saved;
   }
   const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : '';
   const sep = doc.path.includes('\\') ? '\\' : '/';
@@ -582,7 +626,7 @@ async function confirmHugeSave(m: Model): Promise<boolean> {
 
 async function writeBytes(path: string, isNew: boolean): Promise<boolean> {
   const doc = host.doc();
-  const bytes = bookBytes(host.model(), path);
+  const bytes = bookBytes(host.model(), fileName(path));
   const expected = isNew ? 0 : doc.modifiedMs;
   try {
     doc.modifiedMs = await saveFile(path, bytes, expected);
@@ -608,7 +652,7 @@ async function writeBytes(path: string, isNew: boolean): Promise<boolean> {
   doc.title = baseName(path);
   doc.dirty = false;
   doc.lost = undefined; // новый файл записан ENS-Table: в нём нечему теряться
-  rememberRecent(path, doc.title);
+  if (!isMobile) rememberRecent(path, doc.title); // content:// после перезапуска недоступен
   if (doc.recoveredFrom) {
     await recovery.discard(doc.recoveredFrom.session, doc.recoveredFrom.id).catch(() => {});
     doc.recoveredFrom = undefined;
@@ -751,6 +795,7 @@ async function offerRecovery(): Promise<void> {
         if (act === 'restore') {
           const doc = window.__ensDoc?.();
           if (doc && !doc.dirty && !doc.path) await restore(d.session, d.id, d.meta.title);
+          else if (isMobile) { if (!(await leaveBook())) return; await restore(d.session, d.id, d.meta.title); }
           else await openWindow(`recover=${d.session}/${d.id}&title=${encodeURIComponent(d.meta.title)}`, d.meta.title);
           render(docs.filter((x) => x !== d));
         } else if (act === 'original') {
