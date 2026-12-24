@@ -8,9 +8,6 @@ import type { Chart } from './model';
 /** Всё, что меняется в окне «Диаграмма»: по совпадению видно, что диаграмму не трогали. */
 export const chartSig = (c: Chart): string => JSON.stringify({ ...c, src: undefined });
 
-/** Изменённая диаграмма из файла: при сохранении её оформление и книга заменяются упрощёнными. */
-export const chartSimplified = (c: Chart): boolean => !!c.src && c.src.sig !== chartSig(c);
-
 export const SHEET = 'Лист1';
 export const colName = (i: number): string => (i >= 26 ? colName(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 

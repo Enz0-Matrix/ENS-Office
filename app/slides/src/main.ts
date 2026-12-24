@@ -15,7 +15,7 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
-import { chartSimplified } from './chartbook';
+import { chartSimplified } from './chartpatch';
 import { chartForm } from './chartedit';
 import { dragCrop, sizeForm } from './objformat';
 import * as platform from '../../shared/src/platform';

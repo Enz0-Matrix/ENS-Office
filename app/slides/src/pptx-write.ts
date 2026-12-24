@@ -5,6 +5,7 @@
 
 import { strToU8, zipSync } from 'fflate';
 import { timingFromSteps } from './anim-xml';
+import { patchChartXml } from './chartpatch';
 import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
 import type { AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
@@ -352,7 +353,7 @@ export function exportPptx(pres: Pres): Uint8Array {
         // Нетронутая диаграмма из файла — как была; иначе своя разметка и новая книга с данными.
         const same = c.src && c.src.sig === chartSig(c) ? c.src : undefined;
         const book = same ? (same.wb ? dataUrlBytes(pres.media[same.wb] ?? '').bytes : undefined) : buildWorkbook(c);
-        put(`ppt/charts/chart${charts}.xml`, same ? same.xml : chartXml(c));
+        put(`ppt/charts/chart${charts}.xml`, same ? same.xml : patchChartXml(c) ?? chartXml(c));
         if (book) {
           files[`ppt/embeddings/Microsoft_Excel_Worksheet${charts}.xlsx`] = book;
           put(`ppt/charts/_rels/chart${charts}.xml.rels`, relsXml([{ id: 'rId1', type: 'package', target: `../embeddings/Microsoft_Excel_Worksheet${charts}.xlsx` }]));
