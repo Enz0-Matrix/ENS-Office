@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Подчёркивание ошибок (proof.ts). Документ не меняется: это подсветка диапазонов (CSS Custom Highlight API). */
+::highlight(ens-spell) { text-decoration: underline wavy #d13438; text-decoration-skip-ink: none; }
+@media print { ::highlight(ens-spell) { text-decoration: none; } }
+/* «Зеркало» поля ввода: тот же текст, невидимый; видна только черта под ошибкой. */
+.ens-mirror { position: absolute; margin: 0; overflow: hidden; pointer-events: none; color: transparent; border-style: solid; border-color: transparent; background: none; z-index: 1; }
+@media print { .ens-mirror { display: none; } }

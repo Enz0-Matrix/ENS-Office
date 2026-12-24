@@ -7,8 +7,9 @@ import { strToU8, zipSync } from 'fflate';
 import { timingFromSteps } from './anim-xml';
 import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
+import { keptXml } from './keep';
 import { DEFAULT_SHADOW, shadowXml } from './shadow';
-import type { AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
+import type { Keep, AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -175,7 +176,7 @@ function cellXml(c: Cell, ctx: SlideCtx): string {
 function tableXml(o: Obj, ctx: SlideCtx): string {
   const t = o.table!;
   // Стиль «Средний стиль 2 — акцент 1» — тот же, что ENS-Slides показывает для таблиц без своего оформления.
-  const pr = `<a:tblPr${t.firstRow ? ' firstRow="1"' : ''}${t.bandRow ? ' bandRow="1"' : ''}><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr>`;
+  const pr = `<a:tblPr${(['firstRow', 'bandRow', 'lastRow', 'firstCol', 'lastCol', 'bandCol'] as const).map((f) => (t[f] ? ` ${f}="1"` : '')).join('')}><a:tableStyleId>${esc(t.styleId ?? '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}')}</a:tableStyleId></a:tblPr>`;
   const grid = `<a:tblGrid>${t.cols.map((w) => `<a:gridCol w="${int(w)}"/>`).join('')}</a:tblGrid>`;
   const rows = t.rows.map((r) => `<a:tr h="${int(r.h)}">${r.cells.map((c) => cellXml(c, ctx)).join('')}</a:tr>`).join('');
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Таблица ${o.id}`)}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
@@ -189,6 +190,7 @@ function chartFrameXml(o: Obj, ctx: SlideCtx): string {
 }
 
 function objXml(o: Obj, ctx: SlideCtx): string {
+  if (o.keep) { o.keep.rels.forEach((k) => ctx.keep(k)); return keptXml(o); }
   switch (o.kind) {
     case 'pic': return o.media ? picXml(o, ctx) : '';
     case 'table': return o.table ? tableXml(o, ctx) : '';
@@ -262,6 +264,7 @@ function timingXml(slide: Slide): string {
 interface SlideCtx {
   rel: (type: string, target: string, external?: boolean) => string;
   media: (key: string) => string;
+  keep: (k: Keep) => void;
   chart: (c: Chart) => string;
   phIdx: number;
 }
@@ -324,6 +327,19 @@ export function exportPptx(pres: Pres): Uint8Array {
   const mediaParts = new Map<string, string>();
   const exts = new Set<string>();
   let charts = 0;
+  const kept = new Set<string>();
+  /** Записать сохраняемую часть и всё, на что она ссылается. */
+  const keepPart = (name: string): void => {
+    const p = pres.parts?.[name];
+    if (!p || kept.has(name)) return;
+    kept.add(name);
+    files[name] = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    ct.push(`<Override PartName="/${esc(name)}" ContentType="${esc(p.type)}"/>`);
+    if (!p.rels?.length) return;
+    const at = name.lastIndexOf('/');
+    put(`${name.slice(0, at)}/_rels/${name.slice(at + 1)}.rels`, relsXml(p.rels.map((r) => ({ id: r.id, type: r.type, target: r.url ?? `/${r.part}`, external: !!r.url }))));
+    p.rels.forEach((r) => r.part && keepPart(r.part));
+  };
 
   pres.slides.forEach((slide, i) => {
     const n = i + 1;
@@ -347,6 +363,10 @@ export function exportPptx(pres: Pres): Uint8Array {
           mediaParts.set(key, part);
         }
         return rel('image', `../media/${part}`);
+      },
+      keep: (k) => {
+        if (k.part) keepPart(k.part);
+        if (!rels.some((r) => r.id === k.id)) rels.push({ id: k.id, type: k.type, target: k.url ?? `/${k.part}`, external: !!k.url });
       },
       chart: (c) => {
         charts++;
@@ -378,8 +398,13 @@ export function exportPptx(pres: Pres): Uint8Array {
     ct.push(`<Override PartName="/ppt/slides/slide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`);
   });
 
+  if (pres.tableStyles) {
+    put('ppt/tableStyles.xml', pres.tableStyles);
+    ct.push('<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>');
+  }
   const n = pres.slides.length;
   const presRels = [{ id: 'rId1', type: 'slideMaster', target: 'slideMasters/slideMaster1.xml' }, { id: 'rId2', type: 'theme', target: 'theme/theme1.xml' }, { id: 'rId3', type: 'notesMaster', target: 'notesMasters/notesMaster1.xml' }];
+  if (pres.tableStyles) presRels.push({ id: 'rId4', type: 'tableStyles', target: 'tableStyles.xml' });
   pres.slides.forEach((_, i) => presRels.push({ id: `rId${i + 10}`, type: 'slide', target: `slides/slide${i + 1}.xml` }));
   put('ppt/presentation.xml', `${XML}<p:presentation ${NS_A} ${NS_R} ${NS_P} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId3"/></p:notesMasterIdLst>`
     + `<p:sldIdLst>${pres.slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 10}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${int(pres.w)}" cy="${int(pres.h)}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="ru-RU"/></a:defPPr></p:defaultTextStyle></p:presentation>`);
