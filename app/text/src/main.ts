@@ -36,6 +36,7 @@ import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './histo
 import { saveSettings, settings } from '../../shared/src/settings';
 import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { initSpelling, misspelledWords, proofEnabled, proofView, spellAttributes, toggleSpelling } from './spelling';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
@@ -633,7 +634,7 @@ const view = new EditorView($('sheet'), {
   state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
-  attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Текст документа' },
+  attributes: spellAttributes('Текст документа'),
   // «Несколько страниц»: сразу после правки (Enter) вёрстка рядов ещё не пересчитана, и курсор стоит в «сыром» месте на тысячи
   // пикселей ниже; стандартная прокрутка ProseMirror уносила туда окно (страницы прыгали). Откладываем прокрутку до конца
   // пересчёта страниц и двигаем окно минимально, только если курсор вышел из поля зрения.
@@ -1277,6 +1278,7 @@ register(
   { id: 'rev.acceptAll', label: 'Принять все исправления', keywords: ['принять все', 'правки'], run: () => { snap('before', 'Перед принятием всех исправлений'); resolveAll(active(), true); active().focus(); } },
   { id: 'rev.rejectAll', label: 'Отклонить все исправления', keywords: ['отклонить все', 'правки'], run: () => { snap('before', 'Перед отклонением всех исправлений'); resolveAll(active(), false); active().focus(); } },
   { id: 'rev.view', label: 'Показ исправлений', keywords: ['было', 'стало', 'исходный', 'пометки'], run: (v) => setRevView((v as RevView) ?? 'markup') },
+  { id: 'review.spelling', label: 'Проверка орфографии', keywords: ['орфография', 'ошибки', 'правописание', 'подчёркивание'], checked: () => proofEnabled(), run: () => { toggleSpelling(); updateUi(); } },
   { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dictDialog() },
   { id: 'review.check', label: 'Проверка оформления (ГОСТ)', keywords: ['гост', 'оформление', 'проверка', 'поля', 'шрифт', 'интервал'], run: () => checkDialog(checkHost, (l) => { snap('before', l); }, () => view) },
   { id: 'review.compat', label: 'Совместимость с Word', keywords: ['word', 'ворд', 'расхождения', 'плывёт', 'вёрстка', 'отправка', 'шрифты'], run: () => compatDialog({ view: () => view, meta: () => meta, pages: () => pageCount(view) }) },
@@ -1697,6 +1699,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'review.mergeCopies', icon: 'document_text', label: 'Объединить копии' },
           { type: 'large', command: 'review.compat', icon: 'document_text', label: 'Совместимость с Word' },
           { type: 'large', command: 'review.readability', icon: 'paragraph', label: 'Читаемость' },
+          { type: 'large', command: 'review.spelling', icon: 'checkmark', label: 'Орфография' },
           { type: 'large', command: 'review.dictionary', icon: 'document_text', label: 'Словарь' },
         ],
       },
@@ -2904,6 +2907,8 @@ initFileMenu({
 installInputMenu();
 installProblemReport({ app: 'ENS-Text', version: APP_VERSION, extra: () => ({ zoom: document.getElementById('zoom-val')?.textContent }) });
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
+proofView(view);
+initSpelling();
 // Лента перерисована (другая вкладка): заново выставить значения списков (шрифт, размер, стиль…) по курсору.
 onRibbonDrawn(() => { updateUi(); attachFontPicker(); });
 initCommandSearch();
@@ -2960,7 +2965,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, runMacro, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, misspelled: misspelledWords, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, runMacro, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 
