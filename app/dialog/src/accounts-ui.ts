@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Учётная запись»: сервер, порт, защита, имя, пароль, адрес. Пароль в память окна, на диск не пишется.
+import { ask } from './ask';
 import type { Account, Security } from './backend';
 import { accountId, forgetAccount, keyring, keyringAvailable, loadAccounts, mailCache, loadSaved, markRemembered, type SavedAccount } from './backend';
 
@@ -56,7 +57,7 @@ export function accountDialog(connect: (a: Account) => Promise<void>): void {
   });
   form.querySelector<HTMLButtonElement>('[data-f="forget"]')!.onclick = async () => {
     const s = saved;
-    if (!s || !confirm(`Забыть ящик ${s.user}? Настройки и сохранённый пароль удалятся с этого компьютера, письма на сервере останутся.`)) return;
+    if (!s || !await ask(`Забыть ящик ${s.user}? Настройки и сохранённый пароль удалятся с этого компьютера, письма на сервере останутся.`, 'Забыть')) return;
     if (s.remember && keyringAvailable()) {
       try { await keyring({ ...s, pass: '' }, 'delete'); }
       catch (ex) { err.hidden = false; err.textContent = String((ex as Error).message ?? ex); return; }

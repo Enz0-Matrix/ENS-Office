@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
+import { ask } from './ask';
 import { chatCall, pickAttachment, pickSavePath } from './backend';
 
 interface Room { id: string; name: string; unread: number; invited: boolean }
@@ -84,7 +85,7 @@ export function chatWindow(): void {
       if (r.unread) b.append(el('i', 'dlg-unread', String(r.unread)));
       b.onclick = () => void act(async () => {
         if (r.invited) {
-          if (!confirm(`Войти в комнату «${r.name}»?`)) return;
+          if (!await ask(`Войти в комнату «${r.name}»?`)) return;
           await chatCall('join', { room: r.id });
         }
         room = r.id;
@@ -131,7 +132,7 @@ export function chatWindow(): void {
   attach.onclick = () => void act(async () => {
     const id = room;
     const path = await pickAttachment();
-    if (!path || !confirm(`Отправить файл в комнату?\n${path}`)) return;
+    if (!path || !await ask(`Отправить файл в комнату?\n${path}`)) return;
     attach.disabled = true;
     try { await chatCall('sendfile', { room: id, path }); } finally { attach.disabled = false; }
     await history();
@@ -144,11 +145,12 @@ export function chatWindow(): void {
     await refresh();
   });
   out.onclick = () => {
-    if (!confirm('Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. Зашифрованные прежние сообщения после нового входа могут не читаться.')) return;
-    void act(async () => {
-      await chatCall('logout');
-      room = ''; shown = ''; say.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
-      signedIn(false);
+    void ask('Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. Зашифрованные прежние сообщения после нового входа могут не читаться.', 'Выйти').then((yes) => {
+      if (yes) void act(async () => {
+        await chatCall('logout');
+        room = ''; shown = ''; say.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
+        signedIn(false);
+      });
     });
   };
   q('[data-f="close"]').onclick = close;
