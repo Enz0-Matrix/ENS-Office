@@ -7,6 +7,36 @@
 ;  - документы, настройки и копии (%APPDATA%) установка не трогает: тихое удаление старой версии их не стирает.
 ; НЕ ПРОВЕРЕНО на живой Windows: написано по шаблону установщика Tauri 2, нужна проверка чистой установки, обновления и удаления.
 
+; Окно выбора папки. Шаблон Tauri предлагает «…\ENS-Table»: страница показывается раньше хука PREINSTALL, и пользователь
+; видел не ту папку, куда лягут файлы. Подменяем только предложенное по умолчанию: набранное в поле руками
+; (у поля стоит признак «изменено») и папку с прежней установкой не трогаем — о ней спросит PREINSTALL.
+Function .onVerifyInstDir
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $2 ""
+  ${If} $INSTDIR == "$PROGRAMFILES64\ENS-Table"
+    StrCpy $2 "$PROGRAMFILES64\ENS-Office\ENS-Table"
+  ${ElseIf} $INSTDIR == "$LOCALAPPDATA\Programs\ENS-Table"
+  ${OrIf} $INSTDIR == "$LOCALAPPDATA\ENS-Table"
+    StrCpy $2 "$LOCALAPPDATA\Programs\ENS-Office\ENS-Table"
+  ${EndIf}
+  ${If} $2 != ""
+  ${AndIfNot} ${FileExists} "$INSTDIR\uninstall.exe"
+    FindWindow $0 "#32770" "" $HWNDPARENT
+    GetDlgItem $1 $0 1019 ; поле с папкой на странице выбора
+    ${If} $1 <> 0
+      SendMessage $1 0x00B8 0 0 $0 ; EM_GETMODIFY: пользователь печатал в поле
+      ${If} $0 = 0
+        SendMessage $1 ${WM_SETTEXT} 0 "STR:$2"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 !macro NSIS_HOOK_PREINSTALL
   Push $R8
   Push $R9

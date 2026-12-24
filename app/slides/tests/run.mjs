@@ -1041,6 +1041,42 @@ await test('цветовые эффекты выделения: цвет зал�
   ok(await p.$eval('.canvas .slide > .obj svg.shape path', (e) => e.getAnimations()[0].effect.getKeyframes().at(-1).fill === 'rgb(0, 255, 0)'), 'заливка переходит в выбранный цвет');
 });
 
+await test('«Формат фигуры»: заливка с прозрачностью и градиент, контур, стрелки, тень; отмена, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [
+    { id: 71, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 3000000, h: 2000000, fill: '#4472C4', line: null },
+    { id: 72, kind: 'shape', geom: 'line', x: 900000, y: 4000000, w: 3000000, h: 0, line: { color: '#000000', width: 25400 } }]; window.ens.goSlide(0); });
+  await p.click('.canvas .slide > .obj[data-id="71"]');
+  await p.evaluate(() => window.ens.run('format.shape'));
+  const set = async (k, v) => { const el = p.locator(`#shapepane [data-k="${k}"]`); if (await el.evaluate((e) => e.tagName === 'SELECT')) await el.selectOption(v); else { await el.fill(v); if (await el.getAttribute('type') === 'number') await el.press('Enter'); } };
+  const obj = (id) => p.evaluate((id) => window.ens.pres().slides[0].objs.find((o) => o.id === id), id);
+  await set('fill.color', '#ff0000');
+  await set('fill.clear', '50');
+  eq((await obj(71)).fill, '#FF000080', 'цвет и прозрачность');
+  await set('line', 'solid');
+  await set('line.width', '3');
+  await set('line.dash', 'dash');
+  await p.check('#shapepane [data-k="shadow"]');
+  await set('shadow.dist', '10');
+  const a = await obj(71);
+  eq([a.line.width, a.line.dash, a.shadow, a.shdw.dist], [38100, 'dash', true, 127000], 'контур и тень');
+  ok(await p.$eval('.canvas .slide > .obj[data-id="71"]', (e) => e.style.filter.includes('drop-shadow')), 'тень видна');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await obj(71)).shdw.dist, 38100, 'отмена одного поля');
+  await p.click('.canvas .slide > .obj[data-id="71"]');
+  await set('fill', 'grad');
+  await set('grad.to', '#00ff00');
+  const lb = await p.locator('.canvas .slide > .obj[data-id="72"] svg.shape').boundingBox();
+  await p.mouse.click(lb.x + lb.width / 2, lb.y);
+  await set('tail.t', 'triangle');
+  await set('tail.size', 'lg');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs);
+  const [r, l] = back;
+  eq(r.fill.stops.map((s) => s.color), ['#FF000080', '#00FF00'], 'градиент после записи');
+  eq([r.line.width, r.line.dash, r.shadow, r.shdw.dist, r.shdw.color], [38100, 'dash', true, 38100, '#00000066'], 'контур и тень после записи');
+  eq(l.line.tail, { t: 'triangle', w: 'lg', l: 'lg' }, 'стрелка после записи');
+});
+
 await test('значок окна: страница даёт favicon (Chromium на РЕД ОС 7 берёт из него значок на панели задач)', async () => {
   const p = await page();
   const got = await p.evaluate(async () => { const l = document.querySelector('link[rel="icon"]'); if (!l) return null; const r = await fetch(l.href); return [r.ok, r.headers.get('content-type')]; });

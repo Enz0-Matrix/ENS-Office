@@ -10,8 +10,10 @@ import chat_24 from '@fluentui/svg-icons/icons/chat_24_regular.svg?raw';
 import settings_24 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw';
 import signature_24 from '@fluentui/svg-icons/icons/signature_24_regular.svg?raw';
 import task_list_square_ltr_24 from '@fluentui/svg-icons/icons/task_list_square_ltr_24_regular.svg?raw';
+import calendar_24 from '@fluentui/svg-icons/icons/calendar_ltr_24_regular.svg?raw';
 
 const ICONS: Record<string, string> = {
+  calendar: calendar_24,
   tasks: task_list_square_ltr_24,
   sign: signature_24,
   'write': compose_24,
