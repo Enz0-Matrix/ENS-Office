@@ -23,7 +23,7 @@ import './bolt-dialog';
 import { saveSettings, settings } from '../../shared/src/settings';
 import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders, sortFolders } from './folders-ui';
-import { composeDialog, replyInit } from './compose-ui';
+import { composeDialog, replyInit, replyAllInit, forwardInit } from './compose-ui';
 import { anonymizeConversation } from './headers-ui';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
@@ -222,6 +222,8 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     box = { a, folders: first.folders, loaded, current: inboxPath };
     writeBtn.hidden = false; refreshBtn.hidden = false; foldersEl.hidden = false;
     view.replier = (m) => compose(replyInit(m, a.me, whenText));
+    view.replierAll = (m) => compose(replyAllInit(m, a.me, whenText));
+    view.forwarder = (m) => compose(forwardInit(m, whenText));
     view.opener = async (m, att) => {
       try {
         const data = await attachmentData(a, m.folder ?? inboxPath, m.uid ?? 0, att.index);
@@ -309,6 +311,8 @@ demoBtn.onclick = () => {
   view.mover = undefined;
   view.opener = undefined;
   view.replier = undefined;
+  view.replierAll = undefined;
+  view.forwarder = undefined;
   current = null;
   box = null;
   refreshBtn.hidden = true; foldersEl.hidden = true;

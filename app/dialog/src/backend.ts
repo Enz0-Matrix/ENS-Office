@@ -57,7 +57,7 @@ export async function saveAttachment(account: Account, folder: string, uid: numb
 }
 
 /** Исходящее письмо (имена полей как в ядре, snake_case). */
-export interface Outgoing { from_name: string; to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; in_reply_to: string | null; references: string[]; attachments: string[] }
+export interface Outgoing { from_name: string; to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; in_reply_to: string | null; references: string[]; attachments: string[]; forward?: { folder: string; uid: number; indexes: number[] } | null }
 export interface SendReport { message_id: string; copy: string | null; copy_error: string | null }
 
 /** Отправка. Вызывается ТОЛЬКО после явного подтверждения пользователя. */
