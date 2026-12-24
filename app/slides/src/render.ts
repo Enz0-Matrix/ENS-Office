@@ -3,6 +3,7 @@
 // Текст — настоящий DOM (выделение, IME, проверка орфографии), фигуры — SVG. Тот же код рисует миниатюры,
 // показ и печать, поэтому они не расходятся (docs/09-ens-slides-plan.md, раздел 1).
 
+import { DEFAULT_SHADOW } from './shadow';
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart } from './charts';
 import { customPaths, shapePath } from './geometry';
@@ -90,7 +91,10 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
   if (o.flipV) tf.push('scaleY(-1)');
   if (tf.length) s.transform = tf.join(' ');
   if (opts.hidden?.has(o.id)) s.visibility = 'hidden';
-  if (o.shadow) s.filter = 'drop-shadow(2px 3px 3px rgba(0,0,0,.4))';
+  if (o.shadow) {
+    const h = o.shdw ?? DEFAULT_SHADOW, a = (h.dir * Math.PI) / 180;
+    s.filter = `drop-shadow(${px(h.dist * Math.cos(a)).toFixed(1)}px ${px(h.dist * Math.sin(a)).toFixed(1)}px ${(px(h.blur) / 2).toFixed(1)}px ${h.color})`;
+  }
 
   if (o.kind === 'group' && o.children) {
     // Дети группы хранятся в координатах слайда: снимаем сдвиг группы.
@@ -101,7 +105,10 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
     return el;
   }
   if (o.kind === 'shape' || (o.kind === 'text' && (o.fill || o.line))) el.append(shapeSvg(o));
-  if (o.kind === 'pic') el.append(picture(pres, o));
+  if (o.kind === 'pic') {
+    el.append(picture(pres, o));
+    if (o.line) el.append(shapeSvg({ ...o, kind: 'shape', fill: null }));
+  }
   if (o.kind === 'table' && o.table) el.append(table(o));
   if (o.kind === 'chart' && o.chart) el.append(drawChart(o.chart, px(o.w), px(o.h)));
   if (o.kind === 'other') {
