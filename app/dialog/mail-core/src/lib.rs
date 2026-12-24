@@ -15,6 +15,8 @@ use std::time::Duration;
 mod chat_module;
 pub use chat_module::{chat_call, chat_installed};
 mod cache;
+mod import;
+pub use import::import_mbox;
 pub use cache::mail_cache;
 mod secrets;
 pub use secrets::secret;

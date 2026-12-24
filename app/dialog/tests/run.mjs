@@ -573,6 +573,35 @@ try {
   await em.waitForSelector('.dlg-toast');
   ok(writes.length === 1 && writes[0].data === 'UERG', 'вложение из .eml сохраняется');
   await em.close();
+  // Архив: импорт mbox, просмотр, вложение из архива, удаление с подтверждением.
+  const ar = await browser.newPage();
+  const acalls = [];
+  const writes2 = [];
+  const old = { id: 'mbox-1', references: [], from: { name: 'Пётр', addr: 'p@x.test' }, to: [], date: 1000, subject: 'Старое письмо', text: 'из Thunderbird', mine: false, uid: 1, folder: 'Inbox', attachments: [{ name: 'a.pdf', mime: 'application/pdf', size: 3, index: 0 }] };
+  await ar.route('**/api/pick_open', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/profile/Inbox"' }));
+  await ar.route('**/api/mail_import', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ imported: 1, skipped: 2, folders: ['Inbox'] }) }));
+  await ar.route('**/api/mail_cache', (route) => {
+    const r = JSON.parse(route.request().postData());
+    acalls.push(r);
+    const body = r.op === 'load' ? { folders: [{ name: 'Inbox', path: 'Inbox', special: null, delim: '/', total: null, unseen: null }], mails: r.args.folder ? [old] : [] } : r.op === 'attachment' ? 'UERG' : null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await ar.route('**/api/pick_save', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }));
+  await ar.route('**/api/file_write', (route) => { writes2.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }); });
+  await ar.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await ar.click('#archive');
+  await ar.click('.dlg-arch [data-f="mbox"]');
+  await ar.waitForSelector('.dlg-toast');
+  ok(/Импортировано писем: 1, пропущено: 2/.test(await ar.textContent('.dlg-toast')) && /Старое письмо/.test(await ar.textContent('.dlg-row')) && await ar.locator('#write').isHidden(), 'импорт открывает архив: письма видны, писать из архива нельзя');
+  await ar.click('.dlg-att-save');
+  await ar.waitForFunction(() => /Сохранено/.test(document.body.textContent));
+  const att = acalls.find((c) => c.op === 'attachment');
+  ok(att.account === 'import@local:0' && att.args.id === 'mbox-1' && writes2[0].data === 'UERG', 'вложение берётся из архива');
+  await ar.click('#archive');
+  ar.once('dialog', (d) => d.dismiss());
+  await ar.click('.dlg-arch [data-f="drop"]');
+  ok(!acalls.some((c) => c.op === 'forget'), 'архив без подтверждения не удаляется');
+  await ar.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });

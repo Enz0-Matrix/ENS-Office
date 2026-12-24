@@ -194,3 +194,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-drawing + .dlg-viewer-body .dlg-layer, .dlg-drawing .dlg-layer { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .dlg-deep { display: block; margin: 8px auto; }
 .dlg-deep[hidden] { display: none; }
+.dlg-arch .dlg-btn { align-self: stretch; }

@@ -11,7 +11,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, ARCHIVE, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -216,6 +216,68 @@ async function openOffline(a: Account): Promise<boolean> {
   return true;
 }
 
+/** «Архив»: импортированные письма. Читать, искать, открывать вложения; сервера нет. */
+async function openArchive(): Promise<boolean> {
+  const { folders } = await mailCache<{ folders: Folder[] }>(ARCHIVE, 'load', { folder: '' });
+  if (!folders.length) return false;
+  const first = folders[0].path;
+  const loaded = new Map<string, Mail[]>([[first, (await mailCache<{ mails: Mail[] }>(ARCHIVE, 'load', { folder: first, limit: prefs.cap })).mails]]);
+  current = null;
+  box = { a: ARCHIVE, folders, loaded, current: first };
+  offline = true;
+  writeBtn.hidden = true; refreshBtn.hidden = true; foldersEl.hidden = false; demoBtn.hidden = false;
+  view.mover = undefined; view.replier = undefined; view.replierAll = undefined; view.forwarder = undefined;
+  view.deepSearch = deepSearch(ARCHIVE);
+  const give = async (name: string, bytes: Uint8Array): Promise<boolean> => {
+    const path = await pickSavePath(name);
+    if (!path) return false;
+    toast(`Сохранено: ${await saveBytes(path, bytes)}`);
+    return true;
+  };
+  const get = async (m: Mail, index: number, run: (data: Uint8Array) => unknown): Promise<void> => {
+    try { await run(await archiveAttachment(m.folder ?? first, m.id, index)); }
+    catch (e) { toast(`Не удалось открыть вложение: ${(e as Error).message ?? e}`, true); }
+  };
+  view.opener = (m, att) => get(m, att.index, (data) => openViewer(att.name, data, { save: give }));
+  view.saver = (m, att) => get(m, att.index, (data) => give(att.name, data));
+  render();
+  return true;
+}
+
+document.getElementById('archive')!.onclick = () => archiveWindow();
+function archiveWindow(): void {
+  const back = document.createElement('div');
+  back.className = 'dlg-modal';
+  back.innerHTML = '<div class="dlg-form dlg-arch" role="dialog" aria-label="Архив писем"><h2>Архив писем</h2><p class="dlg-hint">Письма из других программ. Исходные файлы только читаются, архив хранится на этом компьютере в зашифрованном виде.</p><button type="button" class="dlg-btn" data-f="open">Открыть архив</button><button type="button" class="dlg-btn" data-f="mbox">Импортировать mbox (Thunderbird)…</button><button type="button" class="dlg-btn" data-f="drop">Удалить архив…</button><div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button></div></div>';
+  const on = (name: string, run: () => Promise<unknown>): void => {
+    back.querySelector<HTMLButtonElement>(`[data-f="${name}"]`)!.onclick = () => { run().catch((e) => toast(String((e as Error).message ?? e), true)); };
+  };
+  on('close', async () => back.remove());
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.remove(); });
+  on('open', async () => { if (await openArchive()) back.remove(); else toast('Архив пуст: сначала импортируйте письма'); });
+  on('mbox', async () => {
+    const path = await pickAttachment();
+    if (!path) return;
+    back.remove();
+    const busy = busyOverlay(dialogLogo, { title: 'Импорт писем', name: path.split(/[\\/]/).pop() ?? path });
+    try {
+      busy.update('Читаю файл…', null);
+      const done = await importMbox(path);
+      await openArchive();
+      toast(`Импортировано писем: ${done.imported}${done.skipped ? `, пропущено: ${done.skipped}` : ''}`);
+    } finally { busy.close(); }
+  });
+  on('drop', async () => {
+    if (!confirm('Удалить архив писем с этого компьютера? Исходные файлы, из которых он сделан, не трогаются.')) return;
+    await mailCache(ARCHIVE, 'forget');
+    back.remove();
+    toast('Архив удалён');
+    if (box?.a === ARCHIVE) document.getElementById('demo')!.click();
+  });
+  document.body.append(back);
+  back.querySelector<HTMLElement>('button')!.focus();
+}
+
 function deepSearch(a: Account): NonNullable<typeof view.deepSearch> {
   let shown = '';
   return {
@@ -334,7 +396,8 @@ function applyPrefs(next: Prefs): void {
   prefs = next;
   savePrefs(next);
   applyLook();
-  if (!next.cache && box) void mailCache(box.a, 'forget').catch((e) => toast(String((e as Error).message ?? e), true));
+  // Архив это не копия ящика: выключение копии его не трогает.
+  if (!next.cache && box && box.a !== ARCHIVE) void mailCache(box.a, 'forget').catch((e) => toast(String((e as Error).message ?? e), true));
   if (box) view.deepSearch = next.cache ? deepSearch(box.a) : undefined;
   if (reload && box) void connectAccount(box.a).catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true));
 }
