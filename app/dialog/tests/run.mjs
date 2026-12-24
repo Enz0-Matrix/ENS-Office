@@ -703,6 +703,26 @@ try {
   await fm.click('.dlg-task-open');
   await fm.click('.dlg-task-mail');
   ok(await fm.locator('.dlg-tasks').count() === 0, 'из дела открывается беседа с письмом');
+  // Календарь и напоминания.
+  await fm.click('#calendar');
+  await fm.waitForSelector('.dlg-cal-day');
+  ok(await fm.locator('.dlg-cal-month .dlg-cal-day').count() === 42 && await fm.locator('.dlg-cal-day.today').count() === 1, 'месяц: шесть недель, сегодня отмечено');
+  await fm.click('.dlg-cal-day.today .dlg-cal-num');
+  await fm.fill('.dlg-task-form [name=title]', 'Позвонить Вере');
+  await fm.fill('.dlg-task-form [name=remind]', '2020-01-01T09:00');
+  await fm.click('.dlg-task-form button[type=submit]');
+  await fm.waitForSelector('.dlg-cal-day.today .dlg-cal-task');
+  await fm.click('.dlg-tasks [data-view=week]');
+  ok(await fm.locator('.dlg-cal-week .dlg-cal-day').count() === 7 && /Позвонить Вере/.test(await fm.textContent('.dlg-cal-day.today')), 'неделя: дело в сегодняшнем дне');
+  await fm.click('.dlg-tasks [data-f=close]');
+  await fm.reload();
+  await fm.waitForSelector('.dlg-remind-card');
+  ok(/Позвонить Вере/.test(await fm.textContent('.dlg-remind')), 'напоминание показано, когда время настало');
+  await fm.click('.dlg-remind-card button:has-text("Понятно")');
+  await fm.reload();
+  await fm.waitForSelector('#tasks');
+  await fm.waitForTimeout(500);
+  ok(await fm.locator('.dlg-remind-card').count() === 0, 'прочитанное напоминание не повторяется');
   await fm.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);

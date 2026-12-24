@@ -9,6 +9,8 @@ export interface Fields {
   status: string;
   /** Срок, ГГГГ-ММ-ДД, или пусто. */
   due: string;
+  /** Напоминание: местные дата и время «ГГГГ-ММ-ДДTЧЧ:ММ» или пусто. */
+  remind: string;
   responsible: string;
   participants: string[];
   contact: string;
@@ -21,7 +23,7 @@ export const STATUSES = ['Новое', 'В работе', 'Жду ответа',
 export const WAITING = 'Жду ответа';
 export const DONE = 'Сделано';
 export const WAIT_DAYS = 3;
-export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
+export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', remind: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
 
 /** Дела из журнала: по каждому полю берётся самая поздняя запись. Удалённые не показываются. */
 export function fold(log: Change[]): Task[] {
@@ -55,4 +57,18 @@ export function todayList(tasks: Task[], now = Date.now()): Today {
   const today = open.filter((x) => x.due === t);
   const waiting = open.filter((x) => x.status === WAITING && !overdue.includes(x) && !today.includes(x) && now - x.statusSince >= WAIT_DAYS * 86400000);
   return { overdue, today, waiting };
+}
+
+const shift = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const monday = (d: Date) => shift(d, -((d.getDay() + 6) % 7));
+/** Дни для вида: неделя (7) или месяц целыми неделями (6 недель), с понедельника. */
+export function calendarDays(view: 'month' | 'week', at: Date): Date[] {
+  const first = monday(view === 'month' ? new Date(at.getFullYear(), at.getMonth(), 1) : at);
+  return Array.from({ length: view === 'month' ? 42 : 7 }, (_, i) => shift(first, i));
+}
+
+export const reminderKey = (t: Task): string => `${t.id}|${t.remind}`;
+/** Напоминания, время которых настало; сделанные дела молчат. */
+export function dueReminders(tasks: Task[], shown: Set<string>, now = Date.now()): Task[] {
+  return tasks.filter((t) => t.status !== DONE && t.remind && new Date(t.remind).getTime() <= now && !shown.has(reminderKey(t)));
 }
