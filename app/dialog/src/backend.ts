@@ -118,7 +118,7 @@ export const readEml = (path: string): Promise<Mail> => command<Mail>('eml_read'
 export const emlAttachment = async (path: string, index: number): Promise<Uint8Array> => fromBase64(await command<string>('eml_attachment', { path, index }));
 /** «Архив» импортированной почты: не настоящий ящик, сервера у него нет. */
 export const ARCHIVE: Account = { host: 'local', port: 0, security: 'tls', user: 'import', pass: '', me: '' };
-export const importMbox = (path: string): Promise<{ imported: number; skipped: number; folders: string[] }> => command('mail_import', { path });
+export const importMbox = (path: string): Promise<{ imported: number; skipped: number; lost?: number; folders: string[] }> => command('mail_import', { path });
 /** Вложение письма из архива. */
 export async function archiveAttachment(folder: string, id: string, index: number): Promise<Uint8Array> {
   return fromBase64(await mailCache<string>(ARCHIVE, 'attachment', { folder, id, index }));

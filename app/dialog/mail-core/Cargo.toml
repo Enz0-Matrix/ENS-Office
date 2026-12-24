@@ -21,6 +21,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 base64 = "0.22"
 mail-builder = "0.4"
+# Импорт из Outlook (PST, OST) и кодовые страницы старых файлов.
+outlook-pst = "1.2"
+encoding_rs = "0.8"
 # Копия писем и поиск без сети: SQLCipher (шифрование) с FTS5, сжатие тел, русские основы слов.
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 flate2 = "1"
@@ -39,3 +42,7 @@ keyring = { version = "3.6", default-features = false, features = ["async-secret
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+# Исправленная копия outlook-pst, см. vendor/outlook-pst/VENDORED.md.
+[patch.crates-io]
+outlook-pst = { path = "../vendor/outlook-pst" }

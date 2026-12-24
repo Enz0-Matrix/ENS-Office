@@ -62,7 +62,7 @@ async fn mail_cache(account: String, op: String, args: serde_json::Value) -> Res
 /// Импорт mbox в «Архив»; исходный файл только читается.
 #[tauri::command]
 async fn mail_import(path: String) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::import_mbox(&path))
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::import_mail(&path))
         .await
         .map_err(|e| e.to_string())?
 }
