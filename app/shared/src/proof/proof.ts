@@ -85,10 +85,13 @@ function toRange(b: Block, w: Word): Range {
   return r;
 }
 
+/** Идёт набор: после клавиши с буквой и до щелчка или перемещения курсора. */
+let inTyping = false;
+
 /** Слово, которое сейчас набирают (курсор в его конце или внутри), не подчёркиваем, пока не ушли из него. */
 function typing(r: Range): boolean {
   const s = getSelection();
-  if (!s?.isCollapsed || !s.anchorNode || document.activeElement === document.body) return false;
+  if (!inTyping || !s?.isCollapsed || !s.anchorNode) return false;
   try { return r.isPointInRange(s.anchorNode, s.anchorOffset); } catch { return false; }
 }
 
@@ -142,6 +145,9 @@ export function startProof(h: ProofHost): void {
   if (!proofSupported()) return;
   document.addEventListener('scroll', () => schedule(), { capture: true, passive: true });
   document.addEventListener('selectionchange', () => paint());
+  document.addEventListener('beforeinput', () => { inTyping = true; }, true);
+  document.addEventListener('mousedown', () => { inTyping = false; paint(); }, true);
+  document.addEventListener('keydown', (e) => { if (/^(Arrow|Home|End|Page|Escape|Tab)/.test(e.key)) { inTyping = false; paint(); } }, true);
   document.addEventListener('focusin', () => schedule());
   addEventListener('resize', () => schedule());
   schedule(0);
