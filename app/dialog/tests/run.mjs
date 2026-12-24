@@ -18,6 +18,9 @@ await new Promise((res, rej) => {
   server.on('exit', () => rej(new Error('vite не запустился')));
   setTimeout(() => rej(new Error('vite: таймаут запуска')), 30000);
 });
+// Системные confirm() и prompt() запрещены (в оболочке Tauri они не ждут ответа).
+const bad = spawnSync('grep', ['-rnE', '(^|[^A-Za-z_.])(confirm|prompt)\\(', join(root, 'src'), '--include=*.ts', '--exclude=ask.ts'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l && !/confirmSend/.test(l));
+if (bad.length) { console.log(`FAIL системные окна confirm/prompt: ${bad.join('; ')}`); process.exit(1); }
 const browser = await pw.chromium.launch(process.env.ENS_CHROMIUM ? { executablePath: process.env.ENS_CHROMIUM } : {});
 if (process.env.ENS_CHROMIUM) console.log(`Chromium ${browser.version()}`);
 let failed = 0;
@@ -155,11 +158,13 @@ try {
     await conn.route('**/api/mail_move', (route) => { moves.push(JSON.parse(route.request().postData())); return route.fulfill({ status: 200, contentType: 'application/json', body: '99' }); });
     const msgs = () => conn.locator('.dlg-msg').count();
     const before = await msgs();
-    conn.once('dialog', (d) => d.dismiss());
+    // Как в оболочке Tauri: системный confirm() «соглашается» обещанием. Программа на него не полагается.
+    await conn.evaluate(() => { window.confirm = async () => false; });
     await conn.locator('.dlg-do-trash').first().click();
+    await conn.click('.dlg-ask button:not(.primary)');
     ok(moves.length === 0 && await msgs() === before, 'без подтверждения письмо не трогается');
-    conn.once('dialog', (d) => d.accept());
     await conn.locator('.dlg-do-trash').first().click();
+    await conn.click('.dlg-ask .primary');
     await conn.waitForSelector('.dlg-undo');
     ok(moves.length === 1 && moves[0].to === 'Trash' && moves[0].uid > 0 && await msgs() === before - 1, `письмо ушло в «Корзину» и пропало из беседы (${moves[0].from} → ${moves[0].to})`);
     await conn.click('.dlg-undo button');
@@ -359,11 +364,11 @@ try {
   await kp.selectOption('[name=pick]', 'me@ens.test@imap.example.test:993');
   await kp.waitForFunction(() => document.querySelector('[name=pass]').value === 'testpass');
   ok(await kp.inputValue('[name=host]') === 'imap.example.test', 'выбор ящика из списка подставляет сервер и пароль');
-  kp.once('dialog', (d) => d.dismiss());
   await kp.click('.dlg-form [data-f="forget"]');
+  await kp.click('.dlg-ask button:not(.primary)');
   ok(vault.size === 2, '«Забыть» без подтверждения ничего не удаляет');
-  kp.once('dialog', (d) => d.accept());
   await kp.click('.dlg-form [data-f="forget"]');
+  await kp.click('.dlg-ask .primary');
   await kp.waitForFunction(() => document.querySelector('[name=user]').value === 'two@ens.test');
   ok(vault.size === 1 && await kp.locator('[name=pick] option').count() === 2, '«Забыть» убирает ящик и его пароль');
   await kp.click('.dlg-form [data-f="cancel"]');
@@ -511,10 +516,11 @@ try {
   const box = await pdfWin.locator('.dlg-layer').boundingBox();
   await vw.mouse.move(box.x + 20, box.y + 10); await vw.mouse.down(); await vw.mouse.move(box.x + 120, box.y + 40); await vw.mouse.up();
   await pdfWin.locator('.dlg-tool', { hasText: 'Надпись' }).click();
-  vw.once('dialog', (d) => d.accept('Проверено: всё верно'));
   await vw.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
-  vw.once('dialog', (d) => d.dismiss());
+  await vw.fill('.dlg-ask textarea', 'Проверено: всё верно');
+  await vw.click('.dlg-ask .primary');
   await pdfWin.locator('header button', { hasText: 'Закрыть' }).click();
+  await vw.click('.dlg-ask button:not(.primary)');
   ok(await vw.locator('.dlg-viewer').count() === 2, 'с несохранёнными пометками окно само не закрывается');
   await pdfWin.locator('.dlg-notes button', { hasText: 'Сохранить с пометками' }).click();
   await vw.waitForFunction(() => window.__saved.length === 3);
@@ -537,8 +543,8 @@ try {
   const stat = await bk.textContent('.dlg-book .dlg-hint');
   ok(/добавлено 1, дополнено 1/.test(stat) && /Петров/.test(await bk.textContent('.dlg-book-list')), `импорт vCard из Outlook: русское имя читается, совпавший адрес дополняется (${stat})`);
   await bk.locator('.dlg-book-list button', { hasText: 'Петров' }).click();
-  bk.once('dialog', (d) => d.accept());
   await bk.locator('.dlg-book-actions button', { hasText: 'Удалить' }).click();
+  await bk.click('.dlg-ask .primary');
   ok(!/Петров/.test(await bk.textContent('.dlg-book-list')), 'контакт удаляется');
   await bk.locator('.dlg-book .dlg-hint button').click();
   ok(/Петров/.test(await bk.textContent('.dlg-book-list')), 'удаление можно отменить');
@@ -624,8 +630,8 @@ try {
   const att = acalls.find((c) => c.op === 'attachment');
   ok(att.account === 'import@local:0' && att.args.id === 'mbox-1' && writes2[0].data === 'UERG', 'вложение берётся из архива');
   await ar.click('#archive');
-  ar.once('dialog', (d) => d.dismiss());
   await ar.click('.dlg-arch [data-f="drop"]');
+  await ar.click('.dlg-ask button:not(.primary)');
   ok(!acalls.some((c) => c.op === 'forget'), 'архив без подтверждения не удаляется');
   await ar.close();
   const splash = await browser.newPage();
