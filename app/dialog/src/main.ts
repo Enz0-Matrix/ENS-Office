@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-Dialog: версия 0.0.2, предварительная. Окно на общем коде app/shared (ADR-016): заставка при запуске
+// ENS-Dialog: версия 0.1.0, предварительная. Окно на общем коде app/shared (ADR-016): заставка при запуске
 // и окно «задумчивость» из общего каркаса логотипа. Почты пока нет, это ADR-037.
 import '../../shared/src/styles.css';
 import './dialog.css';
