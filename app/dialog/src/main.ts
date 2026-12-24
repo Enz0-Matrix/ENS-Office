@@ -20,6 +20,7 @@ import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
+import { drawRibbonIcons } from './ribbon-icons';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -431,6 +432,7 @@ initFileMenu({
     ['Копия писем на компьютере', prefs.cache ? 'ведётся, зашифрована' : 'выключена'],
     ['Версия', APP_VERSION],
   ],
+  write: () => (writeBtn.hidden ? toast('Сначала подключите почтовый ящик', true) : writeBtn.click()),
   accounts: () => accBtn.click(),
   openEml: () => { void pickAttachment().then((p) => (p ? openEml(p) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true)); },
   archive: () => archiveWindow(),
@@ -448,6 +450,7 @@ initFileMenu({
   },
 });
 document.getElementById('file')!.onclick = () => showFileMenu();
+drawRibbonIcons();
 bindThemeUi(themeWindow, (text) => toast(text));
 initThemes();
 boltApply();
