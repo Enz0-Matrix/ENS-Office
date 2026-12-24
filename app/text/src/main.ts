@@ -36,6 +36,7 @@ import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './histo
 import { saveSettings, settings } from '../../shared/src/settings';
 import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { openCheck } from '../../shared/src/proof/check-ui';
 import { initSpelling, misspelledWords, proofEnabled, proofView, spellAttributes, toggleSpelling } from './spelling';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { copyText, readText } from '../../shared/src/platform';
@@ -1279,6 +1280,7 @@ register(
   { id: 'rev.rejectAll', label: 'Отклонить все исправления', keywords: ['отклонить все', 'правки'], run: () => { snap('before', 'Перед отклонением всех исправлений'); resolveAll(active(), false); active().focus(); } },
   { id: 'rev.view', label: 'Показ исправлений', keywords: ['было', 'стало', 'исходный', 'пометки'], run: (v) => setRevView((v as RevView) ?? 'markup') },
   { id: 'review.spelling', label: 'Проверка орфографии', keywords: ['орфография', 'ошибки', 'правописание', 'подчёркивание'], checked: () => proofEnabled(), run: () => { toggleSpelling(); updateUi(); } },
+  { id: 'review.punctuation', label: 'Проверить запятые и ошибки…', keywords: ['запятые', 'пунктуация', 'грамматика', 'проверка текста', 'модуль'], run: () => { void openCheck(); } },
   { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dictDialog() },
   { id: 'review.check', label: 'Проверка оформления (ГОСТ)', keywords: ['гост', 'оформление', 'проверка', 'поля', 'шрифт', 'интервал'], run: () => checkDialog(checkHost, (l) => { snap('before', l); }, () => view) },
   { id: 'review.compat', label: 'Совместимость с Word', keywords: ['word', 'ворд', 'расхождения', 'плывёт', 'вёрстка', 'отправка', 'шрифты'], run: () => compatDialog({ view: () => view, meta: () => meta, pages: () => pageCount(view) }) },
@@ -1700,6 +1702,7 @@ const TABS: RibbonTab[] = [
           { type: 'large', command: 'review.compat', icon: 'document_text', label: 'Совместимость с Word' },
           { type: 'large', command: 'review.readability', icon: 'paragraph', label: 'Читаемость' },
           { type: 'large', command: 'review.spelling', icon: 'checkmark', label: 'Орфография' },
+          { type: 'large', command: 'review.punctuation', icon: 'checkmark_circle', label: 'Запятые' },
           { type: 'large', command: 'review.dictionary', icon: 'document_text', label: 'Словарь' },
         ],
       },

@@ -754,6 +754,11 @@ try {
     ok((await p.inputValue('.dlg-compose [name=text]')) === 'Направляем график работ. ', 'орфография: слово заменено');
     await p.keyboard.press('Control+KeyZ');
     ok((await p.inputValue('.dlg-compose [name=text]')).includes('грфик'), 'орфография: замена отменяется');
+    await p.fill('.dlg-compose [name=text]', 'Отпуск согласно приказа перенесён. ');
+    await p.click('.dlg-compose [data-f=check]');
+    await p.waitForSelector('.ens-check button:text("Подключить модуль")');
+    ok((await p.textContent('.ens-check')).includes('Найдено мест: 1'), 'проверка по кнопке: правило в письме');
+    await p.click('.ens-check button:text("Закрыть")');
     await p.click('.dlg-compose [data-f=sig]');
     await p.click('.dlg-sig-edit');
     await p.keyboard.type('С уважением, инжинер ');

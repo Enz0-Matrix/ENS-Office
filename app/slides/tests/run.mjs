@@ -125,6 +125,10 @@ await test('орфография: в надписи и в заметках до�
   await p.mouse.click(pt.x, pt.y, { button: 'right' });
   await p.click('.ctx-input span:text-is("поставки")');
   eq(await p.inputValue('#notes'), 'Сказать про сроки поставки. ', 'слово в заметках заменено');
+  await p.evaluate(() => window.ens.run('view.punctuation'));
+  await p.waitForSelector('.ens-check button:text("Подключить модуль")');
+  ok((await p.textContent('.ens-check')).includes('заметки этого слайда'), 'проверка по кнопке говорит, что проверяет');
+  await p.click('.ens-check button:text("Закрыть")');
   await p.evaluate(() => window.ens.run('view.spelling'));
   await p.waitForFunction(() => !CSS.highlights.has('ens-spell') && !document.querySelector('.ens-mirror'));
   eq(await p.getAttribute('#notes', 'spellcheck'), 'true', 'выключено: проверяет браузер');

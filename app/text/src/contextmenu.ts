@@ -136,6 +136,11 @@ type Spelling = NonNullable<ReturnType<typeof spellingAt>>;
 /** Пункты для подчёркнутого слова. Варианты замены приходят из фонового потока и встают на место «Подбираю…». */
 function spellItems(s: Spelling): Entry[] {
   const word = s.miss.word;
+  const hint = s.miss.hint;
+  if (hint) return [
+    { label: `${hint.message}: ${hint.fix}`, run: () => s.replace(hint.fix) },
+    { label: 'Пропустить', run: () => skipWord(word, hint.key) },
+  ];
   return [
     { label: 'Подбираю варианты…', run: () => undefined, disabled: true, hint: true, suggest: true },
     '-',
@@ -183,7 +188,7 @@ export function showContextMenu(x: number, y: number, spelling = spellingAt(x, y
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - width - 4))}px`;
   menu.style.top = `${Math.max(4, y + height > window.innerHeight - 4 ? y - height : y)}px`;
   (menu.querySelector('button:not(:disabled)') as HTMLElement | null)?.focus({ preventScroll: true });
-  if (spelling) void showSuggestions(spelling);
+  if (spelling && !spelling.miss.hint) void showSuggestions(spelling);
 }
 
 async function showSuggestions(s: Spelling): Promise<void> {
