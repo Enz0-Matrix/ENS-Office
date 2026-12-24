@@ -1,0 +1,22 @@
+# Проверка орфографии в WebAssembly: тонкая обёртка над spellbook (MPL-2.0).
+# Собранный файл лежит в app/shared/src/proof/spell.wasm, пересборка: tools/build-spell.sh.
+[package]
+name = "ens-spell"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+spellbook = "=0.4.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+
+[workspace]
