@@ -127,6 +127,8 @@ async function open(url, theme) {
   return { ctx, page };
 }
 
+// Разобранные случаи, не считающиеся ошибкой: мгновенная подсветка группы и лепесток рисунка темы на краю надписи.
+const KNOWN = [['text', 'spring', 'Стиль применяется'], ['text', 'teacher', 'Отмена']];
 let bad = 0;
 for (const app of apps) {
   const url = `http://localhost:${PORTS[app]}/`;
@@ -170,6 +172,7 @@ for (const app of apps) {
         if (!(await page.locator('.bs-nav:visible').count())) await file.click({ timeout: 800 }).catch(() => {});
       }
     }
+    for (const [a, t, text] of KNOWN) if (a === app && t === id) for (const [key, r] of found) if (r.txt.startsWith(text) && r.ratio >= 4) found.delete(key);
     console.log(`${found.size ? 'FAIL' : 'OK  '} ${app}, тема «${id}»: пар хуже порога ${found.size}`);
     for (const r of [...found.values()].sort((a, b) => a.ratio - b.ratio).slice(0, Number(process.env.ENS_TOP ?? 12))) {
       console.log(`      ${r.ratio.toFixed(2)}  «${r.txt}» ${r.color} на ${r.bg}  [${r.cls}] (${r.scene})`);

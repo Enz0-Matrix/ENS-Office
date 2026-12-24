@@ -255,3 +255,6 @@
 :root[data-theme="finance"] { --muted: #48536a !important; }
 /* Кнопки в шапке ENS-Dialog: на светлой шапке подложка светлая. */
 :root:is([data-theme="clinic"], [data-theme="bubbles"], [data-theme="spring"], [data-theme="summer"]) .dlg-hbtn { background: rgba(255,255,255,.4); }
+/* Угловые рисунки не должны ложиться на надписи: в меню «Файл» верхний левый убираем. */
+body:has(.backstage:not([hidden])) .ens-decor-top-left { display: none; }
+body:has(.context-menu:not([hidden]), .ribbon-menu:not([hidden]), .cf-menu:not([hidden]), .modal) .ens-decor-bottom-right { display: none; }

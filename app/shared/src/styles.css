@@ -50,7 +50,7 @@ body { display: flex; flex-direction: column; }
 .tab.ctx { position: relative; margin-left: 6px; }
 .tab.ctx[hidden] { display: none; }
 .tab.ctx::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--ctx-color, var(--accent)); }
-.tab.ctx { color: color-mix(in srgb, var(--ctx-color, var(--text)) 62%, var(--text)); }
+.tab.ctx { color: color-mix(in srgb, var(--ctx-color, var(--text)) 52%, var(--text)); }
 @media (forced-colors: active) { .tab.ctx::before { background: Highlight; } .tab.ctx { color: ButtonText; } }
 
 /* Полосы прокрутки: ползунок заметно темнее дорожки, по краям тонкая рамка, при наведении темнеет (темы переопределяют цвета). */
