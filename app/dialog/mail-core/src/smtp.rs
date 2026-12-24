@@ -10,7 +10,7 @@ use std::net::TcpStream;
 use std::time::Duration;
 
 use base64::Engine;
-use mail_builder::MessageBuilder;
+use mail_builder::{mime::MimePart, MessageBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::{Account, Security, SmtpServer, Stream};
@@ -40,6 +40,20 @@ pub struct Outgoing {
     /// Вложения пересылаемого письма: берутся с сервера прямо перед отправкой.
     #[serde(default)]
     pub forward: Option<Forwarded>,
+    /// Оформленный вариант письма (подпись); `text` остаётся для тех, кто читает без оформления.
+    #[serde(default)]
+    pub html: Option<String>,
+    /// Картинки оформленного варианта (cid).
+    #[serde(default)]
+    pub inline: Vec<Inline>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Inline {
+    pub cid: String,
+    pub mime: String,
+    /// Содержимое в base64.
+    pub data: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,21 +122,45 @@ fn build_with(acc: &Account, out: &Outgoing, extra: Vec<(String, Vec<u8>)>) -> R
     let mut b = MessageBuilder::new()
         .from((out.from_name.as_str(), me.as_str()))
         .subject(out.subject.as_str())
-        .message_id(id.as_str())
-        .text_body(out.text.as_str());
+        .message_id(id.as_str());
     if !to.is_empty() { b = b.to(to.iter().map(|a| ("", a.as_str())).collect::<Vec<_>>()); }
     if !cc.is_empty() { b = b.cc(cc.iter().map(|a| ("", a.as_str())).collect::<Vec<_>>()); }
     if let Some(irt) = &out.in_reply_to {
         b = b.in_reply_to(irt.as_str());
         b = b.references(refs.iter().map(|r| r.as_str()).collect::<Vec<_>>());
     }
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for path in &out.attachments {
         let data = std::fs::read(path).map_err(|e| format!("не удалось прочитать файл «{path}»: {e}"))?;
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "вложение".into());
-        b = b.attachment("application/octet-stream", name, data);
+        files.push((name, data));
     }
-    for (name, data) in extra {
-        b = b.attachment("application/octet-stream", name, data);
+    files.extend(extra);
+    match &out.html {
+        Some(html) if !out.inline.is_empty() => {
+            // Картинки подписи кладутся в multipart/related рядом с HTML, иначе часть программ показывает их вложениями.
+            let mut related = vec![MimePart::new("text/html", html.clone())];
+            for i in &out.inline {
+                let data = base64::engine::general_purpose::STANDARD.decode(&i.data).map_err(|_| "повреждена картинка подписи".to_string())?;
+                if !i.mime.starts_with("image/") || !i.mime.bytes().chain(i.cid.bytes()).all(|c| c.is_ascii_graphic()) {
+                    return Err("неверная картинка подписи".into());
+                }
+                related.push(MimePart::new(i.mime.clone(), data).inline().cid(i.cid.clone()));
+            }
+            let body = MimePart::new("multipart/alternative", vec![MimePart::new("text/plain", out.text.clone()), MimePart::new("multipart/related", related)]);
+            b = b.body(if files.is_empty() {
+                body
+            } else {
+                let mut mixed = vec![body];
+                mixed.extend(files.into_iter().map(|(name, data)| MimePart::new("application/octet-stream", data).attachment(name)));
+                MimePart::new("multipart/mixed", mixed)
+            });
+        }
+        html => {
+            b = b.text_body(out.text.as_str());
+            if let Some(h) = html { b = b.html_body(h.as_str()); }
+            for (name, data) in files { b = b.attachment("application/octet-stream", name, data); }
+        }
     }
     let raw = b.write_to_vec().map_err(|e| format!("не удалось собрать письмо: {e}"))?;
     Ok(Sent { message_id: id, raw })

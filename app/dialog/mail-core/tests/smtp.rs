@@ -12,7 +12,7 @@ fn acc(pass: &str) -> Account {
 }
 fn out(to: &[&str]) -> Outgoing {
     Outgoing { from_name: "Вы".into(), to: to.iter().map(|s| s.to_string()).collect(), cc: vec![], bcc: vec![], subject: "Re: Отчёт за ноябрь".into(),
-        text: "Привет!\n.строка с точкой в начале\nКонец.".into(), in_reply_to: Some("b1@example.test".into()), references: vec!["a1@example.test".into()], attachments: vec![], forward: None }
+        text: "Привет!\n.строка с точкой в начале\nКонец.".into(), in_reply_to: Some("b1@example.test".into()), references: vec!["a1@example.test".into()], attachments: vec![], forward: None, html: None, inline: vec![] }
 }
 fn count(d: &PathBuf) -> usize { std::fs::read_dir(d).unwrap().filter(|e| e.as_ref().unwrap().path().extension().map(|x| x == "eml").unwrap_or(false)).count() }
 
@@ -103,4 +103,18 @@ fn forwards_attachment_from_server() {
     o.forward = Some(ens_dialog_mail::Forwarded { folder: "INBOX".into(), uid: m.uid, indexes: vec![7] });
     assert!(send_mail(&acc("testpass"), &o).is_err(), "нет такого вложения: письмо не уходит");
     assert_eq!(count(&d), before + 1);
+}
+
+#[test]
+fn signature_goes_as_html_with_inline_picture() {
+    let acc = acc("x");
+    let mut o = out(&["a@ens.test"]);
+    o.text = "Привет\n\n-- \nИмя".into();
+    o.html = Some("<div>Привет</div><img src=\"cid:sig1@ens-dialog\">".into());
+    o.inline = vec![ens_dialog_mail::Inline { cid: "sig1@ens-dialog".into(), mime: "image/png".into(), data: "iVBORw0KGgo=".into() }];
+    let raw = String::from_utf8(ens_dialog_mail::build_mail(&acc, &o).unwrap().raw).unwrap();
+    assert!(raw.contains("multipart/alternative") && raw.contains("multipart/related") && raw.contains("Content-ID: <sig1@ens-dialog>"), "{raw}");
+    assert_eq!(raw.matches("charset=\"utf-8\"").count(), 2, "{raw}");
+    o.inline[0].mime = "text/html".into();
+    assert!(ens_dialog_mail::build_mail(&acc, &o).is_err());
 }

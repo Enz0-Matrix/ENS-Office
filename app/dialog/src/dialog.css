@@ -220,3 +220,14 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .backstage .bs-body { overflow: auto; padding: 24px 32px; color: var(--text); background: var(--panel); flex: 1; }
 .backstage .bs-wide { display: flex; align-items: center; gap: 10px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .backstage .bs-wide svg { fill: currentColor; flex: none; }
+
+/* Подпись. */
+.dlg-sig { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
+.dlg-sig-modal { z-index: 60; }
+.dlg-sig-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dlg-sig-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dlg-sig-row button, .dlg-sig-row select { padding: 3px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--face); color: var(--text); font: inherit; cursor: pointer; }
+.dlg-sig-row button:hover { background: var(--hover); }
+.dlg-sig-edit { flex: none; min-height: 130px; max-height: 40vh; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #222; }
+.dlg-sig-preview { max-height: 110px; overflow: auto; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 4px; background: #fff; color: #222; }
+.dlg-sig-preview img, .dlg-sig-edit img { max-width: 100%; }
