@@ -88,6 +88,20 @@ await test('открыть с диска, сохранить под новым �
   ok(statSync(join(docs, 'новый.pdf')).size > size, 'повторное сохранение не записано');
 });
 
+await test('меню «Файл»: последние и избранное открываются с диска', async ({ docs, start }) => {
+  const file = source(docs);
+  const p = await start(file);
+  await named(p, 'лист.pdf');
+  await p.click('.tab.file');
+  ok((await p.textContent('.pdf-backstage .bs-body')).includes(file), 'нет пути в сведениях');
+  await p.click('.pdf-backstage [data-go="open"]');
+  await p.click('.pdf-backstage .bs-recent-row [aria-label="В избранное"]');
+  ok(await p.locator('.pdf-backstage .bs-recent-row').count() === 2, 'нет в избранном и последних');
+  await p.click('.pdf-backstage .bs-recent-item >> nth=0');
+  await p.waitForFunction(() => document.querySelector('.pdf-backstage').hidden);
+  await named(p, 'лист.pdf');
+});
+
 await test('поверх исходного: только после вопроса и с копией прежнего', async ({ box, docs, start }) => {
   const file = source(docs);
   const before = readFileSync(file);
