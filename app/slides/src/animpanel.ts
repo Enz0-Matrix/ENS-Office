@@ -205,6 +205,8 @@ export const setDuration = (ms: number): void => patch((r) => { r.fx.dur = Math.
 export const setDelay = (ms: number): void => patch((r) => { r.own = Math.max(0, ms); });
 export const setDirection = (sub: number): void => patch((r) => { if (presetOf(r.fx)?.dir) r.fx.sub = sub; });
 
+export const setPath = (path: string): void => patch((r) => { if (r.fx.cls === 'path') r.fx.path = path; });
+
 /** «Весь объект» или «По абзацам» для выбранного эффекта (как «Параметры эффектов» PowerPoint). */
 export function setBuild(byPara: boolean): void {
   const r = selectedRow();
