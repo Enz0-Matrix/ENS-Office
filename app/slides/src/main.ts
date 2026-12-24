@@ -1330,6 +1330,7 @@ initShapePanel({
   edit: (fn) => edit(fn),
 });
 ap.initAnimPanel({
+  pres: () => pres,
   slide: () => slide(),
   selection: () => [...sel],
   selectObj: (id) => { sel.clear(); sel.add(id); drawSelection(); },

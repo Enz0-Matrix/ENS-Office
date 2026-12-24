@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Вкладка «Переходы», как в PowerPoint: просмотр, галерея, «Параметры эффектов», время и смена слайдов.
 
+import { pickSound, playSound } from './sound';
 import type { RibbonTab, RibbonGroup } from '../../shared/src/ribbon';
 import type { Command } from '../../shared/src/commands';
 import type { Pres, Slide } from './model';
@@ -23,6 +24,11 @@ let host: TrHost;
 export const initTransitionTab = (h: TrHost): void => { host = h; };
 
 const slide = (): Slide => host.pres().slides[host.index()];
+
+function setSound(v: string): void {
+  if (v === 'file') { pickSound(host.pres(), (s) => { setTiming((sl) => { sl.trSound = s; }); playSound(host.pres(), s); }, host.toast); refreshTransitionTab(); return; }
+  setTiming((s) => { if (v === 'none') delete s.trSound; else if (v === 'loop' && s.trSound) s.trSound = { ...s.trSound, loop: !s.trSound.loop || undefined }; });
+}
 const current = (): TrEntry | undefined => findTransition(slide().transition, slide().trArgs);
 
 /** Выбрать переход из галереи (null — «Нет») и сразу показать его, как PowerPoint. */
@@ -63,7 +69,7 @@ function applyToAll(): void {
   host.edit(() => {
     for (const s of host.pres().slides) {
       if (s === from) continue;
-      for (const k of ['transition', 'trArgs', 'trDur', 'trSpd', 'advClick', 'advTm'] as const) {
+      for (const k of ['transition', 'trArgs', 'trDur', 'trSpd', 'trSound', 'advClick', 'advTm'] as const) {
         const v = from[k];
         if (v === undefined) delete s[k];
         else (s as unknown as Record<string, unknown>)[k] = typeof v === 'object' ? { ...v } : v;
@@ -97,6 +103,7 @@ export function preview(): void {
   const from = view(prev), to = view(s);
   stage.append(from);
   canvas.append(stage);
+  if (s.trSound) playSound(pres, s.trSound);
   if (!playTransition(stage, from, to, prev, s, () => stage.remove())) stage.remove();
 }
 
@@ -116,6 +123,7 @@ export const TRANSITION_COMMANDS: Command[] = [
   { id: 'tr.dur', label: 'Длительность перехода', run: (v) => { const n = Number(v); if (n > 0 && slide().transition) setTiming((s) => { s.trDur = n; delete s.trSpd; }); } },
   { id: 'tr.onClick', label: 'Менять слайд по щелчку', keywords: ['переход', 'щелчок'], checked: () => !!host && slide().advClick !== false, run: () => setTiming((s) => { if (s.advClick === false) delete s.advClick; else s.advClick = false; }) },
   { id: 'tr.adv', label: 'Менять слайд после', run: (v) => setTiming((s) => { if (v === 'off') delete s.advTm; else s.advTm = Number(v); }) },
+  { id: 'tr.sound', label: 'Звук перехода', keywords: ['звук', 'переход'], run: (v) => setSound(v ?? 'file') },
   { id: 'tr.all', label: 'Применить ко всем слайдам', keywords: ['переход', 'все слайды'], run: () => applyToAll() },
 ];
 
@@ -131,6 +139,7 @@ export const TRANSITION_TAB: RibbonTab = { id: 'trans', label: 'Переходы
   gallery,
   { name: 'Время показа слайдов', items: [
     { type: 'select', command: 'tr.dur', width: 165, options: DURATIONS.map((v) => ({ value: String(v), label: `Длительность ${secs(v)}` })) },
+    { type: 'select', command: 'tr.sound', width: 165, options: [{ value: 'none', label: 'Без звука' }, { value: 'file', label: 'Звук из файла…' }, { value: 'loop', label: 'Повторять до следующего' }] },
     { type: 'large', command: 'tr.onClick', icon: 'tr_click', label: 'По щелчку' },
     { type: 'select', command: 'tr.adv', width: 165, options: [{ value: 'off', label: 'Не менять самому' }, ...ADVANCE.map((v) => ({ value: String(v), label: `После ${secs(v)}` }))] },
     { type: 'large', command: 'tr.all', icon: 'tr_all', label: 'Применить ко всем' },
@@ -160,5 +169,11 @@ export function refreshTransitionTab(): void {
   set('tr.dur', String(ms), `Длительность ${secs(ms)}`);
   const dur = field('tr.dur');
   if (dur) dur.disabled = !s.transition;
+  const sound = field('tr.sound');
+  if (sound) {
+    sound.querySelector('option[value="cur"]')?.remove();
+    if (s.trSound) sound.add(new Option(`♪ ${s.trSound.name}${s.trSound.loop ? ' (по кругу)' : ''}`, 'cur'));
+    sound.value = s.trSound ? 'cur' : 'none';
+  }
   set('tr.adv', s.advTm == null ? 'off' : String(s.advTm), s.advTm == null ? undefined : `После ${secs(s.advTm)}`);
 }

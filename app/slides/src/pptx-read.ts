@@ -6,7 +6,7 @@
 
 import { keepElement, type Source } from './keep';
 import { unzipSync } from 'fflate';
-import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
+import type { Sound, AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { EXTRA_FX } from './anim-fx';
 import { chartSig } from './chartbook';
@@ -555,7 +555,15 @@ function readPic(ctx: SlideCtx, pic: Element, map: Map2): Obj | null {
   return o;
 }
 
-const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff', emf: 'image/emf', wmf: 'image/wmf' };
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff', emf: 'image/emf', wmf: 'image/wmf', wav: 'audio/wav' };
+
+/** Вложенный звук по ссылке r:embed; не вложенный или не WAV — не переносится. */
+function readSound(ctx: Ctx, el: Element, name: string | null): Sound | undefined {
+  const id = rid(el, 'embed');
+  const target = id ? (ctx as Partial<SlideCtx>).rels?.[id]?.target : undefined;
+  if (!target || !ctx.files[target] || !/\.wav$/i.test(target)) return undefined;
+  return { media: addMedia(ctx, target), name: name || target.split('/').pop()! };
+}
 
 function addMedia(ctx: Ctx, target: string): string {
   const key = target.split('/').pop() ?? target;
@@ -785,7 +793,16 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       }
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
-      for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
+      for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) {
+        const t = [...sub.getElementsByTagName('*')].find((x) => x.localName === 'sndTgt')!;
+        const sound = readSound(ctx, t, t.getAttribute('name'));
+        if (sound) {
+          const vol = [...sub.getElementsByTagName('*')].find((x) => x.localName === 'cMediaNode')?.getAttribute('vol');
+          if (vol) sound.vol = num(vol, 80000) / 100000;
+          fx.sound = sound;
+        } else lose(ctx, 'звук анимации (не вложен в файл или не WAV)');
+        sub.remove();
+      }
       fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type, color: fx.color };
       if (trigger != null) fx.trigger = trigger;
       step.fx!.push(fx);
@@ -912,7 +929,13 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
     const tr = path(d, 'AlternateContent', 'Choice', 'transition') ?? kid(d, 'transition') ?? path(d, 'AlternateContent', 'Fallback', 'transition');
     const effect = kids(tr).find((c) => c.localName !== 'sndAc' && c.localName !== 'extLst');
     const kind = effect?.localName;
-    if (kids(tr).some((c) => c.localName === 'sndAc')) lose(sctx, 'звук перехода');
+    const st = path(kid(tr, 'sndAc'), 'stSnd');
+    const snd = kid(st, 'snd');
+    if (snd) {
+      const sound = readSound(sctx, snd, snd.getAttribute('name'));
+      if (sound) { if (st!.getAttribute('loop') === '1') sound.loop = true; slide.trSound = sound; }
+      else lose(sctx, 'звук перехода (не вложен в файл или не WAV)');
+    } else if (kid(tr, 'sndAc')) lose(sctx, 'остановка предыдущего звука при переходе');
     if (tr && kind) {
       slide.transition = kind;
       const spd = tr.getAttribute('spd');

@@ -1060,6 +1060,30 @@ await test('системное «уменьшить движение» не за
   eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
+await test('звук анимации и перехода: выбор WAV, запись в PPTX и чтение обратно', async () => {
+  const p = await page();
+  const id = await p.evaluate(() => window.ens.pres().slides[0].objs[0].id);
+  await p.click(`.canvas .slide > .obj[data-id="${id}"]`, { position: { x: 5, y: 5 } });
+  await p.evaluate(() => { window.ens.run('anim.set.1'); window.ens.run('anim.pane'); });
+  const wav = { name: 'zvon.wav', mimeType: 'audio/wav', buffer: Buffer.concat([Buffer.from('RIFF'), Buffer.from([36, 0, 0, 0]), Buffer.from('WAVEfmt '), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0]), Buffer.from('data'), Buffer.from([0, 0, 0, 0])]) };
+  await p.selectOption('#animpane [data-k="fx.sound"]', 'file');
+  await p.setInputFiles('#sound-input', wav);
+  await p.waitForFunction(() => window.ens.pres().slides[0].steps?.[0].fx[0].sound);
+  await p.click('#tabs >> text=Переходы');
+  await p.evaluate(() => { window.ens.run('tr.set.fade'); window.ens.run('tr.sound', 'file'); });
+  await p.setInputFiles('#sound-input', wav);
+  await p.waitForFunction(() => window.ens.pres().slides[0].trSound);
+  await p.evaluate(() => window.ens.run('tr.sound', 'loop'));
+  const back = await p.evaluate(() => {
+    const r = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres;
+    const s = r.slides[0], f = s.steps[0].fx[0];
+    return [s.trSound.name, s.trSound.loop, f.sound.name, f.sound.vol, r.media[s.trSound.media].slice(0, 22), r.media[f.sound.media].slice(0, 22), r.meta.lossy.filter((x) => x.includes('звук'))];
+  });
+  eq(back, ['zvon.wav', true, 'zvon.wav', 0.8, 'data:audio/wav;base64,', 'data:audio/wav;base64,', []], 'звуки на месте, без предупреждений');
+  const again = await p.evaluate(() => { const one = window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres; const two = window.ens.importPptx(window.ens.exportPptx(one), 'x').pres; return two.slides[0].steps[0].fx[0].sound?.name; });
+  eq(again, 'zvon.wav', 'повторная запись файла из PowerPoint-разметки');
+});
+
 await test('цветовые эффекты выделения: цвет заливки и шрифта, затемнение; выбор цвета, показ, запись и чтение', async () => {
   const p = await page();
   await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [{ id: 81, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 4000000, h: 2000000, fill: '#4472C4', line: null, text: { paras: [{ runs: [{ text: 'цвет', color: '#FFFFFF' }] }] } }]; window.ens.goSlide(0); });
