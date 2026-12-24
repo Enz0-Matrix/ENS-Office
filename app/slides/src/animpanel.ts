@@ -2,11 +2,14 @@
 // Область анимации (справа) и действия вкладки «Анимация»: список эффектов слайда, порядок перетаскиванием, запуск, параметры,
 // просмотр на слайде. Данные правит anim-edit.ts через `host.edit` (один эффект = один шаг отмены).
 
+import type { Pres } from './model';
+import { pickSound, playSound } from './sound';
 import { fxTarget, playEffect } from './anim';
 import { CLASS_NAME, CLASS_ORDER, DIRS, PRESETS, START_NAME, dirsOf, effectName, move, newEffect, presetOf, rows, setRows, type FxRow, type PresetInfo } from './anim-edit';
 import { fxLength, type AnimEffect, type Obj, type Slide } from './model';
 
 export interface AnimHost {
+  pres(): Pres;
   slide(): Slide;
   /** Выделенные объекты слайда. */
   selection(): number[];
@@ -90,6 +93,23 @@ export function renderPane(): void {
   play.textContent = '▶ Просмотр';
   play.title = 'Воспроизвести анимации слайда (Ctrl+Alt+P)';
   play.onclick = () => preview();
+  const chosen = all[current]?.fx;
+  let soundRow: HTMLElement | null = null;
+  if (chosen) {
+    soundRow = document.createElement('label');
+    soundRow.className = 'sp-row';
+    const s = document.createElement('select');
+    s.dataset.k = 'fx.sound';
+    s.add(new Option('Без звука', 'none'));
+    s.add(new Option('Звук из файла…', 'file'));
+    if (chosen.sound) s.add(new Option(`♪ ${chosen.sound.name}`, 'cur'));
+    s.value = chosen.sound ? 'cur' : 'none';
+    s.onchange = () => {
+      if (s.value === 'none') patch((r) => { delete r.fx.sound; });
+      else if (s.value === 'file') { s.value = chosen.sound ? 'cur' : 'none'; pickSound(host.pres(), (snd) => { patch((r) => { r.fx.sound = snd; }); playSound(host.pres(), snd); }, host.toast); }
+    };
+    soundRow.append('Звук эффекта', s);
+  }
   list = document.createElement('div');
   list.className = 'ap-list';
   list.setAttribute('role', 'listbox');
@@ -142,6 +162,7 @@ export function renderPane(): void {
     list!.append(row);
   });
   pane.append(head, play, list);
+  if (soundRow) pane.append(soundRow);
   const del = document.createElement('div');
   del.className = 'ap-foot';
   del.textContent = 'Перетащите строку, чтобы изменить порядок. Del удаляет, Alt+↑/↓ двигает.';

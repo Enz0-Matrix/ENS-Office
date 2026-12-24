@@ -7,6 +7,7 @@ import type { Pres, Slide } from './model';
 import { renderSlide } from './render';
 import { playEffect, fxTarget, hideParagraphs, doneSteps } from './anim';
 import { playTransition } from './trfx';
+import { playSound, stopSounds } from './sound';
 
 export const CHANNEL = 'ens-slides-show';
 export type ShowMsg =
@@ -72,6 +73,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       hideParagraphs(el, slide.steps, step, fired);
       fit(el);
       const before = lastIndex >= 0 && lastIndex < index ? pres.slides[lastIndex] : null;
+      if (transition && slide.trSound) playSound(pres, slide.trSound);
       // Переход запущен — автопереход отсчитывается после него (armAdvance).
       if (!(transition && prev && playTransition(stage, prev, el, before, slide, armAdvance))) {
         stage.append(el);
@@ -110,6 +112,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
       for (const f of s.fx) {
         const o = fxTarget(el, f);
         if (o) playEffect(o, f, pres.w / 9525, pres.h / 9525);
+        if (f.sound) playSound(pres, f.sound, f.delay);
       }
       chan?.postMessage({ t: 'state', index, step, ended } satisfies ShowMsg);
       return;
@@ -194,6 +197,7 @@ export function startShow(pres: Pres, from: number, onEnd: (last: number) => voi
   root.focus();
 
   function stop(): void {
+    stopSounds();
     if (stopped) return;
     stopped = true;
     clearTimeout(advTimer);

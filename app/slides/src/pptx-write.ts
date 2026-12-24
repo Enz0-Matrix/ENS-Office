@@ -9,7 +9,7 @@ import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
 import { keptXml } from './keep';
 import { DEFAULT_SHADOW, shadowXml } from './shadow';
-import type { Keep, AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
+import type { Sound, Keep, AnimEffect, Cell, Chart, CustPath, Fill, Line, Obj, Para, Pres, Run, Slide, Step, TextBody } from './model';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -98,11 +98,12 @@ const txBodyXml = (t: TextBody, ctx: SlideCtx, tag = 'p:txBody') => `<${tag}>${b
 const PH: Record<string, string> = { ctrTitle: 'ctrTitle', title: 'title', subTitle: 'subTitle', body: 'body' };
 
 /** Переход слайда. Переходы PowerPoint 2010+ (p14) пишутся как AlternateContent: Choice с p14 и запасной «Выцветание». */
-function transitionXml(s: Slide): string {
+function transitionXml(s: Slide, soundRel: string): string {
+  const sound = soundRel ? `<p:sndAc><p:stSnd${s.trSound!.loop ? ' loop="1"' : ''}><p:snd r:embed="${soundRel}" name="${esc(s.trSound!.name)}"/></p:stSnd></p:sndAc>` : '';
   const base = s.transition && TRANSITIONS.has(s.transition) ? s.transition : null;
   const p14 = s.transition && P14.has(s.transition) ? s.transition : null;
   const p15 = s.transition === 'prstTrans' && !!s.trArgs?.prst;
-  if (!base && !p14 && !p15 && s.advTm == null && s.advClick !== false) return '';
+  if (!base && !p14 && !p15 && !sound && s.advTm == null && s.advClick !== false) return '';
   const adv = `${s.advClick === false ? ' advClick="0"' : ''}${s.advTm != null ? ` advTm="${Math.round(s.advTm)}"` : ''}`;
   const spd = s.trSpd ? ` spd="${esc(s.trSpd)}"` : base || p14 || p15 ? ' spd="med"' : '';
   const args = Object.entries(s.trArgs ?? {}).map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
@@ -115,9 +116,9 @@ function transitionXml(s: Slide): string {
     const xmlns = [...new Set([ns ?? 'p14', 'p14'])].map((n) => `xmlns:${n}="${URI[n]}"`).join(' ');
     const inner = `<${ns ?? 'p'}:${s.transition}${args}/>`;
     const fallback = base ? inner : '<p:fade/>';
-    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${xmlns} Requires="${ns ?? 'p14'}"><p:transition${spd}${dur}${adv}>${inner}</p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}>${fallback}</p:transition></mc:Fallback></mc:AlternateContent>`;
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${xmlns} Requires="${ns ?? 'p14'}"><p:transition${spd}${dur}${adv}>${inner}${sound}</p:transition></mc:Choice><mc:Fallback><p:transition${spd}${adv}>${fallback}${sound}</p:transition></mc:Fallback></mc:AlternateContent>`;
   }
-  return base ? `<p:transition${spd}${adv}><p:${base}${args}/></p:transition>` : `<p:transition${adv}/>`;
+  return base ? `<p:transition${spd}${adv}><p:${base}${args}/>${sound}</p:transition>` : sound ? `<p:transition${adv}>${sound}</p:transition>` : `<p:transition${adv}/>`;
 }
 
 const CUST = 100000;
@@ -238,10 +239,11 @@ function chartXml(c: Chart): string {
 
 const TRANSITIONS = new Set(['fade', 'push', 'wipe', 'cut', 'cover', 'pull', 'split', 'zoom', 'dissolve', 'randomBar', 'blinds', 'checker', 'circle', 'diamond', 'plus', 'wedge', 'wheel', 'strips', 'newsflash', 'random', 'comb']);
 
-function timingXml(slide: Slide): string {
+function timingXml(slide: Slide, sound: (s: Sound) => string): string {
   if (!slide.steps?.length && !slide.timingExtra?.seqs.length) return '';
   // Исходные анимации пишем как были, если все объекты, на которые они ссылаются, на месте (иначе PowerPoint «восстанавливает» файл).
-  if (slide.timingRaw) {
+  // Ссылки на части пакета (звук) в исходном XML указывают на прежний файл: такие анимации пишем заново.
+  if (slide.timingRaw && !/\br:(embed|link|id)=/.test(slide.timingRaw)) {
     const have = new Set<number>();
     const w = (list: Obj[]) => list.forEach((o) => { have.add(o.id); if (o.children) w(o.children); });
     w(slide.objs);
@@ -256,7 +258,7 @@ function timingXml(slide: Slide): string {
     ...st,
     fx: [...st.show.map((id, i): AnimEffect => ({ id, cls: 'entr', preset: 1, sub: 0, start: i === 0 ? 'click' : 'with', delay: 0, dur: 0 })), ...st.hide.map((id, i): AnimEffect => ({ id, cls: 'exit', preset: 1, sub: 0, start: !st.show.length && i === 0 ? 'click' : 'with', delay: 0, dur: 0 }))],
   });
-  return timingFromSteps(steps, ids, slide.timingExtra);
+  return timingFromSteps(steps, ids, slide.timingExtra, sound);
 }
 
 // ---------- части пакета ----------
@@ -264,6 +266,7 @@ function timingXml(slide: Slide): string {
 interface SlideCtx {
   rel: (type: string, target: string, external?: boolean) => string;
   media: (key: string) => string;
+  sound: (key: string) => string;
   keep: (k: Keep) => void;
   chart: (c: Chart) => string;
   phIdx: number;
@@ -364,6 +367,16 @@ export function exportPptx(pres: Pres): Uint8Array {
         }
         return rel('image', `../media/${part}`);
       },
+      sound: (key) => {
+        let part = mediaParts.get(key);
+        if (!part) {
+          part = `audio${mediaParts.size + 1}.wav`;
+          files[`ppt/media/${part}`] = dataUrlBytes(pres.media[key]).bytes;
+          exts.add('wav');
+          mediaParts.set(key, part);
+        }
+        return rel('audio', `../media/${part}`);
+      },
       keep: (k) => {
         if (k.part) keepPart(k.part);
         if (!rels.some((r) => r.id === k.id)) rels.push({ id: k.id, type: k.type, target: k.url ?? `/${k.part}`, external: !!k.url });
@@ -386,14 +399,14 @@ export function exportPptx(pres: Pres): Uint8Array {
     };
     const body = slide.objs.map((o) => objXml(o, ctx)).join('');
     const bg = slide.bg ? `<p:bg><p:bgPr>${fillXml(slide.bg, ctx)}<a:effectLst/></p:bgPr></p:bg>` : '';
-    const tr = transitionXml(slide);
+    const tr = transitionXml(slide, slide.trSound && pres.media[slide.trSound.media] ? ctx.sound(slide.trSound.media) : '');
     if (slide.notes) {
       rel('notesSlide', `../notesSlides/notesSlide${n}.xml`);
       put(`ppt/notesSlides/notesSlide${n}.xml`, notesSlideXml(slide.notes));
       put(`ppt/notesSlides/_rels/notesSlide${n}.xml.rels`, relsXml([{ id: 'rId1', type: 'notesMaster', target: '../notesMasters/notesMaster1.xml' }, { id: 'rId2', type: 'slide', target: `../slides/slide${n}.xml` }]));
       ct.push(`<Override PartName="/ppt/notesSlides/notesSlide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`);
     }
-    put(`ppt/slides/slide${n}.xml`, `${XML}<p:sld ${NS_A} ${NS_R} ${NS_P}><p:cSld>${bg}<p:spTree>${GRP}${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${tr}${timingXml(slide)}</p:sld>`);
+    put(`ppt/slides/slide${n}.xml`, `${XML}<p:sld ${NS_A} ${NS_R} ${NS_P}><p:cSld>${bg}<p:spTree>${GRP}${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${tr}${timingXml(slide, (s) => (pres.media[s.media] ? ctx.sound(s.media) : ''))}</p:sld>`);
     put(`ppt/slides/_rels/slide${n}.xml.rels`, relsXml(rels));
     ct.push(`<Override PartName="/ppt/slides/slide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`);
   });
@@ -421,7 +434,7 @@ export function exportPptx(pres: Pres): Uint8Array {
   put('docProps/core.xml', `${XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(pres.meta.title)}</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
   put('docProps/app.xml', `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>ENS-Slides</Application><Slides>${n}</Slides><PresentationFormat>Широкоэкранный</PresentationFormat></Properties>`);
   put('_rels/.rels', relsXml([{ id: 'rId1', type: 'officeDocument', target: 'ppt/presentation.xml' }, { id: 'rId2', type: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', target: 'docProps/core.xml' }, { id: 'rId3', type: 'extended-properties', target: 'docProps/app.xml' }]));
-  const MIME: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tiff: 'image/tiff', emf: 'image/x-emf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', wmf: 'image/x-wmf', bin: 'application/octet-stream' };
+  const MIME: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', tiff: 'image/tiff', emf: 'image/x-emf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', wmf: 'image/x-wmf', wav: 'audio/wav', bin: 'application/octet-stream' };
   put('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
     + [...exts].map((e) => `<Default Extension="${e}" ContentType="${MIME[e] ?? 'application/octet-stream'}"/>`).join('')
     + '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
