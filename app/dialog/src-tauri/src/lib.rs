@@ -51,6 +51,14 @@ async fn mail_move(account: Account, from: String, to: String, uid: Option<u32>,
         .map_err(|e| e.to_string())?
 }
 
+/// Копия писем на этом компьютере: чтение без сети и поиск.
+#[tauri::command]
+async fn mail_cache(account: String, op: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::mail_cache(&account, &op, &args))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Установлен ли модуль чата.
 #[tauri::command]
 fn chat_installed() -> bool {
@@ -105,7 +113,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(StartupFile(std::sync::Mutex::new(std::env::args().skip(1).find(|a| std::path::Path::new(a).is_file()))))
-        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_attachment_data, file_write, chat_installed, chat_call])
+        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_cache, mail_attachment_data, file_write, chat_installed, chat_call])
         .run(tauri::generate_context!())
         .expect("не удалось запустить ENS-Dialog");
 }

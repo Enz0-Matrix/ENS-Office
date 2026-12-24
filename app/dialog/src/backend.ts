@@ -103,6 +103,11 @@ export function saveBytes(path: string, data: Uint8Array): Promise<string> {
 export function moveMail(account: Account, from: string, to: string, uid: number | null, messageId: string): Promise<number | null> {
   return command<number | null>('mail_move', { account, from, to, uid, messageId });
 }
+/** Копия писем на этом компьютере (только в установленной программе). */
+export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget', args: Record<string, unknown> = {}): Promise<T> {
+  if (!isTauri && !token) return Promise.reject(new Error('Копия писем есть только в установленной программе.'));
+  return command<T>('mail_cache', { account: accountId(account), op, args });
+}
 const fromBase64 = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 /** Файл .eml, с которым запустили программу (двойной щелчок). */
 export async function startupEml(): Promise<string | null> {

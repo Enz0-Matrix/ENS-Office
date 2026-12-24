@@ -182,3 +182,14 @@ Independent JPEG Group.
 ## Проверочные файлы
 
 - `tools/test-files/vbaProject.bin` и проверочная книга `.xlsm`: проект VBA из примера XlsxWriter (`examples/vbaProject.bin`), BSD 2-Clause, Copyright (c) 2013-2025, John McNamara. Тексты модулей заменены на свои.
+
+## Копия писем, ENS-Dialog (добавлено 24.12.2026)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| rusqlite, libsqlite3-sys | 0.44 | доступ к SQLite | MIT | участники проекта rusqlite |
+| SQLCipher Community | встроенная сборка | шифрованная база и поиск FTS5 | BSD (Zetetic) | Zetetic LLC |
+| SQLite | основа SQLCipher | база | общественное достояние | D. Richard Hipp и участники |
+| OpenSSL | 3.x и новее, встроенная сборка | шифрование для SQLCipher | Apache-2.0 | OpenSSL Project |
+| flate2, miniz_oxide | 1.x | сжатие тел писем | MIT или Apache-2.0 (miniz_oxide: MIT, Zlib или Apache-2.0) | их авторы |
+| rust-stemmers | 1.2 | основы русских слов (Snowball) | MIT или BSD-3-Clause | CurrySoftware и участники |
