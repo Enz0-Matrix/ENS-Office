@@ -451,6 +451,14 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(ens_dialog_mail::mail_cache(&arg(&v, "account")?, &arg(&v, "op")?, &v.get("args").cloned().unwrap_or_default())?)
         }
         #[cfg(feature = "dialog")]
+        "eml_read" => json_reply(json!(ens_dialog_mail::read_eml(&arg(&j(), "path")?)?)),
+        #[cfg(feature = "dialog")]
+        "eml_attachment" => {
+            let v = j();
+            let index = v.get("index").and_then(Value::as_u64).ok_or("нет номера вложения")? as usize;
+            json_reply(json!(ens_dialog_mail::eml_attachment(&arg(&v, "path")?, index)?))
+        }
+        #[cfg(feature = "dialog")]
         "mail_send" => {
             let v = j();
             let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;

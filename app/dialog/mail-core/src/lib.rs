@@ -19,7 +19,7 @@ pub use cache::mail_cache;
 mod secrets;
 pub use secrets::secret;
 pub mod smtp;
-pub use smtp::{build as build_mail, send_and_file, send_mail, Outgoing, Report, Sent};
+pub use smtp::{build as build_mail, send_and_file, send_mail, Forwarded, Outgoing, Report, Sent};
 
 use base64::Engine;
 use mail_parser::MimeHeaders;
@@ -141,6 +141,8 @@ pub struct Mail {
     pub references: Vec<String>,
     pub from: Address,
     pub to: Vec<Address>,
+    /// Получатели в копии (для «Ответить всем»).
+    pub cc: Vec<Address>,
     /// Миллисекунды (UTC).
     pub date: i64,
     pub subject: String,
@@ -506,10 +508,11 @@ fn addr(a: &mail_parser::Addr) -> Address {
 pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool, uid: u32) -> Mail {
     let msg = mail_parser::MessageParser::default().parse(raw);
     let Some(m) = msg else {
-        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![], headers: vec![] };
+        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], cc: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![], headers: vec![] };
     };
     let from = m.from().and_then(|a| a.first()).map(addr).unwrap_or(Address { name: String::new(), addr: String::new() });
     let to = m.to().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
+    let cc = m.cc().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
     let mine = sent_folder || (!me.is_empty() && from.addr.eq_ignore_ascii_case(me));
     Mail {
         id: m.message_id().map(String::from).unwrap_or_else(|| fallback_id.into()),
@@ -517,6 +520,7 @@ pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, un
         references: m.references().as_text_list().map(|l| l.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
         from,
         to,
+        cc,
         date: m.date().map(|d| d.to_timestamp() * 1000).unwrap_or(0),
         subject: m.subject().unwrap_or("").to_string(),
         text: m.body_text(0).map(|t| t.into_owned()).unwrap_or_default(),
@@ -586,6 +590,36 @@ pub fn attachment_base64(acc: &Account, folder: &str, uid: u32, index: usize) ->
         return Err("вложение больше 70 МБ: сохраните его на диск".into());
     }
     Ok(base64::engine::general_purpose::STANDARD.encode(data))
+}
+
+/// Файл письма, открытый пользователем: только `.eml` и не больше 70 МБ. Ничего не меняет.
+fn eml_bytes(path: &str) -> Result<Vec<u8>, String> {
+    let p = std::path::Path::new(path);
+    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("eml")) {
+        return Err("это не файл письма (.eml)".into());
+    }
+    let size = std::fs::metadata(p).map_err(|e| format!("не удалось открыть файл: {e}"))?.len();
+    if size > 70 * 1024 * 1024 {
+        return Err("файл письма больше 70 МБ".into());
+    }
+    std::fs::read(p).map_err(|e| format!("не удалось прочитать файл: {e}"))
+}
+
+pub fn read_eml(path: &str) -> Result<Mail, String> {
+    let raw = eml_bytes(path)?;
+    if mail_parser::MessageParser::default().parse(raw.as_slice()).is_none_or(|m| m.from().is_none() && m.subject().is_none() && m.date().is_none()) {
+        return Err("файл не похож на письмо".into());
+    }
+    Ok(parse_mail(&raw, "eml", false, "", false, 0))
+}
+
+/// Вложение из файла письма, base64.
+pub fn eml_attachment(path: &str, index: usize) -> Result<String, String> {
+    use base64::Engine;
+    let raw = eml_bytes(path)?;
+    let msg = mail_parser::MessageParser::default().parse(raw.as_slice()).ok_or("письмо не удалось разобрать")?;
+    let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(part.contents()))
 }
 
 /// Записать файл по пути, который пользователь выбрал в окне сохранения (замену он уже подтвердил там).

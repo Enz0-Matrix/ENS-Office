@@ -33,7 +33,8 @@
 .dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
 .dlg-quote summary { cursor: pointer; font-size: 12px; }
 .dlg-do-reply, .dlg-hdrbtn, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
-.dlg-do-reply { margin-right: 12px; }
+.dlg-do-reply, .dlg-do-all, .dlg-do-fwd { margin-right: 12px; }
+.dlg-do-all, .dlg-do-fwd { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-cards { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .dlg-card { position: fixed; width: min(560px, calc(100vw - 40px)); height: min(420px, calc(100vh - 140px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,.28); pointer-events: auto; overflow: hidden; }
 .dlg-card[hidden] { display: none; }

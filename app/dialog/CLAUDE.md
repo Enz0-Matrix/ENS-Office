@@ -21,6 +21,7 @@
 - Тесты: `python3 mail-core/tests/smtp/sink.py /var/tmp/ens-sink &`, Dovecot (см. выше), затем в `mail-core`: `ENS_SMTP_TEST=/var/tmp/ens-sink ENS_IMAP_TEST=1 cargo test --test smtp -- --test-threads=1`.
 
 ## Окно «Написать» и «Ответить» (`src/compose-ui.ts`)
+- «Ответить всем», «Переслать» (вложения берутся с сервера при отправке, `Outgoing.forward`) и «Скрытая копия».
 - Письмо уходит только после «Отправить…» и подтверждения адресатов; при ошибке окно остаётся, текст не теряется; черновик в `localStorage` (на этом компьютере) стирается после успешной отправки; неверные адреса и пустой список получателей не отправляются.
 - Команды: Tauri `mail_send`, помощник РЕД ОС 7 `mail_send` (`send_and_file`: отправка и по желанию копия в «Отправленные»; сбой копии не отменяет отправку). Вложения: `pickAttachment` (Tauri plugin-dialog, РЕД ОС 7 `pick_open`). Сервер SMTP задаётся в окне учётной записи (по умолчанию из IMAP: `imap.` на `smtp.`).
 
@@ -58,3 +59,7 @@
 ## Копия писем и поиск без сети
 
 `mail-core/src/cache.rs`: SQLCipher с FTS5, ключ в системной ключнице (без неё копии нет), команда `mail_cache` (put, load, search, remove, forget). Сменил схему: подними `SCHEMA` (копия построится заново). Замер: `cargo run --release --example cache-bench`; проверка ключницы: `ENS_KEYRING_TEST=1 cargo test --test cache_keyring`. Вложения без сети не хранятся. Отключается в «Настройках».
+
+## Файлы .eml
+
+Двойной щелчок по `.eml`: путь из командной строки (`startup_file`, в РЕД ОС `?open=`), разбор `eml_read`, вложения `eml_attachment`. Только `.eml`, до 70 МБ, файл не меняется.
