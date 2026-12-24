@@ -590,6 +590,33 @@ await test('значок окна: PNG, как у остальных прогр�
   ok(type === 'image/png', type);
 });
 
+await test('меню «Файл»: сведения, открыть, параметры; Esc закрывает; листы за меню не трогаются', async () => {
+  const p = await pagesTab();
+  await p.click('.tab.file');
+  await p.waitForSelector('.pdf-backstage:not([hidden])');
+  const text = await p.textContent('.pdf-backstage');
+  for (const part of ['listy.pdf', 'Листов: 3', 'ENS-PDF', 'Едренников', 'Параметры']) ok(text.includes(part), `нет «${part}»`);
+  ok(await p.isVisible('.pdf-backstage .bs-logo'), 'нет логотипа');
+  await p.keyboard.press('Control+z');
+  await p.click('.pdf-backstage [data-go="open"]');
+  ok((await p.textContent('.pdf-backstage .bs-body')).includes('Обзор'), 'нет «Обзор»');
+  await p.click('.pdf-backstage [data-go="options"]');
+  const boxes = p.locator('.pdf-backstage input[type=checkbox]');
+  ok(await boxes.count() === 2, 'заставка и помощник');
+  await boxes.nth(0).uncheck();
+  await boxes.nth(1).check();
+  await p.keyboard.press('Escape');
+  ok(await p.isHidden('.pdf-backstage'), 'меню не закрылось');
+  await p.reload();
+  await p.waitForSelector('.empty button');
+  await p.click('.tab.file');
+  await p.click('.pdf-backstage [data-go="options"]');
+  ok(!await boxes.nth(0).isChecked() && await boxes.nth(1).isChecked(), 'настройки не запомнились');
+  await p.keyboard.press('Escape');
+  await p.goto(`http://localhost:${PORT}/?splash=1`);
+  ok(await p.locator('#ens-early').count() === 0, 'отключённая заставка показалась');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');
