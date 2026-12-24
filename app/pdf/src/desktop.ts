@@ -17,6 +17,8 @@ export interface DesktopHost {
   openBytes(bytes: Uint8Array, name: string): Promise<boolean>;
   /** Записано на диск: имя файла и то, что изменения сохранены. */
   saved(name: string): void;
+  /** Файл открыт или сохранён — в список «Последние». */
+  remember(path: string): void;
   /** Восстановленная копия: она ещё нигде не сохранена. */
   restored(): void;
   toast(text: string): void;
@@ -40,10 +42,14 @@ export async function openPath(path: string): Promise<void> {
     source = path;
     target = '';
     modified = info.modified_ms;
+    host.remember(path);
   } catch (e) {
     host.toast(String((e as Error).message ?? e));
   }
 }
+
+/** Файл, с которым связан документ: сохранённый, а до первого сохранения — открытый. */
+export const path = (): string => target || source;
 
 export async function open(): Promise<void> {
   const path = await platform.pickOpen();
@@ -82,6 +88,7 @@ async function write(path: string): Promise<boolean> {
     modified = await platform.saveFile(path, bytes, expected, expected === 0);
     target = path;
     host.saved(baseName(path));
+    host.remember(path);
     void forget();
     return true;
   } catch (e) {

@@ -13,7 +13,7 @@
 .thumb:hover { background: var(--hover); }
 .thumb .sheet { margin: 0; }
 .thumb.active .sheet { outline: 3px solid var(--accent); }
-.thumb.selected { background: var(--hover); color: var(--accent-dark); font-weight: 600; }
+.thumb.selected { background: var(--hover); color: var(--accent-text); font-weight: 600; }
 .thumb { border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
 .thumb.drop-before { border-top-color: var(--accent); }
 .thumb.drop-after { border-bottom-color: var(--accent); }
@@ -49,3 +49,7 @@
 .theme-row.on { outline: 1px solid var(--accent); background: var(--hover) !important; }
 .theme-row span { color: var(--muted); font-weight: 400; }
 .theme-extra { display: flex; flex-wrap: wrap; gap: 6px; }
+.pdf-backstage .bs-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0 12px; }
+.pdf-backstage .bs-row { display: flex; }
+.pdf-backstage .bs-pin { border: 0; background: none; cursor: pointer; font: inherit; font-size: 16px; padding: 0 8px; color: var(--accent); }
+.pdf-backstage .bs-recent-item { flex: 1; min-width: 0; overflow-wrap: anywhere; }

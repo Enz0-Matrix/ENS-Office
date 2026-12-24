@@ -11,7 +11,7 @@ const FIELDS: [keyof Prefs, string, string][] = [
 ];
 
 /** Помощник и тема: общие с другими редакторами, поэтому живут не в Prefs. */
-export interface Extras { helper: boolean; setHelper: (on: boolean) => void; theme: () => void }
+export interface Extras { helper: boolean; setHelper: (on: boolean) => void; spell: boolean; setSpell: (on: boolean) => void; theme: () => void }
 
 export function settingsDialog(current: Prefs, apply: (p: Prefs) => void, extras: Extras): void {
   if (document.querySelector('.dlg-settings')) return;
@@ -43,7 +43,14 @@ export function settingsDialog(current: Prefs, apply: (p: Prefs) => void, extras
   check.name = 'helper';
   check.checked = extras.helper;
   helper.append(check, '«У. Болт»: напомнит о забытом вложении и теме письма');
-  fields.append(h, theme, helper);
+  const spell = document.createElement('label');
+  spell.className = 'dlg-inline';
+  const spellCheck = document.createElement('input');
+  spellCheck.type = 'checkbox';
+  spellCheck.name = 'spell';
+  spellCheck.checked = extras.spell;
+  spell.append(spellCheck, 'Проверять орфографию (без интернета)');
+  fields.append(h, theme, helper, spell);
   theme.onclick = () => { box.remove(); extras.theme(); };
   const form = box.querySelector('form')!;
   const close = () => box.remove();
@@ -55,6 +62,7 @@ export function settingsDialog(current: Prefs, apply: (p: Prefs) => void, extras
     for (const [key] of FIELDS) next[key] = Number((form.elements.namedItem(key) as HTMLSelectElement).value);
     close();
     if (check.checked !== extras.helper) extras.setHelper(check.checked);
+    if (spellCheck.checked !== extras.spell) extras.setSpell(spellCheck.checked);
     apply(next);
   };
   document.body.append(box);

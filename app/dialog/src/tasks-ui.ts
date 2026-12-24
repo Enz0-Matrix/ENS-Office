@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Окно «Дела»: список «Сегодня», все дела, карточка дела с письмами и историей.
+import { ask } from './ask';
+import { addressHints } from './contacts-ui';
+import { HAS_TASKS } from './reminders';
+import { BLANK, calendarDays, changes, day, DONE, fold, STATUSES, todayList, WAITING, type Change, type Fields, type MailRef, type Task } from './tasks';
+
+export interface TasksHost {
+  log(add: Change[]): Promise<Change[]>;
+  me(): string;
+  seen(): { name: string; addr: string }[];
+  /** Показать беседу с этим письмом; false, если письмо сейчас не загружено. */
+  openMail(id: string): boolean;
+  /** Пришло чужое письмо в беседу дела позже этого времени. */
+  answered(mails: MailRef[], since: number): boolean;
+  save(name: string, data: Uint8Array): Promise<boolean>;
+}
+
+const FIELD_NAMES: Record<string, string> = { title: 'название', note: 'заметка', status: 'статус', due: 'срок', remind: 'напоминание', responsible: 'ответственный', participants: 'участники', contact: 'контакт', mails: 'письма', deleted: 'удаление' };
+const ruDay = (d: string) => (d ? d.split('-').reverse().join('.') : '');
+
+/** `from`: письмо, по которому нажали «В дело». */
+export type View = 'today' | 'all' | 'month' | 'week';
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string }, start: { view?: View; task?: string } = {}): void {
+  document.querySelector('.dlg-tasks-modal')?.remove();
+  const box = document.createElement('div');
+  box.className = 'dlg-modal dlg-tasks-modal';
+  box.innerHTML = `<div class="dlg-form dlg-tasks" role="dialog" aria-label="Дела">
+    <h2>Дела</h2>
+    <div class="dlg-sig-row">
+      <button type="button" data-view="today">Сегодня</button><button type="button" data-view="all">Все дела</button><button type="button" data-view="month">Месяц</button><button type="button" data-view="week">Неделя</button>
+      <button type="button" data-f="new">Новое дело</button>
+      <span class="dlg-tasks-gap"></span>
+      <button type="button" data-f="export" title="Все дела с историей в файл">В файл…</button><button type="button" data-f="import" title="Добавить дела из файла">Из файла…</button><input type="file" accept=".json,application/json" hidden>
+    </div>
+    <p class="dlg-err" role="alert" hidden></p>
+    <div class="dlg-tasks-body"></div>
+    <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button></div>
+  </div>`;
+  const q = <T extends HTMLElement>(s: string) => box.querySelector<T>(s)!;
+  const body = q<HTMLElement>('.dlg-tasks-body');
+  const err = q<HTMLElement>('.dlg-err');
+  const fail = (e: unknown) => { err.hidden = false; err.textContent = String((e as Error).message ?? e); };
+  let log: Change[] = [];
+  let tasks: Task[] = [];
+  let view: View = start.view ?? 'today';
+  let at = new Date();
+
+  const write = async (add: Change[]) => { log = await host.log(add); tasks = fold(log); err.hidden = true; if (log.length) localStorage.setItem(HAS_TASKS, '1'); };
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+
+  const row = (t: Task): HTMLElement => {
+    const b = el('div', '', 'dlg-task');
+    const open = el('button', '', 'dlg-task-open');
+    open.type = 'button';
+    open.append(el('b', t.title || '(без названия)'), el('small', [t.status, t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
+    open.onclick = () => edit(t);
+    b.append(open);
+    if (t.status === WAITING && host.answered(t.mails, t.statusSince)) {
+      const back = el('button', 'Пришёл ответ: вернуть в работу', 'dlg-btn');
+      back.type = 'button';
+      back.onclick = () => { write(changes(t.id, t, { status: 'В работе' }, host.me())).then(list).catch(fail); };
+      b.append(back);
+    }
+    return b;
+  };
+
+  const list = () => {
+    box.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+    body.replaceChildren();
+    if (view === 'month' || view === 'week') { calendar(view); return; }
+    const section = (title: string, items: Task[]) => {
+      if (!items.length) return;
+      body.append(el('h3', `${title}: ${items.length}`), ...items.map(row));
+    };
+    if (view === 'today') {
+      const t = todayList(tasks);
+      // «Пришёл ответ» показывается сразу, не дожидаясь нескольких дней.
+      const answered = tasks.filter((x) => x.status === WAITING && !t.overdue.includes(x) && !t.today.includes(x) && !t.waiting.includes(x) && host.answered(x.mails, x.statusSince));
+      section('Пришёл ответ', answered);
+      section('Просрочено', t.overdue);
+      section('На сегодня', t.today);
+      section('Давно жду ответа', t.waiting);
+      if (!body.childElementCount) body.append(el('p', 'На сегодня ничего срочного.', 'dlg-hint'));
+    } else {
+      section('Открытые', tasks.filter((t) => t.status !== DONE));
+      section('Сделано', tasks.filter((t) => t.status === DONE));
+      if (!body.childElementCount) body.append(el('p', 'Дел пока нет. Нажмите «Новое дело» или «В дело» у письма.', 'dlg-hint'));
+    }
+  };
+
+  const calendar = (kind: 'month' | 'week') => {
+    const days = calendarDays(kind, at);
+    const nav = el('div', '', 'dlg-sig-row');
+    const move = (text: string, label: string, step: number) => {
+      const b = el('button', text);
+      b.type = 'button';
+      b.title = label;
+      b.dataset.step = String(step);
+      b.onclick = () => { at = !step ? new Date() : kind === 'month' ? new Date(at.getFullYear(), at.getMonth() + step, 1) : new Date(at.getFullYear(), at.getMonth(), at.getDate() + 7 * step); list(); };
+      nav.append(b);
+    };
+    move('‹', 'Назад', -1);
+    move('Сегодня', 'К сегодняшнему дню', 0);
+    move('›', 'Вперёд', 1);
+    nav.append(el('b', kind === 'month' ? at.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }) : `${ruDay(day(days[0].getTime()))} – ${ruDay(day(days[6].getTime()))}`, 'dlg-cal-title'));
+    const grid = el('div', '', `dlg-cal dlg-cal-${kind}`);
+    grid.append(...WEEKDAYS.map((w) => el('span', w, 'dlg-cal-head')));
+    const today = day(Date.now());
+    for (const d of days) {
+      const iso = day(d.getTime());
+      const cell = el('div', '', 'dlg-cal-day');
+      cell.dataset.day = iso;
+      if (kind === 'month' && d.getMonth() !== at.getMonth()) cell.classList.add('out');
+      if (iso === today) cell.classList.add('today');
+      const num = el('button', String(d.getDate()), 'dlg-cal-num');
+      num.type = 'button';
+      num.title = `Новое дело на ${ruDay(iso)}`;
+      num.onclick = () => edit(null, { due: iso });
+      cell.append(num);
+      for (const t of tasks.filter((x) => x.due === iso)) {
+        const b = el('button', t.title, 'dlg-cal-task');
+        b.type = 'button';
+        b.title = `${t.title} · ${t.status}`;
+        if (t.status === DONE) b.classList.add('done');
+        else if (iso < today) b.classList.add('late');
+        b.onclick = () => edit(t);
+        cell.append(b);
+      }
+      grid.append(cell);
+    }
+    const undated = tasks.filter((t) => !t.due && t.status !== DONE).length;
+    body.append(nav, grid, el('p', `Щелчок по числу: новое дело на этот день.${undated ? ` Без срока: ${undated} (смотрите «Все дела»).` : ''}`, 'dlg-hint'));
+  };
+
+  const edit = (task: Task | null, preset: Partial<Fields> = {}) => {
+    const cur: Fields = { ...BLANK, ...(task ?? {}), ...preset };
+    body.replaceChildren();
+    const form = el('form', '', 'dlg-task-form');
+    form.innerHTML = `<label>Что сделать<input name="title" required></label>
+      <div class="dlg-task-cols"><label>Статус<select name="status"></select></label><label>Срок<input name="due" type="date"></label><label>Напомнить<input name="remind" type="datetime-local"></label></div>
+      <div class="dlg-task-cols"><label>Контакт<input name="contact" autocomplete="off"></label><label>Ответственный<input name="responsible" autocomplete="off"></label></div>
+      <label>Участники (через запятую)<input name="participants" autocomplete="off"></label>
+      <label>Заметка<textarea name="note" rows="4"></textarea></label>
+      <div class="dlg-task-mails"></div>
+      <details class="dlg-task-history"><summary>История</summary><ul></ul></details>
+      <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="del">Удалить</button><button type="button" class="dlg-btn" data-f="back">Назад к списку</button><button type="submit" class="dlg-btn primary">Сохранить дело</button></div>`;
+    const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+    const status = f('status') as unknown as HTMLSelectElement;
+    for (const s of STATUSES) status.append(new Option(s, s));
+    for (const n of ['title', 'status', 'due', 'remind', 'contact', 'responsible', 'note'] as const) f(n).value = cur[n];
+    f('participants').value = cur.participants.join(', ');
+    addressHints(f('contact'), host.seen);
+    const mails = [...cur.mails];
+    const mailsEl = form.querySelector<HTMLElement>('.dlg-task-mails')!;
+    for (const m of mails) {
+      const b = el('button', `✉ ${m.from}: ${m.subject || '(без темы)'}, ${ruDay(day(m.date))}`, 'dlg-task-mail');
+      b.type = 'button';
+      b.onclick = () => { if (host.openMail(m.id)) box.remove(); else fail('Это письмо сейчас не загружено: откройте его папку или увеличьте период загрузки.'); };
+      mailsEl.append(b);
+    }
+    const history = form.querySelector<HTMLElement>('.dlg-task-history')!;
+    history.hidden = !task;
+    for (const c of task ? log.filter((x) => x.task === task.id) : []) {
+      const v = c.field === 'mails' ? `${(c.value as MailRef[]).length}` : c.field === 'due' ? ruDay(String(c.value)) : String(c.value);
+      history.querySelector('ul')!.append(el('li', `${new Date(c.at).toLocaleString('ru-RU')}, ${c.author || 'без имени'}: ${FIELD_NAMES[c.field] ?? c.field} → ${v || 'пусто'}`));
+    }
+    const del = form.querySelector<HTMLButtonElement>('[data-f="del"]')!;
+    del.hidden = !task;
+    del.onclick = async () => {
+      if (!(await ask('Убрать дело из списков? Его история останется в журнале.', 'Убрать'))) return;
+      write(changes(task!.id, task, { deleted: true }, host.me())).then(list).catch(fail);
+    };
+    form.querySelector<HTMLElement>('[data-f="back"]')!.onclick = list;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const after: Fields = {
+        title: f('title').value.trim(), note: f('note').value, status: status.value, due: f('due').value, remind: f('remind').value,
+        responsible: f('responsible').value.trim(), participants: f('participants').value.split(',').map((s) => s.trim()).filter(Boolean),
+        contact: f('contact').value.trim(), mails, deleted: false,
+      };
+      if (!after.title) return;
+      write(changes(task?.id ?? crypto.randomUUID(), task, after, host.me())).then(list).catch(fail);
+    };
+    body.append(form);
+    f('title').focus();
+  };
+
+  /** «В дело»: новое или добавить письмо к существующему. */
+  const attach = (m: MailRef & { contact: string }) => {
+    const ref: MailRef = { id: m.id, from: m.from, subject: m.subject, date: m.date };
+    body.replaceChildren(el('p', `Письмо: ${m.from}, «${m.subject || 'без темы'}»`, 'dlg-hint'));
+    const add = el('button', 'Новое дело по этому письму', 'dlg-btn primary');
+    add.type = 'button';
+    add.onclick = () => edit(null, { title: m.subject, contact: m.contact, mails: [ref] });
+    body.append(add);
+    const open = tasks.filter((t) => t.status !== DONE);
+    if (open.length) body.append(el('h3', 'Или добавить к делу'));
+    for (const t of open) {
+      const b = el('button', t.title, 'dlg-task-open');
+      b.type = 'button';
+      b.onclick = () => edit(t, { mails: t.mails.some((x) => x.id === ref.id) ? t.mails : [...t.mails, ref] });
+      body.append(b);
+    }
+  };
+
+  box.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => (b.onclick = () => { view = b.dataset.view as View; list(); }));
+  q('[data-f="new"]').onclick = () => edit(null);
+  q('[data-f="close"]').onclick = () => box.remove();
+  q('[data-f="export"]').onclick = () => { host.save('dela.json', new TextEncoder().encode(JSON.stringify({ format: 'ens-dialog-tasks', version: 1, changes: log }, null, 1))).catch(fail); };
+  const input = q<HTMLInputElement>('input[type="file"]');
+  q('[data-f="import"]').onclick = () => input.click();
+  input.onchange = async () => {
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked) return;
+    try {
+      const file = JSON.parse(await picked.text()) as { format?: string; changes?: Change[] };
+      if (file.format !== 'ens-dialog-tasks' || !Array.isArray(file.changes)) throw new Error('Это не файл дел ENS-Dialog.');
+      await write(file.changes);
+      list();
+    } catch (e) { fail(e); }
+  };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg-confirm')) { e.stopPropagation(); box.remove(); } });
+  document.body.append(box);
+  write([]).then(() => {
+    const wanted = tasks.find((t) => t.id === start.task);
+    if (from) attach(from); else if (wanted) edit(wanted); else list();
+  }).catch(fail);
+}

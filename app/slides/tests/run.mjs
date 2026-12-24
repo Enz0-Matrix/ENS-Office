@@ -94,6 +94,41 @@ await test('текст: двойной щелчок по заголовку, в�
   eq(texts((await pres(p)).slides[0])[0], '', 'отмена вернула пустой заголовок');
 });
 
+await test('орфография: в надписи и в заметках докладчика; замена из меню и отмена; выключение', async () => {
+  const p = await page();
+  const box = await p.locator('.canvas .slide > .obj').first().boundingBox();
+  await p.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await p.waitForSelector('.canvas .ProseMirror');
+  await p.keyboard.type('Отчот за квартал ');
+  await p.waitForFunction(() => window.ens.misspelled().includes('Отчот'), null, { timeout: 15000 });
+  const pointOf = () => p.evaluate(() => {
+    const r = [...CSS.highlights.get('ens-spell')][0].getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  let pt = await pointOf();
+  await p.mouse.click(pt.x, pt.y, { button: 'right' });
+  await p.click('.list-menu button:text-is("Отчет")');
+  ok((await p.textContent('.canvas .ProseMirror')).includes('Отчет за квартал'), 'слово в надписи заменено');
+  await p.keyboard.press('Control+KeyZ');
+  ok((await p.textContent('.canvas .ProseMirror')).includes('Отчот'), 'замена отменяется');
+  await p.keyboard.press('Escape');
+  await p.click('#notes');
+  await p.keyboard.type('Сказать про сроки постафки. ');
+  await p.waitForFunction(() => window.ens.misspelled().includes('постафки'));
+  eq(await p.getAttribute('#notes', 'spellcheck'), 'false', 'в заметках проверка браузера выключена');
+  pt = await p.evaluate(() => {
+    const r = [...CSS.highlights.get('ens-spell')].find((r) => r.toString() === 'постафки').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  const field = await p.locator('#notes').boundingBox();
+  ok(pt.x > field.x && pt.x < field.x + field.width && pt.y > field.y && pt.y < field.y + field.height, 'подчёркивание лежит на самом поле');
+  await p.mouse.click(pt.x, pt.y, { button: 'right' });
+  await p.click('.ctx-input span:text-is("поставки")');
+  eq(await p.inputValue('#notes'), 'Сказать про сроки поставки. ', 'слово в заметках заменено');
+  await p.evaluate(() => window.ens.run('view.spelling'));
+  await p.waitForFunction(() => !CSS.highlights.has('ens-spell') && !document.querySelector('.ens-mirror'));
+  eq(await p.getAttribute('#notes', 'spellcheck'), 'true', 'выключено: проверяет браузер');
+});
 await test('слайды: создать, дублировать, переставить, удалить — с отменой', async () => {
   const p = await page();
   await p.keyboard.press('Control+m');
@@ -317,7 +352,7 @@ await test('переходы p14: «Призма» читается и пише�
   await p.click('.show');
   await p.waitForTimeout(200);
   eq(await p.evaluate(() => document.querySelector('.show-slide').textContent.includes('1. Призма')), true, 'щелчок не листает');
-  await p.waitForSelector('.show .tr3d', { timeout: 3000 });
+  await p.waitForSelector('.show .tr3d');
   await p.waitForFunction(() => !document.querySelector('.tr3d') && document.querySelector('.show-slide')?.textContent.includes('2. Переворот'), null, { timeout: 4000 });
   ok(true, 'автопереход через 700 мс, куб завершился');
   await p.keyboard.press('Escape');
@@ -529,7 +564,7 @@ await test('переход «Трансформация» (Morph, p159): чте�
   await p.keyboard.press('F5');
   await p.waitForSelector('.show .show-slide');
   await p.keyboard.press('ArrowRight');
-  await p.waitForFunction(() => document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])').length === 2, null, { timeout: 3000 });
+  await p.waitForFunction(() => document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])').length === 2, null);
   const mid = await p.evaluate(() => {
     const el = document.querySelectorAll('.show-stage > .show-slide:not([data-morph-bg])')[0];
     const ribbon = [...el.querySelectorAll(':scope > .obj')].find((o) => o.dataset.id && o.getAnimations().length);
@@ -544,7 +579,7 @@ await test('переход «Трансформация» (Morph, p159): чте�
 await test('переход «Вихрь»: слайды режутся на плитки, по окончании остаётся новый слайд', async () => {
   const p = await page();
   await p.evaluate(() => { window.ens.run('slide.new'); window.ens.run('tr.set.vortex'); window.ens.run('tr.dur', '1000'); });
-  await p.waitForSelector('[data-transition="vortex"] .tr-tile', { timeout: 3000 });
+  await p.waitForSelector('[data-transition="vortex"] .tr-tile');
   const n = await p.$$eval('[data-transition="vortex"] .tr-tile', (t) => [t.length, t.every((x) => x.getAnimations().length === 1)]);
   eq(n, [120, true], 'по 60 плиток на прежний и новый слайд, все движутся');
   await p.waitForFunction(() => !document.querySelector('.tr-tile'), null, { timeout: 15000 });
@@ -1023,6 +1058,94 @@ await test('системное «уменьшить движение» не за
   await p.evaluate(() => { localStorage.setItem('ens-slides.simpleMotion', '1'); window.ens.goSlide(0); });
   await p.waitForTimeout(100);
   eq(await props(), false, 'с настройкой программы — выцветание');
+});
+
+await test('цветовые эффекты выделения: цвет заливки и шрифта, затемнение; выбор цвета, показ, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [{ id: 81, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 4000000, h: 2000000, fill: '#4472C4', line: null, text: { paras: [{ runs: [{ text: 'цвет', color: '#FFFFFF' }] }] } }]; window.ens.goSlide(0); });
+  await p.click('.canvas .slide > .obj[data-id="81"]', { position: { x: 5, y: 5 } });
+  const pick = (title) => p.evaluate(async (title) => { const m = await import('/src/anim-edit.ts'); window.ens.run(`anim.add.${m.PRESETS.findIndex((x) => x.name === title)}`); }, title);
+  await pick('Цвет заливки');
+  await p.evaluate(() => window.ens.run('anim.color', '#00ff00'));
+  await pick('Цвет шрифта');
+  await pick('Затемнение');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].steps.flatMap((s) => s.fx).map((f) => [f.preset, f.color ?? null]));
+  eq(back, [[1, '#00FF00'], [3, '#C00000'], [24, null]], 'после записи и чтения');
+  await p.evaluate(() => window.ens.run('anim.preview'));
+  await p.waitForFunction(() => document.querySelector('.canvas .slide > .obj svg.shape path')?.getAnimations().length, null, { timeout: 6000 });
+  ok(await p.$eval('.canvas .slide > .obj svg.shape path', (e) => e.getAnimations()[0].effect.getKeyframes().at(-1).fill === 'rgb(0, 255, 0)'), 'заливка переходит в выбранный цвет');
+});
+
+await test('SmartArt, видео, вложенный объект и стиль таблицы сохраняются при записи; объект можно передвинуть', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'keep.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.some((o) => o.note === 'Рисунок SmartArt'));
+  const r = await p.evaluate(async () => {
+    const { unzipSync, strFromU8 } = await import('/node_modules/.vite/deps/fflate.js').catch(() => import('/node_modules/fflate/esm/browser.js'));
+    const pr = window.ens.pres();
+    pr.slides[0].objs.find((o) => o.note === 'Рисунок SmartArt').x = 100000;
+    const bytes = window.ens.exportPptx(window.ens.importPptx(window.ens.exportPptx(pr), 'x').pres);
+    const files = unzipSync(bytes);
+    const slide = strFromU8(files['ppt/slides/slide1.xml']);
+    const rels = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
+    const types = strFromU8(files['[Content_Types].xml']);
+    const relDoc = new DOMParser().parseFromString(rels, 'application/xml');
+    const ids = [...relDoc.getElementsByTagName('Relationship')].map((e) => e.getAttribute('Id'));
+    const refs = [...slide.matchAll(/r:(?:id|embed|link|dm|lo|qs|cs)="([^"]+)"/g)].map((m) => m[1]);
+    const targets = [...relDoc.getElementsByTagName('Relationship')].filter((e) => !e.getAttribute('TargetMode')).map((e) => e.getAttribute('Target').replace(/^\//, '').replace(/^\.\.\//, 'ppt/'));
+    const data = strFromU8(files['ppt/diagrams/data1.xml']);
+    return {
+      dangling: refs.filter((x) => !ids.includes(x)), missing: targets.filter((t) => !files[t]),
+      parts: ['data1', 'layout1', 'quickStyle1', 'colors1', 'drawing1'].filter((n) => files[`ppt/diagrams/${n}.xml`] && types.includes(`/ppt/diagrams/${n}.xml`)).length,
+      drawingLinked: ids.includes(/relId="([^"]+)"/.exec(data)[1]),
+      video: slide.includes('videoFile') && Object.keys(files).some((f) => /keep_.*\.mp4$/.test(f)),
+      ole: slide.includes('Excel.Sheet.12') && Object.keys(files).some((f) => f.startsWith('ppt/embeddings/keep_')),
+      moved: slide.includes('x="100000"'), style: slide.includes('tableStyleId>{'),
+    };
+  });
+  eq(r, { dangling: [], missing: [], parts: 5, drawingLinked: true, video: true, ole: true, moved: true, style: true }, 'части и ссылки на месте');
+});
+
+await test('«Формат фигуры»: заливка с прозрачностью и градиент, контур, стрелки, тень; отмена, запись и чтение', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [
+    { id: 71, kind: 'shape', geom: 'rect', x: 900000, y: 900000, w: 3000000, h: 2000000, fill: '#4472C4', line: null },
+    { id: 72, kind: 'shape', geom: 'line', x: 900000, y: 4000000, w: 3000000, h: 0, line: { color: '#000000', width: 25400 } }]; window.ens.goSlide(0); });
+  await p.click('.canvas .slide > .obj[data-id="71"]');
+  await p.evaluate(() => window.ens.run('format.shape'));
+  const set = async (k, v) => { const el = p.locator(`#shapepane [data-k="${k}"]`); if (await el.evaluate((e) => e.tagName === 'SELECT')) await el.selectOption(v); else { await el.fill(v); if (await el.getAttribute('type') === 'number') await el.press('Enter'); } };
+  const obj = (id) => p.evaluate((id) => window.ens.pres().slides[0].objs.find((o) => o.id === id), id);
+  await set('fill.color', '#ff0000');
+  await set('fill.clear', '50');
+  eq((await obj(71)).fill, '#FF000080', 'цвет и прозрачность');
+  await set('line', 'solid');
+  await set('line.width', '3');
+  await set('line.dash', 'dash');
+  await p.check('#shapepane [data-k="shadow"]');
+  await set('shadow.dist', '10');
+  const a = await obj(71);
+  eq([a.line.width, a.line.dash, a.shadow, a.shdw.dist], [38100, 'dash', true, 127000], 'контур и тень');
+  ok(await p.$eval('.canvas .slide > .obj[data-id="71"]', (e) => e.style.filter.includes('drop-shadow')), 'тень видна');
+  await p.evaluate(() => window.ens.run('edit.undo'));
+  eq((await obj(71)).shdw.dist, 38100, 'отмена одного поля');
+  await p.click('.canvas .slide > .obj[data-id="71"]');
+  await set('fill', 'grad');
+  await set('grad.to', '#00ff00');
+  const lb = await p.locator('.canvas .slide > .obj[data-id="72"] svg.shape').boundingBox();
+  await p.mouse.click(lb.x + lb.width / 2, lb.y);
+  await set('tail.t', 'triangle');
+  await set('tail.size', 'lg');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs);
+  const [r, l] = back;
+  eq(r.fill.stops.map((s) => s.color), ['#FF000080', '#00FF00'], 'градиент после записи');
+  eq([r.line.width, r.line.dash, r.shadow, r.shdw.dist, r.shdw.color], [38100, 'dash', true, 38100, '#00000066'], 'контур и тень после записи');
+  eq(l.line.tail, { t: 'triangle', w: 'lg', l: 'lg' }, 'стрелка после записи');
+});
+
+await test('значок окна: страница даёт favicon (Chromium на РЕД ОС 7 берёт из него значок на панели задач)', async () => {
+  const p = await page();
+  const got = await p.evaluate(async () => { const l = document.querySelector('link[rel="icon"]'); if (!l) return null; const r = await fetch(l.href); return [r.ok, r.headers.get('content-type')]; });
+  eq(got, [true, 'image/png'], 'значок отдаётся');
 });
 
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {

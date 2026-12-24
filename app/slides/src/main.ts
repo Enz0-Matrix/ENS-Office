@@ -18,8 +18,10 @@ import { boltApply } from '../../shared/src/bolt';
 import { chartSimplified } from './chartbook';
 import { chartForm } from './chartedit';
 import { dragCrop, sizeForm } from './objformat';
+import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { initSpelling, misspelledWords, proofEnabled, spellMenu, toggleSpelling } from './spelling';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { showStartupSplash } from '../../shared/src/splash';
 import { TRANSITION_COMMANDS, TRANSITION_TAB, initTransitionTab, refreshTransitionTab } from './trtab';
@@ -1100,6 +1102,7 @@ register(
   { id: 'edit.pasteText', label: 'Вставить только текст', keywords: ['без форматирования'], run: () => void pasteText() },
   { id: 'format.caseMenu', label: 'Регистр', keywords: ['прописные', 'строчные'], run: () => listMenu(undefined, 'format.caseMenu', [['Как в предложениях', 'format.case', 'sentence'], ['все строчные', 'format.case', 'lower'], ['ВСЕ ПРОПИСНЫЕ', 'format.case', 'upper'], ['Каждое Слово С Прописной', 'format.case', 'title'], ['иЗМЕНИТЬ рЕГИСТР', 'format.case', 'toggle']]) },
   { id: 'chart.edit', label: 'Данные и оформление диаграммы…', keywords: ['диаграмма', 'график', 'данные'], run: () => chartDialog() },
+  { id: 'format.shape', label: 'Формат фигуры…', keywords: ['заливка', 'контур', 'прозрачность', 'стрелка', 'тень', 'градиент'], run: () => { toggleShapePane(); refreshRibbon(); }, checked: () => shapePaneOpen() },
   { id: 'format.size', label: 'Размер и положение…', keywords: ['угол', 'поворот', 'ширина', 'высота', 'обрезка'], run: () => sizeDialog() },
   { id: 'format.crop', label: 'Обрезка', keywords: ['обрезать', 'рисунок'], run: () => toggleCrop(), checked: () => cropId !== null && sel.has(cropId) },
   { id: 'format.rotateRight', label: 'Повернуть вправо на 90°', run: () => turnBy(90) },
@@ -1167,6 +1170,7 @@ register(
   { id: 'anim.start', label: 'Начало анимации', run: (v) => { if (v === 'click' || v === 'with' || v === 'after') ap.setStart(v); } },
   { id: 'anim.dur', label: 'Длительность анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDuration(n); } },
   { id: 'anim.delay', label: 'Задержка анимации', run: (v) => { const n = Number(v); if (n >= 0) ap.setDelay(n); } },
+  { id: 'anim.color', label: 'Цвет эффекта анимации', keywords: ['анимация', 'цвет'], run: (c) => ap.setColor(c ?? '') },
   { id: 'anim.dir', label: 'Сторона анимации', run: (v) => { const n = Number(v); if (n > 0) ap.setDirection(n); } },
   { id: 'anim.trigger', label: 'Триггер анимации', keywords: ['анимация', 'триггер', 'по щелчку на объект'], run: (v) => ap.setTrigger(Number(v) || undefined) },
   { id: 'anim.build', label: 'Анимация по абзацам', keywords: ['анимация', 'абзацы', 'по пунктам'], run: (v) => ap.setBuild(v === 'para') },
@@ -1178,6 +1182,7 @@ register(
   ...ap.PRESETS.map((p, i) => ({ id: `anim.set.${i}`, label: p.name, keywords: ['анимация', ap.CLASS_NAME[p.cls].toLowerCase()], run: () => ap.applyPreset(p) })),
   ...ap.PRESETS.map((p, i) => ({ id: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}`, keywords: ['анимация', 'добавить'], run: () => ap.applyPreset(p, true) })),
   ...TRANSITION_COMMANDS,
+  { id: 'view.spelling', label: 'Проверка орфографии', keywords: ['орфография', 'ошибки', 'правописание', 'подчёркивание'], checked: () => proofEnabled(), run: () => { toggleSpelling(view()); refreshRibbon(); } },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'сезон', 'гирлянда'], run: () => themeDialog() },
   { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
   { id: 'view.zoomOut', label: 'Уменьшить', run: () => { zoom = Math.max(0.1, (zoom === 'fit' ? scale : zoom) / 1.2); renderCanvas(); } },
@@ -1213,7 +1218,7 @@ const TABS: RibbonTab[] = [
   { id: 'anim', label: 'Анимация', groups: [
     { name: 'Просмотр', items: [{ type: 'large', command: 'anim.preview', icon: 'play', label: 'Просмотр' }] },
     { name: 'Эффект', items: ap.CLASS_ORDER.map((cls) => ({ type: 'menu' as const, icon: `anim_${cls}`, label: ap.CLASS_NAME[cls], items: ap.PRESETS.map((p, i) => ({ p, i })).filter((x) => x.p.cls === cls).map(({ p, i }) => ({ command: `anim.set.${i}`, label: p.name })) })) },
-    { name: 'Параметры', items: [{ type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 140 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 140 }, { type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 140 }] },
+    { name: 'Параметры', items: [{ type: 'select', command: 'anim.color', options: [['#F28C28', 'Мандариновый'], ['#C00000', 'Красный'], ['#FFC000', 'Жёлтый'], ['#00B050', 'Зелёный'], ['#0070C0', 'Синий'], ['#7030A0', 'Фиолетовый'], ['#000000', 'Чёрный'], ['#FFFFFF', 'Белый']].map(([value, label]) => ({ value, label })), width: 140 }, { type: 'select', command: 'anim.dir', options: ap.DIRS.map((d) => ({ value: String(d.value), label: d.label })), width: 140 }, { type: 'select', command: 'anim.build', options: [{ value: 'all', label: 'Весь объект' }, { value: 'para', label: 'По абзацам' }], width: 140 }, { type: 'select', command: 'anim.trigger', options: [{ value: '0', label: 'Без триггера' }], width: 140 }] },
     { name: 'Время показа', items: [
       { type: 'select', command: 'anim.start', options: (['click', 'with', 'after'] as const).map((v) => ({ value: v, label: ap.START_NAME[v] })), width: 140 },
       { type: 'select', command: 'anim.dur', options: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000].map((v) => ({ value: String(v), label: `Длит. ${secs(v)}` })), width: 140 },
@@ -1237,10 +1242,12 @@ const TABS: RibbonTab[] = [
     { name: 'Мониторы', items: [{ type: 'large', command: 'show.presenter', icon: 'presenter', label: 'Режим докладчика' }] },
   ] },
   { id: 'format', label: 'Формат объекта', context: { color: 'var(--accent)', when: () => !!single() }, groups: [
+    { name: 'Стили фигуры', items: [{ type: 'large', command: 'format.shape', icon: 'paint_brush', label: 'Формат фигуры' }, { type: 'color', command: 'format.fill', icon: 'paint_bucket', kind: 'fill' }] },
     { name: 'Размер', items: [{ type: 'large', command: 'format.crop', icon: 'crop', label: 'Обрезка' }, { type: 'large', command: 'format.size', icon: 'size', label: 'Размер и положение' }] },
     { name: 'Поворот', items: [{ type: 'large', command: 'format.rotateLeft', icon: 'rot_left', label: 'Влево 90°' }, { type: 'large', command: 'format.rotateRight', icon: 'rot_right', label: 'Вправо 90°' }, { type: 'large', command: 'format.flipH', icon: 'flip_h', label: 'Отразить по горизонтали' }, { type: 'large', command: 'format.flipV', icon: 'flip_v', label: 'Отразить по вертикали' }] },
   ] },
   { id: 'view', label: 'Вид', groups: [
+    { name: 'Правописание', items: [{ type: 'large', command: 'view.spelling', icon: 'checkmark', label: 'Орфография' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.fit', icon: 'zoom_fit', label: 'По размеру окна' }] },
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
     { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }] },
@@ -1263,6 +1270,7 @@ function refreshRibbon(): void {
     if (![...s.options].some((x) => x.value === value)) s.add(new Option(value, value));
     s.value = value;
   };
+  renderShapePane();
   // Анимация: область и значения полей вкладки по выбранному эффекту.
   ap.renderPane();
   const av = ap.currentValues();
@@ -1297,6 +1305,13 @@ function refreshRibbon(): void {
   const dirSel = document.querySelector<HTMLSelectElement>('select[data-command="anim.dir"]');
   if (dirSel && dirs.length) dirSel.replaceChildren(...dirs.map((d) => new Option(d.label, String(d.value))));
   setAnim('anim.dir', av?.dir || null);
+  // Цветовым эффектам сторона не нужна: вместо неё показываем цвет.
+  const color = ap.currentColor();
+  setAnim('anim.color', color);
+  for (const [cmd, show] of [['anim.color', !!color], ['anim.dir', !color]] as const) {
+    const s = document.querySelector<HTMLElement>(`select[data-command="${cmd}"]`);
+    if (s) s.style.display = show ? '' : 'none';
+  }
   for (const c of ['anim.start', 'anim.dur', 'anim.delay', 'anim.dir']) document.querySelector<HTMLSelectElement>(`select[data-command="${c}"]`)?.toggleAttribute('disabled', !av || (c === 'anim.dir' && !av.dir));
   refreshContextTabs();
   refreshTransitionTab();
@@ -1307,6 +1322,13 @@ function refreshRibbon(): void {
 initPainter(() => refreshRibbon(), (t) => toast(t));
 initWhatsNew(WHATS_NEW);
 
+initShapePanel({
+  objs: () => {
+    const flat = (o: Obj): Obj[] => (o.kind === 'group' ? (o.children ?? []).flatMap(flat) : [o]);
+    return editing ? [] : slide().objs.filter((o) => sel.has(o.id)).flatMap(flat);
+  },
+  edit: (fn) => edit(fn),
+});
 ap.initAnimPanel({
   slide: () => slide(),
   selection: () => [...sel],
@@ -1368,7 +1390,9 @@ initContextMenu({
   pickSlide: (i) => { if (i !== cur) goSlide(i); },
   editObject: (id) => beginEditing(id, false),
   canEdit: (id) => { const o = findObj(id); return !!o && canHaveText(o); },
+  spelling: (x, y) => spellMenu(view(), x, y),
 });
+initSpelling(view);
 initFileMenu({
   info: () => ({ title: file.name.replace(/\.pptx$/i, ''), path: file.path ?? '', dirty, slides: pres.slides.length }),
   isDesktop: platform.isDesktop,
@@ -1401,7 +1425,7 @@ if (platform.isTauri) {
 // Для автоматических проверок (Playwright).
 if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).ens = {
-    pres: () => pres, cur: () => cur, sel: () => [...sel], importPptx, exportPptx, load, run, editing: () => editing?.id ?? null,
+    pres: () => pres, misspelled: misspelledWords, cur: () => cur, sel: () => [...sel], importPptx, exportPptx, load, run, editing: () => editing?.id ?? null,
     isDirty: () => dirty, undoDepth: () => undoStack.length, goSlide, renderObj,
   };
 }

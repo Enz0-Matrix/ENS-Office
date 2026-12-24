@@ -143,7 +143,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .ProseMirror .fld { background: #dce6fa; border-radius: 3px; padding: 0 3px; color: #2a4fb0; font-size: .9em; user-select: all; }
 .sheet > .hf-edit { position: absolute; z-index: 5; background: rgba(255,255,255,.96); outline: 1px dashed var(--accent); outline-offset: 2px; min-height: 1.4em; }
 .hf-edit .ProseMirror { min-height: 1.4em; }
-.hf-label { position: absolute; left: 0; top: -22px; transform: none; background: var(--accent); color: #fff; font: 11px "Segoe UI", sans-serif; padding: 2px 8px; border-radius: 3px 3px 0 0; white-space: nowrap; }
+.hf-label { position: absolute; left: 0; top: -22px; transform: none; background: var(--accent); color: var(--on-accent); font: 11px "Segoe UI", sans-serif; padding: 2px 8px; border-radius: 3px 3px 0 0; white-space: nowrap; }
 .hf-edit-footer .hf-label { top: auto; bottom: -22px; border-radius: 0 0 3px 3px; }
 .sheet.hf-mode > .ProseMirror { opacity: .45; }
 .sheet > .hf-edit { background: var(--paper, #fff); }
@@ -165,7 +165,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 /* История версий */
 .history-modal { width: min(1040px, 96vw) !important; }
 .history-modal .hist-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
-.history-modal .hist-tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.history-modal .hist-tabs button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .hist-body { display: grid; grid-template-columns: 300px 1fr; gap: 12px; height: min(60vh, 560px); }
 .hist-list { overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
 .hist-row { display: block; width: 100%; text-align: left; border: 0 !important; border-radius: 4px; background: none !important; padding: 6px 8px !important; }
@@ -235,14 +235,14 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .insp-note { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
 .insp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dotted var(--border); }
 .insp-row span:first-child { color: var(--muted); }
-.insp-row .man { font-weight: 700; color: var(--accent); }
+.insp-row .man { font-weight: 700; color: var(--accent-text); }
 .insp-actions { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .check-modal { width: min(860px, 96vw) !important; }
 .check-note { font-size: 12px; }
 .check-list { max-height: 50vh; overflow: auto; }
 .check-row { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 8px; align-items: start; padding: 6px 4px; border-bottom: 1px solid var(--border); }
-.check-row.ok .check-mark { color: #2e9b4b; }
-.check-row.bad .check-mark { color: #d13438; font-weight: 700; }
+.check-row.ok .check-mark { color: #1f7a36; }
+.check-row.bad .check-mark { color: #b3262b; font-weight: 700; }
 .check-detail { font-size: 12px; color: var(--muted); }
 
 /* Окна «по-русски» */
@@ -291,7 +291,7 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .rd-lab { color: var(--muted); font-size: 12px; }
 .rd-level { font-weight: 600; }
 .rd-tabs { display: flex; gap: 6px; margin: 8px 0; }
-.rd-tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rd-tabs button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .rd-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: auto; }
 .rd-row { display: grid; grid-template-columns: 150px minmax(120px, 1fr) 2fr auto; gap: 10px; align-items: center; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
 .rd-kind { font-weight: 600; }
@@ -404,6 +404,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 @media print { .tbl-move, .tbl-drop { display: none !important; } }
 
 /* Контекстное меню документа (contextmenu.ts); основа — .context-menu из общих стилей ENS-Table. */
+/* Выше окон программы (.overlay, 50): варианты замены нужны и в окне сноски. */
+.context-menu.ctx-text { z-index: 60; }
 .context-menu.ctx-text .ctx-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
 .context-menu.ctx-text > button { display: flex; gap: 24px; align-items: baseline; }
 .context-menu.ctx-text > button.ctx-hint { font-size: 12px; }
@@ -530,14 +532,14 @@ svg.ic-l, svg.ic-m { display: none; }
 /* Выпадающие меню у кнопок ленты (popmenu.ts). */
 .pop-menu { position: fixed; z-index: 60; }
 .pop-menu > button { gap: 8px !important; }
-.pop-menu .pm-check { width: 14px; font-style: normal; color: var(--accent); flex: none; }
+.pop-menu .pm-check { width: 14px; font-style: normal; color: var(--accent-text); flex: none; }
 .pop-menu > button small { margin-left: auto; color: var(--muted); }
 
 /* Символ и формула. */
 .symbols-dialog { width: min(620px, 96vw); }
 .symbols-dialog input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 .sym-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.sym-tabs button.on { background: var(--accent, #3868da); color: #fff; }
+.sym-tabs button.on { background: var(--accent, #3868da); color: var(--on-accent); }
 .sym-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 3px; max-height: 240px; overflow: auto; }
 .sym-grid .sym, .sym-recent .sym { font-size: 18px; height: 36px; min-width: 36px; padding: 0; }
 .sym-recent { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-top: 8px; }
@@ -742,7 +744,7 @@ svg.ic-l, svg.ic-m { display: none; }
 
 /* Формат по образцу (кисть): пока режим включён, у указателя в тексте кисть. */
 body.painter-on .ProseMirror { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M3 21c3 0 5-1 5-4l-2-2c-3 0-3 3-3 6z' fill='%23d9731f'/><path d='M8.5 15.5 19 5a1.6 1.6 0 0 1 2.3 2.3L10.8 17.8z' fill='%232b7a6b'/></svg>") 3 21, copy; }
-.bs-whatsnew { color: var(--accent); cursor: pointer; text-decoration: underline; }
+.bs-whatsnew { color: var(--accent-text); cursor: pointer; text-decoration: underline; }
 .bs-whatsnew:hover { filter: brightness(.85); }
 
 /* Окно «Макросы». */

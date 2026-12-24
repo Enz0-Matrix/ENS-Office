@@ -87,8 +87,14 @@ export class DialogView {
   forwarder?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
+  /** Письма открытой беседы. */
+  get openMails(): Mail[] {
+    return this.cur?.mails ?? [];
+  }
   /** «В контакты»: отправитель письма. */
   contact?: (a: { name: string; addr: string }) => void;
+  /** «В дело» у письма. */
+  tasker?: (m: Mail) => void;
   /** Поиск по всей копии писем на компьютере (кнопка под списком); `changed`: изменился запрос. */
   deepSearch?: { run: (query: string) => void; changed: (query: string) => void };
   /** Показаны результаты поиска по копии: их уже отобрала база (с учётом форм слов), здесь не фильтруем. */
@@ -159,6 +165,18 @@ export class DialogView {
     this.deepBtn.hidden = !this.deepSearch || this.found || !this.search.value.trim();
   }
 
+  /** Беседа с письмом (из дела); false, если оно не загружено. */
+  showMail(id: string): boolean {
+    const c = this.convs.find((x) => x.mails.some((m) => m.id === id));
+    if (c) this.open(c);
+    return !!c;
+  }
+
+  /** Есть ли в беседах этих писем чужое письмо новее `since`. */
+  answered(ids: string[], since: number): boolean {
+    return this.convs.some((c) => c.mails.some((m) => ids.includes(m.id)) && c.mails.some((m) => !m.mine && m.date > since));
+  }
+
   open(c: Conversation): void {
     this.cur = c;
     for (const r of this.list.querySelectorAll<HTMLElement>('.dlg-row')) r.classList.toggle('on', r.dataset.id === c.id);
@@ -209,6 +227,7 @@ export class DialogView {
         const mv = el('button', 'dlg-do-move', 'Переместить…'); mv.onclick = () => mover.move(m); b.append(mv);
       }
       if (this.contact && !m.mine && m.from.addr) { const cb = el('button', 'dlg-do-contact', 'В контакты'); cb.onclick = () => this.contact!(m.from); b.append(cb); }
+      const tb = el('button', 'dlg-totask', 'В дело'); tb.onclick = () => this.tasker?.(m); b.append(tb);
       const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);

@@ -3,25 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="icon" type="image/png" href="logo.png">
   <title>ENS-Dialog</title>
   <!-- Цвет ENS-Dialog: малиновый (ягодный). В index.html, чтобы ранняя заставка уже была малиновой. Приглушённый ягодный: тёмный градиент в заголовке, спокойный акцент; белый на акценте 6,5:1 (WCAG AA). Двойной :root, чтобы общий styles.css не перебил. -->
   <style>:root:root:not([data-theme]){--accent:#a82d5f;--accent-dark:#7a1f47;--hover:#f8eaf0;--brand-bg:linear-gradient(100deg,#4a1230 0%,#6e1c42 55%,#8c2755 100%)}</style>
 </head>
 <body>
   <header class="titlebar" data-tauri-drag-region>
+    <span class="app-mark" data-tauri-drag-region>ENS</span>
     <img class="app-icon" src="/icon.svg" alt="" width="20" height="20" data-tauri-drag-region>
     <span class="doc-name" data-tauri-drag-region>ENS-Dialog</span>
     <span class="dlg-src" id="src"></span>
-    <button id="refresh" class="dlg-hbtn" title="Обновить письма и счётчики папок" hidden>Обновить</button>
-    <button id="write" class="dlg-hbtn" title="Написать письмо" hidden>Написать</button>
-    <button id="acc" class="dlg-hbtn" title="Подключить почтовый ящик">Учётная запись…</button>
-    <button id="chat-open" class="dlg-hbtn" title="Чат организации" hidden>Чат</button>
-    <button id="archive" class="dlg-hbtn" title="Письма из других программ">Архив</button>
-    <button id="book" class="dlg-hbtn" title="Адресная книга">Контакты</button>
-    <button id="prefs" class="dlg-hbtn" title="Настройки загрузки и вида">Настройки</button>
-    <button id="demo" class="dlg-hbtn" title="Вернуться к тестовым письмам" hidden>Тестовый набор</button>
   </header>
+  <nav class="tabs" aria-label="Вкладки">
+    <button id="file" class="tab file" title="Меню «Файл» (Alt+F)">Файл</button>
+    <button class="tab active" type="button">Главная</button>
+  </nav>
+  <section class="ribbon" aria-label="Главная">
+    <div class="group"><div class="items">
+      <button id="write" class="btn large" title="Написать письмо" hidden><span class="rb-ico" data-icon="write"></span><span>Написать</span></button>
+      <button id="refresh" class="btn large" title="Обновить письма и счётчики папок" hidden><span class="rb-ico" data-icon="refresh"></span><span>Обновить</span></button>
+      <button id="sign" class="btn large" title="Подпись писем"><span class="rb-ico" data-icon="sign"></span><span>Подпись</span></button>
+    </div><div class="group-name">Почта</div></div>
+    <div class="group"><div class="items">
+      <button id="acc" class="btn large" title="Подключить почтовый ящик"><span class="rb-ico" data-icon="acc"></span><span>Учётная запись</span></button>
+      <button id="archive" class="btn large" title="Письма из других программ"><span class="rb-ico" data-icon="archive"></span><span>Архив</span></button>
+      <button id="demo" class="btn large" title="Вернуться к тестовым письмам" hidden><span class="rb-ico" data-icon="demo"></span><span>Тестовый набор</span></button>
+    </div><div class="group-name">Ящики</div></div>
+    <div class="group"><div class="items">
+      <button id="tasks" class="btn large" title="Дела: сегодня, сроки, «жду ответа»"><span class="rb-ico" data-icon="tasks"></span><span>Дела</span></button>
+      <button id="calendar" class="btn large" title="Календарь дел: месяц и неделя"><span class="rb-ico" data-icon="calendar"></span><span>Календарь</span></button>
+      <button id="book" class="btn large" title="Адресная книга"><span class="rb-ico" data-icon="book"></span><span>Контакты</span></button>
+      <button id="chat-open" class="btn large" title="Чат организации" hidden><span class="rb-ico" data-icon="chat-open"></span><span>Чат</span></button>
+    </div><div class="group-name">Люди</div></div>
+    <div class="group"><div class="items">
+      <button id="prefs" class="btn large" title="Настройки загрузки и вида"><span class="rb-ico" data-icon="prefs"></span><span>Настройки</span></button>
+    </div><div class="group-name">Программа</div></div>
+  </section>
   <div class="dlg-work">
     <nav id="folders" class="dlg-folders" aria-label="Папки" hidden></nav>
     <aside id="list" class="dlg-list" aria-label="Беседы"></aside>

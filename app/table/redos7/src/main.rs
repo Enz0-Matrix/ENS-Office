@@ -451,6 +451,11 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(ens_dialog_mail::mail_cache(&arg(&v, "account")?, &arg(&v, "op")?, &v.get("args").cloned().unwrap_or_default())?)
         }
         #[cfg(feature = "dialog")]
+        "mail_tasks" => {
+            let add: Vec<ens_dialog_mail::Change> = serde_json::from_value(j().get("add").cloned().unwrap_or_default()).map_err(|e| format!("неверные записи дел: {e}"))?;
+            json_reply(json!(ens_dialog_mail::tasks_log(&add)?))
+        }
+        #[cfg(feature = "dialog")]
         "eml_read" => json_reply(json!(ens_dialog_mail::read_eml(&arg(&j(), "path")?)?)),
         #[cfg(feature = "dialog")]
         "eml_attachment" => {
@@ -460,6 +465,13 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
         }
         #[cfg(feature = "dialog")]
         "mail_import" => json_reply(ens_dialog_mail::import_mail(&arg(&j(), "path")?)?),
+        #[cfg(feature = "dialog")]
+        "mail_raw" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let uid = v.get("uid").and_then(Value::as_u64).ok_or("нет uid письма")? as u32;
+            json_reply(json!(ens_dialog_mail::raw_base64(&account, &arg(&v, "folder")?, uid)?))
+        }
         #[cfg(feature = "dialog")]
         "mail_send" => {
             let v = j();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Связь интерфейса с чтением почты (mail-core): в оболочке Tauri команда `mail_fetch` через invoke, в версии для
 // РЕД ОС 7 запрос к помощнику (ключ в адресе окна ?t=…, как у остальных приложений). В обычном браузере почты нет.
+import type { Change } from './tasks';
 import { invoke } from '@tauri-apps/api/core';
 import type { Mail } from './mail';
 
@@ -57,7 +58,7 @@ export async function saveAttachment(account: Account, folder: string, uid: numb
 }
 
 /** Исходящее письмо (имена полей как в ядре, snake_case). */
-export interface Outgoing { from_name: string; to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; in_reply_to: string | null; references: string[]; attachments: string[]; forward?: { folder: string; uid: number; indexes: number[] } | null }
+export interface Outgoing { from_name: string; to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; in_reply_to: string | null; references: string[]; attachments: string[]; forward?: { folder: string; uid: number; indexes: number[] } | null; html?: string; inline?: { cid: string; mime: string; data: string }[] }
 export interface SendReport { message_id: string; copy: string | null; copy_error: string | null }
 
 /** Отправка. Вызывается ТОЛЬКО после явного подтверждения пользователя. */
@@ -122,6 +123,17 @@ export const importMbox = (path: string): Promise<{ imported: number; skipped: n
 /** Вложение письма из архива. */
 export async function archiveAttachment(folder: string, id: string, index: number): Promise<Uint8Array> {
   return fromBase64(await mailCache<string>(ARCHIVE, 'attachment', { folder, id, index }));
+}
+/** Письмо целиком (байты .eml): с сервера или из архива. */
+export async function rawMail(account: Account, folder: string, uid: number, id: string): Promise<Uint8Array> {
+  return fromBase64(account === ARCHIVE
+    ? await mailCache<string>(ARCHIVE, 'attachment', { folder, id })
+    : await command<string>('mail_raw', { account, folder, uid }));
+}
+/** Журнал дел: дописать записи и получить весь. */
+export function tasksLog(add: Change[]): Promise<Change[]> {
+  if (!isTauri && !token) return Promise.reject(new Error('Дела хранятся только в установленной программе.'));
+  return command<Change[]>('mail_tasks', { add });
 }
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));

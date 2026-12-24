@@ -22,7 +22,9 @@ pub use cache::mail_cache;
 mod secrets;
 pub use secrets::secret;
 pub mod smtp;
-pub use smtp::{build as build_mail, send_and_file, send_mail, Forwarded, Outgoing, Report, Sent};
+mod tasks;
+pub use tasks::{tasks_log, Change};
+pub use smtp::{build as build_mail, send_and_file, send_mail, Forwarded, Inline, Outgoing, Report, Sent};
 
 use base64::Engine;
 use mail_parser::MimeHeaders;
@@ -562,6 +564,19 @@ pub fn fetch_attachment(acc: &Account, folder_name: &str, uid: u32, index: usize
     let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
     let name = part.attachment_name().map(String::from).unwrap_or_else(|| format!("вложение-{}", index + 1));
     Ok((safe_file_name(&name), part.contents().to_vec()))
+}
+
+/// Письмо целиком, как на сервере (для «Сохранить письмо»), base64. Только чтение.
+pub fn raw_base64(acc: &Account, folder_name: &str, uid: u32) -> Result<String, String> {
+    use base64::Engine;
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
+    im.command(&format!("EXAMINE {}", quote(&f.path)))?;
+    let lines = im.command(&format!("UID FETCH {uid} (UID BODY.PEEK[])"))?;
+    im.logout();
+    let raw = lines.iter().find_map(|l| l.literal.as_ref()).ok_or("письмо не найдено на сервере (возможно, удалено)")?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(raw))
 }
 
 /// Записывает вложение в файл. Существующий файл заменяется только при `overwrite` (пользователь подтвердил замену

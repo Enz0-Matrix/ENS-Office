@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Правый щелчок: меню программы вместо меню браузера. Shift + правый щелчок оставляет системное (орфография).
+// Правый щелчок: меню программы вместо меню браузера. Shift + правый щелчок оставляет системное (варианты браузера, если нашу проверку выключили).
 
 import { run } from '../../shared/src/commands';
 import { popMenu, type MenuItem } from './popmenu';
@@ -10,6 +10,8 @@ export interface ContextHost {
   pickSlide(index: number): void;
   editObject(id: number): void;
   canEdit(id: number): boolean;
+  /** Варианты замены для подчёркнутого слова в надписи. */
+  spelling(x: number, y: number): Promise<MenuItem[]>;
 }
 
 const cmd = (label: string, id: string, arg?: string): MenuItem => ({ label, run: () => run(id, arg) });
@@ -22,12 +24,14 @@ export function initContextMenu(host: ContextHost): void {
     if (t.closest('.show')) return;
     e.preventDefault();
     if (t.closest('.ProseMirror')) {
-      popMenu(e.clientX, e.clientY, [
+      const { clientX: x, clientY: y } = e;
+      void host.spelling(x, y).then((spell) => popMenu(x, y, [
+        ...spell,
         { label: 'Вырезать', run: () => document.execCommand('cut') },
         { label: 'Копировать', run: () => document.execCommand('copy') },
         cmd('Вставить только текст', 'edit.pasteText'),
         '-', cmd('Шрифт…', 'format.fontDialog'), cmd('Регистр: следующий вариант', 'format.case'), cmd('Очистить форматирование', 'format.clear'),
-      ]);
+      ]));
       return;
     }
     const thumb = t.closest<HTMLElement>('.thumb');
@@ -42,7 +46,7 @@ export function initContextMenu(host: ContextHost): void {
       host.pickObject(id);
       popMenu(e.clientX, e.clientY, [
         cmd('Вырезать', 'edit.cut'), cmd('Копировать', 'edit.copy'), cmd('Вставить', 'edit.paste'), cmd('Специальная вставка…', 'edit.pasteSpecial'),
-        '-', { label: 'Изменить текст', run: () => host.editObject(id), disabled: !host.canEdit(id) }, cmd('Формат по образцу', 'format.painter'), cmd('Размер и положение…', 'format.size'), ...(obj.classList.contains('obj-pic') ? [cmd('Обрезка', 'format.crop')] : []), ...(obj.classList.contains('obj-chart') ? [cmd('Данные и оформление диаграммы…', 'chart.edit')] : []),
+        '-', { label: 'Изменить текст', run: () => host.editObject(id), disabled: !host.canEdit(id) }, cmd('Формат по образцу', 'format.painter'), cmd('Формат фигуры…', 'format.shape'), cmd('Размер и положение…', 'format.size'), ...(obj.classList.contains('obj-pic') ? [cmd('Обрезка', 'format.crop')] : []), ...(obj.classList.contains('obj-chart') ? [cmd('Данные и оформление диаграммы…', 'chart.edit')] : []),
         cmd('На передний план', 'arrange.front'), cmd('На задний план', 'arrange.back'), cmd('Область анимации', 'anim.pane'),
         '-', cmd('Дублировать', 'edit.duplicate'), cmd('Удалить', 'edit.delete'),
       ]);

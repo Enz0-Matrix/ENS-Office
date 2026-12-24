@@ -28,7 +28,7 @@ const BODY: [&str; 3] = ["text", "html", "headers"];
 
 static OPEN: Mutex<Option<HashMap<PathBuf, Connection>>> = Mutex::new(None);
 
-fn base() -> Result<PathBuf, String> {
+pub(crate) fn base() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("ENS_DIALOG_CACHE") {
         return Ok(dir.into());
     }
@@ -67,7 +67,7 @@ fn entry(path: &Path) -> Result<keyring::Entry, keyring::Error> {
 }
 
 /// Ключ копии из системной ключницы; при первом обращении создаётся. Нет ключницы: копия не ведётся.
-fn key(path: &Path) -> Result<String, String> {
+pub(crate) fn key(path: &Path) -> Result<String, String> {
     // Для проверок и замеров: только вместе со своей папкой копии.
     if let (Ok(k), true) = (std::env::var("ENS_DIALOG_CACHE_KEY"), std::env::var_os("ENS_DIALOG_CACHE").is_some()) {
         return Ok(k);
@@ -374,13 +374,14 @@ fn run(db: &mut Connection, op: &str, args: &Value) -> Result<Value, String> {
         "attachment" => {
             use base64::Engine;
             use std::io::Read;
-            let index = args.get("index").and_then(Value::as_u64).ok_or("нет номера вложения")? as usize;
             let rowid = row_of(db, text("folder"), text("id")).map_err(fail)?.ok_or("письмо не найдено")?;
             let data: Vec<u8> = db.query_row("SELECT data FROM raw WHERE rowid = ?1", [rowid], |r| r.get(0)).optional().map_err(fail)?.ok_or("содержимое этого письма не сохранено")?;
             let mut raw = Vec::new();
             flate2::read::DeflateDecoder::new(data.as_slice()).read_to_end(&mut raw).map_err(|e| format!("письмо в архиве повреждено: {e}"))?;
+            // Без номера вложения: письмо целиком (для «Сохранить письмо»).
+            let Some(index) = args.get("index").and_then(Value::as_u64) else { return Ok(Value::String(base64::engine::general_purpose::STANDARD.encode(raw))) };
             let msg = mail_parser::MessageParser::default().parse(raw.as_slice()).ok_or("письмо не удалось разобрать")?;
-            let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
+            let part = msg.attachments().nth(index as usize).ok_or("вложение не найдено в письме")?;
             Ok(Value::String(base64::engine::general_purpose::STANDARD.encode(part.contents())))
         }
         "remove" => {

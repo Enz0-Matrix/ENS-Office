@@ -12,13 +12,18 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, ARCHIVE, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
+import { initFileMenu, show as showFileMenu } from './file-menu';
+import { drawRibbonIcons } from './ribbon-icons';
+import { signatureDialog } from './signature-ui';
+import { tasksWindow, type TasksHost } from './tasks-ui';
+import { startReminders } from './reminders';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -27,6 +32,7 @@ import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders, sortFolders } from './folders-ui';
 import { composeDialog, replyInit, replyAllInit, forwardInit } from './compose-ui';
 import { anonymizeConversation } from './headers-ui';
+import { initSpelling, misspelledWords, proofEnabled, setProofEnabled } from './spelling';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
@@ -34,7 +40,8 @@ installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ 
 
 const convs = buildConversations(FIXTURES);
 const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
-(window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation };
+initSpelling();
+(window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation, misspelled: misspelledWords };
 
 document.getElementById('think')!.addEventListener('click', () => {
   const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: 'пример для проверки анимации' });
@@ -423,6 +430,54 @@ function themeWindow(build: (box: HTMLElement, close: () => void) => void): void
   document.body.append(back);
   box.querySelector('button')?.focus();
 }
+initFileMenu({
+  info: () => [
+    ['Ящик', box ? (box.a === ARCHIVE ? 'архив импортированной почты' : `${box.a.user} · ${box.a.host}${offline ? ' (без связи, копия)' : ''}`) : 'не подключён'],
+    ['Загружено писем', String(box ? [...box.loaded.values()].reduce((n, l) => n + l.length, 0) : view.openMails.length)],
+    ['Копия писем на компьютере', prefs.cache ? 'ведётся, зашифрована' : 'выключена'],
+    ['Версия', APP_VERSION],
+  ],
+  write: () => (writeBtn.hidden ? toast('Сначала подключите почтовый ящик', true) : writeBtn.click()),
+  accounts: () => accBtn.click(),
+  openEml: () => { void pickAttachment().then((p) => (p ? openEml(p) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true)); },
+  archive: () => archiveWindow(),
+  contacts: () => contactsWindow(book),
+  prefs: () => document.getElementById('prefs')!.click(),
+  theme: themeDialog,
+  signature: () => editSignature(),
+  savable: () => (box ? view.openMails.filter((x) => !!x.folder && (box!.a === ARCHIVE || !!x.uid)) : []),
+  saveMail: async (mail) => {
+    if (!box || !mail.folder) return;
+    try {
+      const data = await rawMail(box.a, mail.folder, mail.uid ?? 0, mail.id);
+      const path = await pickSavePath(`${(mail.subject || 'письмо').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.eml`);
+      if (path) toast(`Сохранено: ${await saveBytes(path, data)}`);
+    } catch (e) { toast(`Не удалось сохранить письмо: ${(e as Error).message ?? e}`, true); }
+  },
+});
+document.getElementById('file')!.onclick = () => showFileMenu();
+drawRibbonIcons();
+const tasksHost: TasksHost = {
+  log: tasksLog,
+  me: () => current?.me ?? '',
+  seen: () => view.openMails.flatMap((x) => [x.from, ...x.to]),
+  openMail: (id) => view.showMail(id),
+  answered: (mails, since) => view.answered(mails.map((m) => m.id), since),
+  save: async (name, data) => {
+    const path = await pickSavePath(name);
+    if (path) toast(`Сохранено: ${await saveBytes(path, data)}`);
+    return !!path;
+  },
+};
+document.getElementById('tasks')!.onclick = () => tasksWindow(tasksHost);
+document.getElementById('calendar')!.onclick = () => tasksWindow(tasksHost, undefined, { view: 'month' });
+startReminders({ log: tasksLog, me: () => current?.me ?? '', open: (task) => tasksWindow(tasksHost, undefined, { task }) });
+view.tasker = (m) => {
+  const other = m.mine ? m.to[0] : m.from;
+  tasksWindow(tasksHost, { id: m.id, from: m.mine ? 'Вы' : m.from.name || m.from.addr, subject: m.subject, date: m.date, contact: other?.addr ?? '' });
+};
+const editSignature = () => signatureDialog(current?.me ?? '');
+document.getElementById('sign')!.onclick = editSignature;
 bindThemeUi(themeWindow, (text) => toast(text));
 initThemes();
 boltApply();
@@ -440,6 +495,8 @@ view.contact = (a) => contactsWindow(book, a);
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
   helper: settings.helper,
   setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },
+  spell: proofEnabled(),
+  setSpell: setProofEnabled,
   theme: themeDialog,
 });
 accBtn.onclick = () => {

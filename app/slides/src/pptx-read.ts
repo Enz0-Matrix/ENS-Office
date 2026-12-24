@@ -4,6 +4,7 @@
 // таблицы, диаграммы (по кэшу), группы, заметки, фон, переходы и шаги анимаций. Что не понято, попадает
 // в meta.lossy: программа говорит об этом при открытии и не пишет поверх исходного файла (ADR-005).
 
+import { keepElement, type Source } from './keep';
 import { unzipSync } from 'fflate';
 import type { AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
 import { newSlideId, SLIDE_H, SLIDE_W } from './model';
@@ -23,8 +24,9 @@ const path = (e: Element | null | undefined, ...names: string[]): Element | unde
 const num = (v: string | null | undefined, d = 0) => (v == null || v === '' || isNaN(+v) ? d : +v);
 const rid = (e: Element, name: string) => e.getAttributeNS(R, name) ?? e.getAttribute(`r:${name}`);
 
-interface Rels { [id: string]: { target: string; type: string; external: boolean } }
+interface Rels { [id: string]: { target: string; type: string; external: boolean; uri: string } }
 interface Ctx {
+  source: Source;
   files: Record<string, Uint8Array>;
   theme: { colors: Record<string, string>; major: string; minor: string };
   clrMap: Record<string, string>;
@@ -97,6 +99,13 @@ function arcToCubics(x0: number, y0: number, wR: number, hR: number, st: number,
   return { segs, end: [last[4], last[5]] };
 }
 
+function readShadow(ctx: Ctx, o: Obj, spPr: Element | undefined): void {
+  const e = kid(kid(spPr, 'effectLst'), 'outerShdw');
+  if (!e) return;
+  o.shadow = true;
+  o.shdw = { color: color(ctx, e, undefined, true) ?? '#00000066', blur: num(e.getAttribute('blurRad')), dist: num(e.getAttribute('dist')), dir: num(e.getAttribute('dir')) / 60000 };
+}
+
 /** Эффекты фигуры (тень со всеми параметрами, свечение, отражение, мягкие края, 3D): хранятся XML-текстом и пишутся обратно. */
 function readFx(ctx: Ctx, spPr: Element | undefined): string | undefined {
   const parts = kids(spPr).filter((e) => ['effectLst', 'effectDag', 'scene3d', 'sp3d'].includes(e.localName));
@@ -135,7 +144,7 @@ function rels(files: Record<string, Uint8Array>, part: string): Rels {
   for (const r of [...parse(xml).getElementsByTagName('Relationship')]) {
     const external = r.getAttribute('TargetMode') === 'External';
     const target = r.getAttribute('Target') ?? '';
-    out[r.getAttribute('Id') ?? ''] = { target: external ? target : resolvePath(part, target), type: (r.getAttribute('Type') ?? '').split('/').pop() ?? '', external };
+    out[r.getAttribute('Id') ?? ''] = { target: external ? target : resolvePath(part, target), type: (r.getAttribute('Type') ?? '').split('/').pop() ?? '', external, uri: r.getAttribute('Type') ?? '' };
   }
   return out;
 }
@@ -492,7 +501,7 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
   else if (styleLine && num(kid(style, 'lnRef')?.getAttribute('idx')) > 0) o.line = { color: styleLine, width: 12700 };
   if (!style && o.fill === undefined) o.fill = null;
   if (!style && o.line === undefined) o.line = null;
-  if (kid(kid(spPr, 'effectLst'), 'outerShdw')) o.shadow = true;
+  readShadow(ctx, o, spPr);
   o.fx = readFx(ctx, spPr);
   const isText = kid(nv, 'cNvSpPr')?.getAttribute('txBox') === '1';
   const base = o.ph === 'title' || o.ph === 'ctrTitle' ? ctx.master.title : o.ph ? ctx.master.body : ctx.master.other;
@@ -537,9 +546,12 @@ function readPic(ctx: SlideCtx, pic: Element, map: Map2): Obj | null {
   }
   const ln = line(ctx, path(pic, 'spPr', 'ln'));
   if (ln) o.line = ln;
-  if (kid(path(pic, 'spPr', 'effectLst'), 'outerShdw')) o.shadow = true;
+  readShadow(ctx, o, path(pic, 'spPr'));
   o.fx = readFx(ctx, path(pic, 'spPr'));
-  if (path(pic, 'nvPicPr', 'nvPr', 'videoFile') || path(pic, 'nvPicPr', 'nvPr', 'audioFile')) lose(ctx, 'видео и звук (показан только кадр)');
+  if (path(pic, 'nvPicPr', 'nvPr', 'videoFile') || path(pic, 'nvPicPr', 'nvPr', 'audioFile')) {
+    o.keep = keepElement(ctx.source, ctx.part, pic);
+    lose(ctx, 'видео и звук (в показе только кадр; в файле сохраняются)');
+  }
   return o;
 }
 
@@ -580,8 +592,12 @@ function readTable(ctx: SlideCtx, tbl: Element): Obj['table'] {
       return cell;
     }),
   }));
-  if (kid(pr, 'tableStyleId')) lose(ctx, 'стили таблиц (показан стиль по умолчанию)');
-  return { cols, rows, firstRow: pr?.getAttribute('firstRow') === '1', bandRow: pr?.getAttribute('bandRow') === '1' };
+  if (kid(pr, 'tableStyleId')) lose(ctx, 'стили таблиц (показан стиль по умолчанию; в файле сохраняются)');
+  const out: NonNullable<Obj['table']> = { cols, rows, firstRow: pr?.getAttribute('firstRow') === '1', bandRow: pr?.getAttribute('bandRow') === '1' };
+  const styleId = kid(pr, 'tableStyleId')?.textContent?.trim();
+  if (styleId) out.styleId = styleId;
+  for (const f of ['lastRow', 'firstCol', 'lastCol', 'bandCol'] as const) if (pr?.getAttribute(f) === '1') out[f] = true;
+  return out;
 }
 
 function readChart(ctx: SlideCtx, part: string): Chart | undefined {
@@ -664,9 +680,12 @@ function readFrame(ctx: SlideCtx, gf: Element, map: Map2): Obj | null {
     if (chart) { o.kind = 'chart'; o.chart = chart; } else o.note = 'Диаграмма';
     return o;
   }
-  if (uri.includes('diagram')) { o.note = 'Рисунок SmartArt'; lose(ctx, 'рисунки SmartArt (показана рамка)'); return o; }
+  // В mc:AlternateContent сохраняем всю обёртку: в ней и новый, и запасной вариант объекта.
+  const whole = gf.parentElement?.parentElement?.localName === 'AlternateContent' ? gf.parentElement.parentElement : gf;
+  o.keep = keepElement(ctx.source, ctx.part, whole);
+  if (uri.includes('diagram')) { o.note = 'Рисунок SmartArt'; lose(ctx, 'рисунки SmartArt (показана рамка; в файле сохраняются)'); return o; }
   o.note = 'Внедрённый объект';
-  lose(ctx, 'внедрённые объекты OLE (показана рамка)');
+  lose(ctx, 'внедрённые объекты OLE (показана рамка; в файле сохраняются)');
   return o;
 }
 
@@ -711,7 +730,7 @@ function readBg(ctx: Ctx, cSld: Element | undefined): Fill | undefined {
 /** Шаги анимации главной последовательности: что появляется и что исчезает на каждом щелчке. */
 /** Известные пресеты PowerPoint (presetID): остальные в показе заменяются выцветанием (входа и выхода) или пульсацией (выделения). */
 const KNOWN_IN_OUT = [1, 2, 10, 22, 53, ...EXTRA_FX.map((f) => f.preset)];
-const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [6, 8, 9, 26, 32], path: [0] };
+const KNOWN_PRESETS: Record<string, number[]> = { entr: KNOWN_IN_OUT, exit: KNOWN_IN_OUT, emph: [1, 3, 6, 7, 8, 9, 21, 24, 25, 26, 27, 30, 32], path: [0] };
 
 function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; extra?: Slide['timingExtra'] } {
   const timing = kid(slide, 'timing');
@@ -747,6 +766,9 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       const motion = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animMotion');
       const fx: AnimEffect = { id, cls, preset, sub: attrNum(ctn, 'presetSubtype'), start: node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click', delay: groupDelay + condDelay(ctn), dur: dur <= 1 ? 0 : dur };
       if (motion?.getAttribute('path')) fx.path = motion.getAttribute('path')!;
+      const paint = [...ctn.getElementsByTagName('*')].find((e) => e.localName === 'animClr');
+      const to = paint && color(ctx, kid(paint, 'to'));
+      if (to && cls === 'emph') fx.color = to;
       const accel = num(ctn.getAttribute('accel'), 0), decel = num(ctn.getAttribute('decel'), 0), repeat = ctn.getAttribute('repeatCount');
       if (accel) fx.accel = accel / 100000;
       if (decel) fx.decel = decel / 100000;
@@ -764,7 +786,7 @@ function readSteps(slide: Element, ctx: Ctx): { steps?: Step[]; raw?: string; ex
       // Звук эффекта ссылается на часть пакета, которую мы не переносим: ссылку убираем, об этом предупреждаем.
       const copy = ctn.cloneNode(true) as Element;
       for (const sub of [...copy.getElementsByTagName('*')].filter((e) => e.localName === 'subTnLst' && [...e.getElementsByTagName('*')].some((x) => x.localName === 'sndTgt'))) { sub.remove(); lose(ctx, 'звук анимации'); }
-      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type };
+      fx.raw = { xml: new XMLSerializer().serializeToString(copy), cls, preset, sub: fx.sub, dur: fx.dur, path: fx.path, para: fx.para, iterate: fx.iterate?.type, color: fx.color };
       if (trigger != null) fx.trigger = trigger;
       step.fx!.push(fx);
       if (fx.para == null && cls === 'entr' && !step.show.includes(id)) step.show.push(id);
@@ -815,8 +837,12 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
   const pd = parse(presXml).documentElement;
   const presRels = rels(files, presPart);
   const sz = kid(pd, 'sldSz');
-  const ctx: Ctx = { files, theme: readTheme(files, relOfType(presRels, 'theme')?.target), clrMap: {}, lossy: new Map(), media: {} };
-  const pres: Pres = { w: num(sz?.getAttribute('cx'), SLIDE_W), h: num(sz?.getAttribute('cy'), SLIDE_H), slides: [], media: ctx.media, meta: { lossy: [], title, source: 'pptx' } };
+  const parts: NonNullable<Pres['parts']> = {};
+  const source: Source = { files, parts, rels: (part) => rels(files, part) };
+  const ctx: Ctx = { files, source, theme: readTheme(files, relOfType(presRels, 'theme')?.target), clrMap: {}, lossy: new Map(), media: {} };
+  const pres: Pres = { w: num(sz?.getAttribute('cx'), SLIDE_W), h: num(sz?.getAttribute('cy'), SLIDE_H), slides: [], media: ctx.media, parts, meta: { lossy: [], title, source: 'pptx' } };
+  const styles = readText(files, 'ppt/tableStyles.xml');
+  if (styles?.includes('<a:tblStyle ')) pres.tableStyles = styles;
 
   const masters = new Map<string, { ph: Map<string, Placeholder>; styles: { title: LvlStyles; body: LvlStyles; other: LvlStyles }; clrMap: Record<string, string>; bg?: Fill; theme: Ctx['theme']; tree?: Element; rels: Rels; part: string }>();
   const layouts = new Map<string, Layout & { master: string }>();
