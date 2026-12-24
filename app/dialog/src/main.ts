@@ -23,6 +23,7 @@ import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
+import { startReminders } from './reminders';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -467,6 +468,8 @@ const tasksHost: TasksHost = {
   },
 };
 document.getElementById('tasks')!.onclick = () => tasksWindow(tasksHost);
+document.getElementById('calendar')!.onclick = () => tasksWindow(tasksHost, undefined, { view: 'month' });
+startReminders({ log: tasksLog, me: () => current?.me ?? '', open: (task) => tasksWindow(tasksHost, undefined, { task }) });
 view.tasker = (m) => {
   const other = m.mine ? m.to[0] : m.from;
   tasksWindow(tasksHost, { id: m.id, from: m.mine ? 'Вы' : m.from.name || m.from.addr, subject: m.subject, date: m.date, contact: other?.addr ?? '' });
