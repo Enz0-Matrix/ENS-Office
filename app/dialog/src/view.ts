@@ -87,6 +87,8 @@ export class DialogView {
   forwarder?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
+  /** «В контакты»: отправитель письма. */
+  contact?: (a: { name: string; addr: string }) => void;
   /** Поиск по всей копии писем на компьютере (кнопка под списком); `changed`: изменился запрос. */
   deepSearch?: { run: (query: string) => void; changed: (query: string) => void };
   /** Показаны результаты поиска по копии: их уже отобрала база (с учётом форм слов), здесь не фильтруем. */
@@ -206,6 +208,7 @@ export class DialogView {
         if (mover.trash(m)) { const tr = el('button', 'dlg-do-trash', 'В корзину'); tr.onclick = () => mover.toTrash(m); b.append(tr); }
         const mv = el('button', 'dlg-do-move', 'Переместить…'); mv.onclick = () => mover.move(m); b.append(mv);
       }
+      if (this.contact && !m.mine && m.from.addr) { const cb = el('button', 'dlg-do-contact', 'В контакты'); cb.onclick = () => this.contact!(m.from); b.append(cb); }
       const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);

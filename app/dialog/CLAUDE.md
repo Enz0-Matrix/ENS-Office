@@ -56,6 +56,10 @@
 
 «Открыть» у вложений PDF и ZIP (`viewer-ui.ts`): pdf.js (сборка legacy, грузится при первом PDF) и fflate. Байты берутся командой `mail_attachment_data`, на диск пишет только `file_write` по выбранному пользователем пути. Пометки в PDF (`pdf-notes.ts`, pdf-lib): выделение, карандаш, надпись; кладутся картинкой в новый файл, «Ответить с этим файлом» сохраняет и открывает ответ. Не сделано: RAR и 7z, ZIP с паролем.
 
+## Контакты
+
+`contacts.ts` (книга в `localStorage`, vCard), `contacts-ui.ts` (окно и подсказка адресов), «В контакты» у письма. CardDAV и LDAP не сделаны.
+
 ## Копия писем и поиск без сети
 
 `mail-core/src/cache.rs`: SQLCipher с FTS5, ключ в системной ключнице (без неё копии нет), команда `mail_cache` (put, load, search, remove, forget). Сменил схему: подними `SCHEMA` (копия построится заново). Замер: `cargo run --release --example cache-bench`; проверка ключницы: `ENS_KEYRING_TEST=1 cargo test --test cache_keyring`. Вложения без сети не хранятся. Отключается в «Настройках».
