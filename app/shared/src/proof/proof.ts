@@ -43,7 +43,7 @@ let timer = 0;
 let running = false;
 let again = false;
 const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => schedule());
-const watched = new Set<HTMLElement>();
+const watched = new WeakSet<HTMLElement>();
 
 /** Есть ли в браузере подсветка диапазонов (Chromium 105+). Без неё остаётся проверка самого браузера. */
 export const proofSupported = (): boolean => typeof Highlight !== 'undefined' && !!CSS.highlights;
@@ -63,6 +63,9 @@ function mirrorOf(field: Field): HTMLElement {
     m.className = 'ens-mirror';
     m.setAttribute('aria-hidden', 'true');
     field.after(m);
+    // Слой позиционируется внутри родителя поля: вместе с ним прокручивается и обрезается.
+    const parent = field.parentElement!;
+    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
     mirrors.set(field, m);
   }
   const cs = getComputedStyle(field);
@@ -73,7 +76,10 @@ function mirrorOf(field: Field): HTMLElement {
   if (!area) m.style.lineHeight = `${field.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)}px`;
   // Ширина без полосы прокрутки, иначе строки переносятся не там, где в поле.
   const bars = field.offsetWidth - field.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
-  Object.assign(m.style, { left: `${field.offsetLeft}px`, top: `${field.offsetTop}px`, width: `${field.offsetWidth - Math.max(0, bars)}px`, height: `${field.offsetHeight}px` });
+  Object.assign(m.style, { left: '0px', top: '0px', width: `${field.offsetWidth - Math.max(0, bars)}px`, height: `${field.offsetHeight}px` });
+  const at = field.getBoundingClientRect();
+  const now = m.getBoundingClientRect();
+  Object.assign(m.style, { left: `${at.left - now.left}px`, top: `${at.top - now.top}px` });
   if (m.textContent !== field.value) m.textContent = field.value;
   m.scrollTop = field.scrollTop;
   m.scrollLeft = field.scrollLeft;
@@ -85,6 +91,7 @@ const muted = new Set<Element>();
 function mute(el: Element): void {
   if (el.classList.contains('ProseMirror') || el.getAttribute('spellcheck') === 'false') return;
   el.setAttribute('spellcheck', 'false');
+  for (const old of muted) if (!old.isConnected) muted.delete(old);
   muted.add(el);
 }
 

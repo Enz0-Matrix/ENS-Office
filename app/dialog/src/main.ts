@@ -32,6 +32,7 @@ import { settingsDialog } from './settings-ui';
 import { folderTitle, renderFolders, sortFolders } from './folders-ui';
 import { composeDialog, replyInit, replyAllInit, forwardInit } from './compose-ui';
 import { anonymizeConversation } from './headers-ui';
+import { initSpelling, misspelledWords, proofEnabled, setProofEnabled } from './spelling';
 
 document.getElementById('ver')!.textContent = APP_VERSION;
 void showStartupSplash(dialogLogo);
@@ -39,7 +40,8 @@ installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ 
 
 const convs = buildConversations(FIXTURES);
 const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
-(window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation };
+initSpelling();
+(window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation, misspelled: misspelledWords };
 
 document.getElementById('think')!.addEventListener('click', () => {
   const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: 'пример для проверки анимации' });
@@ -493,6 +495,8 @@ view.contact = (a) => contactsWindow(book, a);
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
   helper: settings.helper,
   setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },
+  spell: proofEnabled(),
+  setSpell: setProofEnabled,
   theme: themeDialog,
 });
 accBtn.onclick = () => {
