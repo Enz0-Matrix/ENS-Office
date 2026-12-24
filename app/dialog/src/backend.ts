@@ -123,6 +123,12 @@ export const importMbox = (path: string): Promise<{ imported: number; skipped: n
 export async function archiveAttachment(folder: string, id: string, index: number): Promise<Uint8Array> {
   return fromBase64(await mailCache<string>(ARCHIVE, 'attachment', { folder, id, index }));
 }
+/** Письмо целиком (байты .eml): с сервера или из архива. */
+export async function rawMail(account: Account, folder: string, uid: number, id: string): Promise<Uint8Array> {
+  return fromBase64(account === ARCHIVE
+    ? await mailCache<string>(ARCHIVE, 'attachment', { folder, id })
+    : await command<string>('mail_raw', { account, folder, uid }));
+}
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */

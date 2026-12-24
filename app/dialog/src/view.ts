@@ -87,6 +87,10 @@ export class DialogView {
   forwarder?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
+  /** Письма открытой беседы. */
+  get openMails(): Mail[] {
+    return this.cur?.mails ?? [];
+  }
   /** «В контакты»: отправитель письма. */
   contact?: (a: { name: string; addr: string }) => void;
   /** Поиск по всей копии писем на компьютере (кнопка под списком); `changed`: изменился запрос. */

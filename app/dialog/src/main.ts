@@ -12,13 +12,14 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, ARCHIVE, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { accountId, ARCHIVE, rawMail, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
+import { initFileMenu, show as showFileMenu } from './file-menu';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -423,6 +424,30 @@ function themeWindow(build: (box: HTMLElement, close: () => void) => void): void
   document.body.append(back);
   box.querySelector('button')?.focus();
 }
+initFileMenu({
+  info: () => [
+    ['Ящик', box ? (box.a === ARCHIVE ? 'архив импортированной почты' : `${box.a.user} · ${box.a.host}${offline ? ' (без связи, копия)' : ''}`) : 'не подключён'],
+    ['Загружено писем', String(box ? [...box.loaded.values()].reduce((n, l) => n + l.length, 0) : view.openMails.length)],
+    ['Копия писем на компьютере', prefs.cache ? 'ведётся, зашифрована' : 'выключена'],
+    ['Версия', APP_VERSION],
+  ],
+  accounts: () => accBtn.click(),
+  openEml: () => { void pickAttachment().then((p) => (p ? openEml(p) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true)); },
+  archive: () => archiveWindow(),
+  contacts: () => contactsWindow(book),
+  prefs: () => document.getElementById('prefs')!.click(),
+  theme: themeDialog,
+  savable: () => (box ? view.openMails.filter((x) => !!x.folder && (box!.a === ARCHIVE || !!x.uid)) : []),
+  saveMail: async (mail) => {
+    if (!box || !mail.folder) return;
+    try {
+      const data = await rawMail(box.a, mail.folder, mail.uid ?? 0, mail.id);
+      const path = await pickSavePath(`${(mail.subject || 'письмо').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.eml`);
+      if (path) toast(`Сохранено: ${await saveBytes(path, data)}`);
+    } catch (e) { toast(`Не удалось сохранить письмо: ${(e as Error).message ?? e}`, true); }
+  },
+});
+document.getElementById('file')!.onclick = () => showFileMenu();
 bindThemeUi(themeWindow, (text) => toast(text));
 initThemes();
 boltApply();

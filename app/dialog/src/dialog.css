@@ -215,3 +215,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-ask { z-index: 70; }
 .dlg-ask-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .dlg-ask textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; font: inherit; color: var(--text); background: var(--face, #fff); }
+.dlg-file { font-weight: 600; }
+.backstage .bs-body { overflow: auto; padding: 24px 32px; color: var(--text); background: var(--panel); flex: 1; }
+.backstage .bs-wide { display: flex; align-items: center; gap: 10px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.backstage .bs-wide svg { fill: currentColor; flex: none; }

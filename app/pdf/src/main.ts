@@ -6,8 +6,9 @@
 import '../../shared/src/styles.css';
 import './pdf.css';
 import './icons';
-import { allCommands, command, handleKey, matchScore, register, run } from '../../shared/src/commands';
-import { boltApply } from '../../shared/src/bolt';
+import { allCommands, handleKey, matchScore, register, run } from '../../shared/src/commands';
+import { boltApply, configureBolt } from '../../shared/src/bolt';
+import { fileMenuOpen, initFileMenu, rememberFile, showFileMenu } from './backstage';
 import { configureEggs, showCredits } from '../../shared/src/eggs';
 import { loadFonts } from '../../shared/src/fonts';
 import * as platform from '../../shared/src/platform';
@@ -28,6 +29,7 @@ import { cssWidth, mark, Pages } from './viewer';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 configureEggs({ name: 'ENS-PDF', version: APP_VERSION });
+configureBolt({ idle: ['PDF придумали, чтобы его не правили. А ты правишь.', 'Подпись пером? Расписывайся разборчиво. Хотя кого я учу.'] });
 
 // ---------- состояние ----------
 
@@ -658,24 +660,7 @@ const TABS: RibbonTab[] = [
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
   ] },
 ];
-/** Меню «Файл»: пока простое окно; полное (как в других программах, с «Последними») — вместе с установкой. */
-function fileMenu(): void {
-  dialog((box, close) => {
-    const h = document.createElement('h2');
-    h.textContent = `ENS-PDF ${APP_VERSION}`;
-    const list = document.createElement('div');
-    list.className = 'theme-list';
-    list.append(...['file.open', 'file.save', ...(desktop.isDesktop ? ['file.saveAs'] : []), 'view.theme', 'help.about'].map((id) => {
-      const b = document.createElement('button');
-      b.className = 'theme-row';
-      b.textContent = command(id)!.label;
-      b.onclick = () => { close(); run(id); };
-      return b;
-    }));
-    box.append(h, list);
-  });
-}
-renderRibbon($('tabs'), $('ribbon'), fileMenu, TABS);
+renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
 // Лента перерисовывается при смене вкладки: возвращаем подсветку включённого и значения списков.
 onRibbonDrawn(() => {
   lamp('obj.mode', objects.on);
@@ -707,6 +692,8 @@ search.addEventListener('keydown', (e) => {
 register({ id: 'ui.search', label: 'Поиск команд', keys: ['Alt+KeyQ'], run: () => search.focus() });
 document.addEventListener('keydown', (e) => {
   if (!$('dialog').hidden) return;
+  // За открытым меню «Файл» страницы не трогаем: действуют только «открыть» и «сохранить».
+  if (fileMenuOpen() && !((e.ctrlKey || e.metaKey) && ['KeyO', 'KeyS'].includes(e.code))) return;
   // В полях ввода отмена и удаление относятся к тексту поля, а не к листам.
   const typing = e.target instanceof HTMLInputElement;
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
@@ -771,6 +758,11 @@ bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
 installInputMenu();
+initFileMenu({
+  info: () => (doc ? { title: doc.name, path: desktop.path(), dirty: dirty(), pages: doc.info.sizes.length, signed: doc.info.signatures > 0 } : null),
+  isDesktop: desktop.isDesktop,
+  openPath: (path) => void desktop.openPath(path),
+});
 boltApply();
 showPosition();
 if (platform.isTauri) void setupWindowButtons();
@@ -780,6 +772,7 @@ void desktop.start({
   bytes: currentBytes,
   openBytes,
   saved: markSaved,
+  remember: rememberFile,
   restored: () => { restored = true; showName(); },
   toast: (text) => toast(text),
   notice: (text, actions) => {
