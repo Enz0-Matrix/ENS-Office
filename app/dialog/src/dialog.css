@@ -212,3 +212,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-deep { display: block; margin: 8px auto; }
 .dlg-deep[hidden] { display: none; }
 .dlg-arch .dlg-btn { align-self: stretch; }
+.dlg-ask { z-index: 70; }
+.dlg-ask-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.dlg-ask textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; font: inherit; color: var(--text); background: var(--face, #fff); }
