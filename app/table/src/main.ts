@@ -45,6 +45,7 @@ import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
 import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
+import { duplicatesDialog, goalSeekDialog, textToColumnsDialog, type DataHost } from './data-tools';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
@@ -3076,6 +3077,19 @@ function usedSelection(): Rect | null {
   return r.r2 < r.r1 || r.c2 < r.c1 ? null : r;
 }
 
+const dataHost: DataHost = {
+  model: () => model,
+  sheet: () => grid.sheet,
+  selection: () => grid.sel,
+  region: (row, column, start) => currentRegion(row, column, start),
+  hasHeader: (r) => hasHeader(r),
+  select: (r) => grid.selectRange(r.r1, r.c1, r.r2, r.c2),
+  decimal: () => (localeId().startsWith('en') ? '.' : ','),
+  refresh: () => { grid.invalidateLayout(); grid.render(); updateFormulaBar(); updateStatus(); },
+  toast: (text) => showToast(text),
+  focus: () => focusGrid(),
+};
+
 const BLANKS_CODE = { last: 0, first: 1, zero: 2 } as const;
 
 /** Сортировка, как в Excel. По умолчанию строки переезжают целиком (вся таблица);
@@ -4632,6 +4646,12 @@ register(
   { id: 'edit.find', label: 'Найти', keywords: ['find', 'поиск', 'найти'], keys: ['Ctrl+KeyF'],
     run: () => showFind('find') },
   { id: 'edit.replace', label: 'Заменить', keywords: ['replace', 'замена', 'заменить'], keys: ['Ctrl+KeyH'], run: () => showFind('replace') },
+  { id: 'data.textToColumns', label: 'Текст по столбцам…', keywords: ['text to columns', 'разделить текст', 'разбить по столбцам', 'разделитель', 'фио по столбцам'],
+    run: () => { if (editing) commitEdit(0, 0); textToColumnsDialog(dataHost); } },
+  { id: 'data.duplicates', label: 'Удалить дубликаты…', keywords: ['remove duplicates', 'повторы', 'одинаковые строки', 'уникальные'],
+    run: () => { if (editing) commitEdit(0, 0); duplicatesDialog(dataHost); } },
+  { id: 'data.goalSeek', label: 'Подбор параметра…', keywords: ['goal seek', 'анализ что если', 'обратный расчёт', 'найти значение'],
+    run: () => { if (editing) commitEdit(0, 0); goalSeekDialog(dataHost); } },
   { id: 'data.sortAsc', label: 'Сортировка от А до Я (по возрастанию)', keywords: ['sort', 'сортировка', 'по возрастанию', 'упорядочить'],
     run: () => sortBy(grid.sel.column, false) },
   { id: 'data.sortDesc', label: 'Сортировка от Я до А (по убыванию)', keywords: ['sort descending', 'по убыванию'],
@@ -4870,7 +4890,14 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
-const tableTabs = [...TABS.map((t) => t.id === 'review' ? {
+const tableTabs = [...TABS.map((t) => t.id === 'data' ? {
+  ...t,
+  groups: [...t.groups.slice(0, 1), { name: 'Работа с данными', items: [
+    { type: 'large' as const, command: 'data.textToColumns', icon: 'arrow_autofit_width', label: 'Текст по столбцам' },
+    { type: 'large' as const, command: 'data.duplicates', icon: 'eraser', label: 'Удалить дубликаты' },
+    { type: 'large' as const, command: 'data.goalSeek', icon: 'target', label: 'Подбор параметра' },
+  ] }, ...t.groups.slice(1)],
+} : t.id === 'review' ? {
   ...t,
   groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
 } : t.id !== 'insert' ? t : {
