@@ -74,6 +74,9 @@ export interface Line { color: string; width: number; dash?: string; head?: Line
 /** Связь части пакета: внутренняя (part — имя в Pres.parts) или внешняя (url). */
 export interface Keep { id: string; type: string; part?: string; url?: string }
 
+/** Внешняя тень: цвет с прозрачностью, размытие и смещение в EMU, направление в градусах. */
+export interface Shadow { color: string; blur: number; dist: number; dir: number }
+
 export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
 export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string }
 
@@ -109,6 +112,8 @@ export interface Obj {
   fill?: Fill;
   line?: Line | null;
   shadow?: boolean;
+  /** Параметры внешней тени; без них тень обычная. */
+  shdw?: Shadow;
   /** Эффекты фигуры как в файле (effectLst, effectDag, scene3d, sp3d): не показываются, но пишутся обратно без изменений. */
   fx?: string;
   /** Содержимое a:blip рисунка как в файле (яркость, резкость, художественные эффекты): пишется обратно без изменений. */
