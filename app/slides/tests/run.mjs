@@ -1033,6 +1033,8 @@ await test('точки пути движения: видны при открыт
   const path = () => p.evaluate(() => window.ens.pres().slides[0].steps[0].fx[0].path);
   const was = await path();
   const end = p.locator('.path-edit [data-node="1:0"]');
+  // Открытие области сужает холст: ждём, пока слайд перерисуется и точка встанет на место.
+  await p.waitForFunction(async () => { const at = () => JSON.stringify(document.querySelector('.path-edit [data-node="1:0"]')?.getBoundingClientRect()); const was = at(); await new Promise((r) => setTimeout(r, 500)); return !!was && was === at(); });
   const b = await end.boundingBox();
   await p.mouse.move(b.x + 5, b.y + 5);
   await p.mouse.down();
