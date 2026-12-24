@@ -1025,6 +1025,12 @@ await test('системное «уменьшить движение» не за
   eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
+await test('значок окна: страница даёт favicon (Chromium на РЕД ОС 7 берёт из него значок на панели задач)', async () => {
+  const p = await page();
+  const got = await p.evaluate(async () => { const l = document.querySelector('link[rel="icon"]'); if (!l) return null; const r = await fetch(l.href); return [r.ok, r.headers.get('content-type')]; });
+  eq(got, [true, 'image/png'], 'значок отдаётся');
+});
+
 await test('версия: один номер в package.json, tauri.conf.json и Cargo.toml', async () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
