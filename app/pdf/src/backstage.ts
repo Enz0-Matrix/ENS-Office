@@ -19,7 +19,7 @@ export interface FileMenuHost {
   openPath(path: string): void;
 }
 
-type Section = 'info' | 'open' | 'options';
+type Section = 'info' | 'new' | 'open' | 'print' | 'options';
 
 interface FileRef { path: string; title: string }
 const RECENT = 'ens-pdf.recent';
@@ -62,10 +62,12 @@ export function showFileMenu(): void {
     <nav class="bs-nav">
       <button class="bs-back" data-go="back" title="Назад (Esc)" aria-label="Закрыть меню">${icon('arrow_left', 24)}</button>
       <button data-go="info">${icon('info', 20)}Сведения</button>
+      <button data-go="new">${icon('document_add', 20)}Создать</button>
       <button data-go="open">${icon('folder_open', 20)}Открыть</button>
       <hr>
       <button data-go="save">${icon('save', 20)}${host.isDesktop ? 'Сохранить' : 'Сохранить копию'}</button>
       ${host.isDesktop ? `<button data-go="saveAs">${icon('save_edit', 20)}Сохранить как</button>` : ''}
+      <button data-go="print">${icon('print', 20)}Печать</button>
       <div class="bs-spacer"></div>
       <button data-go="options">${icon('settings', 20)}Параметры</button>
       <div class="bs-about">
@@ -76,6 +78,7 @@ export function showFileMenu(): void {
         или коммерческая лицензия<br>
         Обратная связь: <a href="mailto:n.edrennikov@yandex.ru">n.edrennikov@yandex.ru</a><br>
         Новости: <a href="https://t.me/ENS_Office" target="_blank" rel="noopener">t.me/ENS_Office</a>
+        <br><span class="bs-whatsnew" role="link" tabindex="0" data-go="whatsNew">Что нового в этой версии</span>
       </div>
     </nav>
     <section class="bs-body"></section>`;
@@ -91,6 +94,7 @@ export function showFileMenu(): void {
 function go(target: string): void {
   const now = (id: string) => { hideFileMenu(); run(id); };
   if (target === 'back') hideFileMenu();
+  else if (target === 'whatsNew') now('help.whatsNew');
   else if (target === 'save') now('file.save');
   else if (target === 'saveAs') now('file.saveAs');
   else render(target as Section);
@@ -121,6 +125,20 @@ function render(section: Section): void {
     add('p', `Листов: ${d.pages}`, 'bs-muted');
     if (d.signed) add('p', 'В файле есть электронная подпись: после изменений она станет недействительной.', 'bs-muted');
     add('p', 'Исходный файл не перезаписывается без вопроса.', 'bs-muted');
+  } else if (section === 'new') {
+    add('h1', 'Создать');
+    const grid = add('div', '', 'bs-tiles');
+    for (const [arg, title] of [['', 'Пустой лист A4'], ['landscape', 'Альбомный лист A4']]) {
+      const b = document.createElement('button');
+      b.className = 'bs-tile';
+      b.innerHTML = `<span class="bs-page ${arg}"></span><span>${esc(title)}</span>`;
+      b.addEventListener('click', () => { hideFileMenu(); run('file.new', arg); });
+      grid.append(b);
+    }
+  } else if (section === 'print') {
+    add('h1', 'Печать');
+    add('p', 'Листы печатаются как на экране, с пометками. Чтобы получить PDF-копию с картинками вместо текста, в окне печати выберите «Сохранить как PDF».', 'bs-muted');
+    actions(wide('print', 'Печать… (Ctrl+P)', 'file.print'));
   } else if (section === 'open') {
     add('h1', 'Открыть');
     actions(wide('folder_open', 'Обзор…', 'file.open'));

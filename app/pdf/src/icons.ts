@@ -24,7 +24,10 @@ import pen24 from '@fluentui/svg-icons/icons/inking_tool_24_regular.svg?raw';
 import marker24 from '@fluentui/svg-icons/icons/highlight_24_regular.svg?raw';
 import eraser24 from '@fluentui/svg-icons/icons/eraser_24_regular.svg?raw';
 
+import pdf24 from '@fluentui/svg-icons/icons/document_pdf_24_regular.svg?raw';
+
 Object.assign(ICONS, {
+  pdf_24: pdf24,
   pen_24: pen24, marker_24: marker24, eraser_24: eraser24,
   text_edit_24: textEdit24, text_add_24: textAdd24,
   select_object_24: select24,

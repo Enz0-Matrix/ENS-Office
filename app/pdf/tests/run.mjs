@@ -509,7 +509,7 @@ async function inking(tool = 'Перо', n = 'obekty.pdf') {
   const p = await page({ width: 1000, height: 1600 });
   await open(p, n);
   await drawn(p);
-  await p.click('.tab:has-text("Перо")');
+  await p.click('.tab:has-text("Рисование")');
   await p.click(`#ribbon button:has-text("${tool}")`);
   return p;
 }
@@ -615,6 +615,27 @@ await test('меню «Файл»: сведения, открыть, парам�
   await p.keyboard.press('Escape');
   await p.goto(`http://localhost:${PORT}/?splash=1`);
   ok(await p.locator('#ens-early').count() === 0, 'отключённая заставка показалась');
+});
+
+await test('лента по общей схеме; меню «Файл»: создать, печать, что нового', async () => {
+  const p = await page();
+  ok((await p.$$eval('#tabs .tab', (t) => t.map((x) => x.textContent))).join() === 'Файл,Главная,Рисование,Листы,Вид', 'вкладки');
+  ok((await p.textContent('#ribbon')).includes('Отмена'), 'нет группы «Отмена»');
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="new"]');
+  await p.click('.pdf-backstage .bs-tile >> nth=1');
+  await named(p, 'Документ1.pdf *');
+  await p.waitForFunction(() => { const e = document.querySelector('#pages .sheet'); return e && e.offsetWidth > e.offsetHeight; });
+  await p.evaluate(() => { window.print = () => { window.printed = document.querySelectorAll('.print-area img').length; window.dispatchEvent(new Event('afterprint')); }; });
+  await p.keyboard.press('Control+p');
+  await p.waitForFunction(() => window.printed === 1 && !document.querySelector('.print-area img'));
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="whatsNew"]');
+  await p.waitForSelector('text=Правка текста');
+  const [download] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
+  const bytes = readFileSync(await download.path());
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await named(p, 'снова.pdf');
 });
 
 await test('темы, «Что-то не так», команды', async () => {

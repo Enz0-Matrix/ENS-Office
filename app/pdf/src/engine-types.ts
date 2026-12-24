@@ -44,6 +44,8 @@ export interface Api {
   /** Текст строки из кусков `objs` — то, что пользователь правит. */
   textLine(page: number, objs: number[]): string;
   inks(page: number): InkStroke[];
+  /** Новый PDF из одного пустого листа (размер в пунктах). Открытый документ не меняется. */
+  create(w: number, h: number): Uint8Array;
   /** Выполнить действия поверх текущего состояния. */
   edit(ops: Op[]): DocInfo;
   /** Вернуться к исходнику и повторить журнал (отмена). */
