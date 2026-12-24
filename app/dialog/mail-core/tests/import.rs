@@ -30,3 +30,27 @@ fn imports_thunderbird_mbox() {
     mail_cache(a, "forget", &json!({})).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Настоящие файлы Outlook не лежат в репозитории: укажите свой в `ENS_PST_SAMPLE`.
+#[test]
+fn imports_real_pst() {
+    let Ok(sample) = std::env::var("ENS_PST_SAMPLE") else { return };
+    let dir = std::env::temp_dir().join(format!("ens-pst-{}", std::process::id()));
+    std::env::set_var("ENS_DIALOG_CACHE", &dir);
+    std::env::set_var("ENS_DIALOG_CACHE_KEY", "ef".repeat(32));
+    let before = std::fs::read(&sample).unwrap();
+    let started = std::time::Instant::now();
+    let done = ens_dialog_mail::import_mail(&sample).unwrap();
+    println!("{done} за {:?}", started.elapsed());
+    let a = "import@local:0";
+    for folder in done["folders"].as_array().unwrap().iter().take(6) {
+        let got = mail_cache(a, "load", &json!({ "folder": folder, "limit": 5 })).unwrap();
+        for m in got["mails"].as_array().unwrap().iter().take(2) {
+            println!("{folder}: {} | {} | вложений {} | {:?}", m["from"], m["subject"], m["attachments"].as_array().map_or(0, Vec::len), m["text"].as_str().map(|t| t.chars().take(60).collect::<String>()));
+        }
+    }
+    assert!(done["imported"].as_u64().unwrap() > 0);
+    assert!(std::fs::read(&sample).unwrap() == before, "исходный файл не тронут");
+    mail_cache(a, "forget", &json!({})).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

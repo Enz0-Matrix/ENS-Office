@@ -459,7 +459,7 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::eml_attachment(&arg(&v, "path")?, index)?))
         }
         #[cfg(feature = "dialog")]
-        "mail_import" => json_reply(ens_dialog_mail::import_mbox(&arg(&j(), "path")?)?),
+        "mail_import" => json_reply(ens_dialog_mail::import_mail(&arg(&j(), "path")?)?),
         #[cfg(feature = "dialog")]
         "mail_send" => {
             let v = j();

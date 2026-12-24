@@ -11,8 +11,8 @@ use crate::cache::{add_to_archive, sum};
 use crate::parse_mail;
 
 /// Одно письмо больше этого размера пропускается.
-const LIMIT: usize = 100 * 1024 * 1024;
-const BATCH: usize = 200;
+pub(crate) const LIMIT: usize = 100 * 1024 * 1024;
+pub(crate) const BATCH: usize = 200;
 
 /// Thunderbird не удаляет письмо из файла сразу, а помечает: такие не переносим.
 fn expunged(raw: &[u8]) -> bool {
@@ -26,10 +26,10 @@ fn expunged(raw: &[u8]) -> bool {
 }
 
 #[derive(Default)]
-struct Count {
-    imported: usize,
-    skipped: usize,
-    folders: Vec<String>,
+pub struct Count {
+    pub imported: usize,
+    pub skipped: usize,
+    pub folders: Vec<String>,
 }
 
 fn mbox_file(path: &Path, folder: &str, count: &mut Count) -> Result<(), String> {
@@ -104,6 +104,19 @@ fn tree(path: &Path, folder: &str, depth: usize, count: &mut Count) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Импорт почты из файла другой программы: PST и OST (Outlook) по расширению, иначе mbox.
+pub fn import_mail(path: &str) -> Result<Value, String> {
+    let p = Path::new(path);
+    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pst") || e.eq_ignore_ascii_case("ost")) {
+        return import_mbox(path);
+    }
+    let (count, lost) = crate::pst::import_pst(p)?;
+    if count.folders.is_empty() {
+        return Err("писем в файле не найдено".into());
+    }
+    Ok(json!({ "imported": count.imported, "skipped": count.skipped, "lost": lost, "folders": count.folders }))
 }
 
 /// Импорт файла mbox и его вложенных папок в «Архив». Повторный импорт не создаёт дублей.

@@ -193,3 +193,10 @@ Independent JPEG Group.
 | OpenSSL | 3.x и новее, встроенная сборка | шифрование для SQLCipher | Apache-2.0 | OpenSSL Project |
 | flate2, miniz_oxide | 1.x | сжатие тел писем | MIT или Apache-2.0 (miniz_oxide: MIT, Zlib или Apache-2.0) | их авторы |
 | rust-stemmers | 1.2 | основы русских слов (Snowball) | MIT или BSD-3-Clause | CurrySoftware и участники |
+
+## Импорт из Outlook, ENS-Dialog (добавлено 24.12.2026)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| outlook-pst (копия с правкой в `app/dialog/vendor`) | 1.2.0 | чтение PST | MIT | Microsoft Corporation |
+| encoding_rs | 0.8 | кодовые страницы старых файлов | (Apache-2.0 или MIT) и BSD-3-Clause | Mozilla Foundation и участники |

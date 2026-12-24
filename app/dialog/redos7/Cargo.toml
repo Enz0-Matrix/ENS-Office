@@ -33,3 +33,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 lto = true
 opt-level = "s"
 strip = true
+
+# Исправленная копия outlook-pst, см. vendor/outlook-pst/VENDORED.md.
+[patch.crates-io]
+outlook-pst = { path = "../vendor/outlook-pst" }

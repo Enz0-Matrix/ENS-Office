@@ -251,7 +251,7 @@ document.getElementById('archive')!.onclick = () => archiveWindow();
 function archiveWindow(): void {
   const back = document.createElement('div');
   back.className = 'dlg-modal';
-  back.innerHTML = '<div class="dlg-form dlg-arch" role="dialog" aria-label="Архив писем"><h2>Архив писем</h2><p class="dlg-hint">Письма из других программ. Исходные файлы только читаются, архив хранится на этом компьютере в зашифрованном виде.</p><button type="button" class="dlg-btn" data-f="open">Открыть архив</button><button type="button" class="dlg-btn" data-f="mbox">Импортировать mbox (Thunderbird)…</button><button type="button" class="dlg-btn" data-f="drop">Удалить архив…</button><div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button></div></div>';
+  back.innerHTML = '<div class="dlg-form dlg-arch" role="dialog" aria-label="Архив писем"><h2>Архив писем</h2><p class="dlg-hint">Письма из других программ. Исходные файлы только читаются, архив хранится на этом компьютере в зашифрованном виде.</p><button type="button" class="dlg-btn" data-f="open">Открыть архив</button><button type="button" class="dlg-btn" data-f="mbox">Импортировать (mbox, PST)…</button><button type="button" class="dlg-btn" data-f="drop">Удалить архив…</button><div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button></div></div>';
   const on = (name: string, run: () => Promise<unknown>): void => {
     back.querySelector<HTMLButtonElement>(`[data-f="${name}"]`)!.onclick = () => { run().catch((e) => toast(String((e as Error).message ?? e), true)); };
   };
@@ -267,7 +267,7 @@ function archiveWindow(): void {
       busy.update('Читаю файл…', null);
       const done = await importMbox(path);
       await openArchive();
-      toast(`Импортировано писем: ${done.imported}${done.skipped ? `, пропущено: ${done.skipped}` : ''}`);
+      toast(`Импортировано писем: ${done.imported}${done.skipped ? `, пропущено: ${done.skipped}` : ''}${done.lost ? `, не перенесено вложений: ${done.lost}` : ''}`);
     } finally { busy.close(); }
   });
   on('drop', async () => {
