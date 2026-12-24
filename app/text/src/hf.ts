@@ -7,6 +7,7 @@ import { createState } from './editor';
 import type { HeaderFooter, HfDoc, PageSetup } from './docx';
 import { PX } from './pagination';
 import { schema } from './schema';
+import { proofView, spellAttributes } from './spelling';
 
 const serializer = DOMSerializer.fromSchema(schema);
 
@@ -95,7 +96,7 @@ export function openHfEditor(o: {
 
   const view: EditorView = new EditorView(host, {
     state: createState(doc),
-    attributes: { spellcheck: 'true', lang: 'ru', 'aria-label': 'Колонтитул' },
+    attributes: spellAttributes('Колонтитул'),
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       if (!tr.docChanged) return;
@@ -109,6 +110,7 @@ export function openHfEditor(o: {
     kind: o.kind, first: o.first, pageIndex: o.pageIndex, view,
     close() { view.destroy(); host.remove(); },
   };
+  proofView(view);
   view.focus();
   return session;
 }

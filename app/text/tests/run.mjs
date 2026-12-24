@@ -3321,6 +3321,55 @@ await test('словарь: фамилия Едренников во всех ф
   eq(await p.evaluate(() => window.ens.view.state.doc.textContent.includes('Зюзюкинцевым')), true, 'текст документа не тронут');
   await p.context().close();
 });
+await test('орфография: подчёркивание, варианты замены в меню, отмена, «Пропустить», выключение; колонтитул', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (...t) => s.nodes.paragraph.create(null, t);
+    E.loadDoc(s.nodes.doc.create(null, [
+      P(s.text('Инжинер проверил оборудование, РСУ-3 и 1С не трогаем. We recieved it.')),
+      P(s.text('Грфик ', [s.marks.strong.create()]), s.text('согласован, Едренников.')),
+    ]), E.getMeta(), 'spell');
+  });
+  const list = () => p.evaluate(() => window.ens.misspelled());
+  await p.waitForFunction(() => window.ens.misspelled().length === 3, null, { timeout: 15000 });
+  eq(await list(), ['Инжинер', 'recieved', 'Грфик'], 'ошибки на двух языках, фамилия из словаря и обозначения не подчёркнуты');
+  eq(await p.evaluate(() => [CSS.highlights.get('ens-spell')?.size, window.ens.view.dom.getAttribute('spellcheck')]), [3, 'false'], 'подсветка есть, проверка браузера выключена');
+  const pointOf = (word) => p.evaluate((w) => {
+    const walker = document.createTreeWalker(window.ens.view.dom, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.data.indexOf(w);
+      if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i + 1); r.setEnd(n, i + 2);
+      const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+    return null;
+  }, word);
+  const click = async (word, button) => { const pt = await pointOf(word); await p.mouse.click(pt.x, pt.y, { button: 'right' }); await p.click(`.context-menu.ctx-text button:has-text("${button}")`); };
+  await click('Грфик', 'График');
+  ok((await text(p)).includes('График согласован'), 'слово заменено, заглавная сохранена');
+  eq(await p.evaluate(() => window.ens.view.state.doc.child(1).child(0).marks.map((m) => m.type.name)), ['strong'], 'жирный остался');
+  await p.keyboard.press('Control+KeyZ');
+  ok((await text(p)).includes('Грфик'), 'замена отменяется');
+  await click('Инжинер', 'Пропустить слово');
+  await p.waitForFunction(() => !window.ens.misspelled().includes('Инжинер'));
+  await click('recieved', 'Добавить «recieved» в словарь');
+  await p.waitForFunction(() => !window.ens.misspelled().includes('recieved'));
+  // Набираемое слово не подчёркивается, пока курсор в нём.
+  await p.evaluate(() => { const v = window.ens.view; v.focus(); v.dispatch(v.state.tr.setSelection(window.ens.pm.TextSelection.atEnd(v.state.doc))); });
+  await p.keyboard.type(' ошиибка');
+  await p.waitForTimeout(600);
+  ok(!(await list()).includes('ошиибка'), 'слово под курсором ещё не подчёркнуто');
+  await p.keyboard.type(' ');
+  await p.waitForFunction(() => window.ens.misspelled().includes('ошиибка'));
+  await p.evaluate(() => window.ens.run('review.spelling'));
+  await p.waitForFunction(() => !CSS.highlights.has('ens-spell'));
+  eq(await p.evaluate(() => window.ens.view.dom.getAttribute('spellcheck')), 'true', 'выключено: проверяет браузер');
+  await p.evaluate(() => window.ens.run('review.spelling'));
+  await p.waitForFunction(() => CSS.highlights.has('ens-spell'));
+  await p.context().close();
+});
 await test('меню «Файл» как в ENS-Table: разделы, шаблоны плитками, параметры, «Закрыть», авторство и лицензия', async () => {
   const p = await page();
   await p.click('.ProseMirror');
