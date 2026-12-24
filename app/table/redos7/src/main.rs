@@ -446,6 +446,11 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::move_message(&account, &arg(&v, "from")?, &arg(&v, "to")?, uid, &arg(&v, "messageId")?)?))
         }
         #[cfg(feature = "dialog")]
+        "mail_cache" => {
+            let v = j();
+            json_reply(ens_dialog_mail::mail_cache(&arg(&v, "account")?, &arg(&v, "op")?, &v.get("args").cloned().unwrap_or_default())?)
+        }
+        #[cfg(feature = "dialog")]
         "eml_read" => json_reply(json!(ens_dialog_mail::read_eml(&arg(&j(), "path")?)?)),
         #[cfg(feature = "dialog")]
         "eml_attachment" => {

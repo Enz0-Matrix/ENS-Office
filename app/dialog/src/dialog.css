@@ -209,3 +209,5 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-hint-row { padding: 4px 8px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .dlg-hint-row:first-child, .dlg-hint-row:hover { background: var(--hover); }
 .dlg-do-contact { margin-right: 12px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-deep { display: block; margin: 8px auto; }
+.dlg-deep[hidden] { display: none; }

@@ -11,7 +11,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
+import { accountId, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -73,6 +73,8 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
 }
 
 /** Открытый ящик: папки, загруженные письма по папкам, выбранная папка. */
+let offline = false;
+let cacheWarned = false;
 interface Box { a: Account; folders: Folder[]; loaded: Map<string, Mail[]>; current: string }
 let box: Box | null = null;
 let prefs = loadPrefs();
@@ -85,6 +87,7 @@ const tag = (mails: Mail[], path: string): Mail[] => mails.map((m) => ({ ...m, f
 
 function render(): void {
   if (!box) return;
+  view.found = false;
   const all = [...box.loaded.values()].flat();
   const list = buildConversations(all);
   view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
@@ -114,7 +117,7 @@ function syncButton(b: Box): HTMLButtonElement {
 async function loadExtra(b: { folders: Folder[]; loaded: Map<string, Mail[]> }, a: Account, reload: boolean): Promise<void> {
   for (const path of loadSync(accountId(a))) {
     if (!b.folders.some((f) => f.path === path) || (!reload && b.loaded.has(path))) continue;
-    try { b.loaded.set(path, tag((await fetchMail(a, path, prefs.cap, period())).mails, path)); }
+    try { b.loaded.set(path, tag((await load(a, path, prefs.cap, period())).mails, path)); }
     catch (e) { toast(`Не удалось загрузить папку «${path}»: ${(e as Error).message ?? e}`, true); }
   }
 }
@@ -129,6 +132,7 @@ async function moveTo(m: Mail, to: string): Promise<void> {
   try {
     const uid = await moveMail(b.a, from, to, m.uid ?? null, m.id);
     b.loaded.set(from, (b.loaded.get(from) ?? []).filter((x) => x.id !== m.id));
+    void mailCache(b.a, 'remove', { folder: from, id: m.id }).catch(() => { /* копия поправится при следующей загрузке */ });
     // Папка назначения перечитается при открытии: там у письма новый номер.
     if (b.current !== to) b.loaded.delete(to);
     render();
@@ -137,7 +141,7 @@ async function moveTo(m: Mail, to: string): Promise<void> {
       b.loaded.set(from, [...(b.loaded.get(from) ?? []).filter((x) => x.id !== m.id), { ...m, uid: back ?? m.uid }]);
       if (b.current !== to) b.loaded.delete(to);
       // Без номера от сервера папку перечитываем, иначе вложения письма не откроются.
-      if (back === null) b.loaded.set(from, tag((await fetchMail(b.a, from, prefs.cap, period())).mails, from));
+      if (back === null) b.loaded.set(from, tag((await load(b.a, from, prefs.cap, period())).mails, from));
       render();
     });
   } catch (e) { toast(`Не удалось переместить: ${(e as Error).message ?? e}`, true); }
@@ -180,13 +184,65 @@ function moveDialog(folders: Folder[], pick: (path: string) => void): void {
   back.querySelector<HTMLElement>('button')!.focus();
 }
 
+/** Загрузка папки с сервера; удачная загрузка пополняет копию на компьютере. */
+async function load(a: Account, folder: string, cap: number, opts: { days?: number; status?: boolean } = {}): ReturnType<typeof fetchMail> {
+  const got = await fetchMail(a, folder, cap, opts);
+  if (prefs.cache) {
+    // Если пришло меньше предела, то за период пришло всё: чего нет, того нет и на сервере (сутки запаса на часовые пояса).
+    const since = got.mails.length >= cap ? null : opts.days ? Date.now() - (opts.days - 1) * 86_400_000 : 0;
+    const path = got.folders.find((f) => f.name === folder || f.path === folder)?.path ?? folder;
+    await mailCache(a, 'put', { folder: path, folders: got.folders, mails: got.mails, since }).catch((e) => {
+      // Например, нет системной ключницы: говорим один раз, почта при этом работает.
+      if (!cacheWarned) { cacheWarned = true; toast(String((e as Error).message ?? e), true); }
+    });
+  }
+  return got;
+}
+
+/** Сервера нет: показать то, что сохранено на компьютере. Действия, требующие сервера, выключены. */
+async function openOffline(a: Account): Promise<boolean> {
+  if (!prefs.cache) return false;
+  const inbox = await mailCache<{ folders: Folder[]; mails: Mail[] }>(a, 'load', { folder: 'INBOX', limit: prefs.cap }).catch(() => null);
+  if (!inbox?.mails.length) return false;
+  const loaded = new Map<string, Mail[]>([['INBOX', inbox.mails]]);
+  for (const f of inbox.folders.filter((x) => x.special === 'sent')) loaded.set(f.path, (await mailCache<{ mails: Mail[] }>(a, 'load', { folder: f.path, limit: prefs.cap })).mails);
+  saveAccount(a);
+  current = a;
+  box = { a, folders: inbox.folders, loaded, current: inbox.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX' };
+  writeBtn.hidden = true; refreshBtn.hidden = false; foldersEl.hidden = false; demoBtn.hidden = false;
+  view.saver = undefined; view.opener = undefined; view.mover = undefined; view.replier = undefined;
+  view.deepSearch = deepSearch(a);
+  offline = true;
+  render();
+  toast('Нет связи с сервером: показана копия писем с этого компьютера', true);
+  return true;
+}
+
+function deepSearch(a: Account): NonNullable<typeof view.deepSearch> {
+  let shown = '';
+  return {
+    run: (query) => {
+      void mailCache<Mail[]>(a, 'search', { query, limit: 500 }).then((found) => {
+        shown = query;
+        view.found = true;
+        view.setConversations(buildConversations(found), a.me); // по всем папкам, без отбора по выбранной
+        srcEl.textContent = `Найдено в сохранённых письмах: ${found.length}`;
+      }, (e) => toast(`Поиск не удался: ${(e as Error).message ?? e}`, true));
+    },
+    changed: (query) => { if (view.found && query !== shown) render(); },
+  };
+}
+
 async function selectFolder(f: Folder): Promise<void> {
   if (!box) return;
   const b = box;
   b.current = f.path;
   if (!b.loaded.has(f.path)) {
     const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: folderTitle(f) });
-    try { busy.update('Читаю папку…', null); b.loaded.set(f.path, tag((await fetchMail(b.a, f.path, prefs.cap, period())).mails, f.path)); }
+    try {
+      busy.update('Читаю папку…', null);
+      b.loaded.set(f.path, offline ? (await mailCache<{ mails: Mail[] }>(b.a, 'load', { folder: f.path, limit: prefs.cap })).mails : tag((await load(b.a, f.path, prefs.cap, period())).mails, f.path));
+    }
     catch (e) { b.current = [...b.loaded.keys()][0] ?? 'INBOX'; toast(`Не удалось открыть папку: ${(e as Error).message ?? e}`, true); }
     finally { busy.close(); }
   }
@@ -196,12 +252,13 @@ async function selectFolder(f: Folder): Promise<void> {
 /** Обновление: выбранная папка и «Отправленные» заново, со счётчиками папок. */
 async function refresh(): Promise<void> {
   if (!box) return;
+  if (offline) return connectAccount(box.a);
   const b = box;
   const sent = b.folders.find((f) => f.special === 'sent')?.path;
-  const first = await fetchMail(b.a, b.current, prefs.cap, { ...period(), status: true });
+  const first = await load(b.a, b.current, prefs.cap, { ...period(), status: true });
   b.folders = first.folders;
   b.loaded.set(b.current, tag(first.mails, b.current));
-  if (sent && sent !== b.current) b.loaded.set(sent, tag((await fetchMail(b.a, sent, prefs.cap, period())).mails, sent));
+  if (sent && sent !== b.current) b.loaded.set(sent, tag((await load(b.a, sent, prefs.cap, period())).mails, sent));
   await loadExtra(b, b.a, true);
   render();
 }
@@ -212,11 +269,11 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
   const busy = busyOverlay(dialogLogo, { title: 'Загрузка писем', name: `${a.user} · ${a.host}` });
   try {
     busy.update('Подключаюсь к серверу…', null);
-    const first = await fetchMail(a, 'INBOX', prefs.cap, { ...period(), status: true });
+    const first = await load(a, 'INBOX', prefs.cap, { ...period(), status: true });
     const inboxPath = first.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX';
     const loaded = new Map<string, Mail[]>([[inboxPath, tag(first.mails, inboxPath)]]);
     const sent = first.folders.find((f) => f.special === 'sent');
-    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await fetchMail(a, sent.path, prefs.cap, period())).mails, sent.path)); }
+    if (sent) { busy.update('Читаю «Отправленные»…', 0.6); loaded.set(sent.path, tag((await load(a, sent.path, prefs.cap, period())).mails, sent.path)); }
     await loadExtra({ folders: first.folders, loaded }, a, false);
     busy.update('Собираю беседы…', 0.95);
     saveAccount(a);
@@ -260,8 +317,12 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
         toast(`Сохранено: ${done}`);
       } catch (e) { toast(`Не удалось сохранить: ${(e as Error).message ?? e}`, true); }
     };
+    view.deepSearch = prefs.cache ? deepSearch(a) : undefined;
+    offline = false;
     render();
     demoBtn.hidden = false;
+  } catch (e) {
+    if (!/нет соединения/.test(String((e as Error).message ?? e)) || !(await openOffline(a))) throw e;
   } finally {
     busy.close();
   }
@@ -275,6 +336,8 @@ function applyPrefs(next: Prefs): void {
   prefs = next;
   savePrefs(next);
   applyLook();
+  if (!next.cache && box) void mailCache(box.a, 'forget').catch((e) => toast(String((e as Error).message ?? e), true));
+  if (box) view.deepSearch = next.cache ? deepSearch(box.a) : undefined;
   if (reload && box) void connectAccount(box.a).catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true));
 }
 applyLook();
@@ -345,6 +408,8 @@ async function openEml(path: string): Promise<void> {
 void startupEml().then((path) => (path ? openEml(path) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true));
 
 demoBtn.onclick = () => {
+  view.deepSearch = undefined;
+  offline = false;
   view.saver = undefined;
   view.mover = undefined;
   view.opener = undefined;
