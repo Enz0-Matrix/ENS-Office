@@ -38,7 +38,7 @@ ENS-Text написан на TypeScript, собирается Vite. Текст �
 | DOCX | `docx.ts` | чтение и запись Office Open XML |
 | Чужие форматы | `import/` (`index.ts`, `sniff.ts`, `zipscan.ts`, `odt.ts`, `rtf.ts`, `doc.ts`, `cfb.ts`, `text.ts`, `crude.ts`, `lists.ts`), `export/` (`index.ts`, `odt.ts`, `rtf.ts`, `save-as-ui.ts`) | открытие odt, rtf, doc, txt, md, html и запись odt и rtf (ADR-036) |
 | Стили | `styles-gallery.ts` | галерея стилей на «Главной» (ADR-034) |
-| Рисунки и таблицы | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `smart-guides.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts`, `paste-special.ts` | ручки размера, плавающие объекты, фигуры, направляющие, таблицы, вставка из Excel |
+| Рисунки и таблицы | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `app/shared/src/smart-guides.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts`, `paste-special.ts` | ручки размера, плавающие объекты, фигуры, направляющие, таблицы, вставка из Excel |
 | Ссылки | `bookmarks*.ts`, `captions*.ts`, `xref.ts`, `footnotes.ts`, `biblio*.ts`, `comments.ts` | закладки, подписи, перекрёстные ссылки, сноски, литература, примечания |
 | Русский язык | `typograph.ts`, `dict.ts`, `russian*.ts`, `checks.ts`, `templates*.ts`, `forms*.ts` | типограф, словарь, склонения, проверка по ГОСТ, шаблоны, мастера |
 | История | `versions.ts`, `history-ui.ts`, `compare*.ts`, `merge*.ts` | версии, сравнение, слияние трёх копий |
@@ -108,7 +108,7 @@ ENS-Text написан на TypeScript, собирается Vite. Текст �
 
 У плавающего рисунка положение хранится атрибутом `float` (`floats.ts`): режим (`front`, `behind`, `wrap`), точка отсчёта и смещения `hOff`, `vOff` в пикселях. Ручки размера обрабатывает `images-ui.ts` (функции `onMove` и `onUp`). Для плавающего рисунка без выравнивания (`hAlign`, `vAlign` равны `null`) ручки слева и сверху сдвигают `hOff` и `vOff`, поэтому противоположный край стоит на месте. Для рисунков с выравниванием сдвиг не делается.
 
-Умные направляющие (`smart-guides.ts`) состоят из двух чистых функций, `snapSize` и `snapMove`. Они ищут совпадение размера и одинаковые отступы с соседними объектами. Допуск задан в экранных пикселях.
+Умные направляющие (`app/shared/src/smart-guides.ts`, общие с ENS-Slides) состоят из двух чистых функций, `snapSize` и `snapMove`. Они ищут совпадение размера и одинаковые отступы с соседними объектами. Допуск задан в экранных пикселях.
 
 ## Вставка из Excel и буфер обмена
 
