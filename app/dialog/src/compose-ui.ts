@@ -4,6 +4,8 @@
 // - при любой ошибке окно остаётся открытым, текст не теряется; черновик сохраняется в окне и на этом компьютере (localStorage)
 //   и стирается только после успешной отправки;
 // - адреса проверяются до отправки, пустое письмо без получателя не уходит.
+import { isEmpty, loadSignature, withSignature, cleanSignature } from './signature';
+import { signatureDialog } from './signature-ui';
 import type { Mail } from './mail';
 import type { Outgoing, SendReport } from './backend';
 import { pickAttachment } from './backend';
@@ -82,6 +84,9 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     <label>Скрытая копия<input name="bcc" autocomplete="off"></label>
     <label>Тема<input name="subject" autocomplete="off"></label>
     <label>Текст<textarea name="text" rows="9"></textarea></label>
+    <div class="dlg-compose-row"><label class="dlg-inline"><input type="checkbox" name="sig"> Подпись</label>
+      <button type="button" class="dlg-btn" data-f="sig">Изменить подпись…</button></div>
+    <div class="dlg-sig-preview" hidden></div>
     <div class="dlg-atts" data-f="files"></div>
     <div class="dlg-compose-row"><button type="button" class="dlg-btn" data-f="attach">Прикрепить файл…</button>
       <label class="dlg-inline"><input type="checkbox" name="copy"> Положить копию в «Отправленные»</label></div>
@@ -116,6 +121,18 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   form.addEventListener('input', save);
   // Помощник читает черновик, когда переходят к другому полю, а не на каждой букве.
   form.addEventListener('focusout', () => boltMail({ subject: f('subject').value, text: f('text').value, to: splitAddrs(f('to').value), files: files.length, reply: !!init.inReplyTo }));
+  const preview = form.querySelector<HTMLElement>('.dlg-sig-preview')!;
+  let signature = loadSignature(host.me);
+  const drawSig = () => {
+    const has = !isEmpty(signature.html);
+    f('sig').disabled = !has;
+    f('sig').checked = has && signature.on;
+    preview.innerHTML = cleanSignature(signature.html);
+    preview.hidden = !f('sig').checked;
+  };
+  f('sig').onchange = () => { preview.hidden = !f('sig').checked; };
+  form.querySelector<HTMLElement>('[data-f="sig"]')!.onclick = () => signatureDialog(host.me, () => { signature = loadSignature(host.me); drawSig(); });
+  drawSig();
   drawFiles();
   const close = () => { window.clearTimeout(timer); box.remove(); };
   form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); close(); };
@@ -134,6 +151,8 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     const subject = f('subject').value.trim();
     const o: Outgoing = { from_name: host.fromName, to, cc, bcc, subject, text: f('text').value, in_reply_to: init.inReplyTo ?? null, references: init.references ?? [], attachments: files,
       forward: forward?.files.length ? { folder: forward.folder, uid: forward.uid, indexes: forward.files.map((a) => a.index) } : null };
+    // Подпись добавляется только в отправляемое письмо: черновик хранит свой текст без неё.
+    if (f('sig').checked) Object.assign(o, withSignature(o.text, init.text ?? '', signature.html));
     confirmSend(host.me, o, subject === '', async () => {
       const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       btn.disabled = true;

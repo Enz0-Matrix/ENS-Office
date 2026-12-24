@@ -21,6 +21,7 @@ import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
+import { signatureDialog } from './signature-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -439,6 +440,7 @@ initFileMenu({
   contacts: () => contactsWindow(book),
   prefs: () => document.getElementById('prefs')!.click(),
   theme: themeDialog,
+  signature: () => editSignature(),
   savable: () => (box ? view.openMails.filter((x) => !!x.folder && (box!.a === ARCHIVE || !!x.uid)) : []),
   saveMail: async (mail) => {
     if (!box || !mail.folder) return;
@@ -451,6 +453,8 @@ initFileMenu({
 });
 document.getElementById('file')!.onclick = () => showFileMenu();
 drawRibbonIcons();
+const editSignature = () => signatureDialog(current?.me ?? '');
+document.getElementById('sign')!.onclick = editSignature;
 bindThemeUi(themeWindow, (text) => toast(text));
 initThemes();
 boltApply();

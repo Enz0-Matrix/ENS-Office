@@ -32,6 +32,7 @@ export interface FileMenuHost {
   contacts(): void;
   prefs(): void;
   theme(): void;
+  signature(): void;
   /** Письма открытой беседы, которые можно сохранить файлом (пусто: сохранять нечего). */
   savable(): Mail[];
   saveMail(m: Mail): Promise<void>;
@@ -140,6 +141,7 @@ function render(section: Section): void {
   } else {
     add('h1', 'Параметры');
     wide('settings', 'Настройки загрузки и вида…', () => { root.hidden = true; host.prefs(); });
+    wide('compose', 'Подпись писем…', () => { root.hidden = true; host.signature(); });
     wide('paint_brush', 'Тема оформления…', () => { root.hidden = true; host.theme(); });
     add('h2', 'Помощник');
     const label = add('label', '', 'bs-row');

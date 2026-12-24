@@ -642,6 +642,8 @@ try {
   await fm.route('**/api/mail_cache', (route) => route.fulfill({ contentType: 'application/json', body: 'null' }));
   await fm.route('**/api/mail_raw', (route) => { raws.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"UERG"' }); });
   await fm.route('**/api/pick_save', (route) => { saved3.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.eml"' }); });
+  const sentMail = [];
+  await fm.route('**/api/mail_send', (route) => { sentMail.push(JSON.parse(route.request().postData()).outgoing); return route.fulfill({ contentType: 'application/json', body: '{"message_id":"x@ens","copy":null,"copy_error":null}' }); });
   await fm.route('**/api/file_write', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.eml"' }));
   await fm.goto(`http://127.0.0.1:${PORT}/?t=test`);
   await fm.click('#file');
@@ -667,6 +669,20 @@ try {
   await fm.check('.backstage .bs-row input');
   await fm.waitForSelector('.bolt');
   ok(true, 'помощник включается из меню «Файл»');
+  // Подпись: шаблон, сохранение, письмо уходит с текстом и HTML.
+  await fm.keyboard.press('Escape');
+  await fm.click('#sign');
+  await fm.click('.dlg-sig [data-template="bar"]');
+  await fm.click('.dlg-sig [data-f="save"]');
+  await fm.click('#write');
+  ok(await fm.locator('.dlg-sig-preview table').isVisible() && await fm.isChecked('.dlg-compose [name=sig]'), 'подпись из шаблона видна в окне письма');
+  await fm.fill('.dlg-compose [name=to]', 'a@ens.test');
+  await fm.fill('.dlg-compose [name=subject]', 'Подпись');
+  await fm.fill('.dlg-compose textarea', 'Добрый день');
+  await fm.click('.dlg-compose button[type=submit]');
+  await fm.click('.dlg-confirm [data-f="go"]');
+  await fm.waitForSelector('.dlg-compose', { state: 'detached' });
+  ok(/^Добрый день\n\n-- \nИмя Фамилия/.test(sentMail.at(-1).text) && /<table/.test(sentMail.at(-1).html), 'в письме есть подпись текстом и оформленная');
   await fm.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
