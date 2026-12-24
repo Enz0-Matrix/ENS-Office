@@ -1,4 +1,5 @@
 import '../../shared/src/styles.css';
+import './mobile.css';
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
@@ -50,6 +51,7 @@ import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, set
 import { localeId, refreshShared, saveSettings, settings } from '../../shared/src/settings';
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
+import { isMobile } from './mobile';
 import { APP_VERSION } from './version';
 import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
@@ -1337,6 +1339,7 @@ async function moveCopyDialog(sheets: number[]): Promise<void> {
     try { pkgs = sheets.map((i) => model.exportSheet!(i, doc.title, doc.path)); } catch (e) { showToast(`Не удалось подготовить лист: ${e}`); return; }
     let result: { error?: string; names?: string[] };
     if (target === 'new') {
+      if (isMobile) { showToast('На телефоне перенос листов в новую книгу пока недоступен.'); return; }
       const held = holdForNewBook(pkgs);
       if (isDesktop) await openWindow(held.query, 'Книга');
       else window.open(`${location.pathname}?${held.query}`, '_blank');
