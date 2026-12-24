@@ -103,6 +103,14 @@ export function saveBytes(path: string, data: Uint8Array): Promise<string> {
 export function moveMail(account: Account, from: string, to: string, uid: number | null, messageId: string): Promise<number | null> {
   return command<number | null>('mail_move', { account, from, to, uid, messageId });
 }
+const fromBase64 = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+/** Файл .eml, с которым запустили программу (двойной щелчок). */
+export async function startupEml(): Promise<string | null> {
+  const path = isTauri ? await command<string | null>('startup_file', {}) : token ? new URLSearchParams(location.search).get('open') : null;
+  return path && /\.eml$/i.test(path) ? path : null;
+}
+export const readEml = (path: string): Promise<Mail> => command<Mail>('eml_read', { path });
+export const emlAttachment = async (path: string, index: number): Promise<Uint8Array> => fromBase64(await command<string>('eml_attachment', { path, index }));
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */

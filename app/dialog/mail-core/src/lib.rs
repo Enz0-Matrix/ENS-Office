@@ -586,6 +586,36 @@ pub fn attachment_base64(acc: &Account, folder: &str, uid: u32, index: usize) ->
     Ok(base64::engine::general_purpose::STANDARD.encode(data))
 }
 
+/// Файл письма, открытый пользователем: только `.eml` и не больше 70 МБ. Ничего не меняет.
+fn eml_bytes(path: &str) -> Result<Vec<u8>, String> {
+    let p = std::path::Path::new(path);
+    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("eml")) {
+        return Err("это не файл письма (.eml)".into());
+    }
+    let size = std::fs::metadata(p).map_err(|e| format!("не удалось открыть файл: {e}"))?.len();
+    if size > 70 * 1024 * 1024 {
+        return Err("файл письма больше 70 МБ".into());
+    }
+    std::fs::read(p).map_err(|e| format!("не удалось прочитать файл: {e}"))
+}
+
+pub fn read_eml(path: &str) -> Result<Mail, String> {
+    let raw = eml_bytes(path)?;
+    if mail_parser::MessageParser::default().parse(raw.as_slice()).is_none_or(|m| m.from().is_none() && m.subject().is_none() && m.date().is_none()) {
+        return Err("файл не похож на письмо".into());
+    }
+    Ok(parse_mail(&raw, "eml", false, "", false, 0))
+}
+
+/// Вложение из файла письма, base64.
+pub fn eml_attachment(path: &str, index: usize) -> Result<String, String> {
+    use base64::Engine;
+    let raw = eml_bytes(path)?;
+    let msg = mail_parser::MessageParser::default().parse(raw.as_slice()).ok_or("письмо не удалось разобрать")?;
+    let part = msg.attachments().nth(index).ok_or("вложение не найдено в письме")?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(part.contents()))
+}
+
 /// Записать файл по пути, который пользователь выбрал в окне сохранения (замену он уже подтвердил там).
 pub fn write_base64(path: &str, data: &str) -> Result<String, String> {
     use base64::Engine;

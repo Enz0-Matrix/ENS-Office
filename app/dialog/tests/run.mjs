@@ -502,6 +502,20 @@ try {
   ok(cp866 === 'Акт', `имена из архивов Windows (CP866) читаются (${cp866})`);
   ok(vwErrors.length === 0, `просмотрщик без ошибок страницы (${vwErrors.join('; ')})`);
   await vw.close();
+  // Двойной щелчок по .eml: письмо открывается, вложение сохраняется.
+  const em = await browser.newPage();
+  const writes = [];
+  await em.route('**/api/eml_read', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'e@x.test', references: [], from: { name: 'Анна', addr: 'a@x.test' }, to: [{ name: '', addr: 'me@ens.test' }], cc: [], date: 0, subject: 'Письмо из файла', text: 'Здравствуйте из файла', mine: false, uid: 0, attachments: [{ name: 'a.pdf', mime: 'application/pdf', size: 3, index: 0 }] }) }));
+  await em.route('**/api/eml_attachment', (route) => route.fulfill({ contentType: 'application/json', body: '"UERG"' }));
+  await em.route('**/api/pick_save', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }));
+  await em.route('**/api/file_write', (route) => { writes.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }); });
+  await em.goto(`http://127.0.0.1:${PORT}/?t=test&open=%2Ftmp%2Fletter.eml`);
+  await em.waitForSelector('.dlg-msg');
+  ok(/Здравствуйте из файла/.test(await em.textContent('.dlg-msg')) && /letter\.eml/.test(await em.textContent('#src')), 'файл .eml открывается письмом');
+  await em.click('.dlg-att-save');
+  await em.waitForSelector('.dlg-toast');
+  ok(writes.length === 1 && writes[0].data === 'UERG', 'вложение из .eml сохраняется');
+  await em.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });
