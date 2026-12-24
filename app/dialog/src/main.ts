@@ -12,7 +12,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, ARCHIVE, rawMail, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -22,6 +22,7 @@ import { chatWindow } from './chat-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
 import { signatureDialog } from './signature-ui';
+import { tasksWindow, type TasksHost } from './tasks-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -453,6 +454,23 @@ initFileMenu({
 });
 document.getElementById('file')!.onclick = () => showFileMenu();
 drawRibbonIcons();
+const tasksHost: TasksHost = {
+  log: tasksLog,
+  me: () => current?.me ?? '',
+  seen: () => view.openMails.flatMap((x) => [x.from, ...x.to]),
+  openMail: (id) => view.showMail(id),
+  answered: (mails, since) => view.answered(mails.map((m) => m.id), since),
+  save: async (name, data) => {
+    const path = await pickSavePath(name);
+    if (path) toast(`Сохранено: ${await saveBytes(path, data)}`);
+    return !!path;
+  },
+};
+document.getElementById('tasks')!.onclick = () => tasksWindow(tasksHost);
+view.tasker = (m) => {
+  const other = m.mine ? m.to[0] : m.from;
+  tasksWindow(tasksHost, { id: m.id, from: m.mine ? 'Вы' : m.from.name || m.from.addr, subject: m.subject, date: m.date, contact: other?.addr ?? '' });
+};
 const editSignature = () => signatureDialog(current?.me ?? '');
 document.getElementById('sign')!.onclick = editSignature;
 bindThemeUi(themeWindow, (text) => toast(text));

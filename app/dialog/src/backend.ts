@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Связь интерфейса с чтением почты (mail-core): в оболочке Tauri команда `mail_fetch` через invoke, в версии для
 // РЕД ОС 7 запрос к помощнику (ключ в адресе окна ?t=…, как у остальных приложений). В обычном браузере почты нет.
+import type { Change } from './tasks';
 import { invoke } from '@tauri-apps/api/core';
 import type { Mail } from './mail';
 
@@ -128,6 +129,11 @@ export async function rawMail(account: Account, folder: string, uid: number, id:
   return fromBase64(account === ARCHIVE
     ? await mailCache<string>(ARCHIVE, 'attachment', { folder, id })
     : await command<string>('mail_raw', { account, folder, uid }));
+}
+/** Журнал дел: дописать записи и получить весь. */
+export function tasksLog(add: Change[]): Promise<Change[]> {
+  if (!isTauri && !token) return Promise.reject(new Error('Дела хранятся только в установленной программе.'));
+  return command<Change[]>('mail_tasks', { add });
 }
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));

@@ -28,7 +28,7 @@ const BODY: [&str; 3] = ["text", "html", "headers"];
 
 static OPEN: Mutex<Option<HashMap<PathBuf, Connection>>> = Mutex::new(None);
 
-fn base() -> Result<PathBuf, String> {
+pub(crate) fn base() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("ENS_DIALOG_CACHE") {
         return Ok(dir.into());
     }
@@ -67,7 +67,7 @@ fn entry(path: &Path) -> Result<keyring::Entry, keyring::Error> {
 }
 
 /// Ключ копии из системной ключницы; при первом обращении создаётся. Нет ключницы: копия не ведётся.
-fn key(path: &Path) -> Result<String, String> {
+pub(crate) fn key(path: &Path) -> Result<String, String> {
     // Для проверок и замеров: только вместе со своей папкой копии.
     if let (Ok(k), true) = (std::env::var("ENS_DIALOG_CACHE_KEY"), std::env::var_os("ENS_DIALOG_CACHE").is_some()) {
         return Ok(k);
