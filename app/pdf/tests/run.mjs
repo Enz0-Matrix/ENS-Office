@@ -671,7 +671,7 @@ await test('экспорт в картинки: размер по разреше
 
 await test('лента по общей схеме; меню «Файл»: создать, печать, что нового', async () => {
   const p = await page();
-  ok((await p.$$eval('#tabs .tab', (t) => t.map((x) => x.textContent))).join() === 'Файл,Главная,Рисование,Листы,Вид', 'вкладки');
+  ok((await p.$$eval('#tabs .tab', (t) => t.map((x) => x.textContent))).join() === 'Файл,Главная,Вставка,Рисование,Листы,Вид', 'вкладки');
   ok((await p.textContent('#ribbon')).includes('Отмена'), 'нет группы «Отмена»');
   await p.keyboard.press('Alt+f');
   await p.click('.pdf-backstage [data-go="new"]');
@@ -763,6 +763,93 @@ await test('стиратель: убирает то, по чему провел�
   await p.waitForTimeout(800);
   const { bytes } = await save(p);
   ok(!bytes.includes('SECRETWORD'), 'стёртый текст остался в файле');
+});
+
+async function inserting() {
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, 'oblast.pdf');
+  await drawn(p);
+  await p.click('.tab:has-text("Вставка")');
+  return p;
+}
+async function dragOn(p, from, to) {
+  const [a, b] = await at(p, 1, ...from);
+  const [c, d] = await at(p, 1, ...to);
+  await p.mouse.move(a, b);
+  await p.mouse.down();
+  await p.mouse.move(c, d, { steps: 6 });
+  await p.mouse.up();
+}
+const shapeAt = (p, x, y, want) => painted(p, 1, x, y, want);
+
+await test('фигуры: рамка с заливкой — нарисовать, перенести, растянуть, удалить; круг открытия', async () => {
+  const p = await inserting();
+  await p.selectOption('select[data-command="shape.fill"]', '#c8e6c9');
+  await ribbon(p, 'Рамка');
+  await dragOn(p, [0.2, 0.55], [0.4, 0.62]);
+  await named(p, 'oblast.pdf *');
+  const GREEN = '200,230,201';
+  await shapeAt(p, 0.3, 0.58, GREEN);
+  await selected(p, 'Прямоугольник');
+  await dragOn(p, [0.3, 0.58], [0.6, 0.72]);
+  await shapeAt(p, 0.6, 0.72, GREEN);
+  await shapeAt(p, 0.3, 0.58, WHITE);
+  await p.waitForSelector('.shape-layer [data-handle="b"]');
+  await dragOn(p, [0.7, 0.755], [0.8, 0.8]);
+  await shapeAt(p, 0.75, 0.775, GREEN);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  await shapeAt(p, 0.75, 0.775, GREEN);
+  await p.mouse.click(...await at(p, 1, 0.6, 0.72));
+  await selected(p, 'Прямоугольник');
+  await p.keyboard.press('Delete');
+  await shapeAt(p, 0.6, 0.72, WHITE);
+});
+
+await test('фигуры: стрелка и комментарий по-русски остаются объектами после открытия; отмена', async () => {
+  const p = await inserting();
+  await ribbon(p, 'Стрелка');
+  await dragOn(p, [0.2, 0.6], [0.8, 0.6]);
+  await selected(p, 'Стрелка');
+  await ribbon(p, 'Комментарий');
+  await p.mouse.click(...await at(p, 1, 0.5, 0.75));
+  await p.fill('.modal textarea', 'Проверить сумму, Ёлкин');
+  await p.click('.modal button.primary');
+  await selected(p, 'Комментарий');
+  const { bytes } = await save(p);
+  ok(bytes.toString('latin1').includes('/Line') && bytes.toString('latin1').includes('/Text'), 'не стандартные пометки');
+  await reopen(p, bytes);
+  await drawn(p);
+  await p.mouse.click(...await at(p, 1, 0.5, 0.6));
+  await selected(p, 'Стрелка');
+  await p.mouse.click(...await at(p, 1, 0.505, 0.755));
+  await selected(p, 'Проверить сумму, Ёлкин');
+  await p.keyboard.press('Delete');
+  await p.waitForTimeout(500);
+  await p.click('#qa-undo');
+  await p.waitForTimeout(500);
+  await p.mouse.click(...await at(p, 1, 0.505, 0.755));
+  await selected(p, 'Ёлкин');
+});
+
+await test('фигуры: выноска с кириллицей и вставка рисунка', async () => {
+  const p = await inserting();
+  await ribbon(p, 'Выноска');
+  await dragOn(p, [0.3, 0.25], [0.35, 0.65]);
+  await p.fill('.modal textarea', 'Щётка №5 — заменить');
+  await p.click('.modal button.primary');
+  await selected(p, 'Выноска');
+  const [download] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
+  const bytes = readFileSync(await download.path());
+  ok(bytes.length > 100000, 'шрифт выноски не вложен');
+  await reopen(p, bytes);
+  await drawn(p);
+  await p.mouse.click(...await at(p, 1, 0.4, 0.67));
+  await selected(p, 'Щётка №5');
+  await p.setInputFiles('#image-input', { name: 'печать.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NAQ0AAAQAMATRP5QwYtjsL/Cc7rhQJ6tYLBaLxWKxWCwWi8VisfhpvLTPAWiMqb3KAAAAAElFTkSuQmCC', 'base64') });
+  await p.waitForSelector('.area-box');
+  await painted(p, 1, 0.5, 0.5, RED);
 });
 
 await test('темы, «Что-то не так», команды', async () => {

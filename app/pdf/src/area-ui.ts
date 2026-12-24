@@ -158,7 +158,8 @@ export class Area {
     this.host.act({ t: 'image', page, rect, pixels, pw, ph });
   }
 
-  private async pasteImage(file: File): Promise<void> {
+  /** Картинку из файла или буфера — в середину текущего листа, выделенной областью: её сразу можно перетащить. */
+  async pasteImage(file: File): Promise<void> {
     const bmp = await createImageBitmap(file);
     const canvas = document.createElement('canvas');
     canvas.width = bmp.width;

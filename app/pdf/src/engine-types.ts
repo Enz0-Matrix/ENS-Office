@@ -28,8 +28,19 @@ export type ObjectOp =
   | { t: 'areamove'; page: number; rect: Rect; dx: number; dy: number; force?: boolean }
   /** Вставить картинку (точки RGBA `pw`×`ph`) в прямоугольник листа. */
   | { t: 'image'; page: number; rect: Rect; pixels: Uint8Array; pw: number; ph: number; force?: boolean }
-  /** Убрать штрихи; `annots` — номера пометок страницы. */
+  /** Добавить объект или заменить им пометку номер `replace`. */
+  | { t: 'shape'; page: number; shape: Shape; replace?: number; force?: boolean }
+  /** Убрать пометки (штрихи и объекты); `annots` — их номера. */
   | { t: 'unink'; page: number; annots: number[]; force?: boolean };
+
+export type ShapeKind = 'line' | 'arrow' | 'arrow2' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'star' | 'callout' | 'comment';
+/**
+ * Вставленный объект. `a`, `b` — концы линии или противоположные углы (доли листа на экране); `tip` — куда указывает
+ * выноска; толщина в пунктах; цвета `#rrggbb`.
+ */
+export interface Shape { kind: ShapeKind; a: [number, number]; b: [number, number]; color: string; fill?: string; width: number; text?: string; tip?: [number, number] }
+/** Объект на листе: номер пометки; `editable` — создан здесь и меняется, чужую пометку можно только удалить. */
+export interface PageShape { k: number; shape: Shape; editable: boolean }
 
 /** Штрих на странице (пометка Ink): номер пометки, ломаные в долях страницы, толщина в пунктах. */
 export interface InkStroke { k: number; paths: [number, number][][]; width: number }
@@ -55,6 +66,7 @@ export interface Api {
   /** Картинка области листа (вместе с пометками). */
   snap(page: number, rect: Rect, dpi: number): { pixels: Uint8Array; w: number; h: number };
   inks(page: number): InkStroke[];
+  shapes(page: number): PageShape[];
   /** Новый PDF из одного пустого листа (размер в пунктах). Открытый документ не меняется. */
   create(w: number, h: number): Uint8Array;
   /** Выполнить действия поверх текущего состояния. */

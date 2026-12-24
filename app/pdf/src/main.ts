@@ -19,12 +19,14 @@ import { showStartupSplash } from '../../shared/src/splash';
 import { Area } from './area-ui';
 import * as desktop from './desktop';
 import { call } from './engine';
-import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
+import type { DocInfo, ObjectOp, Op, Rect, ShapeKind } from './engine-types';
 import { pdfLogo } from './logo';
 import { exportImages } from './export-images';
+import { NAMES } from './shape-geom';
 import { Objects } from './objects-ui';
 import { Pen, type Tool } from './pen-ui';
 import { printDocument } from './print';
+import { Shapes } from './shapes-ui';
 import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { APP_VERSION } from './version';
@@ -150,6 +152,7 @@ function refresh(info: DocInfo, select: number[]): void {
   doc!.info = info;
   closeFind();
   objects.reset();
+  shapes.reset();
   current = Math.max(0, Math.min(select[0] ?? current, info.sizes.length - 1));
   selected.clear();
   for (const i of select) if (i < info.sizes.length) selected.add(i);
@@ -270,7 +273,7 @@ const objects = new Objects({
   toast: (text) => toast(text),
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape'].includes(op.t);
 
 const area = new Area({
   root: pagesEl,
@@ -282,9 +285,66 @@ const area = new Area({
   toast: (text) => toast(text),
 });
 
+const shapes = new Shapes({
+  root: pagesEl,
+  frame: (i) => view.frame(i),
+  size: (i) => doc!.info.sizes[i],
+  free: () => !!doc && !pen.tool && !area.on && !objects.on,
+  act: (op) => void act(op, []),
+  status: (text) => { $('status-sel').textContent = text; },
+  changed: () => shapeLamps(),
+  ask: askText,
+});
+
+function shapeLamps(): void {
+  for (const k of ['line', 'arrow', 'rect', 'ellipse', 'callout', 'comment'] as const) lamp(`shape.${k}`, shapes.tool === k);
+  const value = (command: string, v: string) => { const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`); if (s) s.value = v; };
+  value('shape.color', shapes.style.color);
+  value('shape.fill', shapes.style.fill);
+  value('shape.width', String(shapes.style.width));
+}
+
+/** Выбрать инструмент вставки: остальные режимы выключаются. */
+function useShape(kind: ShapeKind): void {
+  if (!doc) return;
+  const next = shapes.tool === kind ? null : kind;
+  setTool(null);
+  if (objects.on) toggleSelectMode(false);
+  if (area.on) toggleArea(false);
+  shapes.setTool(next);
+  shapeLamps();
+  if (next) toast(next === 'comment' ? 'Щёлкните место для комментария.' : next === 'callout' ? 'Протяните от того, на что указываете, к месту для подписи.' : 'Протяните по листу. С Shift — ровные фигуры.');
+}
+
+/** Текст комментария или выноски. */
+function askText(title: string, value: string, done: (text: string) => void): void {
+  dialog((box, close) => {
+    const h = document.createElement('h2');
+    h.textContent = title;
+    const input = document.createElement('textarea');
+    input.className = 'dlg-field';
+    input.rows = 4;
+    input.value = value;
+    input.setAttribute('aria-label', title);
+    const actions = document.createElement('div');
+    actions.className = 'dlg-actions';
+    const no = document.createElement('button');
+    no.textContent = 'Отмена';
+    no.onclick = close;
+    const ok = document.createElement('button');
+    ok.className = 'primary';
+    ok.textContent = 'Готово';
+    ok.onclick = () => { close(); done(input.value); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ok.click(); });
+    actions.append(no, ok);
+    box.append(h, input, actions);
+    queueMicrotask(() => input.focus());
+  });
+}
+
 function toggleArea(on = !area.on): void {
   if (on && !doc) return;
-  if (on) { if (objects.on) toggleSelectMode(false); if (pen.tool) setTool(null); }
+  if (on) { if (objects.on) toggleSelectMode(false); if (pen.tool) setTool(null); shapes.setTool(null); shapes.clear(); shapeLamps(); }
   area.setMode(on);
   lamp('area.mode', on);
   if (on) toast('Обведите область рамкой. Тащите её, чтобы перенести; Ctrl+C, Ctrl+X, Ctrl+V; Delete — стереть.');
@@ -307,6 +367,7 @@ function setTool(tool: Tool | null): void {
   if (tool && !doc) return;
   if (tool && objects.on) toggleSelectMode(false);
   if (tool && area.on) toggleArea(false);
+  if (tool) { shapes.setTool(null); shapes.clear(); shapeLamps(); }
   pen.setTool(tool);
   for (const t of ['pen', 'marker', 'eraser', 'wipe'] as const) lamp(`ink.${t}`, tool === t);
 }
@@ -322,6 +383,7 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
   thumbs.redraw(op.page);
   objects.reset(op.t === 'shift');
   area.redraw();
+  shapes.reset();
   // Временный штрих или подсветка ластика уходят, когда готова новая картинка страницы.
   view.frame(op.page)?.querySelectorAll('.ink-layer.sent').forEach((l) => l.classList.add('stale'));
   showName();
@@ -332,6 +394,7 @@ function toggleSelectMode(on = !objects.on): void {
   if (on && !doc) return;
   if (on && pen.tool) setTool(null);
   if (on && area.on) toggleArea(false);
+  if (on) { shapes.setTool(null); shapes.clear(); shapeLamps(); }
   objects.setMode(on);
   lamp('obj.mode', on);
   if (on) toast('Щёлкните строку, картинку или фигуру. Двойной щелчок — изменить текст. Двигать: мышью или стрелками, удалить: Delete.');
@@ -487,6 +550,8 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<boolean> {
   objects.reset();
   setTool(null);
   area.clear();
+  shapes.setTool(null);
+  shapes.reset();
   showName();
   const warn: string[] = [];
   if (info.signatures) warn.push('В файле есть электронная подпись. Эта версия не проверяет её; копия, сохранённая программой, совпадает с исходным файлом.');
@@ -662,6 +727,13 @@ register(
   { id: 'ink.pen', label: 'Перо', keywords: ['стилус', 'рисовать', 'от руки', 'комментарий', 'подписать'], run: () => useTool('pen') },
   { id: 'ink.marker', label: 'Маркер', keywords: ['выделить цветом', 'подчеркнуть', 'фломастер'], run: () => useTool('marker') },
   { id: 'ink.eraser', label: 'Ластик', keywords: ['стереть штрих', 'пометку'], run: () => useTool('eraser') },
+  ...(['line', 'arrow', 'arrow2', 'rect', 'ellipse', 'triangle', 'diamond', 'star', 'callout', 'comment'] as const).map((k) => ({
+    id: `shape.${k}`, label: NAMES[k], keywords: ['вставить', 'фигура', k === 'comment' ? 'заметка' : 'нарисовать'], run: () => useShape(k),
+  })),
+  { id: 'shape.color', label: 'Цвет контура', run: (v) => { if (v) shapes.restyle({ color: v }); } },
+  { id: 'shape.fill', label: 'Заливка фигуры', run: (v) => { shapes.restyle({ fill: v ?? '' }); } },
+  { id: 'shape.width', label: 'Толщина контура', run: (v) => { if (v) shapes.restyle({ width: Number(v) }); } },
+  { id: 'insert.picture', label: 'Рисунок', keywords: ['картинка', 'изображение', 'печать', 'подпись', 'вставить'], run: () => { if (doc) $<HTMLInputElement>('image-input').click(); } },
   { id: 'ink.wipe', label: 'Стиратель', keywords: ['стереть всё', 'замазать', 'убрать лишнее', 'ластик'], run: () => useTool('wipe') },
   { id: 'area.mode', label: 'Выделить область', keywords: ['рамка', 'фрагмент', 'кусок', 'снимок'], run: () => toggleArea() },
   { id: 'edit.copy', label: 'Копировать', run: () => areaDo(() => area.copy()) },
@@ -712,6 +784,17 @@ const TABS: RibbonTab[] = [
     { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
   ] },
+  { id: 'insert', label: 'Вставка', groups: [
+    { name: 'Изображения', items: [{ type: 'large', command: 'insert.picture', icon: 'image', label: 'Рисунок' }] },
+    { name: 'Фигуры', items: [{ type: 'large', command: 'shape.line', icon: 'line', label: 'Линия' }, { type: 'large', command: 'shape.arrow', icon: 'arrow_line', label: 'Стрелка' }, { type: 'large', command: 'shape.rect', icon: 'rect', label: 'Рамка' }, { type: 'large', command: 'shape.ellipse', icon: 'ellipse', label: 'Овал' },
+      { type: 'menu', icon: 'shapes', label: 'Ещё', items: ['arrow2', 'triangle', 'diamond', 'star'].map((k) => ({ command: `shape.${k}` })) }] },
+    { name: 'Текст и заметки', items: [{ type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'shape.callout', icon: 'callout', label: 'Выноска' }, { type: 'large', command: 'shape.comment', icon: 'comment', label: 'Комментарий' }] },
+    { name: 'Вид фигуры', items: [
+      { type: 'select', command: 'shape.color', options: [['#c62828', 'Красный'], ['#1f3fbf', 'Синий'], ['#111111', 'Чёрный'], ['#2e7d32', 'Зелёный'], ['#ef6c00', 'Оранжевый']].map(([value, label]) => ({ value, label })), width: 130 },
+      { type: 'select', command: 'shape.fill', options: [['', 'Без заливки'], ['#ffffff', 'Белая'], ['#fff59d', 'Жёлтая'], ['#c8e6c9', 'Зелёная'], ['#bbdefb', 'Голубая']].map(([value, label]) => ({ value, label })), width: 130 },
+      { type: 'select', command: 'shape.width', options: [['1', 'Тонкая'], ['2', 'Обычная'], ['4', 'Толстая'], ['6', 'Жирная']].map(([value, label]) => ({ value, label })), width: 130 },
+    ] },
+  ] },
   { id: 'draw', label: 'Рисование', groups: [
     { name: 'Инструменты', items: [{ type: 'large', command: 'ink.pen', icon: 'pen', label: 'Перо' }, { type: 'large', command: 'ink.marker', icon: 'marker', label: 'Маркер' }, { type: 'large', command: 'ink.eraser', icon: 'eraser', label: 'Ластик' }, { type: 'large', command: 'ink.wipe', icon: 'wipe', label: 'Стиратель' }] },
     { name: 'Вид линии', items: [
@@ -736,6 +819,7 @@ renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
 onRibbonDrawn(() => {
   lamp('obj.mode', objects.on);
   lamp('area.mode', area.on);
+  shapeLamps();
   for (const t of ['pen', 'marker', 'eraser', 'wipe'] as const) lamp(`ink.${t}`, pen.tool === t);
   const value = (command: string, v: string) => { const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`); if (s) s.value = v; };
   value('ink.color', pen.color);
@@ -771,6 +855,15 @@ document.addEventListener('keydown', (e) => {
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
   if (!typing && pen.tool && e.code === 'Escape') { e.preventDefault(); setTool(null); return; }
+  if (!typing && !(e.target instanceof HTMLTextAreaElement)) {
+    if (e.code === 'Escape' && (shapes.tool || shapes.selected)) { e.preventDefault(); shapes.setTool(null); shapes.clear(); shapeLamps(); return; }
+    if (shapes.selected && !thumbsEl.contains(e.target as Node)) {
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); if (!e.repeat) shapes.remove(); return; }
+      const a = arrows[e.code];
+      if (a && !e.ctrlKey && !e.altKey) { e.preventDefault(); const step = e.shiftKey ? 10 : 1; if (!e.repeat) shapes.nudge(a[0] * step, a[1] * step); return; }
+    }
+  }
   if (!typing && area.on) {
     const ctrl = e.ctrlKey || e.metaKey;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -796,6 +889,13 @@ document.addEventListener('keydown', (e) => {
     }
   }
   handleKey(e);
+});
+const imageInput = $<HTMLInputElement>('image-input');
+imageInput.addEventListener('change', () => {
+  const f = imageInput.files?.[0];
+  imageInput.value = '';
+  if (f) void area.pasteImage(f).catch(() => toast(`Не удалось прочитать рисунок «${f.name}».`));
+  if (f && !area.on) toggleArea(true);
 });
 const insertInput = $<HTMLInputElement>('insert-input');
 insertInput.addEventListener('change', () => { const f = insertInput.files?.[0]; if (f) void insertFile(f); insertInput.value = ''; });

@@ -6,8 +6,9 @@ import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { FONT_FILES, substitute } from './fonts-subst';
 import { changes } from './linediff';
+import { isLine, vertices } from './shape-geom';
 import { outline, widthAt } from './stroke';
-import type { Api, DocInfo, InkStroke, ObjectOp, Op, PageObject, Rect, Request } from './engine-types';
+import type { Api, DocInfo, InkStroke, ObjectOp, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -463,13 +464,13 @@ function addInk(p: number, op: Extract<ObjectOp, { t: 'ink' }>): void {
   P.FPDFPage_CloseAnnot(annot);
 }
 
-/** Есть ли на странице и штрихи, и поля форм. */
+/** Есть ли на странице и пометки (штрихи, фигуры), и поля форм. */
 function inkOverFields(p: number): boolean {
   let ink = false, field = false;
   for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n && !(ink && field); k++) {
     const a = P.FPDFPage_GetAnnot(p, k);
     const kind = P.FPDFAnnot_GetSubtype(a);
-    if (kind === 15) ink = true;
+    if ([1, 4, 5, 6, 7, 13, 15].includes(kind)) ink = true;
     if (kind === 20) field = true;
     P.FPDFPage_CloseAnnot(a);
   }
@@ -610,6 +611,131 @@ function placeImage(p: number, r: Rect, pixels: Uint8Array, pw: number, ph: numb
   P.FPDFPage_InsertObject(p, image);
 }
 
+// ---------- вставленные объекты (стандартные пометки) ----------
+
+const SHAPE_KEY = 'ENSShape';
+const rgb = (c: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
+
+function annotString(a: number, key: string): string {
+  return readString((b, n) => P.FPDFAnnot_GetStringValue(a, key, b, n));
+}
+function setAnnotString(a: number, key: string, value: string): void {
+  const buf = malloc((value.length + 1) * 2);
+  M().stringToUTF16(value, buf, (value.length + 1) * 2);
+  P.FPDFAnnot_SetStringValue(a, key, buf);
+  free(buf);
+}
+const floats = (list: number[]): number => {
+  const p = malloc(list.length * 4);
+  M().HEAPF32.set(list, p >> 2);
+  return p;
+};
+const setRect = (a: number, xs: number[], ys: number[], pad: number): void => {
+  const r = floats([Math.min(...xs) - pad, Math.max(...ys) + pad, Math.max(...xs) + pad, Math.min(...ys) - pad]);
+  P.FPDFAnnot_SetRect(a, r);
+  free(r);
+};
+
+/** Выноска: стрелка, рамка и текст своим шрифтом (обычная FreeText-пометка не умеет кириллицу). */
+function calloutLook(p: number, a: number, s: Shape): void {
+  const [x1, y1] = [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1])];
+  const [x2, y2] = [Math.max(s.a[0], s.b[0]), Math.max(s.a[1], s.b[1])];
+  const tip = s.tip ?? s.a;
+  const corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].map(([x, y]) => fromScreen(p, x, y));
+  const to = fromScreen(p, tip[0], tip[1]);
+  const [r, g, b] = rgb(s.color);
+  const stroked = (path: number, fill: boolean) => {
+    P.FPDFPath_SetDrawMode(path, fill ? 2 : 0, true);
+    P.FPDFPageObj_SetStrokeColor(path, r, g, b, 255);
+    P.FPDFPageObj_SetStrokeWidth(path, s.width);
+    if (fill) P.FPDFPageObj_SetFillColor(path, 255, 255, 255, 255);
+    P.FPDFAnnot_AppendObject(a, path);
+  };
+  // От ближайшей к цели середины стороны.
+  const mids = corners.map((c, i) => [(c[0] + corners[(i + 1) % 4][0]) / 2, (c[1] + corners[(i + 1) % 4][1]) / 2]);
+  const from = mids.sort((u, v) => Math.hypot(u[0] - to[0], u[1] - to[1]) - Math.hypot(v[0] - to[0], v[1] - to[1]))[0];
+  const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const head = (side: number): [number, number] => [to[0] - 10 * Math.cos(angle + side), to[1] - 10 * Math.sin(angle + side)];
+  setRect(a, [...corners.map((c) => c[0]), to[0]], [...corners.map((c) => c[1]), to[1]], 12);
+  const lead = P.FPDFPageObj_CreateNewPath(from[0], from[1]);
+  P.FPDFPath_LineTo(lead, to[0], to[1]);
+  const [l, rr] = [head(0.45), head(-0.45)];
+  P.FPDFPath_MoveTo(lead, l[0], l[1]);
+  P.FPDFPath_LineTo(lead, to[0], to[1]);
+  P.FPDFPath_LineTo(lead, rr[0], rr[1]);
+  stroked(lead, false);
+  const box = P.FPDFPageObj_CreateNewPath(corners[0][0], corners[0][1]);
+  for (const c of corners.slice(1)) P.FPDFPath_LineTo(box, c[0], c[1]);
+  P.FPDFPath_Close(box);
+  stroked(box, true);
+  // Строки текста: по словам в ширину рамки, в повороте листа — как он виден на экране.
+  const font = loadedFont('LiberationSans-Regular');
+  const size = 11;
+  const width = P.FPDFPage_GetRotation(p) % 2 ? Math.abs(corners[1][1] - corners[0][1]) : Math.abs(corners[1][0] - corners[0][0]);
+  const perLine = Math.max(4, Math.floor((width - 8) / (size * 0.52)));
+  const lines: string[] = [];
+  for (const part of (s.text ?? '').split('\n')) {
+    let line = '';
+    for (const word of part.split(' ')) {
+      if (line && (line + ' ' + word).length > perLine) { lines.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+    }
+    lines.push(line);
+  }
+  const rot = (P.FPDFPage_GetRotation(p) * Math.PI) / 2;
+  const [cos, sin] = [Math.round(Math.cos(rot)), Math.round(Math.sin(rot))];
+  const height = P.FPDFPage_GetRotation(p) % 2 ? Math.abs(corners[2][0] - corners[1][0]) : Math.abs(corners[2][1] - corners[1][1]);
+  lines.forEach((text, i) => {
+    if (!text) return;
+    const o = P.FPDFPageObj_CreateTextObj(doc!.handle, font, size);
+    setString(o, text);
+    P.FPDFPageObj_SetFillColor(o, 0, 0, 0, 255);
+    const down = 4 + size + i * size * 1.25;
+    // Точка строки: от верхнего левого угла рамки вниз, в долях высоты на экране.
+    const [ux, uy] = fromScreen(p, x1, y1 + ((y2 - y1) * down) / height);
+    P.FPDFPageObj_Transform(o, cos, sin, -sin, cos, ux + 4 * cos, uy + 4 * sin);
+    P.FPDFAnnot_AppendObject(a, o);
+  });
+}
+
+function addShape(p: number, s: Shape): void {
+  const subtype = s.kind === 'callout' ? 13 : s.kind === 'comment' ? 1 : isLine(s.kind) ? 4 : s.kind === 'rect' ? 5 : s.kind === 'ellipse' ? 6 : 7;
+  const a = P.FPDFPage_CreateAnnot(p, subtype);
+  if (!a) throw new Error('не удалось добавить объект');
+  const at = fromScreen(p, s.a[0], s.a[1]), to = fromScreen(p, s.b[0], s.b[1]);
+  const [r, g, b] = rgb(s.color);
+  P.FPDFAnnot_SetFlags(a, 4); // печатать
+  // Свои параметры — в координатах страницы: поворот листа их не портит.
+  setAnnotString(a, SHAPE_KEY, JSON.stringify({ ...s, a: at, b: to, ...(s.tip ? { tip: fromScreen(p, s.tip[0], s.tip[1]) } : {}) }));
+  if (s.text) setAnnotString(a, 'Contents', s.text);
+  if (s.kind === 'callout') calloutLook(p, a, s);
+  else {
+    P.EPDFAnnot_SetColor(a, 0, r, g, b);
+    if (s.fill) P.EPDFAnnot_SetColor(a, 1, ...rgb(s.fill));
+    if (s.kind !== 'comment') P.FPDFAnnot_SetBorder(a, 0, 0, s.width);
+    if (s.kind === 'comment') {
+      const [x, y] = at;
+      setRect(a, [x, x + 20], [y, y - 20], 0);
+    } else if (isLine(s.kind)) {
+      const ends = floats([...at, ...to]);
+      setRect(a, [at[0], to[0]], [at[1], to[1]], 6 + s.width * 4);
+      P.EPDFAnnot_SetLine(a, ends, ends + 8);
+      P.EPDFAnnot_SetLineEndings(a, s.kind === 'arrow2' ? 4 : 0, s.kind === 'line' ? 0 : 4);
+      free(ends);
+    } else {
+      setRect(a, [at[0], to[0]], [at[1], to[1]], 0);
+      if (subtype === 7) {
+        const x = Math.min(s.a[0], s.b[0]), y = Math.min(s.a[1], s.b[1]);
+        const list = vertices(s.kind, x, y, Math.abs(s.b[0] - s.a[0]), Math.abs(s.b[1] - s.a[1])).map(([u, v]) => fromScreen(p, u, v));
+        const buf = floats(list.flat());
+        P.EPDFAnnot_SetVertices(a, buf, list.length);
+        free(buf);
+      }
+    }
+    if (!P.EPDFAnnot_GenerateAppearance(a)) throw new Error('не удалось нарисовать объект');
+  }
+  P.FPDFPage_CloseAnnot(a);
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
@@ -618,6 +744,12 @@ function change(op: ObjectOp): void {
   const p = page(op.page);
   // Пометки лежат поверх страницы: её содержимое не переписывается.
   if (op.t === 'ink') { addInk(p, op); closePages(); return; }
+  if (op.t === 'shape') {
+    if (op.replace !== undefined) P.FPDFPage_RemoveAnnot(p, op.replace);
+    addShape(p, op.shape);
+    closePages();
+    return;
+  }
   if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
   if (op.t === 'image') placeImage(p, op.rect, op.pixels, op.pw, op.ph);
   else if (op.t !== 'addtext') {
@@ -698,6 +830,7 @@ function apply(op: Op): void {
     case 'text':
     case 'addtext':
     case 'ink':
+    case 'shape':
     case 'unink':
     case 'wipe':
     case 'areamove':
@@ -846,6 +979,36 @@ const api: Api = {
     return cut(page(i), rect, dpi, 0x11);
   },
 
+  shapes(i) {
+    const p = page(i);
+    const out: PageShape[] = [];
+    const box = malloc(16);
+    for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n; k++) {
+      const a = P.FPDFPage_GetAnnot(p, k);
+      const kind = P.FPDFAnnot_GetSubtype(a);
+      const own = annotString(a, SHAPE_KEY);
+      let shape: Shape | null = null, editable = false;
+      if (own) {
+        try {
+          const s = JSON.parse(own) as Shape;
+          shape = { ...s, a: toScreen(p, ...s.a), b: toScreen(p, ...s.b), ...(s.tip ? { tip: toScreen(p, ...s.tip) } : {}) };
+          editable = true;
+        } catch { /* чужие данные под тем же ключом */ }
+      }
+      // Пометки других программ (не штрихи, ссылки и поля): выделить и удалить.
+      if (!shape && [1, 3, 4, 5, 6, 7, 8, 9, 13].includes(kind) && P.FPDFAnnot_GetRect(a, box)) {
+        const [left, top, right, bottom] = [0, 1, 2, 3].map((j) => M().HEAPF32[(box >> 2) + j]);
+        const names: Record<number, Shape['kind']> = { 1: 'comment', 4: 'line', 5: 'rect', 6: 'ellipse' };
+        const [u, v] = [toScreen(p, left, top), toScreen(p, right, bottom)];
+        shape = { kind: names[kind] ?? 'rect', a: [Math.min(u[0], v[0]), Math.min(u[1], v[1])], b: [Math.max(u[0], v[0]), Math.max(u[1], v[1])], color: '#000000', fill: '#000000', width: 1, text: annotString(a, 'Contents') };
+      }
+      P.FPDFPage_CloseAnnot(a);
+      if (shape) out.push({ k, shape, editable });
+    }
+    free(box);
+    return out;
+  },
+
   inks(i) {
     const p = page(i);
     const out: InkStroke[] = [];
@@ -885,7 +1048,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
-    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext')) await loadFontFiles();
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });
