@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Макросы: просмотр кода» (ADR-039, этап 0.1): список модулей VBA книги и их исходный текст.
 // Только чтение: код не исполняется и не меняется, файл остаётся прежним. Разбор vbaProject.bin делает движок.
+import { ask } from '../../shared/src/platform';
 import type { Model } from './engine';
 import { listMacros, type MacroRef } from './macro-run';
 import { createCodeEditor } from '../../shared/src/vba/code-editor';
@@ -194,8 +195,8 @@ export function openMacroViewer(m: Model, focus: () => void, runner?: ViewerRun)
   ok.className = 'primary';
   ok.id = 'macro-viewer-close';
   ok.textContent = 'Закрыть';
-  ok.addEventListener('click', () => {
-    if (box.querySelector('.macro-editor') && !window.confirm('Закрыть без сохранения изменений?')) return;
+  ok.addEventListener('click', async () => {
+    if (box.querySelector('.macro-editor') && !(await ask('Закрыть без сохранения изменений?', 'Закрыть', 'Отмена'))) return;
     close();
   });
   row.append(ok);

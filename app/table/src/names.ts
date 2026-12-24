@@ -1,6 +1,7 @@
 // «Диспетчер имён», как в Excel: список имён книги и листов, создание, изменение, удаление.
 // Имя вводят и в поле имени (слева от строки формул): выделенный диапазон получает это имя.
 
+import { ask } from '../../shared/src/platform';
 import type { Model } from './engine';
 
 export interface NamesHost {
@@ -108,7 +109,7 @@ export function openNameManager(): void {
       e.stopPropagation();
       if (e.key === 'Escape') { if (!form.hidden) form.hidden = true; else overlay.hidden = true; }
     });
-    box.addEventListener('click', (e) => {
+    box.addEventListener('click', async (e) => {
       const t = e.target as HTMLElement;
       const row = t.closest<HTMLElement>('tr[data-i]');
       if (row) { selected = Number(row.dataset.i); draw(); return; }
@@ -120,7 +121,7 @@ export function openNameManager(): void {
       else if (act === 'edit' && cur) openForm({ name: cur.name, scope: cur.scope ?? null, formula: cur.formula });
       else if (act === 'goto' && cur) { overlay.hidden = true; host.goTo(cur.formula.replace(/^=/, '')); }
       else if (act === 'delete' && cur) {
-        if (!confirm(`Удалить имя «${cur.name}»? Формулы, которые его используют, перестанут считаться.`)) return;
+        if (!(await ask(`Удалить имя «${cur.name}»? Формулы, которые его используют, перестанут считаться.`, 'Удалить', 'Отмена'))) return;
         try { m.deleteDefinedName(cur.name, cur.scope ?? null); selected = -1; host.changed(); } catch (err) { host.toast(String(err)); }
         draw();
       } else if (act === 'useSel') f('formula').value = host.selectionRef();

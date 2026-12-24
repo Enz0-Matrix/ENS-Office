@@ -2,6 +2,7 @@
 // Окна макросов ENS-Text (этап 4): открыть модуль .bas, выбрать макрос, подтвердить запуск, выбрать папку, сообщения.
 // Безопасность: макрос запускается только по действию пользователя после подтверждения; читает только то, что лежит
 // в выбранной пользователем папке; на диск ничего не пишет; открытый документ меняется одной отменяемой правкой.
+import { ask } from '../../../shared/src/platform';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { Step } from 'prosemirror-transform';
 import { createCodeEditor } from '../../../shared/src/vba/code-editor';
@@ -157,8 +158,8 @@ export function openMacros(app: MacroApp): void {
       if (e.key === 'Escape' && editor?.editing()) { e.stopPropagation(); e.preventDefault(); toast('Идёт правка: «Сохранить изменения» или «Отмена».'); }
     };
     window.addEventListener('keydown', guard, true);
-    const shut = () => {
-      if (editor?.editing() && !window.confirm('Закрыть без сохранения изменений?')) return;
+    const shut = async () => {
+      if (editor?.editing() && !(await ask('Закрыть без сохранения изменений?', 'Закрыть', 'Отмена'))) return;
       window.removeEventListener('keydown', guard, true);
       close();
     };
@@ -167,7 +168,7 @@ export function openMacros(app: MacroApp): void {
       body.replaceChildren();
       editor = null;
       const open = el('button', { textContent: 'Открыть модуль (.bas)…', onclick: async () => {
-        if (editor?.editing() && !window.confirm('Открыть другой модуль без сохранения изменений?')) return;
+        if (editor?.editing() && !(await ask('Открыть другой модуль без сохранения изменений?', 'Открыть', 'Отмена'))) return;
         const [f] = await pickFiles(false);
         if (!f) return;
         const code = decodeModule(new Uint8Array(await f.arrayBuffer()));

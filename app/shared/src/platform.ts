@@ -105,8 +105,14 @@ export async function pickSave(defaultName: string): Promise<string | null> {
   return save({ defaultPath, filters: profile.filters.slice(0, 1), title: 'Сохранить как' });
 }
 
+/**
+ * Единственный вопрос «да или нет» во всех приложениях; ответ всегда ждать (`await`). Прямой `confirm()` запрещён:
+ * в оболочке Tauri плагин диалогов подменяет его функцией, возвращающей обещание, и `if (!confirm(…))` всегда
+ * проходит, то есть удаление и потеря правок выполняются без согласия.
+ */
 export async function ask(message: string, ok: string, cancel: string): Promise<boolean> {
-  if (isLocalApp) return confirm(message);
+  // Браузер и РЕД ОС 7: системное окно; await даёт ответ и там, где confirm подменён на асинхронный.
+  if (!isTauri) return !!(await (window.confirm(message) as boolean | Promise<boolean>));
   const { ask: dialogAsk } = await import('@tauri-apps/plugin-dialog');
   return dialogAsk(message, { title: profile.app, okLabel: ok, cancelLabel: cancel, kind: 'warning' });
 }
