@@ -1308,6 +1308,7 @@ initPainter(() => refreshRibbon(), (t) => toast(t));
 initWhatsNew(WHATS_NEW);
 
 ap.initAnimPanel({
+  pres: () => pres,
   slide: () => slide(),
   selection: () => [...sel],
   selectObj: (id) => { sel.clear(); sel.add(id); drawSelection(); },

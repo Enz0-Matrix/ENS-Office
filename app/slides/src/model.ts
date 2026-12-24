@@ -126,6 +126,9 @@ export interface Obj {
   note?: string;
 }
 
+/** Звук перехода или эффекта: ключ WAV в Pres.media, имя для списка, громкость 0…1, повтор до следующего звука. */
+export interface Sound { media: string; name: string; vol?: number; loop?: boolean }
+
 /** Шаг показа (щелчок): какие объекты появляются и какие исчезают. */
 /** Класс эффекта анимации PowerPoint: вход, выход, выделение, путь. */
 export type AnimClass = 'entr' | 'exit' | 'emph' | 'path';
@@ -151,6 +154,7 @@ export interface AnimEffect {
   repeat?: number;
   /** «Перемотать назад по завершении». */
   rewind?: boolean;
+  sound?: Sound;
   /** «Анимировать текст»: по буквам (lt) или словам (wd); gap — пауза между ними, доля длительности. */
   iterate?: { type: 'lt' | 'wd'; gap: number };
   /** Триггер: эффект запускается не по порядку слайда, а щелчком по этому объекту. */
@@ -176,6 +180,8 @@ export interface Slide {
   notes: string;
   bg?: Fill;
   /** Переход: fade, push, cut, wipe… (имя элемента PowerPoint). */
+  /** Звук при переходе к слайду. */
+  trSound?: Sound;
   transition?: string;
   /** Параметры перехода: длительность p14:dur (мс), spd, атрибуты элемента перехода (dir, isContent…), смена по щелчку и автопереход (мс). */
   trDur?: number;

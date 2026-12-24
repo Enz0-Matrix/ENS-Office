@@ -4,7 +4,7 @@
 // появлением или исчезновением. Читает это же `readSteps` (pptx-read.ts): круг «записать, прочитать» без потерь.
 
 import { extraBody, extraFx } from './anim-fx';
-import { fxLength, type AnimEffect, type Step } from './model';
+import { fxLength, type AnimEffect, type Sound, type Step } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -46,7 +46,7 @@ function fromRaw(fx: AnimEffect, node: string, delay: number, nid: () => number)
   return `<p:par>${out}</p:par>`;
 }
 
-export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs: string[]; bld: string[] }): string {
+export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs: string[]; bld: string[] }, soundRel?: (s: Sound) => string): string {
   let id = 2;
   const nid = () => ++id;
   /** Абзац текущего эффекта: цель поведения — он, а не вся фигура. */
@@ -101,7 +101,18 @@ export function timingFromSteps(steps: Step[], have: Set<number>, extra?: { seqs
     return `<p:animMotion origin="layout" path="${esc(fx.path ?? 'M 0 0 L 0.25 0 E')}" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="${nid()}" dur="${d}" fill="hold"/>${tgt(fx.id)}<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion>`;
   };
 
-  const effect = (fx: AnimEffect, node: string, delay: number): string =>
+  /** Звук эффекта — в p:subTnLst его p:cTn, как пишет PowerPoint. */
+  const withSound = (xml: string, fx: AnimEffect): string => {
+    const rel = fx.sound && soundRel?.(fx.sound);
+    if (!rel) return xml;
+    const own = /<(?:[\w-]+:)?cTn\b[^>]*?\bid="(\d+)"/.exec(xml)?.[1];
+    const cTn = nid();
+    const sub = `<p:subTnLst><p:audio><p:cMediaNode vol="${Math.round((fx.sound!.vol ?? 0.8) * 100000)}"><p:cTn id="${cTn}" display="0" masterRel="sameClick"><p:stCondLst><p:cond evt="begin" delay="0"><p:tn val="${own}"/></p:cond></p:stCondLst><p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst></p:cTn><p:tgtEl><p:sndTgt r:embed="${rel}" name="${esc(fx.sound!.name)}"/></p:tgtEl></p:cMediaNode></p:audio></p:subTnLst>`;
+    const at = xml.lastIndexOf('</', xml.lastIndexOf('</') - 1);
+    return xml.slice(0, at) + sub + xml.slice(at);
+  };
+  const effect = (fx: AnimEffect, node: string, delay: number): string => withSound(plain(fx, node, delay), fx);
+  const plain = (fx: AnimEffect, node: string, delay: number): string =>
     rawFits(fx) ? fromRaw(fx, node, delay, nid) : `<p:par><p:cTn id="${nid()}"${fx.para == null ? '' : ' grpId="0"'} presetID="${fx.preset}" presetClass="${fx.cls}" presetSubtype="${fx.cls === 'path' ? 0 : fx.sub}"${settings(fx).map(([n, v]) => (v ? ` ${n}="${v}"` : '')).join('')} nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(delay)}"/></p:stCondLst>${fx.iterate ? `<p:iterate type="${fx.iterate.type}"><p:tmPct val="${Math.round(fx.iterate.gap * 100000)}"/></p:iterate>` : ''}<p:childTnLst>${body(fx)}</p:childTnLst></p:cTn></p:par>`;
 
   const stepXml = (st: Step): string => {
