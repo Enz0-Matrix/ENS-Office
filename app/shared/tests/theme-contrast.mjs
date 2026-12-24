@@ -36,8 +36,10 @@ function collect() {
     const cs = getComputedStyle(el);
     const op = opacity(el) * extra;
     if (cs.visibility !== 'visible' || cs.display === 'none' || op < 0.05) return;
-    const top = document.elementFromPoint(Math.min(innerWidth - 1, b.left + Math.min(b.width / 2, 6)), Math.min(innerHeight - 1, b.top + b.height / 2));
-    if (top && top !== el && !el.contains(top) && !(cs.pointerEvents === 'none' && top.contains(el))) return; // закрыто меню или окном, обрезано прокруткой
+    for (const dx of [Math.min(b.width / 2, 6), b.width / 2, b.width - Math.min(b.width / 2, 3)]) { // начало, середина, конец
+      const top = document.elementFromPoint(Math.min(innerWidth - 1, b.left + dx), Math.min(innerHeight - 1, b.top + b.height / 2));
+      if (top && top !== el && !el.contains(top) && !(cs.pointerEvents === 'none' && top.contains(el))) return; // закрыто меню или окном, обрезано прокруткой
+    }
     out.push({ txt: txt.slice(0, 30), color, op, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 700, x: b.left, y: b.top, w: b.width, h: b.height, cls: (el.getAttribute('class') || el.tagName).slice(0, 40) });
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

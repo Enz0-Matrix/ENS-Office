@@ -43,7 +43,8 @@
 [data-theme-dark] .btn:hover { background: var(--hover); border-color: var(--accent2, var(--accent)); }
 [data-theme-dark] .btn.on, [data-theme-dark] .btn.active { background: var(--on-bg); border-color: var(--accent); color: var(--hi); }
 [data-theme-dark] select,
-[data-theme-dark] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]) { background: var(--input-bg); color: var(--text); border-color: var(--border); }
+[data-theme-dark] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-theme-dark] textarea { background: var(--input-bg); color: var(--text); border-color: var(--border); }
 [data-theme-dark] .search { background: var(--input-bg); border: 1px solid var(--border); }
 [data-theme-dark] .search input { color: var(--text); }
 [data-theme-dark] .formula-bar { background: var(--bg); }
@@ -249,3 +250,8 @@
 :root[data-theme="bubbles"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src),
 :root[data-theme="spring"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src),
 :root[data-theme="summer"] :is(.doc-name, .bs-nav, .bs-nav button:not(.active), .bs-about, .bs-about a, .dlg-hbtn, .dlg-src) { color: var(--ink); }
+:root[data-theme="blueprint"] .bs-nav button.active, :root[data-theme="winter"] .bs-nav button.active { background: #174a7a; color: #fff; }
+:root[data-theme="dark"] { --muted: #bcc2cc !important; }
+:root[data-theme="finance"] { --muted: #48536a !important; }
+/* Кнопки в шапке ENS-Dialog: на светлой шапке подложка светлая. */
+:root:is([data-theme="clinic"], [data-theme="bubbles"], [data-theme="spring"], [data-theme="summer"]) .dlg-hbtn { background: rgba(255,255,255,.4); }

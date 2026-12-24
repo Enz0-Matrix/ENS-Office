@@ -210,7 +210,7 @@ footer { display: flex; flex-direction: column; }
 .bs-nav .bs-back { padding: 10px 20px 16px; }
 .bs-nav hr { border: 0; border-top: 1px solid rgba(255,255,255,.3); margin: 8px 16px; }
 .bs-spacer { flex: 1; }
-.bs-about { padding: 12px 20px 4px; font-size: 12px; line-height: 1.5; color: rgba(255,255,255,.85); border-top: 1px solid rgba(255,255,255,.25); margin-top: 8px; user-select: text; }
+.bs-about { padding: 12px 20px 4px; font-size: 12px; line-height: 1.5; color: var(--on-brand); border-top: 1px solid rgba(255,255,255,.25); margin-top: 8px; user-select: text; }
 .bs-about a { color: var(--on-brand); }
 .bs-about .bs-whatsnew { color: inherit; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
