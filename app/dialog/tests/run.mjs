@@ -646,6 +646,7 @@ try {
   await fm.goto(`http://127.0.0.1:${PORT}/?t=test`);
   await fm.click('#file');
   ok(await fm.locator('.backstage .bs-logo').isVisible() && /ENS-Dialog/.test(await fm.textContent('.bs-about')) && /не подключён/.test(await fm.textContent('.bs-body')), 'меню «Файл»: логотип, о программе, сведения');
+  ok(await fm.evaluate(async () => { const l = document.querySelector('link[rel=icon]'); const r = await fetch(l.href); return l.type === 'image/png' && r.ok && r.headers.get('content-type') === 'image/png'; }), 'значок окна: PNG (для панели задач РЕД ОС)');
   await fm.keyboard.press('Escape');
   ok(await fm.locator('.backstage').isHidden(), 'Esc закрывает меню «Файл»');
   await fm.click('#file');
