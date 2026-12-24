@@ -1,7 +1,7 @@
 {
   "name": "ens-text",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "ENS-Text — текстовый редактор ENS-Office (веб-интерфейс, позже в оболочке Tauri)",
   "type": "module",
   "scripts": {
