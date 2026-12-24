@@ -1030,6 +1030,36 @@ await test('системное «уменьшить движение» не за
   eq(await props(), false, 'с настройкой программы — выцветание');
 });
 
+await test('SmartArt, видео, вложенный объект и стиль таблицы сохраняются при записи; объект можно передвинуть', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'keep.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.some((o) => o.note === 'Рисунок SmartArt'));
+  const r = await p.evaluate(async () => {
+    const { unzipSync, strFromU8 } = await import('/node_modules/.vite/deps/fflate.js').catch(() => import('/node_modules/fflate/esm/browser.js'));
+    const pr = window.ens.pres();
+    pr.slides[0].objs.find((o) => o.note === 'Рисунок SmartArt').x = 100000;
+    const bytes = window.ens.exportPptx(window.ens.importPptx(window.ens.exportPptx(pr), 'x').pres);
+    const files = unzipSync(bytes);
+    const slide = strFromU8(files['ppt/slides/slide1.xml']);
+    const rels = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
+    const types = strFromU8(files['[Content_Types].xml']);
+    const relDoc = new DOMParser().parseFromString(rels, 'application/xml');
+    const ids = [...relDoc.getElementsByTagName('Relationship')].map((e) => e.getAttribute('Id'));
+    const refs = [...slide.matchAll(/r:(?:id|embed|link|dm|lo|qs|cs)="([^"]+)"/g)].map((m) => m[1]);
+    const targets = [...relDoc.getElementsByTagName('Relationship')].filter((e) => !e.getAttribute('TargetMode')).map((e) => e.getAttribute('Target').replace(/^\//, '').replace(/^\.\.\//, 'ppt/'));
+    const data = strFromU8(files['ppt/diagrams/data1.xml']);
+    return {
+      dangling: refs.filter((x) => !ids.includes(x)), missing: targets.filter((t) => !files[t]),
+      parts: ['data1', 'layout1', 'quickStyle1', 'colors1', 'drawing1'].filter((n) => files[`ppt/diagrams/${n}.xml`] && types.includes(`/ppt/diagrams/${n}.xml`)).length,
+      drawingLinked: ids.includes(/relId="([^"]+)"/.exec(data)[1]),
+      video: slide.includes('videoFile') && Object.keys(files).some((f) => /keep_.*\.mp4$/.test(f)),
+      ole: slide.includes('Excel.Sheet.12') && Object.keys(files).some((f) => f.startsWith('ppt/embeddings/keep_')),
+      moved: slide.includes('x="100000"'), style: slide.includes('tableStyleId>{'),
+    };
+  });
+  eq(r, { dangling: [], missing: [], parts: 5, drawingLinked: true, video: true, ole: true, moved: true, style: true }, 'части и ссылки на месте');
+});
+
 await test('«Формат фигуры»: заливка с прозрачностью и градиент, контур, стрелки, тень; отмена, запись и чтение', async () => {
   const p = await page();
   await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [

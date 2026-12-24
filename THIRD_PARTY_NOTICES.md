@@ -200,3 +200,13 @@ Independent JPEG Group.
 |---|---|---|---|---|
 | outlook-pst (копия с правкой в `app/dialog/vendor`) | 1.2.0 | чтение PST | MIT | Microsoft Corporation |
 | encoding_rs | 0.8 | кодовые страницы старых файлов | (Apache-2.0 или MIT) и BSD-3-Clause | Mozilla Foundation и участники |
+
+## Проверка орфографии (добавлено 24.12.2026, `app/shared/src/proof`, `core/ens-spell`)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| spellbook (вкомпилирован в `spell.wasm`) и его зависимости из `core/ens-spell/Cargo.lock` | 0.4.2 | проверка орфографии по словарям Hunspell | MPL-2.0 (spellbook), MIT/Apache-2.0 и Zlib (зависимости) | Michael Davis и участники |
+| Словарь ru_RU (пакет `dictionary-ru`, файлы `dict/ru.*`) | 3.0.0 | русская орфография | BSD-подобная, `dict/LICENSE-ru.txt` | А. И. Лебедев и участники |
+| Словарь en_US (пакет `dictionary-en`, файлы `dict/en.*`) | 4.0.0 | английская орфография | MIT и BSD, `dict/LICENSE-en.txt` | K. Atkinson, G. Titus и др. (SCOWL) |
+
+Исходный код spellbook: <https://github.com/helix-editor/spellbook>. Словари сжаты gzip, содержимое не менялось.
