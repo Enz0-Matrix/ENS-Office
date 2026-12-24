@@ -73,6 +73,12 @@
 .obj.editing .ProseMirror { outline: none; position: absolute; inset: 0; white-space: pre-wrap; overflow-wrap: break-word; cursor: text; }
 .obj.editing .ProseMirror p[data-mark]::before { content: attr(data-mark); display: inline-block; width: 28.8px; text-indent: 0; }
 .obj.editing { z-index: 4; }
+.handle.rot { background: #e8f5e9; border-color: #2e7d32; width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.handle.adj { background: #ffd54f; border-color: #8a6d00; border-radius: 1px; transform: rotate(45deg); }
+.handle.grid { border: 0; border-radius: 0; background: transparent; margin: 0; }
+.handle.grid.col { width: 7px; margin-left: -3px; }
+.handle.grid.row { height: 7px; margin-top: -3px; }
+.handle.grid:hover { background: rgba(91,155,213,.45); }
 .marquee { position: absolute; border: 1px dashed #5b9bd5; background: rgba(91,155,213,.12); pointer-events: none; z-index: 7; }
 .canvas.insert-mode { cursor: crosshair; }
 
