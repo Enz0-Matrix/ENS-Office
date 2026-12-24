@@ -10,14 +10,17 @@ export interface Prefs {
   cards: number;
   /** Масштаб списка бесед и переписки, проценты. */
   zoom: number;
+  /** 1: хранить копию писем на этом компьютере (чтение и поиск без сети). */
+  cache: number;
 }
 
-export const DEFAULT_PREFS: Prefs = { days: 14, cap: 300, cards: 3, zoom: 100 };
+export const DEFAULT_PREFS: Prefs = { days: 14, cap: 300, cards: 3, zoom: 100, cache: 1 };
 
 export const CHOICES: { [K in keyof Prefs]: [number, string][] } = {
   days: [[14, '2 недели'], [30, 'месяц'], [90, '3 месяца'], [365, 'год'], [0, 'все письма']],
   cap: [[100, '100'], [300, '300'], [1000, '1000']],
   cards: [[1, '1'], [2, '2'], [3, '3'], [5, '5']],
+  cache: [[1, 'да'], [0, 'нет, и удалить накопленную']],
   zoom: [[90, '90 %'], [100, '100 %'], [115, '115 %'], [130, '130 %']],
 };
 

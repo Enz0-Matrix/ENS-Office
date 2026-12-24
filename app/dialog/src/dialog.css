@@ -191,3 +191,5 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-sheet .dlg-page { display: block; }
 .dlg-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .dlg-drawing + .dlg-viewer-body .dlg-layer, .dlg-drawing .dlg-layer { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.dlg-deep { display: block; margin: 8px auto; }
+.dlg-deep[hidden] { display: none; }

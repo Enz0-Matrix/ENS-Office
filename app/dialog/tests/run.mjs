@@ -502,6 +502,41 @@ try {
   ok(cp866 === 'Акт', `имена из архивов Windows (CP866) читаются (${cp866})`);
   ok(vwErrors.length === 0, `просмотрщик без ошибок страницы (${vwErrors.join('; ')})`);
   await vw.close();
+  // Копия писем: пополняется при загрузке, открывается без сети, по ней идёт поиск.
+  const kc = await browser.newPage();
+  const calls = [];
+  let online = true;
+  const msg = (id, subject) => ({ id, references: [], from: { name: 'Анна', addr: 'a@x.test' }, to: [{ name: '', addr: 'me@ens.test' }], date: 1000, subject, text: subject, mine: false, uid: 1, folder: 'INBOX' });
+  const boxFolders = [{ name: 'INBOX', path: 'INBOX', special: 'inbox', delim: '/', total: 1, unseen: 0 }];
+  await kc.route('**/api/mail_fetch', (route) => (online ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ folders: boxFolders, mails: [msg('n@x', 'Свежее письмо')] }) }) : route.fulfill({ status: 500, body: 'нет соединения с imap.example.test:993: отказ' })));
+  await kc.route('**/api/mail_cache', (route) => {
+    const r = JSON.parse(route.request().postData());
+    calls.push(r);
+    const body = r.op === 'load' ? { folders: boxFolders, mails: [msg('o@x', 'Письмо из копии')] } : r.op === 'search' ? [msg('s@x', 'Старый договор')] : null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await kc.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  const enter = async () => {
+    await kc.click('#acc');
+    await kc.fill('[name=host]', 'imap.example.test');
+    await kc.fill('[name=user]', 'me@ens.test');
+    await kc.fill('[name=pass]', 'testpass');
+    await kc.click('.dlg-form button[type=submit]');
+    await kc.waitForSelector('.dlg-form', { state: 'detached' });
+  };
+  await enter();
+  const put = calls.find((c) => c.op === 'put');
+  ok(put && put.account === 'me@ens.test@imap.example.test:993' && put.args.mails.length === 1 && put.args.since > 0 && !JSON.stringify(calls).includes('testpass'), 'загруженные письма пополняют копию, пароля в ней нет');
+  await kc.fill('.dlg-search', 'договор');
+  await kc.click('.dlg-deep');
+  await kc.waitForFunction(() => /Найдено в сохранённых/.test(document.getElementById('src').textContent));
+  ok(await kc.locator('.dlg-row:visible').count() === 1 && /договор/i.test(await kc.textContent('.dlg-row:visible')), 'поиск по всей копии показывает найденное');
+  await kc.press('.dlg-search', 'Escape');
+  ok(/Свежее/.test(await kc.textContent('.dlg-row')), 'Esc возвращает обычный список');
+  online = false;
+  await enter();
+  ok(/Письмо из копии/.test(await kc.textContent('.dlg-row')) && await kc.locator('#write').isHidden(), 'без сети открывается копия, писать нельзя');
+  await kc.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);
   await splash.waitForSelector('.ens-splash .ens-logo', { timeout: 3000 });

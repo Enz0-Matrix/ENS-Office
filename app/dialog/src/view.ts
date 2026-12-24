@@ -84,8 +84,11 @@ export class DialogView {
   replier?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
+  /** Поиск по всей копии писем на компьютере (кнопка под списком); `changed`: изменился запрос. */
+  deepSearch?: { run: (query: string) => void; changed: (query: string) => void };
+  private deepBtn = el('button', 'dlg-btn dlg-deep', 'Искать во всех сохранённых письмах');
   /** Поле поиска живёт в начале списка и переживает его перерисовку. */
-  private search = searchBox(() => this.filter());
+  private search = searchBox(() => { this.filter(); this.deepSearch?.changed(this.search.value); });
   private none = el('div', 'dlg-nofind', 'Ничего не найдено среди загруженных писем');
   /** Сколько писем открыто карточками одновременно (настройки). */
   maxCards = 3;
@@ -132,7 +135,8 @@ export class DialogView {
       row.onclick = () => this.open(c);
       return row;
     }));
-    this.list.append(this.none);
+    this.deepBtn.onclick = () => this.deepSearch?.run(this.search.value);
+    this.list.append(this.none, this.deepBtn);
     this.filter();
   }
 
@@ -145,6 +149,7 @@ export class DialogView {
       if (!row.hidden) found++;
     }
     this.none.hidden = found > 0 || !this.search.value.trim();
+    this.deepBtn.hidden = !this.deepSearch || !this.search.value.trim();
   }
 
   open(c: Conversation): void {

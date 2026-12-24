@@ -103,6 +103,11 @@ export function saveBytes(path: string, data: Uint8Array): Promise<string> {
 export function moveMail(account: Account, from: string, to: string, uid: number | null, messageId: string): Promise<number | null> {
   return command<number | null>('mail_move', { account, from, to, uid, messageId });
 }
+/** Копия писем на этом компьютере (только в установленной программе). */
+export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget', args: Record<string, unknown> = {}): Promise<T> {
+  if (!isTauri && !token) return Promise.reject(new Error('Копия писем есть только в установленной программе.'));
+  return command<T>('mail_cache', { account: accountId(account), op, args });
+}
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
 /** Запрос модулю чата; ошибка модуля становится исключением. */

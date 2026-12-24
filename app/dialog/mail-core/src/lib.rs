@@ -14,6 +14,8 @@ use std::time::Duration;
 
 mod chat_module;
 pub use chat_module::{chat_call, chat_installed};
+mod cache;
+pub use cache::mail_cache;
 mod secrets;
 pub use secrets::secret;
 pub mod smtp;
@@ -57,14 +59,14 @@ pub struct SmtpServer {
     pub security: Security,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Address {
     pub name: String,
     pub addr: String,
 }
 
 /// Служебный заголовок письма для отладки связей (без тела письма).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Hdr {
     pub name: String,
     /// Значение как в письме (склеенные строки), без разбора кодировок.
@@ -120,7 +122,7 @@ fn addr_list(a: &mail_parser::Address) -> String {
 }
 
 /// Вложение: сведения о нём (содержимое берётся отдельно, по требованию).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Attachment {
     /// Имя файла; если у вложения нет имени, выдаётся «вложение-N».
     pub name: String,
@@ -131,7 +133,7 @@ pub struct Attachment {
 }
 
 /// Письмо в виде, который понимает интерфейс (`app/dialog/src/mail.ts`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mail {
     pub id: String,
@@ -153,7 +155,7 @@ pub struct Mail {
     pub headers: Vec<Hdr>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Folder {
     /// Читаемое имя (русские имена декодируются из IMAP UTF-7).
     pub name: String,

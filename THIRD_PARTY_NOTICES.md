@@ -182,3 +182,10 @@ Independent JPEG Group.
 ## Проверочные файлы
 
 - `tools/test-files/vbaProject.bin` и проверочная книга `.xlsm`: проект VBA из примера XlsxWriter (`examples/vbaProject.bin`), BSD 2-Clause, Copyright (c) 2013-2025, John McNamara. Тексты модулей заменены на свои.
+
+## Копия писем, ENS-Dialog (добавлено 24.12.2026)
+
+| Компонент | Версия | Для чего | Лицензия | Авторы |
+|---|---|---|---|---|
+| rusqlite, libsqlite3-sys | 0.44 | доступ к SQLite | MIT | участники проекта rusqlite |
+| SQLite | встроенная сборка | база и поиск FTS5 | общественное достояние | D. Richard Hipp и участники |

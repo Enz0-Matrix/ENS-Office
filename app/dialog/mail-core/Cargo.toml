@@ -21,6 +21,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 base64 = "0.22"
 mail-builder = "0.4"
+# Копия писем и поиск без сети (SQLite с FTS5 собирается внутри).
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [profile.release]
 lto = true
@@ -28,6 +30,8 @@ opt-level = "s"
 strip = true
 
 # Системная ключница (пароль только с согласия пользователя). Без C-библиотек: Secret Service через zbus.
+rusqlite = { version = "0.44", features = ["bundled"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
 
