@@ -11,6 +11,7 @@ import contact_card_20 from '@fluentui/svg-icons/icons/contact_card_20_regular.s
 import arrow_download_20 from '@fluentui/svg-icons/icons/arrow_download_20_regular.svg?raw';
 import compose_24 from '@fluentui/svg-icons/icons/compose_24_regular.svg?raw';
 import mail_24 from '@fluentui/svg-icons/icons/mail_24_regular.svg?raw';
+import print_20 from '@fluentui/svg-icons/icons/print_20_regular.svg?raw';
 import settings_20 from '@fluentui/svg-icons/icons/settings_20_regular.svg?raw';
 import document_24 from '@fluentui/svg-icons/icons/document_24_regular.svg?raw';
 import settings_24 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw';
@@ -35,13 +36,16 @@ export interface FileMenuHost {
   signature(): void;
   /** Письма открытой беседы, которые можно сохранить файлом (пусто: сохранять нечего). */
   savable(): Mail[];
+  /** Письма открытой беседы для печати. */
+  printable(): Mail[];
+  print(m: Mail): void;
   saveMail(m: Mail): Promise<void>;
 }
 
-const ICONS: Record<string, string> = { arrow_left_24, info_20, person_accounts_20, folder_open_20, save_20, document_add_20, compose_24, mail_24, arrow_download_20, contact_card_20, settings_20, document_24, settings_24, paint_brush_24 };
+const ICONS: Record<string, string> = { arrow_left_24, info_20, person_accounts_20, folder_open_20, save_20, document_add_20, compose_24, mail_24, arrow_download_20, contact_card_20, settings_20, print_20, document_24, settings_24, paint_brush_24 };
 const icon = (name: string): string => ICONS[name] ?? '';
 
-type Section = 'info' | 'new' | 'open' | 'save' | 'options';
+type Section = 'info' | 'new' | 'open' | 'save' | 'print' | 'options';
 
 const root = document.createElement('div');
 root.className = 'backstage';
@@ -72,6 +76,7 @@ export function show(section: Section = 'info'): void {
       ${nav('open', 'folder_open', 'Открыть')}
       <hr>
       ${nav('save', 'save', 'Сохранить как')}
+      ${nav('print', 'print', 'Печать')}
       ${nav('archive', 'arrow_download', 'Импорт и архив')}
       <hr>
       ${nav('accounts', 'person_accounts', 'Учётные записи')}
@@ -98,7 +103,7 @@ export function show(section: Section = 'info'): void {
 }
 
 function go(target: string): void {
-  if (target === 'info' || target === 'new' || target === 'open' || target === 'save' || target === 'options') { render(target); return; }
+  if (target === 'info' || target === 'new' || target === 'open' || target === 'save' || target === 'print' || target === 'options') { render(target); return; }
   root.hidden = true;
   if (target === 'accounts') host.accounts();
   else if (target === 'archive') host.archive();
@@ -137,6 +142,14 @@ function render(section: Section): void {
     for (const m of list) {
       const who = m.mine ? 'Вы' : m.from.name || m.from.addr;
       wide('document', `${who}: ${m.subject || '(без темы)'}, ${new Date(m.date).toLocaleString('ru-RU')}`, () => { root.hidden = true; void host.saveMail(m); });
+    }
+  } else if (section === 'print') {
+    add('h1', 'Печать');
+    const list = host.printable();
+    add('p', list.length ? 'Выберите письмо открытой беседы.' : 'Откройте беседу: здесь появится список её писем.', 'bs-muted');
+    for (const m of list) {
+      const from = m.mine ? 'Вы' : m.from.name || m.from.addr;
+      wide('document', `${from}: ${m.subject || '(без темы)'}, ${new Date(m.date).toLocaleString('ru-RU')}`, () => { root.hidden = true; host.print(m); });
     }
   } else {
     add('h1', 'Параметры');
