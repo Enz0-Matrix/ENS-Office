@@ -2,7 +2,9 @@
 // Вставка объектов: линии, стрелки, фигуры, выноски и комментарии — стандартные пометки PDF (видны в других
 // программах). Выбрал инструмент и протянул по листу; готовый объект выделяется щелчком, тянется за середину,
 // меняет размер за кружки, удаляется Delete. С Shift — ровные квадрат, круг и угол линии.
+// «Умные направляющие» (общий код app/shared): при переносе и растягивании — привязка к соседним объектам; Alt — без неё.
 
+import { snapMove, snapSize, type Box, type Guide } from '../../shared/src/smart-guides';
 import { call } from './engine';
 import type { ObjectOp, PageShape, Shape, ShapeKind } from './engine-types';
 import { isLine, NAMES, vertices } from './shape-geom';
@@ -23,7 +25,7 @@ export interface ShapeHost {
 
 const SVG = 'http://www.w3.org/2000/svg';
 type Handle = 'a' | 'b' | 'tip' | null;
-interface Drag { pointer: number; page: number; x: number; y: number; from: Shape; handle: Handle; creating: boolean; moved: boolean }
+interface Drag { pointer: number; page: number; x: number; y: number; from: Shape; handle: Handle; creating: boolean; moved: boolean; others: Box[] }
 
 export class Shapes {
   tool: ShapeKind | null = null;
@@ -33,6 +35,7 @@ export class Shapes {
   private current: Shape | null = null;
   private editable = true;
   private drag: Drag | null = null;
+  private guides: Guide[] = [];
   private cache = new Map<number, Promise<PageShape[]>>();
   private generation = 0;
   /** После добавления или замены объект оказывается последним на листе: его и выделяем. */
@@ -42,7 +45,7 @@ export class Shapes {
     host.root.addEventListener('pointerdown', (e) => void this.down(e));
     host.root.addEventListener('pointermove', (e) => this.move(e));
     host.root.addEventListener('pointerup', (e) => this.up(e));
-    host.root.addEventListener('pointercancel', () => { this.drag = null; this.draw(); });
+    host.root.addEventListener('pointercancel', () => { this.drag = null; this.guides = []; this.draw(); });
     host.root.addEventListener('dblclick', () => this.editText());
   }
 
@@ -56,6 +59,7 @@ export class Shapes {
     this.k = -1;
     this.current = null;
     this.drag = null;
+    this.guides = [];
     this.draw();
   }
 
@@ -131,7 +135,7 @@ export class Shapes {
     if (!frame) return;
     const page = Number(frame.dataset.sheet);
     const [x, y] = this.point(e, frame);
-    const start = { pointer: e.pointerId, page, x, y, moved: false };
+    const start = { pointer: e.pointerId, page, x, y, moved: false, others: [] as Box[] };
     if (this.tool) {
       e.preventDefault();
       const kind = this.tool;
@@ -152,6 +156,7 @@ export class Shapes {
       this.k = -1;
       this.drag = { ...start, from, handle: 'b', creating: true };
       this.capture(e);
+      void this.collect(this.drag);
       return;
     }
     // Кружок изменения размера у выделенного объекта.
@@ -160,6 +165,7 @@ export class Shapes {
       e.preventDefault();
       this.drag = { ...start, from: this.current, handle, creating: false };
       this.capture(e);
+      void this.collect(this.drag);
       return;
     }
     const ticket = this.generation;
@@ -176,7 +182,19 @@ export class Shapes {
     if (!hit) { if (this.current) this.clear(); return; }
     this.select(page, hit);
     if (hit.shape.kind === 'comment') this.host.status(`Комментарий: ${hit.shape.text ?? ''}`);
-    if (pressed && hit.editable) { this.drag = { ...start, from: hit.shape, handle: null, creating: false }; this.capture(e); }
+    if (pressed && hit.editable) {
+      this.drag = { ...start, from: hit.shape, handle: null, creating: false };
+      this.capture(e);
+      void this.collect(this.drag);
+    }
+  }
+
+  /** Прямоугольники остальных объектов листа (в пунктах) — к ним привязываемся. */
+  private async collect(d: Drag): Promise<void> {
+    const own = d.creating ? -1 : this.k;
+    const size = this.host.size(d.page);
+    const list = await this.load(d.page);
+    d.others = list.filter((s) => s.k !== own).map((s) => boxOf(s.shape, size));
   }
 
   private capture(e: PointerEvent): void {
@@ -190,9 +208,22 @@ export class Shapes {
     let [x, y] = this.point(e, frame);
     if (Math.hypot((x - d.x) * frame.clientWidth, (y - d.y) * frame.clientHeight) > 3) d.moved = true;
     if (!d.moved) return;
-    if (!d.handle) { this.current = shift(d.from, x - d.x, y - d.y); this.draw(); return; }
+    const size = this.host.size(d.page);
+    // Допуск привязки: 6 экранных px, пересчитанные в пункты листа.
+    const tol = (6 * size.w) / frame.clientWidth;
+    this.guides = [];
+    if (!d.handle) {
+      let s = shift(d.from, x - d.x, y - d.y);
+      if (!e.altKey) {
+        const sn = snapMove(boxOf(s, size), [...d.others, { left: 0, top: 0, w: size.w, h: size.h }], tol);
+        s = shift(s, sn.dx / size.w, sn.dy / size.h);
+        this.guides = sn.guides;
+      }
+      this.current = s;
+      this.draw();
+      return;
+    }
     if (e.shiftKey && d.handle !== 'tip') {
-      const size = this.host.size(d.page);
       const o = d.handle === 'b' ? d.from.a : d.from.b;
       const dx = (x - o[0]) * size.w, dy = (y - o[1]) * size.h;
       if (isLine(d.from.kind)) {
@@ -203,16 +234,56 @@ export class Shapes {
         x = o[0] + (Math.sign(dx || 1) * side) / size.w; y = o[1] + (Math.sign(dy || 1) * side) / size.h;
       }
     }
+    if (!e.altKey) [x, y] = this.snapHandle(d, x, y, size, tol, e.shiftKey);
     this.current = { ...d.from, [d.handle]: [x, y] };
     this.draw();
+  }
+
+  /**
+   * Привязка тянущегося кружка: край выравнивается с краями и центрами соседей, иначе подбирается та же ширина или
+   * высота. Концы линий, остриё выноски и место подписи — просто точки. С Shift пропорции не нарушаем.
+   */
+  private snapHandle(d: Drag, x: number, y: number, size: { w: number; h: number }, tol: number, shiftKey: boolean): [number, number] {
+    const others = [...d.others, { left: 0, top: 0, w: size.w, h: size.h }];
+    const X = x * size.w, Y = y * size.h;
+    const o = d.handle === 'b' ? d.from.a : d.from.b;
+    const ox = o[0] * size.w, oy = o[1] * size.h;
+    const point = d.handle === 'tip' || isLine(d.from.kind) || (d.creating && d.from.kind === 'callout');
+    if (shiftKey && d.handle !== 'tip') {
+      if (point) return [x, y];
+      const sn = snapSize(Math.abs(X - ox), Math.abs(Y - oy), d.others, tol, 1);
+      this.guides = sn.guides;
+      if (!sn.guides.length) return [x, y];
+      return [o[0] + (Math.sign(X - ox || 1) * sn.w) / size.w, o[1] + (Math.sign(Y - oy || 1) * sn.h) / size.h];
+    }
+    if (point) {
+      const sn = snapMove({ left: X, top: Y, w: 0, h: 0 }, others, tol);
+      this.guides = sn.guides;
+      return [(X + sn.dx) / size.w, (Y + sn.dy) / size.h];
+    }
+    const sx = snapMove({ left: X, top: Math.min(Y, oy), w: 0, h: Math.abs(Y - oy) }, others, tol);
+    const sy = snapMove({ left: Math.min(X, ox), top: Y, w: Math.abs(X - ox), h: 0 }, others, tol);
+    const same = snapSize(Math.abs(X - ox), Math.abs(Y - oy), d.others, tol);
+    const edgeX = sx.guides.some((g) => Math.abs(g.x1 - g.x2) < 0.5), edgeY = sy.guides.some((g) => Math.abs(g.y1 - g.y2) < 0.5);
+    let nx = X, ny = Y;
+    if (edgeX) { nx = X + sx.dx; this.guides.push(...sx.guides.filter((g) => Math.abs(g.x1 - g.x2) < 0.5)); }
+    else if (same.sameW) { nx = ox + Math.sign(X - ox || 1) * same.w; this.guides.push(...same.guides.filter((g) => g.label === 'Та же ширина')); }
+    if (edgeY) { ny = Y + sy.dy; this.guides.push(...sy.guides.filter((g) => Math.abs(g.y1 - g.y2) < 0.5)); }
+    else if (same.sameH) { ny = oy + Math.sign(Y - oy || 1) * same.h; this.guides.push(...same.guides.filter((g) => g.label === 'Та же высота')); }
+    return [nx / size.w, ny / size.h];
   }
 
   private up(e: PointerEvent): void {
     const d = this.drag;
     if (!d || e.pointerId !== d.pointer) return;
     this.drag = null;
+    this.guides = [];
     let s = this.current!;
-    if (!d.creating) { if (d.moved) this.replace(s); return; }
+    if (!d.creating) {
+      // Привязка могла вернуть объект на место: пустой шаг в отмену не кладём.
+      if (d.moved && JSON.stringify(s) !== JSON.stringify(d.from)) this.replace(s); else this.draw();
+      return;
+    }
     const kind = s.kind;
     this.setTool(null);
     this.host.changed();
@@ -272,6 +343,13 @@ export class Shapes {
       handle([bx, by], 'b');
       if (s.tip) handle(P(s.tip), 'tip');
     }
+    if (live) {
+      const px = size.w / (frame.clientWidth || size.w);
+      for (const g of this.guides) {
+        add('line', { x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, class: 'guide' });
+        if (g.label) add('text', { x: (g.x1 + g.x2) / 2 + 4 * px, y: (g.y1 + g.y2) / 2 - 4 * px, 'font-size': 11 * px, class: 'guide-label' }).textContent = g.label;
+      }
+    }
     frame.append(layer);
     this.host.status(`${NAMES[s.kind]}${this.editable ? '' : ' (из другой программы: можно только удалить)'}${s.text ? `: ${s.text}` : ''}`);
   }
@@ -280,6 +358,13 @@ export class Shapes {
 function shift(s: Shape, dx: number, dy: number): Shape {
   const move = ([x, y]: [number, number]): [number, number] => [x + dx, y + dy];
   return { ...s, a: move(s.a), b: move(s.b), ...(s.tip ? { tip: move(s.tip) } : {}) };
+}
+
+/** Прямоугольник объекта на листе, в пунктах. Комментарий — значок 20 пунктов. */
+function boxOf(s: Shape, size: { w: number; h: number }): Box {
+  const ax = s.a[0] * size.w, ay = s.a[1] * size.h, bx = s.b[0] * size.w, by = s.b[1] * size.h;
+  if (s.kind === 'comment') return { left: ax, top: ay, w: 20, h: 20 };
+  return { left: Math.min(ax, bx), top: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
 }
 
 /** Попадание щелчка (в пикселях листа) в объект. Пустую фигуру берут за контур, залитую — за любое место. */

@@ -836,6 +836,47 @@ await test('фигуры: стрелка и комментарий по-русс
   await selected(p, 'Ёлкин');
 });
 
+await test('фигуры: направляющие — привязка к краю соседа, та же ширина, Alt отключает; один шаг отмены', async () => {
+  const p = await inserting();
+  await p.selectOption('select[data-command="shape.fill"]', '#c8e6c9');
+  await ribbon(p, 'Рамка');
+  await dragOn(p, [0.2, 0.55], [0.4, 0.6]);
+  await selected(p, 'Прямоугольник');
+  await ribbon(p, 'Рамка');
+  await dragOn(p, [0.55, 0.7], [0.65, 0.75]);
+  await selected(p, 'Прямоугольник');
+  await named(p, 'oblast.pdf *');
+  await p.waitForSelector('.shape-layer [data-handle="b"]');
+  const sheet = await p.$eval('#pages .sheet', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width }; });
+  /** Левый край и ширина рамки выделения, в экранных px листа. */
+  const frameBox = () => p.$eval('.shape-layer .frame', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width }; });
+  // Переносим вторую так, что левый край не доходит до края первой на 4 px: прилипает.
+  const [x, y] = await at(p, 1, 0.6, 0.725);
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y, { steps: 6 });
+  await p.waitForSelector('.shape-layer .guide', { state: 'attached' });
+  ok(Math.abs((await frameBox()).x - sheet.x - 0.2 * sheet.w) < 1.5, 'левый край не привязался');
+  await p.keyboard.down('Alt');
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y + 1);
+  ok(!(await p.$('.shape-layer .guide')), 'с Alt направляющие остались');
+  ok(Math.abs((await frameBox()).x - sheet.x - 0.2 * sheet.w - 4) < 1.5, 'с Alt объект всё равно прилип');
+  await p.keyboard.up('Alt');
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y);
+  await p.mouse.up();
+  ok(!(await p.$('.shape-layer .guide')), 'направляющие не убраны');
+  await p.waitForTimeout(500);
+  // Растягиваем: ширина подтягивается к ширине соседа (0,2 листа).
+  const h = await p.$eval('.shape-layer [data-handle="b"]', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const b = await frameBox();
+  await p.mouse.move(h.x, h.y);
+  await p.mouse.down();
+  await p.mouse.move(h.x + (0.2 * sheet.w - b.w) - 4, h.y, { steps: 6 });
+  await p.waitForSelector('.shape-layer .guide', { state: 'attached' });
+  ok(Math.abs((await frameBox()).w - 0.2 * sheet.w) < 1.5, 'ширина не привязалась');
+  await p.mouse.up();
+});
+
 await test('фигуры: выноска с кириллицей и вставка рисунка', async () => {
   const p = await inserting();
   await ribbon(p, 'Выноска');
