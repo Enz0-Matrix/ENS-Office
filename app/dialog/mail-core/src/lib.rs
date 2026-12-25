@@ -740,6 +740,51 @@ pub fn set_flag(acc: &Account, folder: &str, uid: u32, message_id: &str, flag: &
     Ok(())
 }
 
+/// Новое письмо для уведомления: только отправитель и тема.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fresh {
+    pub from: String,
+    pub subject: String,
+}
+
+/// Итог проверки «Входящих». `validity` и `next` передаются в следующую проверку.
+#[derive(Debug, Clone, Serialize)]
+pub struct News {
+    pub validity: u32,
+    pub next: u32,
+    pub mails: Vec<Fresh>,
+}
+
+/// Есть ли во «Входящих» новые непрочитанные письма с номера `since`. Только чтение (EXAMINE, BODY.PEEK заголовков).
+/// Без `since` или после смены UIDVALIDITY только запоминается, откуда считать: старые письма новыми не объявляются.
+pub fn check_new(acc: &Account, validity: Option<u32>, since: Option<u32>) -> Result<News, String> {
+    let mut im = connect(acc)?;
+    let sel = im.command("EXAMINE INBOX")?;
+    let code = |name: &str| sel.iter().find_map(|l| l.head.split(name).nth(1).and_then(|r| r.split(']').next()?.trim().parse::<u32>().ok()));
+    let now = code("[UIDVALIDITY ").ok_or("сервер не сообщил UIDVALIDITY")?;
+    let mut next = code("[UIDNEXT ").ok_or("сервер не сообщил UIDNEXT")?;
+    let mut mails = Vec::new();
+    if let (Some(v), Some(since)) = (validity, since) {
+        if v == now && next > since {
+            // Не больше 50 самых новых: после долгого перерыва нужен счёт, а не все письма.
+            let from = since.max(next.saturating_sub(50));
+            for l in im.command(&format!("UID FETCH {from}:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])"))? {
+                let Some(raw) = &l.literal else { continue };
+                let meta = format!("{} {}", l.head, l.tail);
+                let uid: u32 = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
+                // «N:*» отдаёт последнее письмо, даже если его номер меньше N.
+                if uid < since || meta.contains("\\Seen") { continue; }
+                next = next.max(uid + 1);
+                let m = parse_mail(raw, "new", false, &acc.me, true, uid);
+                let from = if m.from.name.is_empty() { m.from.addr } else { m.from.name };
+                mails.push(Fresh { from, subject: m.subject });
+            }
+        }
+    }
+    im.logout();
+    Ok(News { validity: now, next, mails })
+}
+
 /// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.
 pub fn append_to_sent(acc: &Account, raw: &[u8]) -> Result<String, String> {
     let mut im = connect(acc)?;

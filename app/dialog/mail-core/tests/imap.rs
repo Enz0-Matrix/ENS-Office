@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, set_flag, Account, Security};
+use ens_dialog_mail::{check_new, connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, set_flag, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
@@ -136,4 +136,19 @@ fn flags_are_set_and_taken_back_only_on_request() {
     set_flag(&a, "Отправленные", m.uid, &m.id, "seen", !was_unread).unwrap();
     assert!(set_flag(&a, "Отправленные", m.uid, &m.id, "deleted", true).is_err(), "других пометок команда не ставит");
     assert!(set_flag(&a, "Отправленные", m.uid, "uid-1-999@local", "seen", true).is_err(), "чужой номер не трогается");
+}
+
+#[test]
+fn new_mail_is_counted_from_the_remembered_number() {
+    if !on() { return; }
+    let a = acc("testpass");
+    let start = check_new(&a, None, None).unwrap();
+    assert!(start.mails.is_empty(), "первая проверка только запоминает, откуда считать");
+    assert!(check_new(&a, Some(start.validity), Some(start.next)).unwrap().mails.is_empty());
+    // Четыре письма из load.py не прочитаны: с первого номера они все «новые», и остаются непрочитанными.
+    let all = check_new(&a, Some(start.validity), Some(1)).unwrap();
+    assert_eq!(all.mails.len(), 4);
+    assert!(all.mails.iter().any(|m| m.from == "Борис Лебедев" && m.subject == "Re: Отчёт за ноябрь"), "{:?}", all.mails);
+    assert_eq!(check_new(&a, Some(start.validity), Some(1)).unwrap().mails.len(), 4);
+    assert!(check_new(&a, Some(start.validity + 1), Some(1)).unwrap().mails.is_empty(), "другой UIDVALIDITY: счёт заново");
 }

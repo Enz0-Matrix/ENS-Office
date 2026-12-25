@@ -24,6 +24,7 @@ import { drawRibbonIcons } from './ribbon-icons';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
 import { startReminders } from './reminders';
+import { askNotifyPermission, watchMail } from './notify';
 import { inviteDialog } from './invite-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
@@ -249,6 +250,7 @@ async function openOffline(a: Account): Promise<boolean> {
   view.saver = undefined; view.opener = undefined; view.mover = undefined; view.marker = undefined; view.replier = undefined;
   view.deepSearch = deepSearch(a);
   offline = true;
+  watch(null);
   render();
   toast('Нет связи с сервером: показана копия писем с этого компьютера', true);
   return true;
@@ -263,6 +265,7 @@ async function openArchive(): Promise<boolean> {
   current = null;
   box = { a: ARCHIVE, folders, loaded, current: first };
   offline = true;
+  watch(null);
   writeBtn.hidden = true; refreshBtn.hidden = true; foldersEl.hidden = false; demoBtn.hidden = false;
   view.mover = undefined; view.marker = undefined; view.replier = undefined; view.replierAll = undefined; view.forwarder = undefined;
   view.deepSearch = deepSearch(ARCHIVE);
@@ -420,12 +423,37 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     offline = false;
     render();
     demoBtn.hidden = false;
+    watch(a);
   } catch (e) {
     if (!/нет соединения/.test(String((e as Error).message ?? e)) || !(await openOffline(a))) throw e;
   } finally {
     busy.close();
   }
 }
+/** Наблюдение за «Входящими» открытого ящика; без аргумента выключается (архив, тестовые письма). */
+function watch(a: Account | null): void {
+  watchMail(a, prefs.check, prefs.preview === 1, {
+    show: (text) => actionToast(text, 'Показать', () => refresh()),
+  });
+}
+
+/** Сообщение с кнопкой. */
+function actionToast(text: string, label: string, run: () => Promise<void>): void {
+  const t = document.createElement('div');
+  t.className = 'dlg-toast dlg-news';
+  t.setAttribute('role', 'status');
+  const b = document.createElement('button');
+  b.className = 'dlg-btn';
+  b.textContent = label;
+  const span = document.createElement('span');
+  span.textContent = text;
+  b.onclick = () => { t.remove(); run().catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true)); };
+  t.append(span, b);
+  document.querySelectorAll('.dlg-news').forEach((x) => x.remove());
+  document.body.append(t);
+  setTimeout(() => t.remove(), 20000);
+}
+
 function applyLook(): void {
   view.maxCards = prefs.cards;
   document.documentElement.style.setProperty('--dlg-zoom', String(prefs.zoom / 100));
@@ -435,6 +463,8 @@ function applyPrefs(next: Prefs): void {
   prefs = next;
   savePrefs(next);
   applyLook();
+  if (next.check) askNotifyPermission();
+  watch(offline ? null : current);
   // Архив это не копия ящика: выключение копии его не трогает.
   if (!next.cache && box && box.a !== ARCHIVE) void mailCache(box.a, 'forget').catch((e) => toast(String((e as Error).message ?? e), true));
   if (box) view.deepSearch = next.cache ? deepSearch(box.a) : undefined;
@@ -536,6 +566,7 @@ document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPre
 });
 accBtn.onclick = () => {
   if (!mailAvailable()) { srcEl.textContent = 'Почта работает только в установленной программе'; return; }
+  askNotifyPermission();
   accountDialog(connectAccount);
 };
 /** Письмо из файла .eml: показывается как беседа из одного письма; ящик для этого не нужен. */
@@ -576,6 +607,7 @@ demoBtn.onclick = () => {
   view.forwarder = undefined;
   current = null;
   box = null;
+  watch(null);
   refreshBtn.hidden = true; foldersEl.hidden = true;
   writeBtn.hidden = true; view.setConversations(buildConversations(FIXTURES), 'me@ens.test'); srcEl.textContent = 'Тестовые письма'; demoBtn.hidden = true; };
 

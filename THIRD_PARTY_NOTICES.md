@@ -7,7 +7,7 @@ ENS-Office использует свободные компоненты с ра�
 | Компонент | Для чего | Лицензия | Авторы |
 |---|---|---|---|
 | IronCalc (форк в `core/ironcalc`, с доработками ENS-Office) | движок таблиц и чтение/запись xlsx | MIT или Apache-2.0 | Nicolás Hatcher и участники проекта IronCalc |
-| Tauri 2, плагины dialog, clipboard-manager и fs (fs — только Android) | окно программы, файлы, буфер обмена | MIT или Apache-2.0 | Tauri Programme within The Commons Conservancy |
+| Tauri 2, плагины dialog, clipboard-manager, notification (только ENS-Dialog) и fs (fs — только Android) | окно программы, файлы, буфер обмена | MIT или Apache-2.0 | Tauri Programme within The Commons Conservancy |
 | wasm-bindgen | связь движка с интерфейсом | MIT или Apache-2.0 | The Rust and WebAssembly Working Group |
 | Библиотеки Rust (serde, zip и др., см. `Cargo.lock`) | служебные функции | MIT и/или Apache-2.0 | их авторы |
 | Шрифты Carlito, Caladea, Arimo, Tinos, Cousine (пакеты @fontsource) | замена шрифтов Office с теми же размерами символов | SIL Open Font License 1.1 | tyPoland (Carlito), Huerta Tipográfica (Caladea), Steve Matteson для Google (Arimo, Tinos, Cousine) |
