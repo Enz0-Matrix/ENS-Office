@@ -23,6 +23,8 @@ export interface Mail {
   /** Письмо отправлено пользователем (папка «Отправленные»). */
   mine: boolean;
   unread?: boolean;
+  /** Флажок. */
+  flagged?: boolean;
   /** UID письма в папке на сервере (для вложений); у тестовых писем нет. */
   uid?: number;
   attachments?: Attachment[];
