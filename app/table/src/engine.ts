@@ -110,6 +110,12 @@ export interface Model {
   setUserInput(sheet: number, row: number, column: number, input: string): void;
   getFormattedCellValue(sheet: number, row: number, column: number): string;
   getCellContent(sheet: number, row: number, column: number): string;
+  /** Влияющие: пятёрки «лист, строка1, столбец1, строка2, столбец2». */
+  getPrecedents(sheet: number, row: number, column: number): Int32Array;
+  /** Зависимые: тройки «лист, строка, столбец». */
+  getDependents(sheet: number, row: number, column: number): Int32Array;
+  /** Шаги «Вычислить формулу»; undefined — не формула. */
+  getEvaluationSteps(sheet: number, row: number, column: number): unknown;
   getCellType(sheet: number, row: number, column: number): number;
   getColumnWidth(sheet: number, column: number): number;
   getRowHeight(sheet: number, row: number): number;
