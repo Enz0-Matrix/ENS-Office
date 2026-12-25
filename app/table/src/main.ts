@@ -46,7 +46,7 @@ import { defineFromSelection, initNames, nameFormula, openNameManager } from './
 import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
 import { pivotDialog, refreshPivots, type PivotHost } from './pivot-ui';
 import { drawArrows, evaluateDialog, dependentsOf, Trace, type AuditHost } from './audit';
-import { duplicatesDialog, goalSeekDialog, textToColumnsDialog, type DataHost } from './data-tools';
+import { duplicatesDialog, goalSeekDialog, seriesDialog, textToColumnsDialog, type DataHost } from './data-tools';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
 import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, setBookHost } from './books';
@@ -4675,6 +4675,8 @@ register(
     run: () => { if (editing) commitEdit(0, 0); pivotDialog(pivotHost); } },
   { id: 'data.pivotRefresh', label: 'Обновить сводную таблицу', keywords: ['refresh pivot', 'обновить сводные'], keys: ['Alt+F5'],
     run: () => { if (editing) commitEdit(0, 0); void refreshPivots(pivotHost); } },
+  { id: 'data.series', label: 'Прогрессия…', keywords: ['series', 'fill series', 'заполнить', 'ряд', 'арифметическая', 'геометрическая', 'даты по порядку'],
+    run: () => { if (editing) commitEdit(0, 0); seriesDialog(dataHost); } },
   { id: 'data.textToColumns', label: 'Текст по столбцам…', keywords: ['text to columns', 'разделить текст', 'разбить по столбцам', 'разделитель', 'фио по столбцам'],
     run: () => { if (editing) commitEdit(0, 0); textToColumnsDialog(dataHost); } },
   { id: 'data.duplicates', label: 'Удалить дубликаты…', keywords: ['remove duplicates', 'повторы', 'одинаковые строки', 'уникальные'],
@@ -4948,6 +4950,7 @@ const tableTabs = [...TABS.map((t) => t.id === 'formulas' ? {
     { type: 'large' as const, command: 'data.textToColumns', icon: 'arrow_autofit_width', label: 'Текст по столбцам' },
     { type: 'large' as const, command: 'data.duplicates', icon: 'eraser', label: 'Удалить дубликаты' },
     { type: 'large' as const, command: 'data.goalSeek', icon: 'target', label: 'Подбор параметра' },
+    { type: 'large' as const, command: 'data.series', icon: 'group_list', label: 'Прогрессия' },
   ] }, { name: 'Сводные таблицы', items: [
     { type: 'large' as const, command: 'data.pivot', icon: 'table_search', label: 'Сводная таблица' },
     { type: 'large' as const, command: 'data.pivotRefresh', icon: 'links_sync', label: 'Обновить сводную' },
