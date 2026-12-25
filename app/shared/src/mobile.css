@@ -8,6 +8,8 @@
 .android .window-buttons { display: none; }
 .android #qa-print { display: none; } /* window.print в WebView Android не работает */
 .android .search { width: auto; flex: 1 1 0; min-width: 48px; margin: 0 0 0 auto; }
+.android .search { overflow: hidden; }
+.android .search input { min-width: 0; width: 100%; }
 .android .doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .android .bolt-bubble { position: absolute; right: 0; bottom: calc(100% + 4px); width: max-content; max-width: min(260px, calc(100vw - 16px)); }
 @media (max-width: 600px) {
