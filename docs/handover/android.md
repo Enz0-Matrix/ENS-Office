@@ -11,6 +11,7 @@
 
 - Телефон боком: автоскрытие ленты и строки состояния (`app/shared/src/compact-chrome.ts`), ждёт проверки на телефоне.
 
+- apk прикладывается к выпускам ENS-Table (`ci.yml`, порядок в `docs/07-android.md`).
 - ENS-Text, ENS-PDF и ENS-Dialog: пробные apk (`docs/07-android.md`, 1а–1в).
 
 ## Не сделано

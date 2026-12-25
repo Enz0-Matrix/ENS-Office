@@ -35,14 +35,19 @@ on:
         description: 'Выпустить ENS-Table: тег, например v1.7.0 (создастся сам на выбранной ветке, должен совпадать с версией в app/table/src/version.ts; пусто — обычная проверка)'
         required: false
         default: ''
+      attach_apk:
+        description: 'Только добавить apk в готовый выпуск ENS-Table: тег, например v2.4.0 (остальные файлы не пересобираются; пусто: не нужно)'
+        required: false
+        default: ''
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ inputs.attach_apk && '-apk' || '' }}
   cancel-in-progress: true
 
 jobs:
   engine:
     name: Тесты движка
+    if: ${{ !inputs.attach_apk }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +69,7 @@ jobs:
     name: Сборка ${{ matrix.name }}
     needs: engine
     # Теги text-v* и slides-v* — выпуски ENS-Text и ENS-Slides: сборки ENS-Table для них не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_text == '' && inputs.release_slides == '' && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_text == '' && inputs.release_slides == '' && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
     strategy:
       fail-fast: false
       matrix:
@@ -177,14 +182,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # ENS-Table под Android (docs/07-android.md). Только по кнопке Run workflow; apk отладочный,
-  # не для раздачи. Проект gen/android создаётся заново при каждом запуске.
+  # ENS-Table под Android (docs/07-android.md): по кнопке Run workflow и при выпуске ENS-Table.
+  # apk пробный, подписан ключом отладки. Проект gen/android создаётся заново при каждом запуске.
   android:
     name: Сборка Android (проба)
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # attach_apk: apk собирается из исходников того выпуска, к которому прикладывается.
+          ref: ${{ inputs.attach_apk && format('refs/tags/{0}', inputs.attach_apk) || github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -234,7 +242,7 @@ jobs:
   text:
     name: ENS-Text (типы, сборка, тесты)
     # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Slides проверки ENS-Text не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_table == '' && inputs.release_slides == '' && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_table == '' && inputs.release_slides == '' && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -387,9 +395,10 @@ jobs:
 
   release:
     name: Выпуск на GitHub
-    needs: desktop
+    needs: [desktop, android]
     # По тегу v* или по кнопке «Run workflow» с заполненным полем release_table (тег создастся сам).
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_table != '' }}
+    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_table != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -400,9 +409,15 @@ jobs:
           pattern: ens-table-*
           path: artifacts
       - name: Собрать файлы выпуска и контрольные суммы
+        env:
+          RELEASE_INPUT: ${{ inputs.release_table }}
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*_browser.html' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          tag="${RELEASE_INPUT:-$GITHUB_REF_NAME}"
+          apk=$(find artifacts -type f -name '*.apk' | head -1)
+          if [ -n "$apk" ]; then cp "$apk" "release/ENS-Table_${tag#v}_android-arm64.apk"
+          else echo "::warning::apk не собран: выпуск без Android"; fi
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
@@ -428,6 +443,35 @@ jobs:
           else
             gh release create "$tag" release/* --title "ENS-Table ${tag#v}" --notes-file "$notes" $target
           fi
+
+  # Разовое добавление apk в уже вышедший выпуск: из прежних файлов меняется только SHA256SUMS.txt (добавляется строка).
+  attach-apk:
+    name: Добавить apk в выпуск ENS-Table
+    needs: android
+    if: ${{ inputs.attach_apk != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ens-table-android-probe
+          path: artifacts
+      - name: Загрузить apk и дописать контрольную сумму
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.attach_apk }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "Тег должен начинаться с v и цифры, например v2.4.0"; exit 1;; esac
+          apk="ENS-Table_${TAG#v}_android-arm64.apk"
+          cp "$(find artifacts -type f -name '*.apk' | head -1)" "$apk"
+          # Без прежнего файла сумм ничего не меняем: иначе он заменился бы списком из одной строки.
+          gh release download "$TAG" -p SHA256SUMS.txt
+          sed -i "/  $apk\$/d" SHA256SUMS.txt
+          sha256sum "$apk" >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" "$apk" SHA256SUMS.txt --clobber
 
   release-text:
     name: Выпуск ENS-Text на GitHub
@@ -470,7 +514,7 @@ jobs:
   slides:
     name: ENS-Slides (типы, сборка, тесты)
     # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Text проверки ENS-Slides не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_table == '' && inputs.release_text == '' && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && inputs.release_table == '' && inputs.release_text == '' && !startsWith(github.ref, 'refs/tags/dialog-v') && inputs.release_dialog == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -643,7 +687,7 @@ jobs:
     name: ENS-Dialog (типы, сборка, тесты)
     # В режиме выпуска ENS-Table (тег v* или поле release_table) и ENS-Text проверки ENS-Dialog не нужны.
     # Теги v*, text-v*, slides-v* и поля release_table, release_text, release_slides: проверки ENS-Dialog не нужны.
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_table == '' && inputs.release_text == '' && inputs.release_slides == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && inputs.release_table == '' && inputs.release_text == '' && inputs.release_slides == '' && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -802,7 +846,7 @@ jobs:
   # чтобы выпуск ENS-Dialog (pattern ens-dialog-*) их не подхватывал. В режимах выпуска не запускается.
   chat-module:
     name: Модуль чата ${{ matrix.name }}
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
     strategy:
       fail-fast: false
       matrix:
@@ -875,7 +919,7 @@ jobs:
   # Имя артефакта не начинается с ens-<редактор>-, чтобы выпуски их не подхватывали.
   android-probe:
     name: Пробный apk ${{ matrix.app }}
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf && !inputs.attach_apk }}
     strategy:
       fail-fast: false
       matrix:
@@ -972,7 +1016,7 @@ jobs:
   pdf:
     name: ENS-PDF (типы, сборка, тесты)
     # Проверяется в PR и на main, а из выпусков только в своём (тег pdf-v* или поле release_pdf).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog }}
+    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/text-v') && !startsWith(github.ref, 'refs/tags/slides-v') && !startsWith(github.ref, 'refs/tags/dialog-v') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
