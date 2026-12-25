@@ -1,7 +1,7 @@
 {
   "name": "ens-slides",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "ENS-Slides — презентации ENS-Office (веб-интерфейс в оболочке Tauri)",
   "type": "module",
   "scripts": {
