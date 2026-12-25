@@ -39,6 +39,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** Разобрать ответ оболочки. Неизвестные поля пропускаются; неверное значение известного поля — строгий режим. */
 export function parsePolicy(reply: { policy: unknown; source?: string; problem?: string; untrusted?: boolean }): Policy {
+  // Пустой ответ (старая или неполная оболочка): политики нет.
+  if (!reply) return NO_POLICY;
   const source = reply.source ?? '';
   const strict = (problem: string): Policy => ({ ...NO_POLICY, source, strict: true, problem, lockLevel: true, allowEnableAll: false, allowUserLocations: false, fileRead: 'deny', fileWrite: 'deny', shell: 'deny', mail: 'deny' });
   if (reply.untrusted || (reply.problem && !reply.policy)) return strict(reply.problem ?? 'файл политики не принят');
