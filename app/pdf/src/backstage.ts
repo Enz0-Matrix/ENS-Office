@@ -67,6 +67,7 @@ export function showFileMenu(): void {
       <hr>
       <button data-go="save">${icon('save', 20)}${host.isDesktop ? 'Сохранить' : 'Сохранить копию'}</button>
       ${host.isDesktop ? `<button data-go="saveAs">${icon('save_edit', 20)}Сохранить как</button>` : ''}
+      <button data-go="export">${icon('image', 20)}Листы в картинки</button>
       <button data-go="print">${icon('print', 20)}Печать</button>
       <div class="bs-spacer"></div>
       <button data-go="options">${icon('settings', 20)}Параметры</button>
@@ -96,6 +97,7 @@ function go(target: string): void {
   if (target === 'back') hideFileMenu();
   else if (target === 'whatsNew') now('help.whatsNew');
   else if (target === 'save') now('file.save');
+  else if (target === 'export') now('file.exportImages');
   else if (target === 'saveAs') now('file.saveAs');
   else render(target as Section);
 }

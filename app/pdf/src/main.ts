@@ -20,6 +20,7 @@ import * as desktop from './desktop';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
+import { exportImages } from './export-images';
 import { Objects } from './objects-ui';
 import { Pen, type Tool } from './pen-ui';
 import { printDocument } from './print';
@@ -641,6 +642,19 @@ register(
   { id: 'page.down', label: 'Лист ниже', keywords: ['переместить', 'поменять местами', 'порядок'], run: () => nudge(1) },
   { id: 'page.blank', label: 'Пустой лист', keywords: ['добавить', 'вставить страницу'], run: blankPage },
   { id: 'page.insert', label: 'Листы из файла', keywords: ['добавить', 'вставить', 'объединить', 'склеить'], run: () => { if (doc) $<HTMLInputElement>('insert-input').click(); } },
+  { id: 'file.exportImages', label: 'Листы в картинки', keywords: ['экспорт', 'png', 'jpg', 'jpeg', 'изображения', 'сохранить как рисунок'], run: () => {
+    if (!doc) return;
+    exportImages({
+      name: () => doc!.name,
+      sizes: () => doc!.info.sizes,
+      current: () => current,
+      selected: () => [...selected].sort((a, b) => a - b),
+      // Через ту же очередь, что и действия: картинка не должна сниматься посреди правки.
+      render: async (page, w, h) => { await busy; return call('render', page, w, h); },
+      dialog,
+      toast: (text) => toast(text),
+    });
+  } },
   { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], keywords: ['новый', 'пустой', 'документ'], run: (v) => void newDocument(v === 'landscape').catch((e) => toast(String((e as Error).message ?? e))) },
   { id: 'file.print', label: 'Печать', keys: ['Ctrl+KeyP'], keywords: ['print', 'принтер'], run: () => {
     if (!doc) return;
@@ -679,7 +693,7 @@ const TABS: RibbonTab[] = [
   { id: 'view', label: 'Вид', groups: [
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
-    { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }] },
+    { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }, { type: 'large', command: 'file.exportImages', icon: 'image', label: 'В картинки' }] },
   ] },
 ];
 renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
