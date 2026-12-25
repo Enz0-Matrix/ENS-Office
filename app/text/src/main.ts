@@ -96,7 +96,7 @@ import { frameViews } from './frameview';
 import { createSaveReminder } from '../../shared/src/save-reminder';
 import { initTableMove, updateTableMove } from './table-move';
 import { hideContextMenu, initContextMenu } from './contextmenu';
-import { tabsPlugin, tabShifts } from './tabs';
+import { tabsPlugin, tabShifts, setTabStep } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
 import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
@@ -366,6 +366,7 @@ function refreshHf(): void {
 }
 
 function applyPage(): void {
+  setTabStep(meta.tabStep);
   const p = meta.page;
   const e = effPage();
   const sheet = $('sheet');

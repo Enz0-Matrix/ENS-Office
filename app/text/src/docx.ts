@@ -57,6 +57,8 @@ export interface DocMeta {
   hyphenate?: boolean;
   /** Подложка — надпись по диагонали на каждой странице (в DOCX: WordArt в колонтитуле, как у Word). */
   watermark?: string | null;
+  /** Шаг табуляции по умолчанию, pt (w:defaultTabStop), если не 36 (1,27 см). */
+  tabStep?: number;
   /** Стили заголовков 1–6 из файла (Word, Р7); без них действует наше умолчание (heading-styles.ts). */
   headingStyles?: HeadingStyles;
 }
@@ -174,6 +176,23 @@ function parseRPr(rPr: Element | undefined): RFmt {
   return f;
 }
 
+/** w:tab w:val → вид стопа; x — «убрать позицию, заданную стилем» (clear), действует только при слиянии. */
+const TAB_KINDS: Record<string, string> = { left: 'l', start: 'l', center: 'c', right: 'r', end: 'r', decimal: 'd', bar: 'b', clear: 'x' };
+const TAB_VALS: Record<string, string> = { l: 'left', c: 'center', r: 'right', d: 'decimal', b: 'bar' };
+
+/** Свойства абзаца слой поверх слоя (стиль → прямое). Позиции табуляции, как в Word, складываются по месту, а не заменяются. */
+function mergeP(...layers: (PFmt | undefined)[]): PFmt {
+  const out: PFmt = {};
+  const stops = new Map<number, NonNullable<PFmt['tabs']>[number]>();
+  for (const l of layers) {
+    if (!l) continue;
+    Object.assign(out, l);
+    for (const t of l.tabs ?? []) if (t.k === 'x') stops.delete(t.p); else stops.set(t.p, t);
+  }
+  if (stops.size) out.tabs = [...stops.values()].sort((a, b) => a.p - b.p); else delete out.tabs;
+  return out;
+}
+
 function parsePPr(pPr: Element | undefined): PFmt {
   const f: PFmt = {};
   if (!pPr) return f;
@@ -196,9 +215,10 @@ function parsePPr(pPr: Element | undefined): PFmt {
     for (const t of kids(tb, 'tab')) {
       const v = attr(t, 'val') ?? 'left';
       const pos = num(attr(t, 'pos'));
-      if (pos == null || !['left', 'start', 'center', 'right', 'end'].includes(v)) continue; // clear, bar, decimal пока не разбираем
+      const k = TAB_KINDS[v];
+      if (pos == null || !k) continue; // num — позиция нумерации списка, задаётся отступом уровня
       const ld = attr(t, 'leader') ?? 'none';
-      stops.push({ p: pos / 20, k: v === 'center' ? 'c' : v === 'right' || v === 'end' ? 'r' : 'l', l: ld === 'dot' || ld === 'middleDot' ? 'dot' : ld === 'hyphen' ? 'hy' : ld === 'underscore' || ld === 'heavy' ? 'us' : 'none' });
+      stops.push({ p: pos / 20, k, l: ld === 'dot' || ld === 'middleDot' ? 'dot' : ld === 'hyphen' ? 'hy' : ld === 'underscore' || ld === 'heavy' ? 'us' : 'none' });
     }
     if (stops.length) f.tabs = stops;
   }
@@ -403,7 +423,9 @@ function resolveStyle(ctx: Ctx, id: string | undefined, depth = 0): { p: PFmt; r
   const s = id ? ctx.styles.get(id) : undefined;
   if (!s || depth > 20) return { p: {}, r: {} };
   const base = s.basedOn ? resolveStyle(ctx, s.basedOn, depth + 1) : { p: {}, r: {} };
-  return { p: { ...base.p, ...s.p }, r: { ...base.r, ...s.r } };
+  // Здесь clear сохраняется: он должен снять позицию и у слоёв выше по цепочке (mergeP в конце).
+  const tabs = [...(base.p.tabs ?? []), ...(s.p.tabs ?? [])];
+  return { p: { ...base.p, ...s.p, ...(tabs.length ? { tabs } : {}) }, r: { ...base.r, ...s.r } };
 }
 
 function readNumbering(xml: string | undefined, ctx: Ctx): void {
@@ -1016,7 +1038,9 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
   const level = headingLevel(ctx, direct.styleId);
   // Стиль заголовка рисует сама программа; остальные стили переносятся прямым форматированием.
   const fromStyle = level ? { p: {}, r: {} } : resolveStyle(ctx, styleId);
-  const para: PFmt = { ...(ctx.tableP ?? {}), ...ctx.cellP, ...fromStyle.p, ...direct };
+  // У заголовков оформление стиля рисует программа, но позиции табуляции берём из стиля файла.
+  const styleTabs: PFmt | undefined = level ? { tabs: resolveStyle(ctx, styleId).p.tabs } : undefined;
+  const para: PFmt = mergeP(ctx.tableP, ctx.cellP, styleTabs, fromStyle.p, direct);
   const info = listInfo(ctx, para.numId, para.ilvl ?? 0);
   const d = ctx.defaults;
 
@@ -1246,7 +1270,7 @@ function parseTableCells(ctx: Ctx, tbl: Element): PMNode {
         if (L.lastRow && ri === trs.length - 1) get('lastRow');
       }
       ctx.cellR = hit.length ? Object.assign({}, ...hit.map((c) => c.r)) : undefined;
-      ctx.cellP = hit.length ? Object.assign({}, ...hit.map((c) => c.p)) : undefined;
+      ctx.cellP = hit.length ? mergeP(...hit.map((c) => c.p)) : undefined;
       const condFill = [...hit].reverse().find((c) => c.fill)?.fill ?? null;
       ctx.cellFormula = null;
       let content = walkBlocks(ctx, tc);
@@ -1585,6 +1609,8 @@ export function importDocx(bytes: Uint8Array): Imported {
   const headingStyles = headingStylesOf(ctx);
   const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy, ...(headingStyles ? { headingStyles } : {}) };
   if (hyphenate) meta.hyphenate = true;
+  const tabStep = Number(/<w:defaultTabStop\b[^>]*w:val="(\d+)"/.exec(settingsXml)?.[1]) / 20;
+  if (tabStep > 0 && tabStep !== 36) meta.tabStep = tabStep;
   if (watermark) meta.watermark = watermark;
   return { doc: schema.nodes.doc.create({ sources: readSourcesPart(files) }, blocks), meta, history: readHistoryPart(files) };
 }
@@ -1964,7 +1990,7 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   }
   if (a.shade) x += `<w:shd w:val="clear" w:color="auto" w:fill="${(a.shade as string).replace('#', '')}"/>`;
   const ts = a.tabs as { p: number; k: string; l: string }[] | null | undefined;
-  if (ts?.length) x += '<w:tabs>' + ts.map((t) => `<w:tab w:val="${t.k === 'c' ? 'center' : t.k === 'r' ? 'right' : 'left'}"${t.l !== 'none' ? ` w:leader="${t.l === 'dot' ? 'dot' : t.l === 'hy' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${tw(t.p)}"/>`).join('') + '</w:tabs>';
+  if (ts?.length) x += '<w:tabs>' + ts.map((t) => `<w:tab w:val="${TAB_VALS[t.k] ?? 'left'}"${t.l !== 'none' ? ` w:leader="${t.l === 'dot' ? 'dot' : t.l === 'hy' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${tw(t.p)}"/>`).join('') + '</w:tabs>';
   if (a.before != null || a.after != null || a.line) {
     x += '<w:spacing' + (a.before != null ? ` w:before="${tw(a.before)}"` : '') + (a.after != null ? ` w:after="${tw(a.after)}"` : '') +
       (a.line ? ` w:line="${Math.round(a.line * 240)}" w:lineRule="auto"` : '') + '/>';
@@ -2337,7 +2363,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     'word/document.xml': strToU8(docXml),
     'word/_rels/document.xml.rels': strToU8(relsXml),
     'word/styles.xml': strToU8(stylesXml(meta)),
-    'word/settings.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${NS.w}">${meta.hyphenate ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`),
+    'word/settings.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${NS.w}">${meta.hyphenate ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="${tw(meta.tabStep ?? 36)}"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`),
     'docProps/core.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
       `<dc:title>${esc(title)}</dc:title><dc:creator>ENS-Text</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`),
     'docProps/app.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>ENS-Text</Application></Properties>'),
