@@ -109,6 +109,7 @@ await test('картинки в папку: чужой файл с тем же �
   mkdirSync(out);
   writeFileSync(join(out, 'лист - лист 1.png'), 'чужое');
   writeFileSync(join(box, 'pick'), out);
+  await p.click('.tab:has-text("Вид")');
   await p.click('#ribbon button:has-text("В картинки")');
   await p.click('.modal [name=ok]');
   await p.waitForSelector('#toast:has-text("Сохранено картинок: 3")');

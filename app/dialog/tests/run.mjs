@@ -723,6 +723,30 @@ try {
   await fm.waitForSelector('#tasks');
   await fm.waitForTimeout(500);
   ok(await fm.locator('.dlg-remind-card').count() === 0, 'прочитанное напоминание не повторяется');
+  // Приглашения и .ics.
+  const ics = await fm.evaluate(async () => {
+    const m = await import('/src/ics.ts');
+    const src = 'BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Russian Standard Time\r\nBEGIN:STANDARD\r\nTZOFFSETTO:+0300\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:u1\r\nSUMMARY:Планёрка\\, отдел\r\nDTSTART;TZID=Russian Standard Time:20300110T120000\r\nDTEND;TZID=Europe/Moscow:20300110T130000\r\nLOCATION:Каби\r\n нет 5\r\nBEGIN:VALARM\r\nDESCRIPTION:чужое\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    const [i] = m.parseIcs(src);
+    const first = m.inviteChanges(i, [], 'me');
+    const again = m.inviteChanges(i, first, 'me');
+    const gone = [...first, { uid: 'z', task: 'ics:u1', at: Date.now() + 1, author: 'me', field: 'deleted', value: true }];
+    const back = m.inviteChanges(i, gone, 'me');
+    const t = (await import('/src/tasks.ts')).fold(first);
+    const round = m.parseIcs(m.toIcs(t))[0];
+    return { start: i.start.toISOString(), end: i.end.toISOString(), title: i.summary, place: i.location, approx: i.approx, note: i.description, again: again.length, back: back.some((c) => c.field === 'deleted' && c.value === false), round: [round.uid, round.summary, round.start.toISOString()] };
+  });
+  ok(ics.start === '2030-01-10T09:00:00.000Z' && ics.end === '2030-01-10T10:00:00.000Z' && !ics.approx && ics.title === 'Планёрка, отдел' && ics.place === 'Кабинет 5' && ics.note === '', `приглашение разобрано: пояса Windows и IANA, переносы строк (${JSON.stringify(ics)})`);
+  ok(ics.again === 0 && ics.back && ics.round.join('|') === 'u1|Планёрка, отдел|2030-01-10T09:00:00.000Z', 'повторное добавление не плодит дел, удалённая встреча возвращается, выгрузка читается обратно');
+  await fm.evaluate(async () => {
+    const m = await import('/src/invite-ui.ts');
+    const { tasksLog } = await import('/src/backend.ts');
+    const ics = 'BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u2\r\nSUMMARY:Встреча с поставщиком\r\nDTSTART:20300111T070000Z\r\nLOCATION:Переговорная\r\nORGANIZER:mailto:vera@example.test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    await m.inviteDialog({ log: tasksLog, me: () => 'me', done: () => {} }, new TextEncoder().encode(ics), { id: 'm1', from: 'Вера', subject: 'Встреча', date: 0 });
+  });
+  await fm.click('.dlg-invite .dlg-btn.primary');
+  await fm.waitForSelector('.dlg-invite', { state: 'detached' });
+  ok([...journal.values()].some((c) => c.task === 'ics:u2' && c.field === 'title') && [...journal.values()].some((c) => c.task === 'ics:u2' && c.field === 'mails'), '«В календарь» создаёт дело со ссылкой на письмо');
   await fm.close();
   const splash = await browser.newPage();
   await splash.goto(`http://127.0.0.1:${PORT}/?splash=1`);

@@ -27,7 +27,7 @@ npm run test:desktop   # tests/desktop.mjs: оболочка РЕД ОС 7 (не
 | Ядро редактирования | `editor.ts`, `marks.ts`, `textcase.ts`, `tabs.ts`, `numbering.ts`, `listtools.ts`, `lists-ui.ts`, `outline.ts`, `toc.ts` | состояние и плагины, форматирование, поиск (`findKey`), многоуровневые списки, оглавление |
 | Вёрстка | `pagination.ts`, `sections.ts`, `hf.ts`, `ruler.ts` | постраничная разбивка, разделы (размер, ориентация, колонки), колонтитулы, линейки |
 | DOCX | `docx.ts` (≈1980 строк) | чтение и запись Office Open XML (см. §3) |
-| Рисунки и объекты | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `smart-guides.ts`, `table-move.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts` | ручки размера и обрезки, плавающие объекты, фигуры, «умные направляющие», таблицы |
+| Рисунки и объекты | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `app/shared/src/smart-guides.ts`, `table-move.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts` | ручки размера и обрезки, плавающие объекты, фигуры, «умные направляющие», таблицы |
 | Ссылки и подписи | `bookmarks*.ts`, `captions*.ts`, `xref.ts`, `footnotes.ts`, `biblio*.ts`, `comments.ts` | закладки, подписи и списки, перекрёстные ссылки, сноски, список литературы, примечания |
 | Русский язык | `russian*.ts`, `dict.ts`, `typograph.ts`, `readability*.ts`, `calendar.ts`, `checks.ts`, `forms*.ts`, `templates*.ts` | сумма прописью, падежи, словарь, типограф, читаемость, проверка по ГОСТ, мастера документов, шаблоны |
 | История и сравнение | `versions.ts`, `history-ui.ts`, `compare*.ts`, `merge*.ts` | версии, сравнение, слияние трёх копий |

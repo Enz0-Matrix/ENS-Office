@@ -269,3 +269,8 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-remind { position: fixed; right: 12px; bottom: 40px; z-index: 70; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; }
 .dlg-remind-card { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .dlg-remind-card b { flex: 1 0 100%; }
+
+/* Приглашения. */
+.dlg-invite { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
+.dlg-invite h3, .dlg-invite p { margin: 4px 0; }
+.dlg-invite-text { white-space: pre-wrap; max-height: 160px; overflow: auto; }

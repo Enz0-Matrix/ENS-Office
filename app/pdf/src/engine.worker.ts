@@ -583,6 +583,22 @@ function apply(op: Op): void {
   }
 }
 
+/** Документ движка в байтах PDF. */
+function written(handle: number): Uint8Array {
+  const writer = P.PDFiumExt_OpenFileWriter();
+  try {
+    if (!P.PDFiumExt_SaveAsCopy(handle, writer)) throw new Error('не удалось записать PDF');
+    const n = P.PDFiumExt_GetFileWriterSize(writer);
+    const at = malloc(n);
+    P.PDFiumExt_GetFileWriterData(writer, at, n);
+    const out = M().HEAPU8.slice(at, at + n);
+    free(at);
+    return out;
+  } finally {
+    P.PDFiumExt_CloseFileWriter(writer);
+  }
+}
+
 const api: Api = {
   open(bytes, password) {
     const next = load(bytes, password);
@@ -591,6 +607,12 @@ const api: Api = {
     source = { bytes, password };
     attached.clear();
     return info();
+  },
+
+  create(w, h) {
+    const handle = P.FPDF_CreateNewDocument();
+    P.FPDF_ClosePage(P.FPDFPage_New(handle, 0, w, h));
+    try { return written(handle); } finally { P.FPDF_CloseDocument(handle); }
   },
 
   edit(ops) {
@@ -721,23 +743,13 @@ const api: Api = {
   },
 
   save() {
-    const writer = P.PDFiumExt_OpenFileWriter();
-    try {
-      if (!P.PDFiumExt_SaveAsCopy(doc!.handle, writer)) throw new Error('не удалось записать PDF');
-      const n = P.PDFiumExt_GetFileWriterSize(writer);
-      const at = malloc(n);
-      P.PDFiumExt_GetFileWriterData(writer, at, n);
-      const out = M().HEAPU8.slice(at, at + n);
-      free(at);
-      // Круг «сохранить — открыть»: не отдаём файл, который не читается или потерял листы.
-      const check = load(out, source!.password);
-      const same = check && JSON.stringify(sizes(check.handle)) === JSON.stringify(sizes(doc!.handle));
-      if (check) unload(check);
-      if (!same) throw new Error('проверка записанного файла не прошла, копия не создана');
-      return out;
-    } finally {
-      P.PDFiumExt_CloseFileWriter(writer);
-    }
+    const out = written(doc!.handle);
+    // Круг «сохранить — открыть»: не отдаём файл, который не читается или потерял листы.
+    const check = load(out, source!.password);
+    const same = check && JSON.stringify(sizes(check.handle)) === JSON.stringify(sizes(doc!.handle));
+    if (check) unload(check);
+    if (!same) throw new Error('проверка записанного файла не прошла, копия не создана');
+    return out;
   },
 };
 

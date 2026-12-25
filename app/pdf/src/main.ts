@@ -23,6 +23,8 @@ import { pdfLogo } from './logo';
 import { exportImages } from './export-images';
 import { Objects } from './objects-ui';
 import { Pen, type Tool } from './pen-ui';
+import { printDocument } from './print';
+import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { APP_VERSION } from './version';
 import { cssWidth, mark, Pages } from './viewer';
@@ -507,6 +509,17 @@ function openCommand(): void {
   if (desktop.isDesktop) void desktop.open(); else $<HTMLInputElement>('file-input').click();
 }
 
+/** «Создать»: пустой лист A4. Он нигде не сохранён, пока пользователь этого не сделал. */
+async function newDocument(landscape: boolean): Promise<void> {
+  const bytes = await call('create', landscape ? 842 : 595, landscape ? 595 : 842);
+  if (!await openBytes(bytes, 'Документ1.pdf')) return;
+  desktop.forgetPath();
+  restored = true;
+  showName();
+}
+
+const WHATS_NEW: WhatsNewConfig = { app: 'pdf', title: 'ENS-PDF', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/pdf-v[0-9]*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
+
 // ---------- листание и масштаб ----------
 
 function goPage(i: number): void {
@@ -642,6 +655,13 @@ register(
       toast: (text) => toast(text),
     });
   } },
+  { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], keywords: ['новый', 'пустой', 'документ'], run: (v) => void newDocument(v === 'landscape').catch((e) => toast(String((e as Error).message ?? e))) },
+  { id: 'file.print', label: 'Печать', keys: ['Ctrl+KeyP'], keywords: ['print', 'принтер'], run: () => {
+    if (!doc) return;
+    void printDocument({ sizes: doc.info.sizes, render: async (i, w, h) => { await busy; return call('render', i, w, h); }, area: $('print-area'), toast: (t) => toast(t) }).catch((e) => toast(String((e as Error).message ?? e)));
+  } },
+  { id: 'file.menu', label: 'Файл: создать, открыть, сохранить, печать, параметры', keys: ['Alt+KeyF'], keywords: ['настройки', 'сведения', 'последние', 'избранное'], run: () => showFileMenu() },
+  { id: 'help.whatsNew', label: 'Что нового', keywords: ['версия', 'изменения'], run: () => { showWhatsNew(WHATS_NEW, true); } },
   { id: 'view.zoomIn', label: 'Увеличить масштаб', keys: ['Ctrl+Equal'], run: () => setZoom(scale() * 1.2) },
   { id: 'view.zoomOut', label: 'Уменьшить масштаб', keys: ['Ctrl+Minus'], run: () => setZoom(scale() / 1.2) },
   { id: 'view.width', label: 'По ширине окна', keys: ['Ctrl+Digit0'], run: () => setZoom('width') },
@@ -650,15 +670,14 @@ register(
   { id: 'help.about', label: 'О программе', keywords: ['версия', 'авторы', 'лицензия'], run: () => showCredits() },
 );
 
+// Порядок «Главной» общий для пакета (ADR-040): первой «Отмена»; открыть и сохранить — в меню «Файл» и наверху.
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
-    { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: desktop.isDesktop ? 'Сохранить' : 'Сохранить копию' }] },
+    { name: 'Отмена', items: [{ type: 'medium', command: 'edit.undo', icon: 'arrow_undo' }, { type: 'medium', command: 'edit.redo', icon: 'arrow_redo' }] },
     { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
-    { name: 'Экспорт', items: [{ type: 'large', command: 'file.exportImages', icon: 'image', label: 'В картинки' }] },
-    { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
-    { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
+    { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
   ] },
-  { id: 'draw', label: 'Перо', groups: [
+  { id: 'draw', label: 'Рисование', groups: [
     { name: 'Инструменты', items: [{ type: 'large', command: 'ink.pen', icon: 'pen', label: 'Перо' }, { type: 'large', command: 'ink.marker', icon: 'marker', label: 'Маркер' }, { type: 'large', command: 'ink.eraser', icon: 'eraser', label: 'Ластик' }] },
     { name: 'Вид линии', items: [
       { type: 'select', command: 'ink.color', options: [['#1f3fbf', 'Синий'], ['#111111', 'Чёрный'], ['#c62828', 'Красный'], ['#2e7d32', 'Зелёный']].map(([value, label]) => ({ value, label })), width: 110 },
@@ -672,7 +691,9 @@ const TABS: RibbonTab[] = [
     { name: 'Удаление', items: [{ type: 'large', command: 'page.delete', icon: 'delete', label: 'Удалить' }] },
   ] },
   { id: 'view', label: 'Вид', groups: [
+    { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
+    { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }, { type: 'large', command: 'file.exportImages', icon: 'image', label: 'В картинки' }] },
   ] },
 ];
 renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
@@ -779,6 +800,7 @@ initFileMenu({
   openPath: (path) => void desktop.openPath(path),
 });
 boltApply();
+initWhatsNew(WHATS_NEW);
 showPosition();
 if (platform.isTauri) void setupWindowButtons();
 void desktop.start({

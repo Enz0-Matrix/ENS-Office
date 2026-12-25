@@ -509,7 +509,7 @@ async function inking(tool = 'Перо', n = 'obekty.pdf') {
   const p = await page({ width: 1000, height: 1600 });
   await open(p, n);
   await drawn(p);
-  await p.click('.tab:has-text("Перо")');
+  await p.click('.tab:has-text("Рисование")');
   await p.click(`#ribbon button:has-text("${tool}")`);
   return p;
 }
@@ -645,7 +645,7 @@ await test('экспорт в картинки: размер по разреше
   const p = await pagesTab();
   await ribbon(p, 'Пустой лист');
   await sheets(p, 4);
-  await p.click('.tab:has-text("Главная")');
+  await p.click('.tab:has-text("Вид")');
   await ribbon(p, 'В картинки');
   await p.selectOption('.modal [name=range]', 'custom');
   await p.fill('.modal [name=pages]', '9');
@@ -667,6 +667,30 @@ await test('экспорт в картинки: размер по разреше
   const [one] = await Promise.all([p.waitForEvent('download'), p.click('.modal [name=ok]')]);
   ok(one.suggestedFilename().endsWith('.jpg'), one.suggestedFilename());
   ok(readFileSync(await one.path()).readUInt16BE(0) === 0xffd8, 'не JPEG');
+});
+
+await test('лента по общей схеме; меню «Файл»: создать, печать, что нового', async () => {
+  const p = await page();
+  ok((await p.$$eval('#tabs .tab', (t) => t.map((x) => x.textContent))).join() === 'Файл,Главная,Рисование,Листы,Вид', 'вкладки');
+  ok((await p.textContent('#ribbon')).includes('Отмена'), 'нет группы «Отмена»');
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="new"]');
+  await p.click('.pdf-backstage .bs-tile >> nth=1');
+  await named(p, 'Документ1.pdf *');
+  await p.waitForFunction(() => { const e = document.querySelector('#pages .sheet'); return e && e.offsetWidth > e.offsetHeight; });
+  await p.evaluate(() => { window.print = () => { window.printed = document.querySelectorAll('.print-area img').length; window.dispatchEvent(new Event('afterprint')); }; });
+  await p.keyboard.press('Control+p');
+  await p.waitForFunction(() => window.printed === 1 && !document.querySelector('.print-area img'));
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="whatsNew"]');
+  // Карточка показывает заметки нынешней версии: берём из них первый пункт, чтобы тест не ломался от её смены.
+  const version = readFileSync(join(root, 'src', 'version.ts'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+  const first = readFileSync(join(root, '..', '..', 'docs', 'releases', `pdf-v${version}.md`), 'utf8').match(/^- \*\*(.+?)\.?\*\*/m)[1];
+  await p.waitForSelector(`text=${first}`);
+  const [download] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
+  const bytes = readFileSync(await download.path());
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await named(p, 'снова.pdf');
 });
 
 await test('темы, «Что-то не так», команды', async () => {
