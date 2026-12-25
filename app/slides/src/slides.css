@@ -149,6 +149,11 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 /* Ёлка, ветка и сугроб в правом нижнем углу не должны закрывать панель анимации. */
 body:has(.animpane:not([hidden])) .ens-decor-bottom-right { display: none; }
 
+.path-edit { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 6; }
+.path-edit .pe-line { fill: none; stroke: #d2691e; stroke-width: 2; stroke-dasharray: 6 4; }
+.path-edit .pe-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+.path-edit .pe-arm { stroke: #777; stroke-width: 1; fill: none; }
+.path-edit .pe-node, .path-edit .pe-ctrl { fill: #fff; stroke: #d2691e; stroke-width: 2; pointer-events: all; cursor: move; }
 .shapepane .sp-body { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
 .shapepane h4 { margin: 8px 0 2px; font-size: 13px; }
 .sp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
