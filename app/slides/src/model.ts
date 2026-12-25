@@ -107,6 +107,8 @@ export interface Obj {
   flipV?: boolean;
   /** Фигура PowerPoint (prstGeom): rect, roundRect, ellipse, triangle, rightArrow, line… */
   geom?: string;
+  /** Регулировки формы (a:avLst): имя → значение в стотысячных. */
+  adj?: Record<string, number>;
   /** Произвольная форма (custGeom): контуры в долях размера фигуры 0..1, только M, L, C, Q, Z (дуги переведены в кривые). */
   custom?: CustPath[];
   fill?: Fill;

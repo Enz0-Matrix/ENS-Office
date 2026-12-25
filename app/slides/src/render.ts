@@ -142,7 +142,7 @@ function shapeSvg(o: Obj): SVGSVGElement {
   const root = svg('svg', { class: 'shape', width: w, height: h, viewBox: `0 0 ${w} ${h}`, overflow: 'visible' });
   const defs = svg('defs');
   root.append(defs);
-  const parts = o.custom && o.kind !== 'text' ? customPaths(o.custom, w, h) : (() => { const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h); return [{ d, fill: !open, stroke: true }]; })();
+  const parts = o.custom && o.kind !== 'text' ? customPaths(o.custom, w, h) : (() => { const { d, open } = shapePath(o.kind === 'text' ? 'rect' : o.geom, w, h, o.adj); return [{ d, fill: !open, stroke: true }]; })();
   for (const part of parts) {
     const path = svg('path', { d: part.d, fill: part.fill ? svgFill(o.fill, defs, w, h) : 'none' });
     if (o.line && part.stroke) {
@@ -184,7 +184,7 @@ function picture(pres: Pres, o: Obj): HTMLElement {
   }
   // Обрезка рисунка по фигуре (скруглённый прямоугольник, овал…).
   if (o.geom && o.geom !== 'rect') {
-    const sp = shapePath(o.geom, px(o.w), px(o.h));
+    const sp = shapePath(o.geom, px(o.w), px(o.h), o.adj);
     if (sp.known && !sp.open) box.style.clipPath = `path("${sp.d}")`;
   }
   box.append(img);
