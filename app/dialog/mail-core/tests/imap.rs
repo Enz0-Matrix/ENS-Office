@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, Account, Security};
+use ens_dialog_mail::{connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, set_flag, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
@@ -114,4 +114,26 @@ fn moves_to_trash_and_back() {
     move_message(&a, "Корзина", "Черновики", uid, "move1@ens.test").unwrap();
     assert_eq!((count("Черновики"), count("Корзина")), (1, 0));
     assert!(move_message(&a, "Черновики", "Корзина", None, "нет-такого@x").is_err());
+}
+
+#[test]
+fn flags_are_set_and_taken_back_only_on_request() {
+    if !on() { return; }
+    let a = acc("testpass");
+    // Своё письмо в «Отправленных»: соседние проверки «Входящих» идут параллельно и ждут там непрочитанные.
+    let get = || fetch_folder(&a, "Отправленные", 50).unwrap().1.into_iter().find(|m| m.id == "m1@ens.test").unwrap();
+    let m = get();
+    let was_unread = m.unread;
+    set_flag(&a, "Отправленные", m.uid, &m.id, "seen", false).unwrap();
+    assert!(get().unread);
+    set_flag(&a, "Отправленные", m.uid, &m.id, "flagged", true).unwrap();
+    let f = get();
+    assert!(f.flagged && f.unread, "флажок не меняет «прочитано»");
+    set_flag(&a, "Отправленные", m.uid, &m.id, "flagged", false).unwrap();
+    set_flag(&a, "Отправленные", m.uid, &m.id, "seen", true).unwrap();
+    let g = get();
+    assert!(!g.flagged && !g.unread);
+    set_flag(&a, "Отправленные", m.uid, &m.id, "seen", !was_unread).unwrap();
+    assert!(set_flag(&a, "Отправленные", m.uid, &m.id, "deleted", true).is_err(), "других пометок команда не ставит");
+    assert!(set_flag(&a, "Отправленные", m.uid, "uid-1-999@local", "seen", true).is_err(), "чужой номер не трогается");
 }

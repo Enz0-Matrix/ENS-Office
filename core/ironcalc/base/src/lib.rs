@@ -29,6 +29,7 @@
 
 pub mod builtin_styles;
 pub mod calc_result;
+pub mod ens_audit;
 pub mod cell;
 pub mod cf_types;
 pub mod colors;

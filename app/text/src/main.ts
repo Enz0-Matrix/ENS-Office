@@ -23,6 +23,7 @@ import { closeWhatsNew, initWhatsNew, parseNotes, showWhatsNew, type WhatsNewCon
 import { boltApply } from '../../shared/src/bolt';
 import { configureEggs, maybeConfetti } from '../../shared/src/eggs';
 import { boltTextPlugin } from './bolt-text';
+import { trackPlugin } from './track';
 import { schema } from './schema';
 import {
   clearFormatting, createState, insertField, currentLevel, currentStyle, fmtActive, findKey, findStep, indent, insertImage, insertPageBreak, insertColumnBreak, insertTable, linkAt,
@@ -121,7 +122,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 let meta: DocMeta = newMeta();
 // Та же формула, что metaKey() ниже (она объявлена позже): иначе новый документ сразу считается изменённым.
-let savedMeta = JSON.stringify(meta.page) + JSON.stringify(meta.defaults) + JSON.stringify(meta.hf) + JSON.stringify([!!meta.hyphenate, meta.watermark ?? '']);
+let savedMeta = JSON.stringify(meta.page) + JSON.stringify(meta.defaults) + JSON.stringify(meta.hf) + JSON.stringify([!!meta.hyphenate, meta.watermark ?? '', !!meta.trackChanges]);
 let docName = 'Документ1';
 let savedDoc: PMNode = schema.nodes.doc.createAndFill()!;
 const docId = `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -133,7 +134,7 @@ function emptyDoc(): PMNode {
   return schema.nodes.doc.createAndFill()!;
 }
 
-const metaKey = () => JSON.stringify(meta.page) + JSON.stringify(meta.defaults) + JSON.stringify(meta.hf) + JSON.stringify([!!meta.hyphenate, meta.watermark ?? '']);
+const metaKey = () => JSON.stringify(meta.page) + JSON.stringify(meta.defaults) + JSON.stringify(meta.hf) + JSON.stringify([!!meta.hyphenate, meta.watermark ?? '', !!meta.trackChanges]);
 const isDirty = () => !view.state.doc.eq(savedDoc) || metaKey() !== savedMeta;
 
 
@@ -632,8 +633,15 @@ function revealCaret(): void {
 }
 paginationControl.onSettled = revealCaret;
 
+/** Режим «Исправления»: признак хранится в документе (meta), автор — имя из параметров. */
+const trackingPlugin = trackPlugin({
+  enabled: () => !!meta.trackChanges,
+  author: () => me(),
+  onUntracked: () => toast('Изменение столбцов и ячеек таблицы в исправлениях не отмечается.'),
+});
+
 const view = new EditorView($('sheet'), {
-  state: createState(emptyDoc(), [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
+  state: createState(emptyDoc(), [trackingPlugin, boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]),
   nodeViews: { ...frameViews, ...biblioViews, ...tocViews },
   editable: () => !hfSession,
   attributes: spellAttributes('Текст документа'),
@@ -1273,6 +1281,11 @@ register(
   },
   { id: 'comment.pane', label: 'Панель примечаний', keywords: ['примечания', 'комментарии', 'показать'], checked: () => panelOpen(), run: () => { if (panelOpen()) closeComments(); else openComments(view, me); updateUi(); } },
   { id: 'review.compare', label: 'Сравнить документы…', keywords: ['сравнение', 'сравнить', 'различия', 'было', 'стало', 'исправления', 'редакции', 'версии'], run: () => openCompare() },
+  {
+    id: 'rev.track', label: 'Исправления', keywords: ['отслеживать', 'запись исправлений', 'рецензирование', 'правки'], keys: ['Ctrl+Shift+KeyE'],
+    checked: () => !!meta.trackChanges,
+    run: () => { meta.trackChanges = !meta.trackChanges || undefined; metaChanged(); toast(meta.trackChanges ? 'Исправления записываются.' : 'Запись исправлений выключена.'); active().focus(); },
+  },
   { id: 'rev.next', label: 'Следующее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), 1); active().focus(); } },
   { id: 'rev.prev', label: 'Предыдущее исправление', keywords: ['исправление', 'правка', 'рецензирование'], run: () => { goRevision(active(), -1); active().focus(); } },
   { id: 'rev.accept', label: 'Принять исправление', keywords: ['принять', 'правка', 'рецензирование'], keys: ['Ctrl+Alt+KeyA'], run: () => { resolveOne(active(), true); active().focus(); } },
@@ -1684,6 +1697,7 @@ const TABS: RibbonTab[] = [
         name: 'Сравнение и исправления',
         items: [
           { type: 'large', command: 'review.compare', icon: 'branch_compare', label: 'Сравнить' },
+          { type: 'large', command: 'rev.track', icon: 'comment_edit', label: 'Исправления' },
           { type: 'large', command: 'rev.accept', icon: 'checkmark_circle', label: 'Принять' },
           { type: 'large', command: 'rev.reject', icon: 'close_circle', label: 'Отклонить' },
           { type: 'medium', command: 'rev.prev', icon: 'arrow_up' },
@@ -2592,7 +2606,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
   docName = name;
-  view.updateState(createState(doc, [boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]));
+  view.updateState(createState(doc, [trackingPlugin, boltTextPlugin, paginationPlugin, quotesPlugin, rulerPreviewPlugin, tabsPlugin, hiddenMarksPlugin, dictPlugin, formulasPlugin, penPlugin, mathPlugin, xrefPlugin]));
   applyPage();
   savedDoc = dirty ? emptyDoc() : doc;
   savedMeta = dirty ? '' : metaKey();

@@ -491,6 +491,36 @@ impl Model {
             .map_err(to_js_error)
     }
 
+    /// ENS-Office: влияющие ячейки — плоский список пятёрок «лист, строка1, столбец1, строка2, столбец2».
+    #[wasm_bindgen(js_name = "getPrecedents")]
+    pub fn get_precedents(&self, sheet: u32, row: i32, column: i32) -> Vec<i32> {
+        self.model
+            .ens_precedents(sheet, row, column)
+            .into_iter()
+            .flat_map(|a| [a.0 as i32, a.1, a.2, a.3, a.4])
+            .collect()
+    }
+
+    /// ENS-Office: зависимые ячейки — плоский список троек «лист, строка, столбец».
+    #[wasm_bindgen(js_name = "getDependents")]
+    pub fn get_dependents(&self, sheet: u32, row: i32, column: i32) -> Vec<i32> {
+        self.model
+            .ens_dependents(sheet, row, column)
+            .into_iter()
+            .flat_map(|a| [a.0 as i32, a.1, a.2])
+            .collect()
+    }
+
+    /// ENS-Office: «Вычислить формулу» по шагам (`{steps:[{formula,start,end}],result}`);
+    /// `undefined` — в ячейке нет формулы.
+    #[wasm_bindgen(js_name = "getEvaluationSteps", unchecked_return_type = "unknown")]
+    pub fn get_evaluation_steps(&mut self, sheet: u32, row: i32, column: i32) -> Result<JsValue, JsError> {
+        match self.model.ens_evaluate_steps(sheet, row, column) {
+            Some(steps) => serde_wasm_bindgen::to_value(&steps).map_err(|e| JsError::new(&e.to_string())),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// ENS-Office: что изменено с открытия или сохранения (JSON: листы и диапазоны, заметки).
     #[wasm_bindgen(js_name = "getEnsChanges")]
     pub fn get_ens_changes(&self) -> String {

@@ -45,6 +45,7 @@ import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
 import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
+import { drawArrows, evaluateDialog, dependentsOf, Trace, type AuditHost } from './audit';
 import { duplicatesDialog, goalSeekDialog, textToColumnsDialog, type DataHost } from './data-tools';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { FUNCTIONS } from './functions';
@@ -3081,6 +3082,15 @@ function usedSelection(): Rect | null {
   return r.r2 < r.r1 || r.c2 < r.c1 ? null : r;
 }
 
+const auditHost: AuditHost = {
+  model: () => model,
+  cell: () => ({ sheet: grid.sheet, row: grid.sel.row, column: grid.sel.column }),
+  redraw: () => grid.render(),
+  toast: showToast,
+  focus: focusGrid,
+};
+const trace = new Trace(auditHost);
+grid.drawOverlay = (ctx, rect) => drawArrows(ctx, trace.arrows(), grid.sheet, rect);
 const dataHost: DataHost = {
   model: () => model,
   sheet: () => grid.sheet,
@@ -4687,6 +4697,26 @@ register(
       if (refs.length === 1) goTo(refs[0]);
       else if (refs.length > 1) showPicker(refs.map((r) => ({ label: r.text, run: () => goTo(r) })));
     } },
+  { id: 'nav.dependents', label: 'Перейти к зависимым ячейкам', keywords: ['trace dependents', 'кто ссылается'], keys: ['Ctrl+BracketRight'],
+    run: () => {
+      const cells = dependentsOf(model, auditHost.cell());
+      const names = model.getWorksheetsProperties().map((p) => p.name);
+      const refs: Ref[] = cells.map((c) => {
+        const sheet = c.sheet === grid.sheet ? undefined : names[c.sheet];
+        const text = `${sheet ? `${sheet}!` : ''}${columnName(c.column)}${c.row}`;
+        return { sheet, row: c.row, column: c.column, text, start: 0, end: text.length };
+      });
+      if (refs.length === 1) goTo(refs[0]);
+      else if (refs.length > 1) showPicker(refs.map((r) => ({ label: escapeHtml(r.text), run: () => goTo(r) })));
+      else showToast('Ни одна формула не ссылается на эту ячейку.');
+    } },
+  { id: 'audit.precedents', label: 'Показать влияющие ячейки (стрелки)', keywords: ['trace precedents', 'стрелки', 'зависимости формул'],
+    run: () => { if (editing) commitEdit(0, 0); trace.show('precedents'); } },
+  { id: 'audit.dependents', label: 'Показать зависимые ячейки (стрелки)', keywords: ['trace dependents', 'стрелки', 'зависимости формул'],
+    run: () => { if (editing) commitEdit(0, 0); trace.show('dependents'); } },
+  { id: 'audit.removeArrows', label: 'Убрать стрелки', keywords: ['remove arrows', 'стрелки'], run: () => trace.clear() },
+  { id: 'audit.evaluate', label: 'Вычислить формулу…', keywords: ['evaluate formula', 'вычислить по шагам', 'отладка формулы'],
+    run: () => { if (editing) commitEdit(0, 0); evaluateDialog(auditHost); } },
   { id: 'nav.back', label: 'Вернуться к ячейке, из которой перешли по ссылке', keywords: ['back', 'назад', 'вернуться'], keys: ['Alt+ArrowLeft'], run: () => {
     const prev = backStack.pop();
     if (!prev) {
@@ -4894,7 +4924,16 @@ $('ribbon').addEventListener('contextmenu', (e) => {
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
-const tableTabs = [...TABS.map((t) => t.id === 'data' ? {
+const tableTabs = [...TABS.map((t) => t.id === 'formulas' ? {
+  ...t,
+  groups: t.groups.map((g) => g.name !== 'Зависимости формул' ? g : { ...g, items: [
+    { type: 'large' as const, command: 'audit.precedents', icon: 'arrow_previous', label: 'Влияющие ячейки' },
+    { type: 'large' as const, command: 'audit.dependents', icon: 'branch_fork', label: 'Зависимые ячейки' },
+    { type: 'large' as const, command: 'audit.removeArrows', icon: 'eraser', label: 'Убрать стрелки' },
+    { type: 'large' as const, command: 'audit.evaluate', icon: 'calculator', label: 'Вычислить формулу' },
+    { type: 'large' as const, command: 'nav.back', icon: 'location', label: 'Вернуться к ячейке' },
+  ] }),
+} : t.id === 'data' ? {
   ...t,
   groups: [...t.groups.slice(0, 1), { name: 'Работа с данными', items: [
     { type: 'large' as const, command: 'data.textToColumns', icon: 'arrow_autofit_width', label: 'Текст по столбцам' },

@@ -5,10 +5,11 @@
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { FONT_FILES, substitute } from './fonts-subst';
+import { fieldText, line, needsOwnLook, type Glyphs } from './form-look';
 import { changes } from './linediff';
 import { isLine, vertices } from './shape-geom';
 import { outline, widthAt } from './stroke';
-import type { Api, DocInfo, InkStroke, ObjectOp, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
+import type { Api, DocInfo, FormField, InkStroke, ObjectOp, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -736,6 +737,159 @@ function addShape(p: number, s: Shape): void {
   P.FPDFPage_CloseAnnot(a);
 }
 
+// ---------- поля форм ----------
+
+/** Шрифт для контуров живёт в отдельном пустом документе: в файл пользователя он не попадает. */
+let outlineFont = 0;
+function glyphs(): Glyphs {
+  if (!outlineFont) {
+    const bytes = fontFiles.get('LiberationSans-Regular')!;
+    const data = malloc(bytes.length);
+    M().HEAPU8.set(bytes, data);
+    outlineFont = P.FPDFText_LoadFont(P.FPDF_CreateNewDocument(), data, bytes.length, 2, true);
+    free(data);
+    if (!outlineFont) throw new Error('не удалось подключить шрифт для полей');
+  }
+  const num = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    width(ch, size) {
+      const out = malloc(4);
+      const ok = P.FPDFFont_GetGlyphWidth(outlineFont, ch.codePointAt(0)!, size, out);
+      const w = ok ? M().HEAPF32[out >> 2] : 0;
+      free(out);
+      return w;
+    },
+    path(ch, x, y, size) {
+      const path = P.FPDFFont_GetGlyphPath(outlineFont, ch.codePointAt(0)!, size);
+      if (!path) return '';
+      const xy = malloc(8);
+      let out = '';
+      let curve: string[] = [];
+      for (let i = 0, n = P.FPDFGlyphPath_CountGlyphSegments(path); i < n; i++) {
+        const s = P.FPDFGlyphPath_GetGlyphPathSegment(path, i);
+        P.FPDFPathSegment_GetPoint(s, xy, xy + 4);
+        // Точки контура приходят в долях кегля.
+        const at = `${num(x + M().HEAPF32[xy >> 2] * size)} ${num(y + M().HEAPF32[(xy >> 2) + 1] * size)}`;
+        const type = P.FPDFPathSegment_GetType(s);
+        if (type === 1) { curve.push(at); if (curve.length === 3) { out += `${curve.join(' ')} c\n`; curve = []; } } else out += `${at} ${type === 2 ? 'm' : 'l'}\n`;
+        if (P.FPDFPathSegment_GetClose(s)) out += 'h\n';
+      }
+      free(xy);
+      return out;
+    },
+  };
+}
+
+function annotRect(a: number): { left: number; top: number; right: number; bottom: number } {
+  const r = malloc(16);
+  P.FPDFAnnot_GetRect(a, r);
+  const [x1, y1, x2, y2] = [0, 1, 2, 3].map((j) => M().HEAPF32[(r >> 2) + j]);
+  free(r);
+  return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.max(y1, y2), bottom: Math.min(y1, y2) };
+}
+
+const FIELD_KINDS: Record<number, FormField['kind']> = { 2: 'check', 3: 'radio', 4: 'combo', 5: 'list', 6: 'text' };
+
+function readField(a: number): Omit<FormField, 'x' | 'y' | 'w' | 'h' | 'k'> | null {
+  const form = doc!.form;
+  const kind = FIELD_KINDS[P.FPDFAnnot_GetFormFieldType(form, a)];
+  if (!kind) return null; // кнопки и подписи не заполняются
+  const flags = P.FPDFAnnot_GetFormFieldFlags(form, a);
+  // Только чтение, невидимые и скрытые поля не предлагаем.
+  if (flags & 1 || P.FPDFAnnot_GetFlags(a) & (2 | 32)) return null;
+  const count = kind === 'combo' || kind === 'list' ? Math.max(0, P.FPDFAnnot_GetOptionCount(form, a)) : 0;
+  const options = Array.from({ length: count }, (_, i) => readString((b, n) => P.FPDFAnnot_GetOptionLabel(form, a, i, b, n)));
+  return {
+    kind,
+    name: readString((b, n) => P.FPDFAnnot_GetFormFieldName(form, a, b, n)),
+    value: readString((b, n) => P.FPDFAnnot_GetFormFieldValue(form, a, b, n)),
+    checked: (kind === 'check' || kind === 'radio') && !!P.FPDFAnnot_IsChecked(form, a),
+    options,
+    selected: options.map((_, i) => i).filter((i) => P.FPDFAnnot_IsOptionSelected(form, a, i)),
+    multiline: kind === 'text' && !!(flags & 0x1000),
+    password: kind === 'text' && !!(flags & 0x2000),
+    edit: kind === 'combo' && !!(flags & 0x40000),
+    multi: kind === 'list' && !!(flags & 0x200000),
+  };
+}
+
+/** Заменить текст во внешнем виде поля контурами; фон и рамку, нарисованные PDFium, сохраняем. */
+function ownLook(p: number, a: number): void {
+  const f = readField(a);
+  if (!f || f.kind === 'check' || f.kind === 'radio' || f.password) return;
+  const shown = f.kind === 'list' ? f.options : [f.value];
+  if (!shown.some(needsOwnLook)) return;
+  const old = readString((b, n) => P.FPDFAnnot_GetAP(a, 0, b, n));
+  const r = annotRect(a);
+  // Повёрнуто ли поле само (не вместе с листом), видно по размеру фона в его прежнем виде.
+  const [rw, rh] = [r.right - r.left, r.top - r.bottom];
+  const bg = /(?:^|\n)0 0 ([\d.]+) ([\d.]+) re/.exec(old);
+  const sideways = !!bg && Math.abs(rw - rh) > 1 && Math.abs(Number(bg[1]) - rh) < 1 && Math.abs(Number(bg[2]) - rw) < 1;
+  const turn = sideways ? (P.FPDFPage_GetRotation(p) === 3 ? 3 : 1) : 0;
+  const w = sideways ? rh : rw;
+  const h = sideways ? rw : rh;
+  const at = [`1 0 0 1 ${r.left} ${r.bottom}`, `0 1 -1 0 ${r.right} ${r.bottom}`, `-1 0 0 -1 ${r.right} ${r.top}`, `0 -1 1 0 ${r.left} ${r.top}`][turn];
+  const start = old.indexOf('/Tx BMC'), end = old.lastIndexOf('EMC');
+  const before = start >= 0 ? old.slice(0, start) : '';
+  const after = start >= 0 && end > start ? old.slice(end + 3) : '';
+  const inner = start >= 0 ? old.slice(start, end) : '';
+  const color = [...inner.matchAll(/(?:[\d.]+ ){0,3}[\d.]+ (?:rg|g|k)\b/g)][0]?.[0] ?? '0 g';
+  const size = Number(/([\d.]+) Tf/.exec(inner)?.[1] ?? 0);
+  const g = glyphs();
+  let body: string;
+  if (f.kind === 'list') {
+    const s = size || 12, step = s * 1.2;
+    const first = Math.max(0, Math.min(f.selected[0] ?? 0, f.options.length - Math.floor(h / step)));
+    body = f.options.slice(first).map((label, i) => {
+      const on = f.selected.includes(first + i), y = h - (i + 1) * step;
+      if (y + step < 0) return '';
+      return `${on ? `0 0.2 0.45 rg\n1 ${y} ${w - 2} ${step} re\nf\n1 g\n` : `${color}\n`}${line(g, label, 2, y + s * 0.3, s)}`;
+    }).join('');
+  } else {
+    const align = P.EPDFAnnot_GetTextAlignment(a);
+    const max = malloc(4);
+    const comb = P.FPDFAnnot_GetFormFieldFlags(doc!.form, a) & 0x1000000 && P.FPDFAnnot_GetNumberValue(a, 'MaxLen', max) ? M().HEAPF32[max >> 2] : 0;
+    free(max);
+    body = `${color}\n${fieldText(g, f.value, { w: f.kind === 'combo' ? w - h : w, h, size, align, multiline: f.multiline, cells: comb || undefined })}`;
+  }
+  const ap = `q\n${at} cm\n${before}/Tx BMC\nq\n1 1 ${w - 2} ${h - 2} re\nW n\n${body}Q\nEMC${after}\nQ\n`;
+  const buf = malloc((ap.length + 1) * 2);
+  M().stringToUTF16(ap, buf, (ap.length + 1) * 2);
+  const ok = P.FPDFAnnot_SetAP(a, 0, buf);
+  free(buf);
+  if (!ok) throw new Error('не удалось нарисовать поле');
+}
+
+function fillField(op: Extract<ObjectOp, { t: 'field' }>): void {
+  const p = page(op.page);
+  const form = doc!.form;
+  const a = P.FPDFPage_GetAnnot(p, op.annot);
+  const f = a ? readField(a) : null;
+  if (!f) throw new Error('поле не найдено');
+  if (!P.FORM_SetFocusedAnnot(form, a)) throw new Error('это поле заполнить не удалось');
+  if (op.text !== undefined) {
+    const text = op.text.replace(/\r\n|\n/g, '\r\n');
+    const buf = malloc((text.length + 1) * 2);
+    M().stringToUTF16(text, buf, (text.length + 1) * 2);
+    P.FORM_SelectAllText(form, p);
+    P.FORM_ReplaceSelection(form, p, buf);
+    free(buf);
+  } else if (op.pick) {
+    if (f.multi) for (let i = 0; i < f.options.length; i++) P.FORM_SetIndexSelected(form, p, i, op.pick.includes(i));
+    else for (const i of op.pick) P.FORM_SetIndexSelected(form, p, i, true);
+  } else {
+    const r = annotRect(a);
+    const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+    P.FORM_OnLButtonDown(form, p, 0, x, y);
+    P.FORM_OnLButtonUp(form, p, 0, x, y);
+  }
+  P.FORM_ForceToKillFocus(form);
+  P.FPDFPage_CloseAnnot(a);
+  if (f.kind === 'check' || f.kind === 'radio') return;
+  // Одно поле может стоять на нескольких листах: вид нужен каждому.
+  for (let i = 0, n = P.FPDF_GetPageCount(doc!.handle); i < n; i++) widgets(i, (w, name) => { if (name === f.name) ownLook(page(i), w); });
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
@@ -750,6 +904,7 @@ function change(op: ObjectOp): void {
     closePages();
     return;
   }
+  if (op.t === 'field') { fillField(op); closePages(); return; }
   if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
   if (op.t === 'image') placeImage(p, op.rect, op.pixels, op.pw, op.ph);
   else if (op.t !== 'addtext') {
@@ -835,6 +990,7 @@ function apply(op: Op): void {
     case 'wipe':
     case 'areamove':
     case 'image':
+    case 'field':
       change(op);
       break;
   }
@@ -1033,6 +1189,22 @@ const api: Api = {
     return out;
   },
 
+  fields(i) {
+    const p = page(i);
+    const out: FormField[] = [];
+    for (let k = 0, n = P.FPDFPage_GetAnnotCount(p); k < n; k++) {
+      const a = P.FPDFPage_GetAnnot(p, k);
+      const f = P.FPDFAnnot_GetSubtype(a) === 20 ? readField(a) : null;
+      if (f) {
+        const r = annotRect(a);
+        const [x1, y1] = toScreen(p, r.left, r.top), [x2, y2] = toScreen(p, r.right, r.bottom);
+        out.push({ k, ...f, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+      }
+      P.FPDFPage_CloseAnnot(a);
+    }
+    return out;
+  },
+
   save() {
     const out = written(doc!.handle);
     // Круг «сохранить — открыть»: не отдаём файл, который не читается или потерял листы.
@@ -1048,7 +1220,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
-    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });

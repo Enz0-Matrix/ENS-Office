@@ -836,6 +836,47 @@ await test('фигуры: стрелка и комментарий по-русс
   await selected(p, 'Ёлкин');
 });
 
+await test('фигуры: направляющие — привязка к краю соседа, та же ширина, Alt отключает; один шаг отмены', async () => {
+  const p = await inserting();
+  await p.selectOption('select[data-command="shape.fill"]', '#c8e6c9');
+  await ribbon(p, 'Рамка');
+  await dragOn(p, [0.2, 0.55], [0.4, 0.6]);
+  await selected(p, 'Прямоугольник');
+  await ribbon(p, 'Рамка');
+  await dragOn(p, [0.55, 0.7], [0.65, 0.75]);
+  await selected(p, 'Прямоугольник');
+  await named(p, 'oblast.pdf *');
+  await p.waitForSelector('.shape-layer [data-handle="b"]');
+  const sheet = await p.$eval('#pages .sheet', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width }; });
+  /** Левый край и ширина рамки выделения, в экранных px листа. */
+  const frameBox = () => p.$eval('.shape-layer .frame', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width }; });
+  // Переносим вторую так, что левый край не доходит до края первой на 4 px: прилипает.
+  const [x, y] = await at(p, 1, 0.6, 0.725);
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y, { steps: 6 });
+  await p.waitForSelector('.shape-layer .guide', { state: 'attached' });
+  ok(Math.abs((await frameBox()).x - sheet.x - 0.2 * sheet.w) < 1.5, 'левый край не привязался');
+  await p.keyboard.down('Alt');
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y + 1);
+  ok(!(await p.$('.shape-layer .guide')), 'с Alt направляющие остались');
+  ok(Math.abs((await frameBox()).x - sheet.x - 0.2 * sheet.w - 4) < 1.5, 'с Alt объект всё равно прилип');
+  await p.keyboard.up('Alt');
+  await p.mouse.move(x - 0.35 * sheet.w + 4, y);
+  await p.mouse.up();
+  ok(!(await p.$('.shape-layer .guide')), 'направляющие не убраны');
+  await p.waitForTimeout(500);
+  // Растягиваем: ширина подтягивается к ширине соседа (0,2 листа).
+  const h = await p.$eval('.shape-layer [data-handle="b"]', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const b = await frameBox();
+  await p.mouse.move(h.x, h.y);
+  await p.mouse.down();
+  await p.mouse.move(h.x + (0.2 * sheet.w - b.w) - 4, h.y, { steps: 6 });
+  await p.waitForSelector('.shape-layer .guide', { state: 'attached' });
+  ok(Math.abs((await frameBox()).w - 0.2 * sheet.w) < 1.5, 'ширина не привязалась');
+  await p.mouse.up();
+});
+
 await test('фигуры: выноска с кириллицей и вставка рисунка', async () => {
   const p = await inserting();
   await ribbon(p, 'Выноска');
@@ -853,6 +894,71 @@ await test('фигуры: выноска с кириллицей и вставк
   await p.setInputFiles('#image-input', { name: 'печать.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NAQ0AAAQAMATRP5QwYtjsL/Cc7rhQJ6tYLBaLxWKxWCwWi8VisfhpvLTPAWiMqb3KAAAAAElFTkSuQmCC', 'base64') });
   await p.waitForSelector('.area-box');
   await painted(p, 1, 0.5, 0.5, RED);
+});
+
+await test('поля форм: текст по-русски, многострочное, флажок, переключатель, списки; отмена и круг открытия', async () => {
+  const p = await page();
+  await open(p, 'anketa.pdf');
+  await drawn(p);
+  const field = (name, n = 0) => p.locator(`#pages .field[aria-label="${name}"]`).nth(n);
+  /** Доля тёмных точек в поле: видно ли, что в нём что-то написано. */
+  const dark = (name) => p.evaluate((name) => {
+    const b = document.querySelector(`#pages .field[aria-label="${name}"]`), c = b.closest('.sheet').querySelector('canvas');
+    const r = b.getBoundingClientRect(), s = c.getBoundingClientRect(), k = c.width / s.width;
+    const d = c.getContext('2d').getImageData((r.x - s.x + 3) * k, (r.y - s.y + 3) * k, (r.width - 6) * k, (r.height - 6) * k).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 200) n++;
+    return n;
+  }, name);
+  const painted = (name) => p.waitForFunction(() => true).then(async () => {
+    for (let i = 0; i < 50; i++) { if (await field(name).count() && await dark(name) > 40) return; await p.waitForTimeout(100); }
+    ok(false, `в поле ${name} ничего не видно`);
+  });
+  await field('fio').click();
+  await p.fill('.field-edit', 'Ёлкина Юлия №5');
+  await p.keyboard.press('Tab');
+  // Tab открывает следующее поле.
+  await p.waitForSelector('textarea.field-edit[aria-label="memo"]');
+  await p.fill('.field-edit', 'первая строка\nвторая строка');
+  await p.keyboard.press('Control+Enter');
+  await painted('fio');
+  await painted('memo');
+  await field('ok').click();
+  await p.waitForSelector('.field[aria-label="ok"][aria-checked="true"]');
+  await field('sex', 1).click();
+  await p.waitForSelector('.field[aria-label="sex"] >> nth=1');
+  await p.waitForFunction(() => [...document.querySelectorAll('.field[aria-label="sex"]')].map((b) => b.getAttribute('aria-checked')).join() === 'false,true');
+  await field('city').click();
+  await p.click('.sel-row:has-text("Kazan")');
+  await p.waitForTimeout(400);
+  await field('lst').click();
+  await p.click('.sel-row:has-text("c")');
+  await p.waitForTimeout(400);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  await painted('fio');
+  await painted('memo');
+  await field('fio').click();
+  ok(await p.inputValue('.field-edit') === 'Ёлкина Юлия №5', 'значение не сохранилось');
+  await p.keyboard.press('Escape');
+  await field('memo').click();
+  ok(await p.inputValue('.field-edit') === 'первая строка\nвторая строка', 'строки не сохранились');
+  await p.keyboard.press('Escape');
+  ok(await field('ok').getAttribute('aria-checked') === 'true', 'флажок не сохранился');
+  ok(await field('sex', 1).getAttribute('aria-checked') === 'true', 'переключатель не сохранился');
+  await field('city').click();
+  ok((await p.textContent('.sel-row.on')) === 'Kazan', 'список не сохранился');
+  await p.keyboard.press('Escape');
+  // Отмена возвращает прежнее значение.
+  await field('ok').click();
+  await p.waitForSelector('.field[aria-label="ok"][aria-checked="false"]');
+  await p.click('#qa-undo');
+  await p.waitForSelector('.field[aria-label="ok"][aria-checked="true"]');
+  // При включённом пере поля не перехватывают нажатия.
+  await p.click('.tab:has-text("Рисование")');
+  await p.click('#ribbon [data-command="ink.pen"]');
+  ok(!(await field('fio').isVisible()), 'поля мешают перу');
 });
 
 await test('темы, «Что-то не так», команды', async () => {
