@@ -3,7 +3,8 @@
 // Исходный документ не меняется и не перезаписывается (CLAUDE.md, «Данные пользователя»).
 
 import type { Node as PMNode } from 'prosemirror-model';
-import { isDesktop, pickSave, saveFile } from '../../shared/src/platform';
+import { isDesktop } from '../../shared/src/platform';
+import { pickSave, saveFile } from '../../shared/src/mobile';
 import {
   Anonymizer, AUTO_CATEGORIES, COMPLETENESS_WARNING, LABELS, parseWordList,
   type Category, type Finding,
