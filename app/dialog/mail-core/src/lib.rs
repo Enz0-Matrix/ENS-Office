@@ -770,6 +770,14 @@ mod tests {
     }
 
     #[test]
+    fn invitation_inside_alternative_is_listed_as_attachment() {
+        let raw = b"From: a@x.test\r\nTo: b@x.test\r\nSubject: meet\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n--b--\r\n";
+        let m = parse_mail(raw, "x", false, "b@x.test", false, 0);
+        assert_eq!(m.attachments.len(), 1);
+        assert_eq!(m.attachments[0].mime, "text/calendar");
+    }
+
+    #[test]
     fn attachments_are_listed_and_names_are_safe() {
         let raw = "Message-ID: <z@x.test>\r\nFrom: a@x.test\r\nTo: b@x.test\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nтекст\r\n--B\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename*=UTF-8''%D0%9E%D1%82%D1%87%D1%91%D1%82.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--B--\r\n";
         let m = parse_mail(raw.as_bytes(), "x", false, "", false, 3);

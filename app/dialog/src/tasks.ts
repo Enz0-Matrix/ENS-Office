@@ -9,6 +9,8 @@ export interface Fields {
   status: string;
   /** Срок, ГГГГ-ММ-ДД, или пусто. */
   due: string;
+  /** Время встречи «ЧЧ:ММ» или пусто. */
+  time: string;
   /** Напоминание: местные дата и время «ГГГГ-ММ-ДДTЧЧ:ММ» или пусто. */
   remind: string;
   responsible: string;
@@ -23,7 +25,7 @@ export const STATUSES = ['Новое', 'В работе', 'Жду ответа',
 export const WAITING = 'Жду ответа';
 export const DONE = 'Сделано';
 export const WAIT_DAYS = 3;
-export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', remind: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
+export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', time: '', remind: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
 
 /** Дела из журнала: по каждому полю берётся самая поздняя запись. Удалённые не показываются. */
 export function fold(log: Change[]): Task[] {
