@@ -538,9 +538,11 @@ await test('анимации объектов: пресеты вход/выхо�
   const animCount = () => document.querySelectorAll('.show-slide > .obj').length && [...document.querySelectorAll('.show-slide > .obj')].reduce((n, o) => n + o.getAnimations().length, 0);
   await p.keyboard.press('F5');
   await p.waitForSelector('.show .show-slide');
+  // Считаем запуски: закончившийся эффект снимается, и на медленной машине три сразу можно не застать.
+  await p.evaluate(() => { window.__fx = 0; const run = Element.prototype.animate; Element.prototype.animate = function (...a) { if (this.matches('.show-slide > .obj')) window.__fx++; return run.apply(this, a); }; });
   await p.keyboard.press('ArrowRight');
-  await p.waitForFunction((src) => new Function(`return (${src})()`)() === 3, animCount.toString(), { timeout: 5000 });
-  ok(true, 'после щелчка 1 идут 3 эффекта');
+  await p.waitForFunction(() => window.__fx === 3, null, { timeout: 5000 });
+  ok(true, 'после щелчка 1 запущены 3 эффекта');
   await p.waitForFunction(() => [...document.querySelectorAll('.show-slide > .obj')].slice(0, 3).every((o) => o.style.visibility === ''), null, { timeout: 5000 });
   ok(true, 'A, B, C видны после щелчка 1');
   await p.keyboard.press('Escape');
