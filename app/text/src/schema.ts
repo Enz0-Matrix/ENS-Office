@@ -71,7 +71,7 @@ const paraAttrs = {
   shade: { default: null },
   /** Метка на полях: 'red' — проверить, 'green' — готово. Живёт в документе и версиях, в docx не сохраняется. */
   flag: { default: null },
-  /** Исправление целого абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */
+  /** Исправление знака абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */
   rev: { default: null },
 };
 
@@ -118,7 +118,13 @@ function paraDom(tag: string, node: PMNode): DOMOutputSpec {
   if (a.colBreakBefore) attrs['data-col-break'] = '1';
   if ((a as ParaAttrs & { flag?: string | null }).flag) attrs['data-flag'] = String((a as ParaAttrs & { flag?: string }).flag);
   const rev = (node.attrs as { rev?: Revision | null }).rev;
-  if (rev) { attrs['data-rev-block'] = rev.kind; attrs.title = revTitle(rev); }
+  if (rev) {
+    // Весь абзац — та же правка: скрывается целиком в «Было» / «Стало»; иначе изменён только разрыв абзаца (знак ¶).
+    let whole = true;
+    node.forEach((c) => { if (!c.marks.some((m) => m.type.name === rev.kind)) whole = false; });
+    attrs[whole ? 'data-rev-block' : 'data-rev-par'] = rev.kind;
+    attrs.title = revTitle(rev);
+  }
   return [tag, attrs, 0];
 }
 
