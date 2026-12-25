@@ -879,7 +879,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [text, pdf]
+        app: [text, pdf, dialog]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -889,6 +889,13 @@ jobs:
           java-version: 17
       - name: Android NDK (уже стоит на сервере GitHub)
         run: echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      # ENS-Dialog: SQLCipher собирает OpenSSL из исходников, ему нужны инструменты NDK в PATH.
+      - name: Инструменты NDK для библиотек на C
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          echo "RANLIB_aarch64_linux_android=$bin/llvm-ranlib" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android

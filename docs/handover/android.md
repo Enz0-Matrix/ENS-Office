@@ -11,7 +11,7 @@
 
 - Телефон боком: автоскрытие ленты и строки состояния (`app/shared/src/compact-chrome.ts`), ждёт проверки на телефоне.
 
-- ENS-Text и ENS-PDF: пробные apk (`docs/07-android.md`, 1а и 1б).
+- ENS-Text, ENS-PDF и ENS-Dialog: пробные apk (`docs/07-android.md`, 1а–1в).
 
 ## Не сделано
 - Сохранение на место (нужен плагин Kotlin с `ACTION_OPEN_DOCUMENT`), «Последние», «Открыть с помощью».

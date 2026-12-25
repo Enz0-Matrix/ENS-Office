@@ -3,6 +3,7 @@
 // РЕД ОС 7 запрос к помощнику (ключ в адресе окна ?t=…, как у остальных приложений). В обычном браузере почты нет.
 import type { Change } from './tasks';
 import { invoke } from '@tauri-apps/api/core';
+import { inspectFile, isMobile, pickSave, saveFile } from '../../shared/src/mobile';
 import type { Mail } from './mail';
 
 export type Security = 'tls' | 'starttls' | 'none';
@@ -37,6 +38,7 @@ export async function fetchMail(account: Account, folder: string, limit = 50, op
 
 /** Окно «Сохранить как» (Tauri: системное; РЕД ОС 7: через помощника). null, если пользователь отказался. */
 export async function pickSavePath(name: string): Promise<string | null> {
+  if (isMobile) return pickSave(name);
   if (isTauri) {
     const { save } = await import('@tauri-apps/plugin-dialog');
     return (await save({ title: 'Сохранить вложение', defaultPath: name })) ?? null;
@@ -49,6 +51,8 @@ export async function pickSavePath(name: string): Promise<string | null> {
 
 /** Сохраняет вложение письма в выбранный файл; возвращает путь. Замена существующего файла уже подтверждена окном сохранения. */
 export async function saveAttachment(account: Account, folder: string, uid: number, index: number, path: string): Promise<string> {
+  // Телефон: путь здесь адрес content://, ядро почты по нему писать не умеет.
+  if (isMobile) return saveBytes(path, await attachmentData(account, folder, uid, index));
   const args = { account, folder, uid, index, path, overwrite: true };
   if (isTauri) { try { return await invoke<string>('mail_save_attachment', args); } catch (e) { throw new Error(String(e)); } }
   if (!token) throw new Error('Сохранение вложений работает только в установленной программе.');
@@ -63,6 +67,7 @@ export interface SendReport { message_id: string; copy: string | null; copy_erro
 
 /** Отправка. Вызывается ТОЛЬКО после явного подтверждения пользователя. */
 export async function sendMail(account: Account, outgoing: Outgoing, saveCopy: boolean): Promise<SendReport> {
+  if (isMobile) throw new Error('Отправка писем с телефона пока не включена.');
   const args = { account, outgoing, saveCopy };
   if (isTauri) { try { return await invoke<SendReport>('mail_send', args); } catch (e) { throw new Error(String(e)); } }
   if (!token) throw new Error('Отправка работает только в установленной программе.');
@@ -72,7 +77,8 @@ export async function sendMail(account: Account, outgoing: Outgoing, saveCopy: b
 }
 
 /** Есть ли системная ключница (только в установленной программе). */
-export const keyringAvailable = (): boolean => isTauri || !!token;
+// На Android ключницы нет: пароль спрашиваем при каждом подключении и нигде не храним.
+export const keyringAvailable = (): boolean => (isTauri && !isMobile) || !!token;
 /** Пароль в системной ключнице: get (вернуть или null), set (сохранить account.pass), delete (забыть). */
 export async function keyring(account: Account, op: 'get' | 'set' | 'delete'): Promise<string | null> {
   const args = { account, op };
@@ -95,7 +101,11 @@ export async function attachmentData(account: Account, folder: string, uid: numb
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 /** Записать байты в выбранный пользователем файл. Возвращает путь. */
-export function saveBytes(path: string, data: Uint8Array): Promise<string> {
+export async function saveBytes(path: string, data: Uint8Array): Promise<string> {
+  if (isMobile) {
+    await saveFile(path, data, 0, true);
+    return (await inspectFile(path)).name;
+  }
   let bin = '';
   for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode(...data.subarray(i, i + 0x8000));
   return command<string>('file_write', { path, data: btoa(bin) });
@@ -123,6 +133,11 @@ const fromBase64 = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) =
 export async function startupEml(): Promise<string | null> {
   const path = isTauri ? await command<string | null>('startup_file', {}) : token ? new URLSearchParams(location.search).get('open') : null;
   return path && /\.eml$/i.test(path) ? path : null;
+}
+/** Телефон: выбранный файл письма. Имя берём у системы, читаем копию в кэше программы. */
+export async function localEml(uri: string): Promise<{ path: string; name: string }> {
+  const { name } = await inspectFile(uri);
+  return { path: await command<string>('eml_local', { path: uri }), name };
 }
 export const readEml = (path: string): Promise<Mail> => command<Mail>('eml_read', { path });
 export const emlAttachment = async (path: string, index: number): Promise<Uint8Array> => fromBase64(await command<string>('eml_attachment', { path, index }));

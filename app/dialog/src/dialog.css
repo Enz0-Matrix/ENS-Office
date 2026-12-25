@@ -281,3 +281,15 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-invite-text { white-space: pre-wrap; max-height: 160px; overflow: auto; }
 /* Рамка печати: не видна, но отрисована (display: none печатается пустой страницей). */
 .dlg-print { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; visibility: hidden; }
+
+/* Телефон (класс ставит shared/src/mobile.ts): папки, список и переписка друг под другом. */
+.android.chrome-hidden .dlg-work { margin-bottom: env(safe-area-inset-bottom, 0px); }
+@media (max-width: 600px) {
+  .android .dlg-work { flex-direction: column; }
+  .android .dlg-folders { flex: none; width: auto; min-width: 0; max-height: 108px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .android .dlg-list { flex: none; width: auto; min-width: 0; max-height: 38%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .android .dlg-chat { min-height: 0; }
+  .android .dlg-foot > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.dlg-remember[hidden] { display: none; }
+.android #think { display: none; }

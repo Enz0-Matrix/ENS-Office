@@ -12,7 +12,8 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView, isInvite } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { isMobile, setupMobile } from '../../shared/src/mobile';
+import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Attachment, Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -70,6 +71,7 @@ let current: Account | null = null;
 const whenText = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
 
 function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = false): void {
+  if (isMobile) { toast('Отправка писем с телефона пока не включена.', true); return; }
   const a = current;
   if (!a) return;
   composeDialog({
@@ -89,6 +91,8 @@ let cacheWarned = false;
 interface Box { a: Account; folders: Folder[]; loaded: Map<string, Mail[]>; current: string }
 let box: Box | null = null;
 let prefs = loadPrefs();
+// Телефон (пробная версия): почта только читается; ключницы нет, поэтому и копии писем на диске нет.
+if (isMobile) prefs.cache = 0;
 /** Параметры загрузки писем по настройкам: без days сервер отдаёт последние письма за всё время. */
 const period = (): { days?: number } => (prefs.days ? { days: prefs.days } : {});
 const foldersEl = document.getElementById('folders')!;
@@ -287,6 +291,7 @@ async function openArchive(): Promise<boolean> {
 }
 
 document.getElementById('archive')!.onclick = () => archiveWindow();
+if (isMobile) document.getElementById('archive')!.hidden = true;
 function archiveWindow(): void {
   const back = document.createElement('div');
   back.className = 'dlg-modal';
@@ -396,7 +401,7 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
             return true;
           },
           // Сначала файл сохраняется там, где выберет пользователь, затем открывается ответ с ним.
-          reply: async (name, bytes) => {
+          reply: isMobile ? undefined : async (name, bytes) => {
             const path = await pickSavePath(name);
             if (!path) return false;
             const done = await saveBytes(path, bytes);
@@ -420,6 +425,11 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
         toast(`Сохранено: ${done}`);
       } catch (e) { toast(`Не удалось сохранить: ${(e as Error).message ?? e}`, true); }
     };
+    if (isMobile) {
+      writeBtn.hidden = true;
+      view.replier = view.replierAll = view.forwarder = undefined;
+      view.mover = undefined; view.marker = undefined;
+    }
     view.deepSearch = prefs.cache ? deepSearch(a) : undefined;
     offline = false;
     render();
@@ -506,8 +516,13 @@ initFileMenu({
   ],
   write: () => (writeBtn.hidden ? toast('Сначала подключите почтовый ящик', true) : writeBtn.click()),
   accounts: () => accBtn.click(),
-  openEml: () => { void pickAttachment().then((p) => (p ? openEml(p) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true)); },
-  archive: () => archiveWindow(),
+  openEml: () => { void pickAttachment().then(async (p) => {
+    if (!p) return;
+    if (!isMobile) return openEml(p);
+    const eml = await localEml(p);
+    await openEml(eml.path, eml.name);
+  }).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true)); },
+  archive: () => (isMobile ? toast('Архив писем на телефоне пока недоступен.', true) : archiveWindow()),
   contacts: () => contactsWindow(book),
   prefs: () => document.getElementById('prefs')!.click(),
   theme: themeDialog,
@@ -580,7 +595,7 @@ accBtn.onclick = () => {
   accountDialog(connectAccount);
 };
 /** Письмо из файла .eml: показывается как беседа из одного письма; ящик для этого не нужен. */
-async function openEml(path: string): Promise<void> {
+async function openEml(path: string, name = path.split(/[\\/]/).pop()!): Promise<void> {
   const mail = await readEml(path);
   // uid нужен, чтобы у вложений были кнопки; на сервере такого письма нет.
   const m: Mail = { ...mail, uid: mail.attachments?.length ? 1 : 0 };
@@ -600,7 +615,7 @@ async function openEml(path: string): Promise<void> {
   view.mover = undefined; view.marker = undefined;
   view.setConversations(list, current?.me ?? '');
   view.open(list[0]);
-  srcEl.textContent = `Файл: ${path.split(/[\\/]/).pop()}`;
+  srcEl.textContent = `Файл: ${name}`;
   demoBtn.hidden = false;
 }
 void startupEml().then((path) => (path ? openEml(path) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true));
@@ -629,3 +644,6 @@ function toast(text: string, bad = false): void {
   document.body.append(t);
   setTimeout(() => t.remove(), bad ? 8000 : 5000);
 }
+
+// Телефон: узкий экран, в горизонтали панели прячутся сами. Уходя в фон, писать нечего: черновиков здесь нет.
+if (isMobile) setupMobile({ app: 'dialog', workArea: '.dlg-work, .dlg-foot, .titlebar', onHide: () => {} });

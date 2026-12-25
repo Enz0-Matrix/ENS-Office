@@ -43,6 +43,12 @@ const MIME: Record<string, string> = {
   odt: 'application/vnd.oasis.opendocument.text',
   rtf: 'application/rtf',
   pdf: 'application/pdf',
+  eml: 'message/rfc822',
+  txt: 'text/plain',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  zip: 'application/zip',
 };
 
 /** Android понимает типы файлов, а не расширения: при открытии показываем все файлы. */
@@ -57,7 +63,7 @@ export async function pickSave(name: string): Promise<string | null> {
   if (!isMobile) return platform.pickSave(name);
   const { save } = await import('@tauri-apps/plugin-dialog');
   const file = fileName(name);
-  const mime = MIME[/\.([a-z]+)$/i.exec(file)?.[1].toLowerCase() ?? ''] ?? MIME.xlsx;
+  const mime = MIME[/\.([a-z]+)$/i.exec(file)?.[1].toLowerCase() ?? ''] ?? 'application/octet-stream';
   return save({ defaultPath: file, filters: [{ name: 'Файл', extensions: [mime] }], title: 'Сохранить как' });
 }
 

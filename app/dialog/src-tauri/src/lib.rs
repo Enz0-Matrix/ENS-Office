@@ -1,6 +1,15 @@
 //! ENS-Dialog: оболочка Tauri. Окно и команда чтения почты `mail_fetch` (ядро `app/dialog/mail-core`, IMAP только для чтения).
 //! Документов, как у Table, Text и Slides, у Dialog нет, поэтому общая оболочка файлов и восстановления не подключена.
 
+// Android: имя, чтение и запись content:// — те же, что у ENS-Table.
+#[cfg(target_os = "android")]
+#[path = "../../../table/src-tauri/src/files.rs"]
+#[allow(dead_code)]
+mod files;
+#[cfg(target_os = "android")]
+#[path = "../../../table/src-tauri/src/android.rs"]
+mod android;
+
 use ens_dialog_mail::{fetch_folder, fetch_folder_since, save_attachment, send_and_file, Account, Outgoing, Report};
 
 /// Папки и письма папки: за последние `days` дней (не больше `limit` самых новых) или просто последние `limit`.
@@ -145,14 +154,39 @@ async fn eml_attachment(path: String, index: usize) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::eml_attachment(&path, index)).await.map_err(|e| e.to_string())?
 }
 
+/// Android: разбор писем читает файл по пути, а выбранное письмо доступно по адресу content://. Кладём копию в кэш.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn eml_local(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    use tauri::Manager;
+    use tauri_plugin_fs::FsExt;
+    let uri = tauri::Url::parse(&path).ok().filter(|u| u.scheme() == "content").ok_or("ожидался адрес файла Android (content://)")?;
+    let data = app.fs().read(uri).map_err(|e| format!("не удалось прочитать файл: {e}"))?;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    let file = dir.join("open.eml");
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, data)).map_err(|e| format!("не удалось открыть письмо: {e}"))?;
+    Ok(file.display().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(StartupFile(std::sync::Mutex::new(std::env::args().skip(1).find(|a| std::path::Path::new(a).is_file()))))
-        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call])
+        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call,
+            #[cfg(target_os = "android")]
+            eml_local,
+            #[cfg(target_os = "android")]
+            android::content_inspect,
+            #[cfg(target_os = "android")]
+            android::content_read,
+            #[cfg(target_os = "android")]
+            android::content_save])
         .run(tauri::generate_context!())
         .expect("не удалось запустить ENS-Dialog");
 }
