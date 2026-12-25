@@ -5,6 +5,7 @@
 // сам по себе. Схема (шаблон номера на каждом уровне) хранится у внешнего списка и пишется в docx
 // как настоящая многоуровневая нумерация (numbering.xml), поэтому Word и Р7 показывают то же самое.
 
+import { tabStep } from './tabs';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
@@ -171,7 +172,7 @@ function inlineGap(item: PMNode, hang: number): number | null {
   if (first <= 0) return para.attrs.align === 'center' || para.attrs.align === 'right' ? Math.max(4, hang) : null;
   const pos = ((para.attrs.indent as number | null) ?? 0) + first;
   const tabs = ((para.attrs.tabs as { p: number }[] | null) ?? []).map((t) => t.p).filter((p) => p > pos + 4).sort((a, b) => a - b);
-  const stop = tabs[0] ?? (Math.floor((pos + 4) / 36) + 1) * 36;
+  const stop = tabs[0] ?? (Math.floor((pos + 4) / tabStep()) + 1) * tabStep();
   return Math.max(10, stop - pos);
 }
 

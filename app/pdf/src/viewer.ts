@@ -20,7 +20,7 @@ export class Pages {
   private generation = 0;
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(private host: HTMLElement, private width: (pageWidthPt: number) => number, private make: (i: number) => { el: HTMLElement; frame: HTMLElement }) {
+  constructor(private host: HTMLElement, private width: (pageWidthPt: number) => number, private make: (i: number) => { el: HTMLElement; frame: HTMLElement }, private drawn?: (i: number, frame: HTMLElement) => void) {
     this.watch = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const s = this.sheets[Number((e.target as HTMLElement).dataset.sheet)];
@@ -89,6 +89,7 @@ export class Pages {
       s.el.querySelector('canvas')?.remove();
       s.el.querySelectorAll('.ink-layer.stale').forEach((l) => l.remove());
       s.el.prepend(canvas);
+      this.drawn?.(s.i, s.el);
     }).catch((e) => {
       s.drawn = 0;
       s.el.title = String((e as Error).message ?? e);

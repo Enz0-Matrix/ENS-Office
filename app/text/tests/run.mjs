@@ -3237,6 +3237,48 @@ await test('демо-документ Word: свои позиции табуля
   ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
 });
 
+await test('табуляция из DOCX: позиции стиля складываются со своими, clear, decimal, bar и шаг по умолчанию переживают круг', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const files = E.unzip(E.exportDocx(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('X\t12,5'))]), E.getMeta(), 'x'));
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const edit = (n, f) => { files[n] = enc.encode(f(dec.decode(files[n]))); };
+    const tab = (v, pos) => `<w:tab w:val="${v}" w:pos="${pos}"/>`;
+    edit('word/styles.xml', (x) => x.replace('</w:styles>', `<w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr><w:tabs>${tab('left', 1000)}${tab('right', 8000)}</w:tabs></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Base"/><w:pPr><w:tabs>${tab('center', 4000)}</w:tabs></w:pPr></w:style></w:styles>`));
+    edit('word/document.xml', (x) => x.replace('<w:p>', `<w:p><w:pPr><w:pStyle w:val="Child"/><w:tabs>${tab('clear', 1000)}${tab('decimal', 5000)}${tab('bar', 6000)}</w:tabs></w:pPr>`));
+    edit('word/settings.xml', (x) => x.replace(/<w:defaultTabStop w:val="\d+"\/>/, '<w:defaultTabStop w:val="708"/>'));
+    const a = E.importDocx(E.zip(files));
+    const bytes = E.exportDocx(a.doc, a.meta, 'x');
+    const b = E.importDocx(bytes);
+    E.loadDoc(b.doc, b.meta, 'x');
+    return { a: a.doc.firstChild.attrs.tabs, b: b.doc.firstChild.attrs.tabs, step: [a.meta.tabStep, b.meta.tabStep] };
+  });
+  eq(r.a.map((t) => [t.p, t.k]), [[200, 'c'], [250, 'd'], [300, 'b'], [400, 'r']], 'позиции: стили + свои − clear');
+  eq(r.b, r.a, 'после круга те же');
+  eq(r.step, [35.4, 35.4], 'шаг по умолчанию');
+  await p.waitForTimeout(800);
+  const x = await p.evaluate(() => {
+    const q = document.querySelector('.ProseMirror p'), t = q.lastChild, rg = document.createRange();
+    const w = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    let n; while ((n = w.nextNode()) && !n.textContent.includes(',')) ;
+    rg.setStart(n, n.textContent.indexOf(',')); rg.setEnd(n, n.textContent.indexOf(',') + 1);
+    return { at: rg.getBoundingClientRect().left - q.getBoundingClientRect().left };
+  });
+  // Первый стоп после «X» — центр (200 pt): «12,5» по центру, поэтому запятая у 200 pt.
+  ok(Math.abs(x.at - 200 * 4 / 3) < 20, `центр: ${x.at}`);
+  await p.evaluate(() => { const E = window.ens, v = E.view; const n = v.state.doc.firstChild; v.dispatch(v.state.tr.setNodeMarkup(0, undefined, { ...n.attrs, tabs: [{ p: 250, k: 'd', l: 'none' }] })); });
+  await p.waitForTimeout(800);
+  const d = await p.evaluate(() => {
+    const q = document.querySelector('.ProseMirror p'), rg = document.createRange();
+    const w = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    let n; while ((n = w.nextNode()) && !n.textContent.includes(',')) ;
+    rg.setStart(n, n.textContent.indexOf(',')); rg.setEnd(n, n.textContent.indexOf(',') + 1);
+    return rg.getBoundingClientRect().left - q.getBoundingClientRect().left;
+  });
+  ok(Math.abs(d - 250 * 4 / 3) < 2, `запятая на стопе по разделителю: ${d}`);
+});
+
 await test('демо-документ Word: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) читаются, видны и сохраняются', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');
@@ -4756,6 +4798,141 @@ await test('исправления в docx: w:ins/w:del туда и обратн
   eq(await docText(p), 'Мама мыла окно вчера вечером.|Общий конец.|Новый абзац.', 'после круга принимаются как раньше');
   await p.context().close();
 });
+// --- Режим «Исправления»
+
+const trackStart = async (paras) => {
+  const p = await page();
+  await p.evaluate((list) => {
+    const E = window.ens, s = E.schema;
+    E.loadDoc(s.nodes.doc.create(null, list.map((t) => s.nodes.paragraph.create(null, t ? s.text(t) : null))), E.getMeta(), 'x');
+    E.run('rev.track');
+    E.view.focus();
+  }, paras);
+  return p;
+};
+const setSel = (p, from, to = from) => p.evaluate(([a, b]) => {
+  const E = window.ens;
+  E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, a, b)));
+  E.view.focus();
+}, [from, to]);
+/** Абзацы как строки: [+вставлено+], [-удалено-], в конце ¶+ / ¶- для знака абзаца. */
+const marked = (p) => p.evaluate(() => {
+  const out = [];
+  window.ens.view.state.doc.descendants((n) => {
+    if (!n.isTextblock) return true;
+    let s = '', cur = '';
+    n.forEach((c) => {
+      const k = c.marks.some((m) => m.type.name === 'ins') ? '+' : c.marks.some((m) => m.type.name === 'del') ? '-' : '';
+      if (k !== cur) { s += (cur ? cur + ']' : '') + (k ? '[' + k : ''); cur = k; }
+      s += c.text ?? '*';
+    });
+    if (cur) s += cur + ']';
+    if (n.attrs.rev) s += n.attrs.rev.kind === 'ins' ? '¶+' : '¶-';
+    out.push(s);
+    return false;
+  });
+  return out;
+});
+const resolveCheck = async (p, accept, want, what) => {
+  await p.evaluate((a) => window.ens.run(a), accept ? 'rev.acceptAll' : 'rev.rejectAll');
+  eq(await marked(p), want, what);
+  await p.keyboard.press('Control+KeyZ');
+};
+
+await test('режим исправлений: ввод, Backspace, Delete, замена выделенного и отмена', async () => {
+  const p = await trackStart(['Мама мыла раму']);
+  await setSel(p, 15);
+  await p.keyboard.type(' утром');
+  eq(await marked(p), ['Мама мыла раму[+ утром+]'], 'вставка');
+  await p.keyboard.press('Backspace');
+  eq(await marked(p), ['Мама мыла раму[+ утро+]'], 'своё вставленное удаляется насовсем');
+  await setSel(p, 5);
+  await p.keyboard.press('Backspace');
+  await p.keyboard.press('Backspace');
+  eq(await marked(p), ['Ма[-ма-] мыла раму[+ утро+]'], 'Backspace зачёркивает и идёт влево');
+  await p.keyboard.press('Delete');
+  await p.keyboard.press('Delete');
+  eq(await marked(p), ['Ма[-ма-] мыла раму[+ утро+]'], 'Delete по уже удалённому только двигает курсор');
+  await p.keyboard.press('Delete');
+  eq(await marked(p), ['Ма[-ма -]мыла раму[+ утро+]'], 'Delete зачёркивает вправо');
+  await setSel(p, 11, 15);
+  await p.keyboard.type('окно');
+  eq(await marked(p), ['Ма[-ма -]мыла [-раму-][+окно утро+]'], 'замена выделенного');
+  await resolveCheck(p, true, ['Мамыла окно утро'], 'принять все');
+  await resolveCheck(p, false, ['Мама мыла раму'], 'отклонить все');
+  for (let i = 0; i < 12; i++) await p.keyboard.press('Control+KeyZ');
+  eq(await marked(p), ['Мама мыла раму'], 'отмена возвращает исходное без пометок');
+});
+
+await test('режим исправлений: Enter и склейка абзацев отклоняются и принимаются', async () => {
+  const p = await trackStart(['Один два', 'Три']);
+  await setSel(p, 6);
+  await p.keyboard.press('Enter');
+  eq(await marked(p), ['Один ¶+', 'два', 'Три'], 'разрыв абзаца');
+  await resolveCheck(p, false, ['Один два', 'Три'], 'отклонённый Enter склеивает');
+  await resolveCheck(p, true, ['Один ', 'два', 'Три'], 'принятый остаётся');
+  await p.keyboard.press('Control+KeyZ');
+  eq(await marked(p), ['Один два', 'Три'], 'отмена Enter');
+  await setSel(p, 11);
+  await p.keyboard.press('Backspace');
+  eq(await marked(p), ['Один два¶-', 'Три'], 'склейка только отмечается');
+  await resolveCheck(p, true, ['Один дваТри'], 'принять склейку');
+  await resolveCheck(p, false, ['Один два', 'Три'], 'отклонить склейку');
+  await setSel(p, 14);
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('Четыре');
+  await resolveCheck(p, false, ['Один два', 'Три'], 'новые абзацы уходят');
+  await p.keyboard.press('Control+KeyA');
+  await p.keyboard.press('Delete');
+  await resolveCheck(p, false, ['Один два', 'Три'], 'удаление всего отклоняется');
+});
+
+await test('режим исправлений: круг DOCX дважды — пометки и w:trackRevisions на месте', async () => {
+  const p = await trackStart(['Один два', 'Три четыре']);
+  await setSel(p, 5);
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('новое ');
+  await setSel(p, 22, 26);
+  await p.keyboard.press('Delete');
+  const before = await marked(p);
+  for (let i = 0; i < 2; i++) {
+    const r = await p.evaluate(() => {
+      const E = window.ens, bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+      const set = new TextDecoder().decode(E.unzip(bytes)['word/settings.xml']);
+      const back = E.importDocx(bytes);
+      E.loadDoc(back.doc, back.meta, 'back');
+      return { set, on: back.meta.trackChanges, lossy: back.meta.lossy };
+    });
+    ok(r.set.includes('<w:trackRevisions/>') && r.on, 'режим сохранён в файле');
+    eq(r.lossy, [], 'без потерь');
+    eq(await marked(p), before, 'пометки после круга');
+  }
+  await p.evaluate(() => window.ens.run('rev.rejectAll'));
+  eq(await marked(p), ['Один два', 'Три четыре'], 'после круга отклоняется в исходное');
+});
+
+await test('режим исправлений: вставка абзацев, удаление строки таблицы и целой таблицы', async () => {
+  const p = await trackStart(['Начало конец']);
+  await setSel(p, 8);
+  await p.evaluate(() => window.ens.view.pasteHTML('<p>раз</p><p>два</p><p>три</p>'));
+  await resolveCheck(p, false, ['Начало конец'], 'отклонить вставку абзацев');
+  await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+    const row = (a, b) => s.nodes.table_row.create(null, [s.nodes.table_cell.create(null, P(a)), s.nodes.table_cell.create(null, P(b))]);
+    E.loadDoc(s.nodes.doc.create(null, [P('до'), s.nodes.table.create(null, [row('а', 'б'), row('в', 'г')]), P('после')]), E.getMeta(), 't');
+    let at = 0;
+    E.view.state.doc.descendants((n, pos) => { if (n.textContent === 'в' && n.type.name === 'table_cell') at = pos + 2; });
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.TextSelection.create(E.view.state.doc, at)));
+    E.run('table.delRow');
+  });
+  eq(await marked(p), ['до', 'а', 'б', '[-в-]¶-', '[-г-]¶-', 'после'], 'строка зачёркнута');
+  await resolveCheck(p, true, ['до', 'а', 'б', 'после'], 'принять — строка уходит');
+  await p.evaluate(() => { const E = window.ens, v = E.view; v.dispatch(v.state.tr.delete(0, v.state.doc.content.size)); });
+  await resolveCheck(p, false, ['до', 'а', 'б', 'в', 'г', 'после'], 'отклонить удаление всего с таблицей');
+});
+
 await test('сравнение: окно «Сравнить» с двумя файлами DOCX открывает новый документ, текущий не меняется', async () => {
   const p = await page();
   const files = await p.evaluate(() => {

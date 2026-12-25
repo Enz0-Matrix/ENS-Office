@@ -12,6 +12,7 @@ import type { EditorState, Transaction } from 'prosemirror-state';
 import { mergeKey } from './merge';
 import type { Revision } from './schema';
 import { diffBlocks } from './versions';
+import { NO_TRACK } from './track';
 
 export interface RevInfo { author: string; date: string }
 export interface CompareResult { doc: PMNode; inserted: number; deleted: number }
@@ -208,7 +209,8 @@ export function listRevisions(doc: PMNode): RevRange[] {
   };
   doc.descendants((node, pos) => {
     const rev = node.attrs.rev as Revision | null | undefined;
-    if (rev) add(rev.id, rev.kind, pos, pos + node.nodeSize, rev.author, rev.date);
+    // Атрибут rev — знак абзаца (конец узла).
+    if (rev) add(rev.id, rev.kind, pos + node.nodeSize - 1, pos + node.nodeSize, rev.author, rev.date);
     if (node.isInline) for (const m of node.marks) if (REV.has(m.type.name)) {
       add(m.attrs.id as number, m.type.name as 'ins' | 'del', pos, pos + node.nodeSize, m.attrs.author as string, m.attrs.date as string);
     }
@@ -228,10 +230,14 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
   const doc = state.doc;
   const hit = (id: number) => ids === 'all' || ids.has(id);
   const removes = (kind: 'ins' | 'del') => (accept ? kind === 'del' : kind === 'ins');
-  const removedBlock = (n: PMNode) => {
+  /** Знак абзаца уходит: абзац склеивается со следующим. */
+  const markGone = (n: PMNode) => {
     const rev = n.attrs.rev as Revision | null | undefined;
-    return !!rev && hit(rev.id) && removes(rev.kind);
+    return n.isTextblock && !!rev && hit(rev.id) && removes(rev.kind);
   };
+  const inlineGone = (c: PMNode) => c.marks.some((m) => REV.has(m.type.name) && hit(m.attrs.id as number) && removes(m.type.name as 'ins' | 'del'));
+  /** Уходит и знак, и весь текст — абзац исчезает целиком. */
+  const removedBlock = (n: PMNode) => markGone(n) && children(n).every(inlineGone);
   /** Все абзацы внутри узла уходят — узел уходит целиком. */
   const allGone = (n: PMNode) => {
     let any = false, all = true;
@@ -257,7 +263,7 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
     }
     if (n.isLeaf) return [n];
     if (!CELL.has(n.type.name) && allGone(n)) return [];
-    const kids = children(n).flatMap(rebuild);
+    const kids = rebuildAll(children(n));
     if (!kids.length) {
       const filled = n.type.createAndFill(n.attrs, [], n.marks);
       return filled ? [filled] : [];
@@ -269,6 +275,29 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
     } catch {
       return [n.type.createAndFill(n.attrs, Fragment.fromArray(kids), n.marks) ?? n];
     }
+  };
+  /** Соседние узлы; абзац с ушедшим знаком отдаёт остаток текста следующему (свойства — следующего, как в Word). */
+  const rebuildAll = (nodes: PMNode[]): PMNode[] => {
+    const out: PMNode[] = [];
+    let held: PMNode | null = null;
+    for (const n of nodes) {
+      let built = rebuild(n);
+      if (held) {
+        const first = built[0];
+        if (first?.isTextblock) {
+          const joined: PMNode = first.type.create(
+            { ...first.attrs, pageBreakBefore: held.attrs.pageBreakBefore, colBreakBefore: held.attrs.colBreakBefore },
+            joinInline([...children(held), ...children(first)]), first.marks);
+          built = [joined, ...built.slice(1)];
+          // Следующий тоже склеивается дальше, если уходит и его знак.
+          held = null;
+          if (markGone(n)) { held = joined; built = built.slice(1); }
+        } else if (built.length) { out.push(held); held = null; }
+      } else if (markGone(n) && built.length) { held = built[0]; built = built.slice(1); }
+      out.push(...built);
+    }
+    if (held) out.push(held);
+    return out;
   };
   // Перестраиваем только верхние блоки, где есть затронутые исправления.
   const tr = state.tr;
@@ -286,10 +315,23 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
     if (touched) tops.push([offset, node]);
   });
   if (!tops.length) return null;
-  for (const [offset, node] of tops.reverse()) {
-    const from = tr.mapping.map(offset);
-    tr.replaceWith(from, from + node.nodeSize, rebuild(node));
+  // Подряд идущие блоки перестраиваются вместе; за абзацем с ушедшим знаком захватывается и следующий.
+  const runs: { from: number; to: number; nodes: PMNode[] }[] = [];
+  for (const [offset, node] of tops) {
+    const last = runs[runs.length - 1];
+    if (last && offset < last.to) continue;
+    const run = last && offset === last.to ? last : { from: offset, to: offset, nodes: [] as PMNode[] };
+    if (run !== last) runs.push(run);
+    run.nodes.push(node);
+    run.to += node.nodeSize;
+    while (markGone(run.nodes[run.nodes.length - 1])) {
+      const next = doc.nodeAt(run.to);
+      if (!next) break;
+      run.nodes.push(next);
+      run.to += next.nodeSize;
+    }
   }
+  for (const run of runs.reverse()) tr.replaceWith(run.from, run.to, rebuildAll(run.nodes));
   if (!tr.doc.childCount) tr.insert(0, state.schema.nodes.paragraph.create());
-  return tr;
+  return tr.setMeta(NO_TRACK, true);
 }
