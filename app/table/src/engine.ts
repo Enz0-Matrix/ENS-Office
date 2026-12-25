@@ -111,6 +111,10 @@ export interface Model {
   getFormattedCellValue(sheet: number, row: number, column: number): string;
   getCellContent(sheet: number, row: number, column: number): string;
   /** Влияющие: пятёрки «лист, строка1, столбец1, строка2, столбец2». */
+  /** Сводные таблицы листа (см. pivot.ts). */
+  getPivots(sheet: number): unknown;
+  setPivot(sheet: number, index: number, pivot: unknown): void;
+  removePivot(sheet: number, index: number): void;
   getPrecedents(sheet: number, row: number, column: number): Int32Array;
   /** Зависимые: тройки «лист, строка, столбец». */
   getDependents(sheet: number, row: number, column: number): Int32Array;

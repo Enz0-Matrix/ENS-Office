@@ -45,6 +45,7 @@ import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
 import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
+import { pivotDialog, refreshPivots, type PivotHost } from './pivot-ui';
 import { drawArrows, evaluateDialog, dependentsOf, Trace, type AuditHost } from './audit';
 import { duplicatesDialog, goalSeekDialog, textToColumnsDialog, type DataHost } from './data-tools';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
@@ -3091,6 +3092,17 @@ const auditHost: AuditHost = {
 };
 const trace = new Trace(auditHost);
 grid.drawOverlay = (ctx, rect) => drawArrows(ctx, trace.arrows(), grid.sheet, rect);
+const pivotHost: PivotHost = {
+  model: () => model,
+  sheet: () => grid.sheet,
+  selection: () => grid.sel,
+  region: (row, column, start) => currentRegion(row, column, start),
+  decimal: () => (localeId().startsWith('en') ? '.' : ','),
+  go: (sheet, row, column) => { if (sheet !== grid.sheet) setSheet(sheet, false); renderSheetTabs(); grid.select(row, column); },
+  refresh: () => { grid.invalidateLayout(); grid.render(); updateFormulaBar(); updateStatus(); },
+  toast: showToast,
+  focus: focusGrid,
+};
 const dataHost: DataHost = {
   model: () => model,
   sheet: () => grid.sheet,
@@ -4660,6 +4672,10 @@ register(
   { id: 'edit.find', label: 'Найти', keywords: ['find', 'поиск', 'найти'], keys: ['Ctrl+KeyF'],
     run: () => showFind('find') },
   { id: 'edit.replace', label: 'Заменить', keywords: ['replace', 'замена', 'заменить'], keys: ['Ctrl+KeyH'], run: () => showFind('replace') },
+  { id: 'data.pivot', label: 'Сводная таблица…', keywords: ['pivot table', 'сводные', 'сводка', 'группировка'],
+    run: () => { if (editing) commitEdit(0, 0); pivotDialog(pivotHost); } },
+  { id: 'data.pivotRefresh', label: 'Обновить сводную таблицу', keywords: ['refresh pivot', 'обновить сводные'], keys: ['Alt+F5'],
+    run: () => { if (editing) commitEdit(0, 0); void refreshPivots(pivotHost); } },
   { id: 'data.textToColumns', label: 'Текст по столбцам…', keywords: ['text to columns', 'разделить текст', 'разбить по столбцам', 'разделитель', 'фио по столбцам'],
     run: () => { if (editing) commitEdit(0, 0); textToColumnsDialog(dataHost); } },
   { id: 'data.duplicates', label: 'Удалить дубликаты…', keywords: ['remove duplicates', 'повторы', 'одинаковые строки', 'уникальные'],
@@ -4933,13 +4949,16 @@ const tableTabs = [...TABS.map((t) => t.id === 'formulas' ? {
     { type: 'large' as const, command: 'data.textToColumns', icon: 'arrow_autofit_width', label: 'Текст по столбцам' },
     { type: 'large' as const, command: 'data.duplicates', icon: 'eraser', label: 'Удалить дубликаты' },
     { type: 'large' as const, command: 'data.goalSeek', icon: 'target', label: 'Подбор параметра' },
+  ] }, { name: 'Сводные таблицы', items: [
+    { type: 'large' as const, command: 'data.pivot', icon: 'table_search', label: 'Сводная таблица' },
+    { type: 'large' as const, command: 'data.pivotRefresh', icon: 'links_sync', label: 'Обновить сводную' },
   ] }, ...t.groups.slice(1)],
 } : t.id === 'review' ? {
   ...t,
   groups: [...t.groups, { name: 'Обезличивание', items: [{ type: 'large' as const, command: 'review.anonymize', icon: 'shield_keyhole', label: 'Обезличить документ' }, { type: 'large' as const, command: 'review.anonymizeRestore', icon: 'arrow_undo', label: 'Вернуть исходные данные' }] }],
 } : t.id !== 'insert' ? t : {
   ...t,
-  groups: t.groups.map((g) => g.name === 'Диаграммы' ? { ...g, items: [
+  groups: t.groups.map((g) => g.name === 'Листы' ? { ...g, items: [...g.items, { type: 'large' as const, command: 'data.pivot', icon: 'table_search', label: 'Сводная таблица' }] } : g.name === 'Диаграммы' ? { ...g, items: [
     { type: 'split' as const, command: 'chart.gallery', icon: 'chart_bar' },
     { type: 'medium' as const, command: 'chart.edit', icon: 'chart_edit' },
   ] } : g.name !== 'Фигуры' ? g : { ...g, items: [
