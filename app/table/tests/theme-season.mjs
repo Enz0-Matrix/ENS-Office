@@ -80,7 +80,7 @@ page = await open();
 await page.evaluate(() => window.__ens.run('view.theme'));
 const chooser = page.waitForEvent('filechooser');
 await page.getByText('Загрузить тему из файла…').click();
-await (await chooser).setFiles('../shared/themes/newyear-file.json');
+await (await chooser).setFiles('../../themes/newyear-file.json');
 await page.waitForTimeout(500);
 ok(await page.evaluate(() => document.documentElement.dataset.theme?.startsWith('user-') && document.documentElement.getAttribute('data-opt-garland') === 'on'), 'Новогодняя из файла загрузилась (параметры на месте)');
 await page.evaluate(() => window.__ens.run('view.theme'));

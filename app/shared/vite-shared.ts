@@ -12,6 +12,8 @@ import { BASE_CSS, logoHtml, slug, type LogoSpec } from './src/splash-core';
 
 /** Каталог общего кода: `src` и файлы тем `themes` (для `server.fs.allow`). */
 export const SHARED_DIR = normalizePath(resolve(dirname(fileURLToPath(import.meta.url))));
+/** Файлы тем в корне репозитория (сезонные вшиваются в программу). */
+export const THEMES_DIR = normalizePath(resolve(SHARED_DIR, '../../themes'));
 
 /** appRoot — каталог редактора (где его package.json и node_modules). */
 export function sharedDeps(appRoot: string): Plugin {
