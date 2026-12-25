@@ -13,7 +13,7 @@ import { bookCells, HUGE_SAVE_CELLS, skipXlsxSnapshot } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
 import { xlsxInWorker } from './snapshot-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, recovery, type RecoverableDoc } from '../../shared/src/platform';
-import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from './mobile';
+import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
 export interface Doc {
@@ -234,7 +234,10 @@ export async function start(h: Host): Promise<void> {
     setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
     if (isMobile) {
       // Android может убить приложение в фоне без предупреждения: пишем всё, когда уходим.
-      setupMobile(() => void tick().then(() => (changedSinceSnapshot ? snapshot() : undefined)));
+      setupMobile({
+        app: 'table', workArea: '#grid, .formula-bar, footer, .titlebar',
+        onHide: () => void tick().then(() => (changedSinceSnapshot ? snapshot() : undefined)),
+      });
     } else if (isTauri) {
       await setupClose();
       await setupWindowButtons();

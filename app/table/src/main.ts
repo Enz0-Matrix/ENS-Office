@@ -1,5 +1,4 @@
 import '../../shared/src/styles.css';
-import './mobile.css';
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
 import './ribbon-fixed.css';
@@ -54,7 +53,7 @@ import { askValues, bookId, claimSheets, holdForNewBook, otherBooks, sendTo, set
 import { localeId, refreshShared, saveSettings, settings } from '../../shared/src/settings';
 import * as desk from './desktop';
 import { isDesktop, isTauri, openWindow } from '../../shared/src/platform';
-import { isMobile } from './mobile';
+import { isMobile } from '../../shared/src/mobile';
 import { APP_VERSION } from './version';
 import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
