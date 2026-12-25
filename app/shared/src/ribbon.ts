@@ -677,6 +677,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   }
 
   const customize = (): void => openRibbonCustomize({
+    app: options.app,
     tabs,
     layout,
     save: (next) => {
