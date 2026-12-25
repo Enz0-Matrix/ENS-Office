@@ -102,6 +102,20 @@ await test('меню «Файл»: последние и избранное от
   await named(p, 'лист.pdf');
 });
 
+await test('картинки в папку: чужой файл с тем же именем не затирается', async ({ box, docs, start }) => {
+  const p = await start(source(docs));
+  await named(p, 'лист.pdf');
+  const out = join(box, 'картинки');
+  mkdirSync(out);
+  writeFileSync(join(out, 'лист - лист 1.png'), 'чужое');
+  writeFileSync(join(box, 'pick'), out);
+  await p.click('#ribbon button:has-text("В картинки")');
+  await p.click('.modal [name=ok]');
+  await p.waitForSelector('#toast:has-text("Сохранено картинок: 3")');
+  ok(readFileSync(join(out, 'лист - лист 1.png'), 'utf8') === 'чужое', 'затёрт чужой файл');
+  ok(readdirSync(out).length === 4, readdirSync(out).join());
+});
+
 await test('поверх исходного: только после вопроса и с копией прежнего', async ({ box, docs, start }) => {
   const file = source(docs);
   const before = readFileSync(file);

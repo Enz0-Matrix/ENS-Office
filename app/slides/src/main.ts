@@ -15,7 +15,7 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
-import { chartSimplified } from './chartbook';
+import { chartSimplified } from './chartpatch';
 import { chartForm } from './chartedit';
 import { dragCrop, sizeForm } from './objformat';
 import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
@@ -33,6 +33,7 @@ import { importPptx } from './pptx-read';
 import * as desktop from './desktop';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import * as ap from './animpanel';
+import { drawPathEditor } from './pathedit';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
@@ -192,6 +193,7 @@ function drawSelection(): void {
       }
     }
   }
+  drawPath();
 }
 
 function renderThumbs(): void {
@@ -1254,6 +1256,15 @@ const TABS: RibbonTab[] = [
   ] },
 ];
 
+/** Точки пути выбранного эффекта — на слайде, пока открыта область анимации. */
+function drawPath(): void {
+  canvas.querySelector('.path-edit')?.remove();
+  const row = ap.selectedRow(), o = single();
+  if (!ap.paneOpen() || !row || row.fx.cls !== 'path' || !row.fx.path || !o || o.id !== row.fx.id) return;
+  const k = scale / EMU_PER_PX;
+  drawPathEditor(canvas, row.fx.path, [(o.x + o.w / 2) * k, (o.y + o.h / 2) * k], [pres.w * k, pres.h * k], (path) => ap.setPath(path));
+}
+
 let refreshRibbonToggles: () => void = () => {};
 function refreshRibbon(): void {
   refreshRibbonToggles();
@@ -1273,6 +1284,7 @@ function refreshRibbon(): void {
   renderShapePane();
   // Анимация: область и значения полей вкладки по выбранному эффекту.
   ap.renderPane();
+  drawPath();
   const av = ap.currentValues();
   const setAnim = (cmd: string, value: string | null, label?: (v: string) => string) => {
     const s = document.querySelector<HTMLSelectElement>(`select[data-command="${cmd}"]`);

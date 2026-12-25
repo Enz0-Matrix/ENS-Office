@@ -20,6 +20,7 @@ import * as desktop from './desktop';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
 import { pdfLogo } from './logo';
+import { exportImages } from './export-images';
 import { Objects } from './objects-ui';
 import { Pen, type Tool } from './pen-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
@@ -628,6 +629,19 @@ register(
   { id: 'page.down', label: 'Лист ниже', keywords: ['переместить', 'поменять местами', 'порядок'], run: () => nudge(1) },
   { id: 'page.blank', label: 'Пустой лист', keywords: ['добавить', 'вставить страницу'], run: blankPage },
   { id: 'page.insert', label: 'Листы из файла', keywords: ['добавить', 'вставить', 'объединить', 'склеить'], run: () => { if (doc) $<HTMLInputElement>('insert-input').click(); } },
+  { id: 'file.exportImages', label: 'Листы в картинки', keywords: ['экспорт', 'png', 'jpg', 'jpeg', 'изображения', 'сохранить как рисунок'], run: () => {
+    if (!doc) return;
+    exportImages({
+      name: () => doc!.name,
+      sizes: () => doc!.info.sizes,
+      current: () => current,
+      selected: () => [...selected].sort((a, b) => a - b),
+      // Через ту же очередь, что и действия: картинка не должна сниматься посреди правки.
+      render: async (page, w, h) => { await busy; return call('render', page, w, h); },
+      dialog,
+      toast: (text) => toast(text),
+    });
+  } },
   { id: 'view.zoomIn', label: 'Увеличить масштаб', keys: ['Ctrl+Equal'], run: () => setZoom(scale() * 1.2) },
   { id: 'view.zoomOut', label: 'Уменьшить масштаб', keys: ['Ctrl+Minus'], run: () => setZoom(scale() / 1.2) },
   { id: 'view.width', label: 'По ширине окна', keys: ['Ctrl+Digit0'], run: () => setZoom('width') },
@@ -640,6 +654,7 @@ const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Файл', items: [{ type: 'large', command: 'file.open', icon: 'folder_open', label: 'Открыть' }, { type: 'large', command: 'file.save', icon: 'save', label: desktop.isDesktop ? 'Сохранить' : 'Сохранить копию' }] },
     { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
+    { name: 'Экспорт', items: [{ type: 'large', command: 'file.exportImages', icon: 'image', label: 'В картинки' }] },
     { name: 'Поиск', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.width', icon: 'zoom_fit', label: 'По ширине' }, { type: 'large', command: 'view.zoomIn', icon: 'zoom_in', label: 'Крупнее' }, { type: 'large', command: 'view.zoomOut', icon: 'zoom_out', label: 'Мельче' }] },
   ] },

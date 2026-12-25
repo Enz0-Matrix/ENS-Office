@@ -53,3 +53,8 @@
 .pdf-backstage .bs-row { display: flex; }
 .pdf-backstage .bs-pin { border: 0; background: none; cursor: pointer; font: inherit; font-size: 16px; padding: 0 8px; color: var(--accent); }
 .pdf-backstage .bs-recent-item { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dlg-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.dlg-row[hidden] { display: none; }
+.dlg-row > select, .dlg-row > input { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; }
+.dlg-row > output { width: 44px; text-align: right; }
+.export-note { min-height: 1.4em; margin: 6px 0 0; }
