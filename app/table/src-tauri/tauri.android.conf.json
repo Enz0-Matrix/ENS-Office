@@ -2,6 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "ru.ensoffice.table",
   "build": {
-    "beforeBuildCommand": "npm run build && node scripts/android-icons.mjs"
+    "beforeBuildCommand": "npm run build && node ../../tools/android-icons.mjs"
   }
 }

@@ -3,9 +3,9 @@
 // вопрос «Сохранить?» при закрытии. В браузере всего этого нет: там main.ts скачивает копию.
 
 import {
-  ask, closeGuardLocal, inspectFile, isDesktop, isTauri, openTarget, openWindow, pickOpen, pickSave, readFile, recovery, saveFile,
-  setDialogProfile, startupFile, type RecoverableDoc,
+  ask, closeGuardLocal, isDesktop, isTauri, openTarget, openWindow, recovery, setDialogProfile, startupFile, type RecoverableDoc,
 } from '../../shared/src/platform';
+import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { choose, dialog, el, toast } from './ui';
 import { historyStore } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
@@ -59,7 +59,7 @@ let host: Host;
 let tracked = false;
 let lastBackup = 0;
 
-const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(docx|odt|doc|rtf|txt|md|markdown|html?)$/i, '');
+const baseName = (path: string) => fileName(path).replace(/\.(docx|odt|doc|rtf|txt|md|markdown|html?)$/i, '');
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 
@@ -70,7 +70,10 @@ export async function start(h: Host): Promise<void> {
     filters: [{ name: 'Документы', extensions: ['docx', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Документы Word', extensions: ['docx'] }, { name: 'Все файлы', extensions: ['*'] }],
   });
   setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
-  if (isTauri) {
+  if (isMobile) {
+    // Android может убить приложение в фоне без предупреждения: пишем снимок, когда уходим.
+    setupMobile({ app: 'text', workArea: '#deskgrid, footer, .titlebar', onHide: () => void persist() });
+  } else if (isTauri) {
     await setupClose();
     await setupWindowButtons();
   } else {
@@ -97,17 +100,38 @@ export async function start(h: Host): Promise<void> {
 // --- Открытие ---
 
 export async function openDialog(): Promise<void> {
-  const path = await pickOpen();
+  const path = await pickOpen(undefined, 'Открыть документ');
   if (path) await openPath(path);
 }
 
+/** Телефон: окно одно. Перед заменой документа — «Сохранить?»; false — остаёмся в нём. */
+async function leave(): Promise<boolean> {
+  if (host.isDirty()) {
+    await persist();
+    const c = await askSave();
+    if (c === 'cancel' || (c === 'save' && !(await save()))) return false;
+    // «Не сохранять» — частая ошибка: копия остаётся в «Копиях на диске».
+    if (c === 'discard') await historyStore('discarded', `${host.name()}.docx`, host.copyBytes()).catch(() => {});
+  }
+  await recovery.forget(file.id).catch(() => {});
+  tracked = false;
+  return true;
+}
+
+const askSave = () => choose('Сохранить изменения?', `Если не сохранить, изменения в «${host.name()}» будут потеряны.`,
+  [{ id: 'save', label: 'Сохранить', primary: true }, { id: 'discard', label: 'Не сохранять' }, { id: 'cancel', label: 'Отмена' }]);
+
 export async function newWindow(): Promise<void> {
+  if (isMobile) {
+    if (await leave()) location.reload();
+    return;
+  }
   if (host.isPristine() && !file.path) return;
   await openWindow('new=1', 'Документ');
 }
 
 export async function openPath(path: string): Promise<void> {
-  if (!host.isPristine() || file.path) {
+  if (!isMobile && (!host.isPristine() || file.path)) {
     // Текущий документ не пустой — открываем рядом, в новом окне, как Word.
     await openWindow(`open=${encodeURIComponent(path)}`, baseName(path));
     return;
@@ -116,6 +140,10 @@ export async function openPath(path: string): Promise<void> {
     const info = await inspectFile(path);
     // Формат определяется по содержимому (import/sniff.ts): docx, odt, doc, rtf, txt, md, html. Книги и презентации отклоняет разбор с подсказкой.
     const bytes = await readFile(path);
+    if (isMobile && (!host.isPristine() || file.path)) {
+      if (!(await leave())) return;
+      detach();
+    }
     await recovery.forget(file.id).catch(() => {});
     tracked = false;
     const r = host.openBytes(bytes, baseName(path), { key: path, mtime: info.modified_ms });
@@ -128,11 +156,13 @@ export async function openPath(path: string): Promise<void> {
       return;
     }
     const lossy = r.lossy;
-    file.path = path;
-    file.modifiedMs = info.modified_ms;
+    // Телефон: открытое считается копией, «Сохранить» спросит, куда записать новый файл.
+    file.path = isMobile ? '' : path;
+    file.modifiedMs = isMobile ? 0 : info.modified_ms;
     file.lossy = lossy;
     file.lossySource = lossy.length ? path : '';
-    if (info.readonly) toast('Файл только для чтения: изменения можно сохранить под другим именем.');
+    if (isMobile) toast('Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
+    if (info.readonly && !isMobile) toast('Файл только для чтения: изменения можно сохранить под другим именем.');
   } catch (e) {
     toast(`Не удалось открыть файл: ${(e as Error)?.message ?? e}`);
   }
@@ -170,13 +200,15 @@ export async function save(asNew = false): Promise<boolean> {
 async function saveAs(): Promise<boolean> {
   // Одно окно: системный выбор места и имени. Формат по расширению имени (docx по умолчанию, odt, rtf, pdf), отдельного окна с именем нет.
   const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
-  const dir = file.path ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const dir = file.path && !isMobile ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
   const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
-  const ext = /\.(docx|odt|rtf|pdf)$/i.exec(path)?.[1].toLowerCase();
+  // Адрес content:// не содержит имени: узнаём его у системы и расширение к адресу не приписываем.
+  if (isMobile) await inspectFile(path).catch(() => {});
+  const ext = /\.(docx|odt|rtf|pdf)$/i.exec(fileName(path))?.[1].toLowerCase();
   if (ext === 'pdf') { host.print(); return false; }
   if (ext === 'odt' || ext === 'rtf') return exportAs(ext, path);
-  return writeTo(ext === 'docx' ? path : `${path}.docx`, true);
+  return writeTo(isMobile || ext === 'docx' ? path : `${path}.docx`, true);
 }
 
 /** Экспорт в odt или rtf в уже выбранный файл; документ не привязывается к нему и остаётся .docx. Что формат не сохранит, говорим до записи. */
@@ -193,7 +225,7 @@ async function exportAs(format: 'odt' | 'rtf', path: string): Promise<boolean> {
     const bytes = host.exportBytes(format, baseName(target));
     await backupExisting(target);
     await saveFile(target, bytes, 0, true);
-    toast(`Сохранено: ${target}. Документ в программе остался в .docx.`);
+    toast(`Сохранено: ${isMobile ? fileName(target) : target}. Документ в программе остался в .docx.`);
   } catch (e) {
     toast(`Не удалось сохранить: ${(e as Error)?.message ?? e}. Документ в программе не потерян.`);
   }
@@ -259,7 +291,7 @@ async function writeTo(path: string, isNew: boolean): Promise<boolean> {
 /** Прежнее содержимое файла — в «Копии на диске» (10 последних на файл): если перезапись оказалась ошибкой, оно не потеряно. */
 async function backupExisting(path: string): Promise<void> {
   try {
-    await inspectFile(path); // нет файла — копировать нечего
+    if (!(await inspectFile(path)).size) return; // нет файла или он пуст — копировать нечего
     await historyStore('backup', `${baseName(path)}.docx`, await readFile(path));
   } catch { /* копия — страховка, а не условие сохранения */ }
 }
@@ -343,6 +375,7 @@ async function offerRecovery(): Promise<void> {
       const open = async () => {
         close();
         if (host.isPristine() && !file.path) await restore(d.session, d.id, d.meta.title);
+        else if (isMobile) { if (!(await leave())) return; detach(); await restore(d.session, d.id, d.meta.title); }
         else await openWindow(`recover=${d.session}/${d.id}&title=${encodeURIComponent(d.meta.title)}`, d.meta.title);
         render(docs.filter((x) => x !== d));
       };
@@ -351,7 +384,7 @@ async function offerRecovery(): Promise<void> {
         el('div', { class: 'rec-meta', textContent: `${d.meta.source_path || 'новый документ, не сохранялся'} · сбой: ${fmtTime(d.crashed_ms)}, последняя копия: ${d.meta.snapshot_ms ? fmtTime(d.meta.snapshot_ms) : '—'}${d.source_changed ? ' · исходный файл менялся после открытия' : ''}` }),
         el('div', { class: 'rec-buttons' },
           el('button', { class: 'primary', textContent: 'Открыть восстановленный', onclick: open }),
-          d.source_exists ? el('button', { textContent: 'Открыть исходный рядом', onclick: () => void openWindow(`open=${encodeURIComponent(d.meta.source_path)}`, `${d.meta.title} (исходный)`) }) : '',
+          d.source_exists && !isMobile ? el('button', { textContent: 'Открыть исходный рядом', onclick: () => void openWindow(`open=${encodeURIComponent(d.meta.source_path)}`, `${d.meta.title} (исходный)`) }) : '',
           el('button', {
             class: 'danger', textContent: 'Удалить временные файлы',
             onclick: async () => {
@@ -406,8 +439,7 @@ async function setupClose(): Promise<void> {
     event.preventDefault();
     if (host.isDirty()) {
       await persist();
-      const c = await choose('Сохранить изменения?', `Если не сохранить, изменения в «${host.name()}» будут потеряны.`,
-        [{ id: 'save', label: 'Сохранить', primary: true }, { id: 'discard', label: 'Не сохранять' }, { id: 'cancel', label: 'Отмена' }]);
+      const c = await askSave();
       if (c === 'cancel') return;
       if (c === 'save' && !(await save())) return;
       // «Не сохранять» — частая ошибка: копия документа остаётся в «Копиях на диске» на 14 дней.

@@ -755,3 +755,9 @@ body.painter-on .ProseMirror { cursor: url("data:image/svg+xml;utf8,<svg xmlns='
 .macro-list { width: 100%; }
 .macro-list-note:empty { display: none; }
 .modal .macro-viewer-code { display: block; width: 100%; box-sizing: border-box; height: min(36vh, 360px); margin-top: 8px; user-select: text; }
+
+/* Телефон (класс ставит shared/src/mobile.ts): линейки не нужны, поля вокруг листа меньше. */
+.android .deskgrid { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); margin: 4px 4px 0; }
+.android .deskgrid > .rcorner, .android .deskgrid > .hruler, .android .deskgrid > .vruler { display: none; }
+.android .desk { padding: 8px 0 24px; }
+.android .statusbar { white-space: nowrap; overflow: hidden; }
