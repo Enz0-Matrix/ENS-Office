@@ -110,6 +110,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-att-save:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .dlg-att-save:disabled { opacity: .6; cursor: default; }
 .dlg-toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 90vw); padding: 8px 14px; border-radius: 6px; background: #2f2a2c; color: #fff; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow-wrap: anywhere; }
+.dlg-news { display: flex; align-items: center; gap: 12px; white-space: pre-line; }
 .dlg-toast.bad { background: #8a1c1c; }
 
 .dlg-compose { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }

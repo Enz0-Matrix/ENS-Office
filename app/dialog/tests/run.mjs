@@ -190,6 +190,33 @@ try {
     await msg.locator('.dlg-do-flag').click();
     await conn.waitForSelector('.dlg-row .dlg-flag', { state: 'detached' });
     ok(flags[3].on === false, 'флажок снят');
+    const news = await conn.evaluate(async () => {
+      const { newsText } = await import('/src/notify.ts');
+      const m = [{ from: 'Анна', subject: 'Смета' }, { from: 'Борис', subject: '' }];
+      return [newsText(m, true), newsText(m, false)];
+    });
+    ok(news[0] === '2 новых письма\nБорис: (без темы)\nАнна: Смета' && news[1] === '2 новых письма', 'уведомление: отправитель и тема или только число');
+  }
+  if (!real) {
+    const asked = [];
+    await conn.route('**/api/mail_new', (route) => {
+      const q = JSON.parse(route.request().postData());
+      asked.push(q);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ validity: 7, next: 10 + asked.length, mails: [{ from: 'Анна', subject: 'Смета' }] }) });
+    });
+    await conn.click('#prefs');
+    await conn.selectOption('.dlg-settings [name="check"]', '1');
+    await conn.click('.dlg-settings [type="submit"]');
+    await conn.waitForSelector('.dlg-news');
+    ok(asked[0].since === null && /1 новое письмо/.test(await conn.textContent('.dlg-news')), 'сообщение о новом письме с кнопкой «Показать»');
+    // Следующая проверка идёт с номера из предыдущего ответа (период сжат до долей секунды).
+    await conn.evaluate(async () => {
+      const { watchMail } = await import('/src/notify.ts');
+      watchMail({ host: 'imap.example.test', port: 993, security: 'tls', user: 'me@ens.test', pass: 'x', me: 'me@ens.test' }, 0.005, true, { show: () => {} });
+    });
+    for (let i = 0; i < 100 && asked.length < 3; i++) await conn.waitForTimeout(50);
+    ok(asked.length >= 3 && asked[2].validity === 7 && asked[2].since === 12, `проверка продолжается с запомненного номера (${asked[2]?.since})`);
+    await conn.evaluate(async () => { (await import('/src/notify.ts')).watchMail(null, 0, true, { show: () => {} }); document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()); });
   }
   const syncReqs = reqs;
   await conn.click('.dlg-sync-btn');
