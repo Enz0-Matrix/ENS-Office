@@ -4,7 +4,9 @@
 /** `note` — о чём сказать пользователю после действия (например, о замене шрифта). */
 export interface DocInfo { sizes: { w: number; h: number }[]; signatures: number; xfa: boolean; note?: string }
 /** Объект на странице; место — в долях страницы (0…1), как она показана на экране. */
-export interface PageObject extends Rect { i: number; kind: 'text' | 'path' | 'image' | 'shading' | 'form'; text?: string }
+export interface PageObject extends Rect { i: number; kind: 'text' | 'path' | 'image' | 'shading' | 'form'; text?: string;
+  /** Для текста: кегль в пунктах, цвет `#rrggbb`, имя шрифта в файле. */
+  size?: number; color?: string; font?: string }
 
 /**
  * Поле формы; `k` — номер пометки на странице, место — в долях страницы. `multi` — список с несколькими пунктами,
@@ -33,6 +35,8 @@ export type ObjectOp =
   | { t: 'shift'; page: number; objs: number[]; dx: number; dy: number; force?: boolean }
   /** Новый текст строки из кусков `objs`. */
   | { t: 'text'; page: number; objs: number[]; text: string; force?: boolean }
+  /** Цвет, кегль (пункты) или шрифт (семейство из `public/fonts`) у строки из кусков `objs`. */
+  | { t: 'restyle'; page: number; objs: number[]; color?: string; size?: number; family?: string; force?: boolean }
   /** Новая надпись; `x`, `y` — начало базовой линии в долях страницы, `size` — кегль в пунктах. */
   | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean }
   /** Штрих пера: точки в долях страницы и нажим 0…1; `width` — толщина в пунктах; цвет `#rrggbb`. */
