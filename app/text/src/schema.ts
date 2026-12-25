@@ -45,7 +45,7 @@ export interface ParaAttrs {
   /** Межстрочный интервал: множитель (1, 1.15, 1.5, 2). */
   line: number | null;
   pageBreakBefore: boolean;
-  /** Свои позиции табуляции (w:tabs): p — pt от поля, k — l, c, r, l — заполнитель none, dot, hy, us. */
+  /** Свои позиции табуляции (w:tabs): p — pt от поля, k — l, c, r, d (по разделителю дроби), b (черта), l — заполнитель none, dot, hy, us. */
   tabs?: { p: number; k: string; l: string }[] | null;
   /** Рамка абзаца (w:pBdr): стороны top, right, bottom, left. */
   borders?: ParaBorders | null;

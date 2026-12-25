@@ -3237,6 +3237,48 @@ await test('демо-документ Word: свои позиции табуля
   ok(g.tocRight > 440 * 4 / 3 && g.tocRight < 460 * 4 / 3, `номер страницы у правого стопа (≈453 pt): ${Math.round(g.tocRight)} px`);
 });
 
+await test('табуляция из DOCX: позиции стиля складываются со своими, clear, decimal, bar и шаг по умолчанию переживают круг', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema;
+    const files = E.unzip(E.exportDocx(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('X\t12,5'))]), E.getMeta(), 'x'));
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const edit = (n, f) => { files[n] = enc.encode(f(dec.decode(files[n]))); };
+    const tab = (v, pos) => `<w:tab w:val="${v}" w:pos="${pos}"/>`;
+    edit('word/styles.xml', (x) => x.replace('</w:styles>', `<w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr><w:tabs>${tab('left', 1000)}${tab('right', 8000)}</w:tabs></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Base"/><w:pPr><w:tabs>${tab('center', 4000)}</w:tabs></w:pPr></w:style></w:styles>`));
+    edit('word/document.xml', (x) => x.replace('<w:p>', `<w:p><w:pPr><w:pStyle w:val="Child"/><w:tabs>${tab('clear', 1000)}${tab('decimal', 5000)}${tab('bar', 6000)}</w:tabs></w:pPr>`));
+    edit('word/settings.xml', (x) => x.replace(/<w:defaultTabStop w:val="\d+"\/>/, '<w:defaultTabStop w:val="708"/>'));
+    const a = E.importDocx(E.zip(files));
+    const bytes = E.exportDocx(a.doc, a.meta, 'x');
+    const b = E.importDocx(bytes);
+    E.loadDoc(b.doc, b.meta, 'x');
+    return { a: a.doc.firstChild.attrs.tabs, b: b.doc.firstChild.attrs.tabs, step: [a.meta.tabStep, b.meta.tabStep] };
+  });
+  eq(r.a.map((t) => [t.p, t.k]), [[200, 'c'], [250, 'd'], [300, 'b'], [400, 'r']], 'позиции: стили + свои − clear');
+  eq(r.b, r.a, 'после круга те же');
+  eq(r.step, [35.4, 35.4], 'шаг по умолчанию');
+  await p.waitForTimeout(800);
+  const x = await p.evaluate(() => {
+    const q = document.querySelector('.ProseMirror p'), t = q.lastChild, rg = document.createRange();
+    const w = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    let n; while ((n = w.nextNode()) && !n.textContent.includes(',')) ;
+    rg.setStart(n, n.textContent.indexOf(',')); rg.setEnd(n, n.textContent.indexOf(',') + 1);
+    return { at: rg.getBoundingClientRect().left - q.getBoundingClientRect().left };
+  });
+  // Первый стоп после «X» — центр (200 pt): «12,5» по центру, поэтому запятая у 200 pt.
+  ok(Math.abs(x.at - 200 * 4 / 3) < 20, `центр: ${x.at}`);
+  await p.evaluate(() => { const E = window.ens, v = E.view; const n = v.state.doc.firstChild; v.dispatch(v.state.tr.setNodeMarkup(0, undefined, { ...n.attrs, tabs: [{ p: 250, k: 'd', l: 'none' }] })); });
+  await p.waitForTimeout(800);
+  const d = await p.evaluate(() => {
+    const q = document.querySelector('.ProseMirror p'), rg = document.createRange();
+    const w = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    let n; while ((n = w.nextNode()) && !n.textContent.includes(',')) ;
+    rg.setStart(n, n.textContent.indexOf(',')); rg.setEnd(n, n.textContent.indexOf(',') + 1);
+    return rg.getBoundingClientRect().left - q.getBoundingClientRect().left;
+  });
+  ok(Math.abs(d - 250 * 4 / 3) < 2, `запятая на стопе по разделителю: ${d}`);
+});
+
 await test('демо-документ Word: эффекты символов (прописные, малые прописные, тень, контур, рельеф, гравировка) читаются, видны и сохраняются', async () => {
   const p = await page();
   const arr = fixture('demo-msoffice.docx');

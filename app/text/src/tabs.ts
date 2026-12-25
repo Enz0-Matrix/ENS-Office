@@ -8,8 +8,10 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 
-/** Шаг табуляции по умолчанию, pt (Word: 720 twips). */
-export const TAB_STEP_PT = 36;
+/** Шаг табуляции по умолчанию, pt: Word — 720 twips, в документе может быть свой (w:defaultTabStop). */
+let tabStepPt = 36;
+export const setTabStep = (pt: number | undefined): void => { tabStepPt = pt && pt > 0 ? pt : 36; };
+export const tabStep = (): number => tabStepPt;
 const PX_PT = 4 / 3;
 
 interface Lead { w: number; leader: string }
@@ -51,7 +53,7 @@ function blockOf(view: EditorView, span: HTMLElement): { el: HTMLElement; node: 
   return node.isTextblock ? { el, node } : null;
 }
 
-/** Свои позиции табуляции абзаца (w:tabs): pt от поля, вид (l, c, r) и заполнитель. */
+/** Свои позиции табуляции абзаца (w:tabs): pt от поля, вид (l, c, r, d — по разделителю дроби, b — черта) и заполнитель. */
 interface Stop { p: number; k: string; l: string }
 
 /** Ширина текста после табуляции до следующей табуляции или конца строки, px (для центра и правого края). */
@@ -67,6 +69,26 @@ function textAfter(span: HTMLElement, spans: HTMLElement[], idx: number, block: 
   return rects.filter((q) => Math.abs(q.top - top) < 2).reduce((w, q) => w + q.width, 0);
 }
 
+/** Ширина той части textAfter, что стоит до разделителя дроби (для стопа по разделителю). */
+function intWidth(span: HTMLElement, after: number, block: HTMLElement): number {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  walker.currentNode = span;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (span.contains(n)) continue;
+    const s = n.textContent ?? '';
+    const stop = s.indexOf('\t');
+    const i = s.search(/\d[.,]\d/);
+    if (i >= 0 && (stop < 0 || i < stop)) {
+      const r = document.createRange();
+      r.setStartAfter(span);
+      r.setEnd(n, i + 1);
+      return [...r.getClientRects()].reduce((w, q) => w + q.width, 0);
+    }
+    if (stop >= 0) break;
+  }
+  return after;
+}
+
 /** Замер: новые поправки (или null, если всё уже на местах). */
 function measure(view: EditorView): { shift: Map<number, number>; lead: Map<number, Lead> } | null {
   const st = key.getState(view.state);
@@ -74,7 +96,7 @@ function measure(view: EditorView): { shift: Map<number, number>; lead: Map<numb
   const spans = [...view.dom.querySelectorAll<HTMLElement>('span.pm-tab')];
   if (!spans.length) return null;
   const k = view.dom.getBoundingClientRect().width / (view.dom.offsetWidth || 1) || 1;
-  const step = TAB_STEP_PT * PX_PT * k;
+  const step = tabStepPt * PX_PT * k;
   const next = new Map<number, number>();
   const nextLead = new Map<number, Lead>();
   let changed = false;
@@ -101,13 +123,14 @@ function measure(view: EditorView): { shift: Map<number, number>; lead: Map<numb
     const r = span.getBoundingClientRect();
     const cur = (st.shift.get(pos) ?? 0) * k;
     // Свой стоп: первый правее начала табуляции; после последнего своего стопа идут обычные шаги.
-    const custom = stops.find((s) => origin + s.p * PX_PT * k > r.left + 1);
+    // Черта (b) — не позиция для текста.
+    const custom = stops.find((s) => s.k !== 'b' && origin + s.p * PX_PT * k > r.left + 1);
     let target = wordStop(r.left, origin, hang, step);
     let leader = 'none';
     if (custom) {
       const sx = origin + custom.p * PX_PT * k;
       const tw = custom.k === 'l' ? 0 : textAfter(span, spans, idx, block);
-      const t2 = custom.k === 'c' ? sx - tw / 2 : custom.k === 'r' ? sx - tw : sx;
+      const t2 = custom.k === 'c' ? sx - tw / 2 : custom.k === 'r' ? sx - tw : custom.k === 'd' ? sx - intWidth(span, tw, block) : sx;
       if (t2 > r.left + 1) { target = t2; leader = custom.l; }
     }
     if (leader !== 'none') {
