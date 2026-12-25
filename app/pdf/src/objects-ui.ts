@@ -14,6 +14,8 @@ export interface Host {
   act(op: ObjectOp): void;
   toast(text: string): void;
   status(text: string): void;
+  /** Выделение изменилось: что выбрано (для списков «Шрифт», «Кегль», «Цвет»). */
+  selected(list: PageObject[]): void;
 }
 
 interface Loaded { list: PageObject[]; line: Map<number, number[]> }
@@ -26,6 +28,7 @@ export class Objects {
   private generation = 0;
   private editor: HTMLInputElement | null = null;
   private placing = false;
+  private chosen: PageObject[] = [];
   private pressed: Promise<void> = Promise.resolve();
   private drag: { x: number; y: number; dx: number; dy: number; pointer: number } | null = null;
 
@@ -61,6 +64,14 @@ export class Objects {
 
   get selection(): { page: number; objs: number[] } | null {
     return this.ids.size ? { page: this.page, objs: [...this.ids].sort((a, b) => a - b) } : null;
+  }
+
+  /** Цвет, кегль или шрифт выделенного текста. */
+  restyle(patch: { color?: string; size?: number; family?: string }): void {
+    const s = this.selection;
+    const list = this.chosen;
+    if (!s || !list.length || list.some((o) => o.kind !== 'text')) { this.host.toast('Сначала щёлкните строку текста (кнопка «Выделить»).'); return; }
+    this.host.act({ t: 'restyle', ...s, ...patch });
   }
 
   erase(): void {
@@ -220,7 +231,7 @@ export class Objects {
   private draw(): void {
     this.host.root.querySelectorAll('.obj-box').forEach((b) => b.remove());
     this.host.status('');
-    if (!this.ids.size) return;
+    if (!this.ids.size) { this.chosen = []; this.host.selected([]); return; }
     const page = this.page;
     const ticket = this.generation;
     void this.load(page).then(({ list }) => {
@@ -228,6 +239,8 @@ export class Objects {
       this.host.root.querySelectorAll('.obj-box').forEach((b) => b.remove());
       const frame = this.host.frame(page);
       const chosen = list.filter((o) => this.ids.has(o.i));
+      this.chosen = chosen;
+      this.host.selected(chosen);
       for (const o of chosen) {
         const box = document.createElement('div');
         box.className = 'obj-box';
