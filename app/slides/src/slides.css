@@ -73,6 +73,9 @@
 .obj.editing .ProseMirror { outline: none; position: absolute; inset: 0; white-space: pre-wrap; overflow-wrap: break-word; cursor: text; }
 .obj.editing .ProseMirror p[data-mark]::before { content: attr(data-mark); display: inline-block; width: 28.8px; text-indent: 0; }
 .obj.editing { z-index: 4; }
+.chartpane { width: 360px; overflow: auto; }
+.chartpane .ch-grid { overflow: auto; flex: none; max-height: 45vh; }
+.chartpane .dlg-row { flex-wrap: wrap; }
 .handle.rot { background: #e8f5e9; border-color: #2e7d32; width: 12px; height: 12px; margin: -6px 0 0 -6px; }
 .handle.adj { background: #ffd54f; border-color: #8a6d00; border-radius: 1px; transform: rotate(45deg); }
 .handle.grid { border: 0; border-radius: 0; background: transparent; margin: 0; }

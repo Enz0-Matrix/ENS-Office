@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// «Размер и положение» и «Обрезка», как в PowerPoint: точные значения в сантиметрах и градусах, обрезка ручками.
+// Обрезка рисунка, как в PowerPoint: ручками и точными значениями (поля — в боковой области формата).
 
 import type { Obj } from './model';
 
@@ -38,35 +38,4 @@ export function dragCrop(o: Obj, base: Obj, handle: string, dx: number, dy: numb
   const side = (h: string) => (o.flipH ? h.replace(/[ew]/, (c) => (c === 'e' ? 'w' : 'e')) : h).replace(/[ns]/, (c) => (o.flipV ? (c === 'n' ? 's' : 'n') : c));
   const s = side(handle);
   setCrop(o, base, [s.includes('w') ? l + lx / fw : l, s.includes('n') ? t + ly / fh : t, s.includes('e') ? r - lx / fw : r, s.includes('s') ? b - ly / fh : b]);
-}
-
-const cm = (v: number): number => Math.round((v / CM) * 100) / 100;
-const num = (el: HTMLInputElement, was: number): number => { const v = Number(el.value.replace(',', '.')); return el.value.trim() && Number.isFinite(v) ? v : was; };
-
-/** Поля окна «Размер и положение»; возвращает функцию, применяющую изменённое (вызывать внутри шага отмены). */
-export function sizeForm(box: HTMLElement, o: Obj): () => (target: Obj) => void {
-  const [l, t, r, b] = o.crop ?? [0, 0, 0, 0];
-  const fw = o.w / Math.max(1 - l - r, 0.01), fh = o.h / Math.max(1 - t - b, 0.01);
-  const start: Record<string, number> = { x: cm(o.x), y: cm(o.y), w: cm(o.w), h: cm(o.h), rot: Math.round((o.rot ?? 0) * 100) / 100, cl: cm(l * fw), ct: cm(t * fh), cr: cm(r * fw), cb: cm(b * fh) };
-  const field = (id: string, label: string) => `<div class="dlg-row"><label for="of-${id}">${label}</label><input id="of-${id}" type="number" step="0.01" value="${start[id]}"></div>`;
-  box.innerHTML = `<h3>Размер и положение</h3><div class="of-grid">
-    <div><b>Размер, см</b>${field('w', 'Ширина')}${field('h', 'Высота')}<b>Поворот</b>${field('rot', 'Угол, °')}</div>
-    <div><b>Положение, см</b>${field('x', 'Слева')}${field('y', 'Сверху')}</div>
-    ${o.kind === 'pic' ? `<div><b>Обрезка, см</b>${field('cl', 'Слева')}${field('ct', 'Сверху')}${field('cr', 'Справа')}${field('cb', 'Снизу')}</div>` : ''}
-  </div><div class="dlg-actions"><button class="primary">ОК</button><button>Отмена</button></div>`;
-  return () => {
-    const read = (id: string) => { const el = box.querySelector<HTMLInputElement>(`#of-${id}`); return el ? num(el, start[id]) : start[id]; };
-    const v: Record<string, number> = Object.fromEntries(Object.keys(start).map((k) => [k, read(k)]));
-    const changed = (k: string) => v[k] !== start[k];
-    return (target: Obj) => {
-      if (target.kind === 'pic' && ['cl', 'ct', 'cr', 'cb'].some(changed)) {
-        setCrop(target, { ...target }, [(v.cl * CM) / fw, (v.ct * CM) / fh, (v.cr * CM) / fw, (v.cb * CM) / fh]);
-      }
-      if (changed('x')) target.x = Math.round(v.x * CM);
-      if (changed('y')) target.y = Math.round(v.y * CM);
-      if (changed('w')) target.w = Math.max(9525, Math.round(v.w * CM));
-      if (changed('h')) target.h = Math.max(9525, Math.round(v.h * CM));
-      if (changed('rot')) { const a = ((v.rot % 360) + 360) % 360; if (a) target.rot = a; else delete target.rot; }
-    };
-  };
 }
