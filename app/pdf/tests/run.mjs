@@ -683,7 +683,10 @@ await test('лента по общей схеме; меню «Файл»: соз
   await p.waitForFunction(() => window.printed === 1 && !document.querySelector('.print-area img'));
   await p.keyboard.press('Alt+f');
   await p.click('.pdf-backstage [data-go="whatsNew"]');
-  await p.waitForSelector('text=Правка текста');
+  // Карточка показывает заметки нынешней версии: берём из них первый пункт, чтобы тест не ломался от её смены.
+  const version = readFileSync(join(root, 'src', 'version.ts'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+  const first = readFileSync(join(root, '..', '..', 'docs', 'releases', `pdf-v${version}.md`), 'utf8').match(/^- \*\*(.+?)\.?\*\*/m)[1];
+  await p.waitForSelector(`text=${first}`);
   const [download] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
   const bytes = readFileSync(await download.path());
   await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
