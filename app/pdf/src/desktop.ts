@@ -6,6 +6,7 @@
 // содержимого; «Сохранить» по умолчанию предлагает новое имя «… (изменён).pdf».
 
 import * as platform from '../../shared/src/platform';
+import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 
 export const isDesktop = platform.isDesktop;
 
@@ -31,13 +32,13 @@ let source = '';
 let target = '';
 let modified = 0;
 
-const baseName = (path: string): string => path.split(/[\\/]/).pop()!;
+const baseName = fileName;
 const samePath = (a: string, b: string): boolean => (/^[a-z]:/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 export async function openPath(path: string): Promise<void> {
   try {
-    const bytes = await platform.readFile(path);
-    const info = await platform.inspectFile(path);
+    const bytes = await readFile(path);
+    const info = await inspectFile(path);
     if (!await host.openBytes(bytes, baseName(path))) return;
     source = path;
     target = '';
@@ -52,7 +53,7 @@ export async function openPath(path: string): Promise<void> {
 export const path = (): string => target || source;
 
 export async function open(): Promise<void> {
-  const path = await platform.pickOpen();
+  const path = await pickOpen(undefined, 'Открыть PDF');
   if (path) await openPath(path);
 }
 
@@ -69,8 +70,10 @@ export async function save(): Promise<boolean> {
 export async function saveAs(): Promise<boolean> {
   const name = `${host.name().replace(/\.pdf$/i, '')} (изменён).pdf`;
   const dir = source.slice(0, source.length - baseName(source).length);
-  const path = await platform.pickSave(target || (source ? dir + name : name));
+  // Телефон: в адресе content:// нет ни папки, ни имени.
+  const path = await pickSave(target || (source && !isMobile ? dir + name : name));
   if (!path) return false;
+  if (isMobile) await inspectFile(path).catch(() => {});
   if (source && samePath(path, source) && !samePath(path, target)) {
     if (!await platform.ask(`Записать поверх исходного файла «${baseName(path)}»? Прежнее содержимое останется в «Копиях на диске».`, 'Записать поверх', 'Отмена')) return false;
   }
@@ -82,10 +85,10 @@ async function write(path: string): Promise<boolean> {
     const bytes = await host.bytes();
     const own = samePath(path, target);
     // Перед первой записью поверх исходного — копия прежнего содержимого.
-    if (source && samePath(path, source) && !own) await platform.historyStore('backup', baseName(path), await platform.readFile(path));
+    if (source && samePath(path, source) && !own) await platform.historyStore('backup', baseName(path), await readFile(path));
     // Свой файл проверяем по времени изменения: если его поменяли снаружи, молча не затираем.
     const expected = own || (source && samePath(path, source)) ? modified : 0;
-    modified = await platform.saveFile(path, bytes, expected, expected === 0);
+    modified = await saveFile(path, bytes, expected, expected === 0);
     target = path;
     host.saved(baseName(path));
     host.remember(path);
@@ -173,6 +176,12 @@ export async function start(h: DesktopHost): Promise<void> {
   host = h;
   platform.setDialogProfile({ app: 'ENS-PDF', open: 'Открыть PDF', filters: [{ name: 'Документы PDF', extensions: ['pdf'] }, { name: 'Все файлы', extensions: ['*'] }] });
   setInterval(() => void platform.recovery.heartbeat().catch(() => {}), 30_000);
+  if (isMobile) {
+    // Android может убить приложение в фоне без предупреждения: пишем снимок, когда уходим.
+    setupMobile({ app: 'pdf', workArea: '.work, footer, .titlebar', onHide: () => void persist() });
+    await offerCrashed();
+    return;
+  }
   if (platform.isTauri) {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     await getCurrentWindow().onCloseRequested(async (e) => {

@@ -19,6 +19,7 @@ import { showStartupSplash } from '../../shared/src/splash';
 import { Area } from './area-ui';
 import { Forms } from './forms-ui';
 import * as desktop from './desktop';
+import { isMobile } from '../../shared/src/mobile';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect, ShapeKind } from './engine-types';
 import { pdfLogo } from './logo';
@@ -769,6 +770,7 @@ register(
   { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], keywords: ['новый', 'пустой', 'документ'], run: (v) => void newDocument(v === 'landscape').catch((e) => toast(String((e as Error).message ?? e))) },
   { id: 'file.print', label: 'Печать', keys: ['Ctrl+KeyP'], keywords: ['print', 'принтер'], run: () => {
     if (!doc) return;
+    if (isMobile) { toast('Печать на телефоне пока недоступна.'); return; }
     void printDocument({ sizes: doc.info.sizes, render: async (i, w, h) => { await busy; return call('render', i, w, h); }, area: $('print-area'), toast: (t) => toast(t) }).catch((e) => toast(String((e as Error).message ?? e)));
   } },
   { id: 'file.menu', label: 'Файл: создать, открыть, сохранить, печать, параметры', keys: ['Alt+KeyF'], keywords: ['настройки', 'сведения', 'последние', 'избранное'], run: () => showFileMenu() },
@@ -956,7 +958,7 @@ initFileMenu({
 boltApply();
 initWhatsNew(WHATS_NEW);
 showPosition();
-if (platform.isTauri) void setupWindowButtons();
+if (platform.isTauri && !isMobile) void setupWindowButtons();
 void desktop.start({
   name: () => doc?.name ?? '',
   dirty,

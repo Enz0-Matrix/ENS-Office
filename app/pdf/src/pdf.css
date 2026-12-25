@@ -94,3 +94,8 @@ textarea.dlg-field { resize: vertical; }
 .field:hover, .field:focus-visible { background: rgba(56, 104, 218, .12); outline: 1.5px solid var(--accent); }
 .field-edit { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; padding: 0 2px; border: 1.5px solid var(--accent); border-radius: 0; background: #fff; color: #111; color-scheme: light; resize: none; pointer-events: auto; font-family: Arial, 'Liberation Sans', sans-serif; }
 :is(.inking, .erasing, .selecting, .placing, .area-mode, .shaping) .field-layer { display: none; }
+
+/* Телефон (класс ставит shared/src/mobile.ts): на узком экране миниатюры съедают лист. */
+@media (max-width: 600px) { .android .thumbs { display: none; } }
+.android .pages { padding: 6px; }
+.android .statusbar { white-space: nowrap; overflow: hidden; }
