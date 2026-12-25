@@ -28,6 +28,7 @@ export interface ComposeHost {
 
 import { boltMail } from './bolt-dialog';
 import { addressHints } from './contacts-ui';
+import { openCheck } from '../../shared/src/proof/check-ui';
 
 const DRAFT = 'ens-dialog.draft';
 const COPY = 'ens-dialog.saveCopy';
@@ -89,6 +90,7 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     <div class="dlg-sig-preview" hidden></div>
     <div class="dlg-atts" data-f="files"></div>
     <div class="dlg-compose-row"><button type="button" class="dlg-btn" data-f="attach">Прикрепить файл…</button>
+      <button type="button" class="dlg-btn" data-f="check">Проверить запятые…</button>
       <label class="dlg-inline"><input type="checkbox" name="copy"> Положить копию в «Отправленные»</label></div>
     <p class="dlg-hint">Письмо уйдёт только после «Отправить» и подтверждения адресатов. Черновик сохраняется на этом компьютере и стирается после успешной отправки. Яндекс и Gmail сами кладут копию в «Отправленные»: тогда галочку можно снять.</p>
     <p class="dlg-err" role="alert" hidden></p>
@@ -137,6 +139,7 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   const close = () => { window.clearTimeout(timer); box.remove(); };
   form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); close(); };
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg-confirm')) { const s = state(); if (s.to || s.subject || s.text.trim()) writeDraft(s); close(); } });
+  form.querySelector<HTMLElement>('[data-f="check"]')!.onclick = () => void openCheck();
   form.querySelector<HTMLElement>('[data-f="attach"]')!.onclick = async () => {
     try { const p = await pickAttachment(); if (p && !files.includes(p)) { files.push(p); drawFiles(); save(); } } catch (e) { showErr(String((e as Error).message ?? e)); }
   };

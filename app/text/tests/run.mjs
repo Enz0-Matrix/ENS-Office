@@ -3370,6 +3370,37 @@ await test('орфография: подчёркивание, варианты �
   await p.waitForFunction(() => CSS.highlights.has('ens-spell'));
   await p.context().close();
 });
+await test('проверка по кнопке: правила без модуля, исправление из меню, чужой файл не подключается', async () => {
+  const p = await page();
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Договор должен подписыватся обеими сторонами. ');
+  await p.evaluate(() => window.ens.run('review.punctuation'));
+  await p.waitForSelector('.ens-check button:text("Подключить модуль")');
+  ok((await p.textContent('.ens-check')).includes('Найдено мест: 1'), 'правило сработало без модуля');
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('.ens-check button:text("Подключить модуль")')]);
+  await chooser.setFiles({ name: 'x.ensmod', mimeType: 'application/octet-stream', buffer: Buffer.from('не модуль') });
+  await p.waitForFunction(() => document.querySelector('.ens-check [data-f=note]').textContent.includes('Файл не подходит'));
+  ok(true, 'чужой файл отклонён');
+  await p.click('.ens-check button:text("Закрыть")');
+  await p.waitForFunction(() => CSS.highlights.get('ens-hint')?.size === 1);
+  const pt = await p.evaluate(() => { const r = [...CSS.highlights.get('ens-hint')][0].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await p.mouse.click(pt.x, pt.y, { button: 'right' });
+  await p.click('.context-menu.ctx-text button:has-text("подписываться")');
+  ok((await text(p)).includes('должен подписываться обеими'), 'исправлено из меню');
+  await p.waitForFunction(() => !CSS.highlights.has('ens-hint'));
+  // Настоящий модуль в репозитории не хранится: проверяется, только если указан путь к файлу.
+  if (process.env.ENS_COMMAS_MODULE) {
+    await p.keyboard.press('Control+End');
+    await p.keyboard.type('Мы считаем что проект готов. ');
+    await p.evaluate(() => window.ens.run('review.punctuation'));
+    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('.ens-check button:text("Подключить модуль")')]);
+    await c.setFiles(process.env.ENS_COMMAS_MODULE);
+    await p.waitForSelector('.ens-check button:text("Отключить модуль")', { timeout: 60000 });
+    ok((await p.textContent('.ens-check')).includes('Найдено мест: 1'), 'модуль нашёл пропущенную запятую');
+    await p.click('.ens-check button:text("Закрыть")');
+  }
+  await p.context().close();
+});
 await test('меню «Файл» как в ENS-Table: разделы, шаблоны плитками, параметры, «Закрыть», авторство и лицензия', async () => {
   const p = await page();
   await p.click('.ProseMirror');
