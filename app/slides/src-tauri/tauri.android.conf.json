@@ -1,0 +1,7 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "ru.ensoffice.slides",
+  "build": {
+    "beforeBuildCommand": "npm run build && node ../../tools/android-icons.mjs"
+  }
+}
