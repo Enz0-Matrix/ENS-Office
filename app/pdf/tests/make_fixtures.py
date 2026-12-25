@@ -98,3 +98,18 @@ c.save()
 c = canvas.Canvas('fixtures/parol.pdf', encrypt=StandardEncryption('tajna', strength=128), invariant=1)
 c.drawString(72, 760, 'Secret page')
 c.save()
+
+# Анкета с полями форм всех видов (заполнение полей).
+c = canvas.Canvas('fixtures/anketa.pdf', invariant=1)
+c.setFont('C', 14)
+c.drawString(72, 800, 'Анкета')
+f = c.acroForm
+f.textfield(name='fio', x=72, y=700, width=300, height=22)
+f.textfield(name='memo', x=72, y=600, width=300, height=80, fieldFlags='multiline')
+f.checkbox(name='ok', x=72, y=560, size=16)
+f.radio(name='sex', value='m', x=72, y=520, size=16)
+f.radio(name='sex', value='f', x=120, y=520, size=16)
+f.choice(name='city', value='Moskva', options=['Moskva', 'Kazan', 'Perm'], x=72, y=470, width=120, height=20)
+f.listbox(name='lst', value='a', options=['a', 'b', 'c'], x=72, y=390, width=120, height=60)
+c.showPage()
+c.save()
