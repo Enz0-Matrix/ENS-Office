@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// ENS-Slides 0.3.0: редактор презентаций. Слева миниатюры, в центре слайд, снизу заметки; лента и команды — общий код
+// ENS-Slides 0.4.0: редактор презентаций. Слева миниатюры, в центре слайд, снизу заметки; лента и команды — общий код
 // (app/shared, ADR-003, ADR-016). Модель — model.ts, вид — render.ts, текст — textedit.ts (ProseMirror), PPTX — pptx-*.ts.
 
 import '../../shared/src/styles.css';
