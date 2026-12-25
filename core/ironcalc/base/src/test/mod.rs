@@ -1,4 +1,5 @@
 mod conditional_formatting;
+mod test_ens_audit;
 mod test_ens_udf;
 mod test_ens_vba_xls;
 mod test_ens_vba_write;

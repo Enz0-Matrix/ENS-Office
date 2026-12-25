@@ -446,6 +446,15 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::move_message(&account, &arg(&v, "from")?, &arg(&v, "to")?, uid, &arg(&v, "messageId")?)?))
         }
         #[cfg(feature = "dialog")]
+        "mail_flag" => {
+            let v = j();
+            let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+            let uid = v.get("uid").and_then(Value::as_u64).ok_or("нет uid письма")? as u32;
+            let on = v.get("on").and_then(Value::as_bool).ok_or("не сказано, ставить или снимать пометку")?;
+            ens_dialog_mail::set_flag(&account, &arg(&v, "folder")?, uid, &arg(&v, "messageId")?, &arg(&v, "flag")?, on)?;
+            json_reply(json!(null))
+        }
+        #[cfg(feature = "dialog")]
         "mail_cache" => {
             let v = j();
             json_reply(ens_dialog_mail::mail_cache(&arg(&v, "account")?, &arg(&v, "op")?, &v.get("args").cloned().unwrap_or_default())?)

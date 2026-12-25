@@ -104,6 +104,10 @@ export function saveBytes(path: string, data: Uint8Array): Promise<string> {
 export function moveMail(account: Account, from: string, to: string, uid: number | null, messageId: string): Promise<number | null> {
   return command<number | null>('mail_move', { account, from, to, uid, messageId });
 }
+/** Пометка на сервере: «прочитано» или флажок. Только по действию пользователя. */
+export function setMailFlag(account: Account, folder: string, uid: number, messageId: string, flag: 'seen' | 'flagged', on: boolean): Promise<void> {
+  return command<void>('mail_flag', { account, folder, uid, messageId, flag, on });
+}
 /** Копия писем на этом компьютере (только в установленной программе). */
 export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget' | 'attachment', args: Record<string, unknown> = {}): Promise<T> {
   if (!isTauri && !token) return Promise.reject(new Error('Копия писем есть только в установленной программе.'));

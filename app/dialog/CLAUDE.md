@@ -7,7 +7,7 @@
 - `src-tauri`: оболочка Tauri 2 (общий код `app/table/src-tauri/src/lib.rs`, как у Slides), `tauri.conf.json` (идентификатор `ru.ens-office.dialog`, значки, установщик NSIS, тип `.eml`). Значки получены командой `npx tauri icon public/icon.svg -o src-tauri/icons`; картинки установщика: `src-tauri/installer/make_images.py`.
 - `redos7`: помощник `ens-dialog-r7` (общий `app/table/redos7/src/main.rs`, возможность `dialog`), упаковка в `redos7/packaging` (rpm `/opt/ENS-Office/ENS-Dialog`, установка без прав администратора в `~/.local/share/ENS-Office/ENS-Dialog`), схема: `docs/tech/install.md`.
 ## Чтение почты (`mail-core`)
-- `mail-core`: библиотека `ens-dialog-mail` и проверочная программа `dialog-imap` (JSON на стандартном входе, пароль не в командной строке). IMAP только для чтения: EXAMINE, BODY.PEEK, ничего не меняется на сервере; вход SASL PLAIN; TLS на rustls и системных сертификатах, STARTTLS, либо без шифрования (только localhost).
+- `mail-core`: библиотека `ens-dialog-mail` и проверочная программа `dialog-imap` (JSON на стандартном входе, пароль не в командной строке). чтение: EXAMINE, BODY.PEEK, на сервере ничего не меняется (меняют только явные действия: перенос и пометки); вход SASL PLAIN; TLS на rustls и системных сертификатах, STARTTLS, либо без шифрования (только localhost).
 - Проверки на настоящем сервере: `sh mail-core/tests/dovecot/start.sh /var/tmp/ens-dv` (нужны root и `dovecot-imapd`), затем `ENS_IMAP_TEST=1 cargo test --test imap` в `mail-core`; остановка: `sh mail-core/tests/dovecot/stop.sh /var/tmp/ens-dv`. Без переменной проверки с сервером пропускаются.
 - Сборка под РЕД ОС 7: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.17` (проверено, нужна glibc не новее 2.17).
 
@@ -33,6 +33,9 @@
 - Поиск (`search.ts`): по загруженным беседам (тема, участники, тексты, имена вложений); поле в начале списка.
 - «Папки для бесед…» (`sync.ts`, ключ `ens-dialog.sync`, по ящикам): отмеченные папки загружаются при подключении и «Обновить».
 - `mail_fetch(account, folder, limit, days?, status?)` (Tauri и помощник): `days` значит `UID SEARCH SINCE`, `status` добавляет счётчики.
+
+## «Прочитано» и флажки
+Кнопки у письма («Прочитано» / «Не прочитано», «Флажок» / «Снять флажок») и «Прочитать всё» у беседы. Открытие письма отметок НЕ ставит. `mail-core::set_flag` (SELECT, `UID STORE ±FLAGS.SILENT`, письмо сверяется по Message-ID или UIDVALIDITY), команда `mail_flag`. Без связи и в архиве кнопок нет.
 
 ## Отладка связей (`src/headers-ui.ts`)
 - «Заголовки» у письма: служебные заголовки без тела (Message-ID, In-Reply-To, References, Subject, From, Sender, To, Cc, Reply-To, Date, X-Mailer, User-Agent, Content-Type, MIME-Version, Thread-Topic, Thread-Index и др.; Received и прочее не берутся) из ядра (`Mail.headers`, перенос строк склеен, кодировки темы и адресов расшифрованы).

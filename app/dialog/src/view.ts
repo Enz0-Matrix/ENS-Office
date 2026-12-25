@@ -90,6 +90,18 @@ export class DialogView {
   forwarder?: (m: Mail) => void;
   /** Перенос письма: в «Корзину» или в выбранную папку (только с настоящим ящиком). */
   mover?: { trash: (m: Mail) => boolean; toTrash: (m: Mail) => void; move: (m: Mail) => void };
+  /** Пометки на сервере (только с настоящим ящиком): каждая снимается обратной кнопкой. */
+  marker?: (mails: Mail[], flag: 'seen' | 'flagged', on: boolean) => void;
+  /** Перерисовать список и открытую беседу после смены пометок; карточки и прокрутка остаются. */
+  update(): void {
+    for (const c of this.convs) c.unread = c.mails.filter((m) => m.unread).length;
+    this.drawList();
+    const feed = this.chat.querySelector<HTMLElement>('.dlg-feed');
+    if (!this.cur || !feed) return;
+    const top = feed.scrollTop;
+    this.open(this.cur);
+    this.chat.querySelector<HTMLElement>('.dlg-feed')!.scrollTop = top;
+  }
   /** Письма открытой беседы. */
   get openMails(): Mail[] {
     return this.cur?.mails ?? [];
@@ -147,7 +159,10 @@ export class DialogView {
       const right = el('span', 'dlg-meta', fmtTime(c.last));
       const unread = this.ctx ? c.mails.filter((m) => m.unread && m.folder === this.ctx!.folder).length : c.unread;
       if (unread) { const u = el('i', 'dlg-unread', String(unread)); right.append(u); }
+      if (c.mails.some((m) => m.flagged)) { const f = el('i', 'dlg-flag', '⚑'); f.title = 'Есть письмо с флажком'; right.append(f); }
+      if (unread) row.classList.add('new');
       row.append(mid, right);
+      row.classList.toggle('on', c === this.cur);
       row.onclick = () => this.open(c);
       return row;
     }));
@@ -200,14 +215,23 @@ export class DialogView {
     let tree: HTMLElement | undefined;
     const tools = el('div', 'dlg-tools');
     tools.append(tb, dbg);
+    const fresh = c.mails.filter((m) => m.unread && m.uid);
+    if (this.marker && fresh.length > 1) {
+      const all = el('button', 'dlg-readall', 'Прочитать всё');
+      all.title = 'Отметить на сервере все письма беседы прочитанными';
+      all.onclick = () => this.marker!(fresh, 'seen', true);
+      tools.prepend(all);
+    }
     head.append(tools, el('h2', '', c.subject), el('span', 'dlg-sub', `${c.mails.length} ${plural(c.mails.length)}${c.bySubject ? ', часть связана по теме' : ''}`));
     const feed = el('div', 'dlg-feed');
     for (const m of c.mails) {
-      const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
+      const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}${m.unread ? ' new' : ''}`);
       b.dataset.id = m.id;
       const hd = el('div', 'dlg-msg-head');
       hd.append(el('b', '', m.mine ? 'Вы' : m.from.name), el('span', '', fmtTime(m.date)));
       if (this.ctx && m.folder && m.folder !== this.ctx.folder) { const ft = el('span', 'dlg-ftag', this.ctx.title(m.folder)); ft.title = 'Письмо из другой папки'; hd.append(ft); }
+      if (m.unread) hd.append(el('span', 'dlg-new', 'новое'));
+      if (m.flagged) { const f = el('span', 'dlg-flag', '⚑'); f.title = 'Флажок'; hd.append(f); }
       b.append(hd);
       const par = c.parent.get(m.id);
       const pm = par ? c.mails.find((x) => x.id === par) : undefined;
@@ -224,6 +248,15 @@ export class DialogView {
       const others = new Set([m.from, ...m.to, ...(m.cc ?? [])].map((a) => a.addr.toLowerCase()).filter((a) => a !== this.me));
       if (this.replierAll && others.size > 1) { const ra = el('button', 'dlg-do-all', 'Ответить всем'); ra.onclick = () => this.replierAll!(m); b.append(ra); }
       if (this.forwarder) { const fw = el('button', 'dlg-do-fwd', 'Переслать'); fw.onclick = () => this.forwarder!(m); b.append(fw); }
+      const marker = this.marker;
+      if (marker && m.uid) {
+        const rd = el('button', 'dlg-do-read', m.unread ? 'Прочитано' : 'Не прочитано');
+        rd.title = m.unread ? 'Отметить на сервере прочитанным' : 'Вернуть на сервере отметку «не прочитано»';
+        rd.onclick = () => marker([m], 'seen', !!m.unread);
+        const fl = el('button', 'dlg-do-flag', m.flagged ? 'Снять флажок' : 'Флажок');
+        fl.onclick = () => marker([m], 'flagged', !m.flagged);
+        b.append(rd, fl);
+      }
       const mover = this.mover;
       if (mover && m.uid) {
         if (mover.trash(m)) { const tr = el('button', 'dlg-do-trash', 'В корзину'); tr.onclick = () => mover.toTrash(m); b.append(tr); }

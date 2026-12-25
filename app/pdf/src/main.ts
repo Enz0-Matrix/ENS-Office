@@ -17,6 +17,7 @@ import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
 import { Area } from './area-ui';
+import { Forms } from './forms-ui';
 import * as desktop from './desktop';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect, ShapeKind } from './engine-types';
@@ -73,7 +74,7 @@ function sheet(i: number, cls: string): HTMLElement {
   return frame;
 }
 
-const view = new Pages(pagesEl, (w) => cssWidth(w, scale()), (i) => { const f = sheet(i, 'sheet'); return { el: f, frame: f }; });
+const view = new Pages(pagesEl, (w) => cssWidth(w, scale()), (i) => { const f = sheet(i, 'sheet'); return { el: f, frame: f }; }, (i, frame) => void forms.decorate(i, frame).catch(() => { /* документ уже сменили */ }));
 const thumbs = new Pages(thumbsEl, () => 120, (i) => {
   const el = document.createElement('button');
   el.className = 'thumb';
@@ -100,6 +101,8 @@ const thumbs = new Pages(thumbsEl, () => 120, (i) => {
   });
   return { el, frame };
 });
+
+const forms = new Forms({ act: (op) => void act(op, []) });
 
 // ---------- выделение и действия с листами ----------
 
@@ -273,7 +276,7 @@ const objects = new Objects({
   toast: (text) => toast(text),
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape', 'field'].includes(op.t);
 
 const area = new Area({
   root: pagesEl,
@@ -547,6 +550,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<boolean> {
   selected.clear();
   anchor = 0;
   closeFind();
+  forms.reset();
   objects.reset();
   setTool(null);
   area.clear();
@@ -578,6 +582,7 @@ function markSaved(name?: string): void {
 
 /** Браузер писать в файл не умеет: скачивается копия. */
 async function download(): Promise<void> {
+  await busy; // только что принятое поле формы уже должно быть в журнале
   const changed = done.length > 0;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([await currentBytes() as BlobPart], { type: 'application/pdf' }));
@@ -851,7 +856,7 @@ document.addEventListener('keydown', (e) => {
   // За открытым меню «Файл» страницы не трогаем: действуют только «открыть» и «сохранить».
   if (fileMenuOpen() && !((e.ctrlKey || e.metaKey) && ['KeyO', 'KeyS'].includes(e.code))) return;
   // В полях ввода отмена и удаление относятся к тексту поля, а не к листам.
-  const typing = e.target instanceof HTMLInputElement;
+  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
   if (!typing && pen.tool && e.code === 'Escape') { e.preventDefault(); setTool(null); return; }
