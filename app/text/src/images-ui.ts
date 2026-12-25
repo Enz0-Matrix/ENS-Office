@@ -10,7 +10,7 @@ import type { Float } from './floats';
 import { applyCursor, moveCursor, resizeCursor, rotateCursor, setBodyCursor } from '../../shared/src/cursors';
 import { parseImageSrc, saveImageAs } from '../../shared/src/save-image';
 import { schema } from './schema';
-import { snapMove, snapSize, type Box, type Guide } from './smart-guides';
+import { snapMove, snapSize, type Box, type Guide } from '../../shared/src/smart-guides';
 import { dialog, el, toast } from './ui';
 
 export interface ImgHost {
