@@ -23,6 +23,7 @@ import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
+import { printMail } from './print';
 import { startReminders } from './reminders';
 import { askNotifyPermission, watchMail } from './notify';
 import { inviteDialog } from './invite-ui';
@@ -489,6 +490,13 @@ function themeWindow(build: (box: HTMLElement, close: () => void) => void): void
   document.body.append(back);
   box.querySelector('button')?.focus();
 }
+// Ctrl+P печатает письмо, а не окно программы.
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyP') return;
+  e.preventDefault();
+  const m = view.printTarget;
+  if (m && !document.querySelector('.dlg-modal')) printMail(m);
+});
 initFileMenu({
   info: () => [
     ['Ящик', box ? (box.a === ARCHIVE ? 'архив импортированной почты' : `${box.a.user} · ${box.a.host}${offline ? ' (без связи, копия)' : ''}`) : 'не подключён'],
@@ -504,6 +512,8 @@ initFileMenu({
   prefs: () => document.getElementById('prefs')!.click(),
   theme: themeDialog,
   signature: () => editSignature(),
+  printable: () => view.openMails,
+  print: printMail,
   savable: () => (box ? view.openMails.filter((x) => !!x.folder && (box!.a === ARCHIVE || !!x.uid)) : []),
   saveMail: async (mail) => {
     if (!box || !mail.folder) return;

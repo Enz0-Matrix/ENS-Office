@@ -446,6 +446,33 @@ try {
   ok(cases.prefix.length === 1 && pr.p.p2 === 'p1' && pr.p.p3 === 'p2' && pr.g.length === 2, `«AW:» и «[EXTERNAL] RE:» без заголовков: одна беседа (${JSON.stringify(pr.p)})`);
   ok(cy.n === 2 && Object.keys(cy.p).length === 1, 'кольцо из ссылок разрывается');
   await tp.close();
+  const pp = await browser.newPage();
+  await pp.goto(`http://127.0.0.1:${PORT}/`);
+  // Печать: настоящее окно печати не открываем, перехватываем вызов в рамке.
+  await pp.evaluate(() => {
+    window.__printed = [];
+    new MutationObserver((list) => list.forEach((r) => r.addedNodes.forEach((f) => {
+      if (f.classList?.contains('dlg-print')) f.addEventListener('load', () => window.__printed.push(f.contentDocument.body.innerText), { once: true, capture: true });
+    }))).observe(document.body, { childList: true });
+  });
+  await pp.locator('.dlg-do-print').first().click();
+  await pp.waitForFunction(() => window.__printed.length === 1);
+  const text = await pp.evaluate(() => window.__printed[0]);
+  ok(/От: /.test(text) && /Кому: /.test(text) && /Дата: /.test(text) && /Тема: /.test(text), 'печать: шапка письма (от кого, кому, дата, тема)');
+  ok(await pp.locator('.dlg-print').getAttribute('sandbox') === 'allow-same-origin allow-modals', 'печать: скрипты письма не выполняются');
+  await pp.keyboard.press('Control+p');
+  await pp.waitForFunction(() => window.__printed.length === 2);
+  ok(await pp.locator('.dlg-print').count() === 1, 'Ctrl+P печатает письмо, рамка одна');
+  const evil = await pp.evaluate(async () => {
+    const { printDoc } = await import('/src/print.ts');
+    const d = printDoc({ id: 'x', references: [], from: { name: '<img src=x>', addr: 'a@x.test' }, to: [], date: 0, subject: 's', text: '', html: '<style>header,div{display:none}</style><script>alert(1)</script><p>тело</p>', mine: false });
+    return { script: /<script|<img/.test(d), keep: /display:block!important/.test(d) };
+  });
+  ok(!evil.script && evil.keep, 'печать: разметка из письма не исполняется и не прячет шапку');
+  await pp.click('#file');
+  await pp.click('[data-go="print"]');
+  ok(await pp.locator('.bs-body .bs-wide').count() >= 1, '«Файл → Печать»: список писем беседы');
+  await pp.close();
   const sp = await browser.newPage();
   await sp.goto(`http://127.0.0.1:${PORT}/`);
   await sp.click('#prefs');

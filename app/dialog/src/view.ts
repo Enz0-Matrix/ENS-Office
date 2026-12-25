@@ -6,6 +6,7 @@ import { escapeHtml, frameDoc, sanitizeHtml } from './sanitize';
 import { VIEWABLE } from './viewer-ui';
 import { matches } from './search';
 import { renderTree } from './tree-ui';
+import { printMail } from './print';
 import { anonDialog, headersDialog } from './headers-ui';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -265,6 +266,7 @@ export class DialogView {
       if (this.contact && !m.mine && m.from.addr) { const cb = el('button', 'dlg-do-contact', 'В контакты'); cb.onclick = () => this.contact!(m.from); b.append(cb); }
       const tb = el('button', 'dlg-totask', 'В дело'); tb.onclick = () => this.tasker?.(m); b.append(tb);
       const hb = el('button', 'dlg-hdrbtn', 'Заголовки'); hb.onclick = () => headersDialog(m); b.append(hb);
+      const pr = el('button', 'dlg-do-print', 'Печать'); pr.onclick = () => printMail(m); b.append(pr);
       const as = el('button', 'dlg-asmail', 'Как письмо');
       as.onclick = () => this.openCard(m);
       b.append(as);
@@ -272,6 +274,11 @@ export class DialogView {
     }
     this.chat.append(head, feed);
     feed.scrollTop = feed.scrollHeight;
+  }
+
+  /** Письмо для Ctrl+P: карточка, в которой сейчас работают, иначе последнее письмо открытой беседы. */
+  get printTarget(): Mail | undefined {
+    return this.cards.find((c) => c.card.contains(document.activeElement))?.mail ?? this.cur?.mails[this.cur.mails.length - 1];
   }
 
   /** Показать письмо в переписке и подсветить его. */
@@ -291,9 +298,10 @@ export class DialogView {
     card.setAttribute('aria-label', `Письмо: ${m.subject}`);
     const hd = el('header');
     hd.append(el('b', '', m.subject), el('span', '', `${m.mine ? 'Вы' : m.from.name}, ${fmtTime(m.date)}`));
+    const prn = el('button', 'dlg-x dlg-card-print', '⎙'); prn.title = 'Печать (Ctrl+P)'; prn.setAttribute('aria-label', 'Печать'); prn.onclick = () => printMail(m);
     const min = el('button', 'dlg-x', '–'); min.title = 'Свернуть в док'; min.setAttribute('aria-label', 'Свернуть');
     const cls = el('button', 'dlg-x', '×'); cls.title = 'Закрыть (Esc)'; cls.setAttribute('aria-label', 'Закрыть');
-    hd.append(min, cls);
+    hd.append(prn, min, cls);
     const info = el('div', 'dlg-card-info');
     const frame = el('iframe', 'dlg-frame');
     // Пустой sandbox: без скриптов, без своего источника, без форм и окон; CSP внутри документа запрещает сеть.
