@@ -521,6 +521,30 @@ impl Model {
         }
     }
 
+    /// ENS-Office: сводные таблицы листа (`[{xml, definition, records, location, sourceSheet, sourceArea}]`).
+    #[wasm_bindgen(js_name = "getPivots", unchecked_return_type = "unknown")]
+    pub fn get_pivots(&self, sheet: u32) -> Result<JsValue, JsError> {
+        let list = self.model.ens_pivots(sheet).map_err(to_js_error)?;
+        serde_wasm_bindgen::to_value(&list).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// ENS-Office: добавить (`index` = -1) или заменить сводную листа.
+    #[wasm_bindgen(js_name = "setPivot")]
+    pub fn set_pivot(
+        &mut self,
+        sheet: u32,
+        index: i32,
+        #[wasm_bindgen(unchecked_param_type = "unknown")] pivot: JsValue,
+    ) -> Result<(), JsError> {
+        let info = serde_wasm_bindgen::from_value(pivot).map_err(|e| JsError::new(&e.to_string()))?;
+        self.model.ens_set_pivot(sheet, index, info).map_err(to_js_error)
+    }
+
+    #[wasm_bindgen(js_name = "removePivot")]
+    pub fn remove_pivot(&mut self, sheet: u32, index: u32) -> Result<(), JsError> {
+        self.model.ens_remove_pivot(sheet, index).map_err(to_js_error)
+    }
+
     /// ENS-Office: что изменено с открытия или сохранения (JSON: листы и диапазоны, заметки).
     #[wasm_bindgen(js_name = "getEnsChanges")]
     pub fn get_ens_changes(&self) -> String {
