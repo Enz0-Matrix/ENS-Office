@@ -5,6 +5,7 @@
 
 import { strToU8, zipSync } from 'fflate';
 import { timingFromSteps } from './anim-xml';
+import { patchChartXml } from './chartpatch';
 import { SHEET, buildWorkbook, chartSig, colName } from './chartbook';
 import { P14 } from './transitions';
 import { keptXml } from './keep';
@@ -41,6 +42,11 @@ function lineXml(l: Line | null | undefined): string {
 
 const xfrmXml = (o: Obj, tag = 'a:xfrm') =>
   `<${tag}${o.rot ? ` rot="${int(o.rot * 60000)}"` : ''}${o.flipH ? ' flipH="1"' : ''}${o.flipV ? ' flipV="1"' : ''}><a:off x="${int(o.x)}" y="${int(o.y)}"/><a:ext cx="${int(Math.max(o.w, 0))}" cy="${int(Math.max(o.h, 0))}"/></${tag}>`;
+
+const avXml = (o: Obj) => {
+  const list = Object.entries(o.adj ?? {}).map(([n, v]) => `<a:gd name="${esc(n)}" fmla="val ${Math.round(v)}"/>`).join('');
+  return list ? `<a:avLst>${list}</a:avLst>` : '<a:avLst/>';
+};
 
 function runXml(r: Run, ctx: SlideCtx): string {
   if (r.text === '\n') return '<a:br><a:rPr lang="ru-RU"/></a:br>';
@@ -150,7 +156,7 @@ function spXml(o: Obj, ctx: SlideCtx): string {
   const effect = o.fx ?? (o.shadow ? `<a:effectLst>${shadowXml(o.shdw ?? DEFAULT_SHADOW)}</a:effectLst>` : '');
   const defaultFill = o.kind === 'shape' && o.fill === undefined && !isLine ? '#4472C4' : undefined;
   const defaultLine = o.kind === 'shape' && o.line === undefined ? { color: isLine ? '#4472C4' : '#2F528F', width: 12700 } : undefined;
-  const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}"><a:avLst/></a:prstGeom>`;
+  const geomXml = o.custom && o.kind !== 'text' ? custGeomXml(o.custom) : `<a:prstGeom prst="${esc(geom)}">${avXml(o)}</a:prstGeom>`;
   const spPr = `<p:spPr>${xfrmXml(o)}${geomXml}${fillXml(o.fill ?? (defaultFill ?? (o.kind === 'text' ? undefined : undefined)), ctx)}${lineXml(o.line ?? defaultLine)}${effect}</p:spPr>`;
   const txt = o.text && !isLine ? txBodyXml(o.text, ctx) : '';
   return `<${tag}>${nv}${spPr}${txt}</${tag}>`;
@@ -163,7 +169,7 @@ function picXml(o: Obj, ctx: SlideCtx): string {
   const effect = o.fx ?? (o.shadow ? `<a:effectLst>${shadowXml(o.shdw ?? DEFAULT_SHADOW)}</a:effectLst>` : '');
   return `<p:pic><p:nvPicPr><p:cNvPr id="${o.id}" name="${esc(o.name ?? `Рисунок ${o.id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
     + `<p:blipFill><a:blip r:embed="${rid}">${o.blipFx ?? ''}</a:blip>${src}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`
-    + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="${esc(o.geom ?? 'rect')}"><a:avLst/></a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
+    + `<p:spPr>${xfrmXml(o)}<a:prstGeom prst="${esc(o.geom ?? 'rect')}">${avXml(o)}</a:prstGeom>${lineXml(o.line)}${effect}</p:spPr></p:pic>`;
 }
 
 function cellXml(c: Cell, ctx: SlideCtx): string {
@@ -386,7 +392,7 @@ export function exportPptx(pres: Pres): Uint8Array {
         // Нетронутая диаграмма из файла — как была; иначе своя разметка и новая книга с данными.
         const same = c.src && c.src.sig === chartSig(c) ? c.src : undefined;
         const book = same ? (same.wb ? dataUrlBytes(pres.media[same.wb] ?? '').bytes : undefined) : buildWorkbook(c);
-        put(`ppt/charts/chart${charts}.xml`, same ? same.xml : chartXml(c));
+        put(`ppt/charts/chart${charts}.xml`, same ? same.xml : patchChartXml(c) ?? chartXml(c));
         if (book) {
           files[`ppt/embeddings/Microsoft_Excel_Worksheet${charts}.xlsx`] = book;
           put(`ppt/charts/_rels/chart${charts}.xml.rels`, relsXml([{ id: 'rId1', type: 'package', target: `../embeddings/Microsoft_Excel_Worksheet${charts}.xlsx` }]));

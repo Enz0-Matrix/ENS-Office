@@ -75,6 +75,12 @@
 .obj.editing { z-index: 4; }
 .smart-guide { position: absolute; background: #e0527a; pointer-events: none; z-index: 8; }
 .smart-guide[data-label]::after { content: attr(data-label); position: absolute; left: 4px; top: 2px; white-space: nowrap; font-size: 11px; color: #fff; background: #e0527a; border-radius: 3px; padding: 0 4px; }
+.handle.rot { background: #e8f5e9; border-color: #2e7d32; width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.handle.adj { background: #ffd54f; border-color: #8a6d00; border-radius: 1px; transform: rotate(45deg); }
+.handle.grid { border: 0; border-radius: 0; background: transparent; margin: 0; }
+.handle.grid.col { width: 7px; margin-left: -3px; }
+.handle.grid.row { height: 7px; margin-top: -3px; }
+.handle.grid:hover { background: rgba(91,155,213,.45); }
 .marquee { position: absolute; border: 1px dashed #5b9bd5; background: rgba(91,155,213,.12); pointer-events: none; z-index: 7; }
 .canvas.insert-mode { cursor: crosshair; }
 
@@ -151,6 +157,11 @@ body.presenter { background: #1e1e1e; color: #eee; font: 14px "Segoe UI", Carlit
 /* Ёлка, ветка и сугроб в правом нижнем углу не должны закрывать панель анимации. */
 body:has(.animpane:not([hidden])) .ens-decor-bottom-right { display: none; }
 
+.path-edit { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 6; }
+.path-edit .pe-line { fill: none; stroke: #d2691e; stroke-width: 2; stroke-dasharray: 6 4; }
+.path-edit .pe-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+.path-edit .pe-arm { stroke: #777; stroke-width: 1; fill: none; }
+.path-edit .pe-node, .path-edit .pe-ctrl { fill: #fff; stroke: #d2691e; stroke-width: 2; pointer-events: all; cursor: move; }
 .shapepane .sp-body { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
 .shapepane h4 { margin: 8px 0 2px; font-size: 13px; }
 .sp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

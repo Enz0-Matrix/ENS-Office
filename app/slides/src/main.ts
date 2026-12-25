@@ -15,10 +15,11 @@ import { boltSlide } from './bolt-slides';
 import { initContextMenu } from './context';
 import { popMenu } from './popmenu';
 import { boltApply } from '../../shared/src/bolt';
-import { chartSimplified } from './chartbook';
+import { chartSimplified } from './chartpatch';
 import { chartForm } from './chartedit';
 import { align, distribute, drawGuides, sameSize, shift, snapDrag, snapResize } from './arrange';
 import { dragCrop, sizeForm } from './objformat';
+import { dragHandle, drawHandles } from './handles';
 import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
@@ -34,6 +35,7 @@ import { importPptx } from './pptx-read';
 import * as desktop from './desktop';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import * as ap from './animpanel';
+import { drawPathEditor } from './pathedit';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
 import { renderObj, renderSlide } from './render';
@@ -183,16 +185,10 @@ function drawSelection(): void {
     if (one && !editing) {
       const cropping = cropId === o.id && o.kind === 'pic';
       if (cropping) box.classList.add('cropping');
-      for (const [h, fx, fy] of [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]] as const) {
-        const d = document.createElement('div');
-        d.className = cropping ? 'handle crop' : 'handle';
-        d.dataset.h = h;
-        d.style.left = `${(o.x + o.w * fx) * k}px`;
-        d.style.top = `${(o.y + o.h * fy) * k}px`;
-        canvas.append(d);
-      }
+      drawHandles(canvas, o, k, cropping);
     }
   }
+  drawPath();
 }
 
 function renderThumbs(): void {
@@ -610,31 +606,16 @@ function dragMove(e: PointerEvent, start: { x: number; y: number }): void {
 function dragResize(e: PointerEvent, h: string, start: { x: number; y: number }): void {
   const o = findObj([...sel][0]);
   if (!o) return;
-  const r0 = { x: o.x, y: o.y, w: o.w, h: o.h };
-  const ratio = r0.h ? r0.w / r0.h : 1;
   let before: string | null = null;
   const base: Obj = JSON.parse(JSON.stringify(o));
   track(e, (p, ev) => {
     before ??= snapshot(pres);
-    const dx = p.x - start.x, dy = p.y - start.y;
-    if (cropId === o.id && o.kind === 'pic') { dragCrop(o, base, h, dx, dy); renderCanvas(); return; }
-    let { x, y, w, h: hh } = r0;
-    if (h.includes('e')) w = r0.w + dx;
-    if (h.includes('s')) hh = r0.h + dy;
-    if (h.includes('w')) { x = r0.x + dx; w = r0.w - dx; }
-    if (h.includes('n')) { y = r0.y + dy; hh = r0.h - dy; }
-    if ((ev.shiftKey || o.kind === 'pic') && h.length === 2 && ratio) {
-      if (Math.abs(w / ratio) > Math.abs(hh)) { const nh = w / ratio; if (h.includes('n')) y += hh - nh; hh = nh; }
-      else { const nw = hh * ratio; if (h.includes('w')) x += w - nw; w = nw; }
+    if (cropId === o.id && o.kind === 'pic') { dragCrop(o, base, h, p.x - start.x, p.y - start.y); renderCanvas(); return; }
+    dragHandle(o, base, h, start, p, ev.shiftKey);
+    if (o.kind === 'group' && base.children && h !== 'rot') {
+      const sx = base.w ? o.w / base.w : 1, sy = base.h ? o.h / base.h : 1;
+      o.children = base.children.map((c) => ({ ...c, x: Math.round(o.x + (c.x - base.x) * sx), y: Math.round(o.y + (c.y - base.y) * sy), w: Math.round(c.w * sx), h: Math.round(c.h * sy) }));
     }
-    const line = o.geom === 'line';
-    if (!line) { if (w < 0) { x += w; w = -w; } if (hh < 0) { y += hh; hh = -hh; } }
-    if (o.kind === 'group' && o.children) {
-      const sx = r0.w ? w / r0.w : 1, sy = r0.h ? hh / r0.h : 1;
-      const base = (before ? JSON.parse(before)[cur].objs.find((q: Obj) => q.id === o.id) : o) as Obj;
-      o.children = base.children!.map((c) => ({ ...c, x: Math.round(x + (c.x - r0.x) * sx), y: Math.round(y + (c.y - r0.y) * sy), w: Math.round(c.w * sx), h: Math.round(c.h * sy) }));
-    }
-    Object.assign(o, { x: Math.round(x), y: Math.round(y), w: Math.round(Math.max(line ? w : 9525, w)), h: Math.round(line ? hh : Math.max(9525, hh)) });
     if (o.text?.autofit === 'norm') delete o.text.fontScale;
     const snaps = !ev.altKey && !o.rot && /^[nsew]{1,2}$/.test(h) && o.kind !== 'group' && !(ev.shiftKey || o.kind === 'pic');
     const guides = snaps ? snapResize(o, h, slide().objs.filter((x) => x.id !== o.id), slideBox(), snapTolerance()) : [];
@@ -1286,6 +1267,15 @@ const TABS: RibbonTab[] = [
   ] },
 ];
 
+/** Точки пути выбранного эффекта — на слайде, пока открыта область анимации. */
+function drawPath(): void {
+  canvas.querySelector('.path-edit')?.remove();
+  const row = ap.selectedRow(), o = single();
+  if (!ap.paneOpen() || !row || row.fx.cls !== 'path' || !row.fx.path || !o || o.id !== row.fx.id) return;
+  const k = scale / EMU_PER_PX;
+  drawPathEditor(canvas, row.fx.path, [(o.x + o.w / 2) * k, (o.y + o.h / 2) * k], [pres.w * k, pres.h * k], (path) => ap.setPath(path));
+}
+
 let refreshRibbonToggles: () => void = () => {};
 function refreshRibbon(): void {
   refreshRibbonToggles();
@@ -1305,6 +1295,7 @@ function refreshRibbon(): void {
   renderShapePane();
   // Анимация: область и значения полей вкладки по выбранному эффекту.
   ap.renderPane();
+  drawPath();
   const av = ap.currentValues();
   const setAnim = (cmd: string, value: string | null, label?: (v: string) => string) => {
     const s = document.querySelector<HTMLSelectElement>(`select[data-command="${cmd}"]`);

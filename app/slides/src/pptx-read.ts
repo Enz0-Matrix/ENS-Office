@@ -452,6 +452,14 @@ const identity: Map2 = (x) => x;
 
 interface SlideCtx extends Ctx { rels: Rels; part: string; layout?: Layout; masterPh?: Map<string, Placeholder>; master: { title: LvlStyles; body: LvlStyles; other: LvlStyles }; nextId: number }
 
+/** Регулировки формы: только числовые (val N), формулы оставляются значениями по умолчанию. */
+function readAdj(o: Obj, spPr: Element | undefined): void {
+  for (const gd of kids(path(spPr, 'prstGeom', 'avLst'), 'gd')) {
+    const v = /^val (-?\d+)$/.exec(gd.getAttribute('fmla') ?? '');
+    if (v) (o.adj ??= {})[gd.getAttribute('name') ?? 'adj'] = Number(v[1]);
+  }
+}
+
 function placeObj(o: Obj, x: Xf | undefined, map: Map2): boolean {
   if (!x) return false;
   const m = map(x);
@@ -503,6 +511,7 @@ function readSp(ctx: SlideCtx, sp: Element, map: Map2): Obj | null {
   if (!style && o.line === undefined) o.line = null;
   readShadow(ctx, o, spPr);
   o.fx = readFx(ctx, spPr);
+  readAdj(o, spPr);
   const isText = kid(nv, 'cNvSpPr')?.getAttribute('txBox') === '1';
   const base = o.ph === 'title' || o.ph === 'ctrTitle' ? ctx.master.title : o.ph ? ctx.master.body : ctx.master.other;
   const fontRefColor = color(ctx, kid(style, 'fontRef'));
@@ -531,6 +540,7 @@ function readPic(ctx: SlideCtx, pic: Element, map: Map2): Obj | null {
   }
   const geom = path(pic, 'spPr', 'prstGeom')?.getAttribute('prst');
   if (geom && geom !== 'rect') o.geom = geom;
+  readAdj(o, path(pic, 'spPr'));
   if (blip && kids(blip).length) {
     o.blipFx = kids(blip).map((e) => new XMLSerializer().serializeToString(e)).join('');
     const eff: PicEffects = {};
