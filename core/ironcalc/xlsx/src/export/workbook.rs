@@ -134,6 +134,7 @@ pub(crate) fn get_workbook_xml(workbook: &Workbook, selected_sheet: u32) -> Stri
             .collect();
         format!("<externalReferences>{items}</externalReferences>")
     };
+    let pivot_caches = super::pivots::plan(workbook).workbook_caches();
     // ENS-Office: codeName книги нужен макросам (модуль «ЭтаКнига»).
     let workbook_pr = if workbook.ens_code_name.is_empty() {
         String::new()
@@ -156,6 +157,6 @@ pub(crate) fn get_workbook_xml(workbook: &Workbook, selected_sheet: u32) -> Stri
       <definedNames>\
         {defined_names}\
       </definedNames>\
-      <calcPr/>\
+      <calcPr/>{pivot_caches}\
     </workbook>")
 }

@@ -88,6 +88,7 @@ impl<'a> Model<'a> {
             ens_shapes: vec![],
             ens_validations: vec![],
             ens_code_name: String::new(),
+            ens_pivots: Vec::new(),
         }
     }
 
@@ -720,6 +721,7 @@ impl<'a> Model<'a> {
             ens_lost_features: Vec::new(),
             ens_code_name: String::new(),
             ens_external_books: Vec::new(),
+            ens_pivot_caches: Vec::new(),
         };
         let parsed_formulas = Vec::new();
         let worksheets = &workbook.worksheets;

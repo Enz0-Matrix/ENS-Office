@@ -47,6 +47,7 @@ pub(crate) fn get_workbook_xml_rels(workbook: &Workbook) -> String {
             "<Relationship Id=\"rIdExt{n}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink\" Target=\"externalLinks/externalLink{n}.xml\"/>"
         ));
     }
+    relationships_str.push(super::pivots::plan(workbook).workbook_rels());
     format!(
         "{XML_DECLARATION}\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
         relationships_str.join("")

@@ -9,6 +9,7 @@ mod xls_formula;
 mod xls_ftab;
 mod ods_style;
 mod other_formats;
+mod pivots;
 mod progress;
 pub(crate) mod shared_strings;
 pub use other_formats::{load_from_csv_bytes, load_from_other_bytes, load_xls_own};
@@ -231,6 +232,11 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
     let ens_vba_parts = load_vba_parts(&mut archive);
     let part_names: Vec<String> = archive.file_names().map(|n| n.to_string()).collect();
     let mut ens_lost_features = lost_features_of(&part_names);
+    // ENS-Office: сводные таблицы переносятся, если прочитаны все.
+    let (ens_pivot_caches, all_pivots) = pivots::load_pivots(&mut archive, &mut worksheets, &styles);
+    if all_pivots {
+        ens_lost_features.retain(|f| f != "сводные таблицы");
+    }
     // ENS-Office: связи с другими книгами теперь переносятся, если все они прочитаны.
     if !external.is_empty() && external.iter().all(|b| !b.file.is_empty()) {
         ens_lost_features.retain(|f| !f.starts_with("связи с другими книгами"));
@@ -285,6 +291,7 @@ fn load_xlsx_from_reader<R: Read + std::io::Seek>(
         ens_lost_features,
         ens_code_name,
         ens_external_books,
+        ens_pivot_caches,
     })
 }
 

@@ -152,6 +152,35 @@ pub struct Workbook {
     /// ENS-Office: книги-источники внешних ссылок, по порядку (`[1]` в формулах xlsx — первая).
     /// Их листы — скрытые служебные листы `[Книга.xlsx]Лист` в конце `worksheets`.
     pub ens_external_books: Vec<ExternalBook>,
+    /// ENS-Office: кэши сводных таблиц, переносятся как в исходном файле.
+    pub ens_pivot_caches: Vec<PivotCache>,
+}
+
+/// ENS-Office: кэш сводной таблицы (`xl/pivotCache/*`).
+#[derive(Encode, Decode, Debug, PartialEq, Eq, Clone, Default)]
+pub struct PivotCache {
+    /// `cacheId` из `<pivotCaches>` книги.
+    pub cache_id: u32,
+    /// XML определения кэша без `r:id` на записи.
+    pub definition: String,
+    /// XML записей кэша; пусто — записей нет.
+    pub records: Vec<u8>,
+    /// Лист источника (`sheet_id`), если источник — диапазон листа.
+    pub source_sheet: Option<u32>,
+    /// Диапазон источника `[строка1, столбец1, строка2, столбец2]`.
+    pub source_area: Option<[i32; 4]>,
+    /// Числовые форматы файла, на которые ссылается XML: (номер, код).
+    pub num_fmts: Vec<(i32, String)>,
+}
+
+/// ENS-Office: сводная таблица листа (`xl/pivotTables/*`); значения лежат в обычных ячейках.
+#[derive(Encode, Decode, Debug, PartialEq, Eq, Clone, Default)]
+pub struct Pivot {
+    pub cache_id: u32,
+    pub xml: String,
+    /// Где стоит таблица: `[строка1, столбец1, строка2, столбец2]`.
+    pub location: [i32; 4],
+    pub num_fmts: Vec<(i32, String)>,
 }
 
 /// ENS-Office: книга-источник внешних ссылок.
@@ -369,6 +398,8 @@ pub struct Worksheet {
     pub ens_validations: Vec<Validation>,
     /// ENS-Office: `<sheetPr codeName>` — имя листа для макросов (модуль листа в VBA).
     pub ens_code_name: String,
+    /// ENS-Office: сводные таблицы листа.
+    pub ens_pivots: Vec<Pivot>,
 }
 
 /// A drop-down list for cells (Excel's `<dataValidation type="list">`).

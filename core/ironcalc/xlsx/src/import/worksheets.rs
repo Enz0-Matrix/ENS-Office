@@ -1160,6 +1160,7 @@ pub(super) fn load_sheet<R: Read + std::io::Seek>(
             ens_shapes: Vec::new(),
             ens_validations: load_validations(ws),
             ens_code_name,
+            ens_pivots: Vec::new(),
             ens_protected: protection.0,
             ens_protect_attrs: protection.1,
             ens_row_breaks: load_breaks(ws, "rowBreaks"),

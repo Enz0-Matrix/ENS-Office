@@ -1,6 +1,7 @@
 mod test_cf;
 mod test_ens_date1904;
 mod test_ens_external;
+mod test_ens_pivot;
 mod test_ens_formats;
 mod test_ens_preserve;
 mod test_ens_ru_export;

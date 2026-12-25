@@ -7,6 +7,7 @@ mod drawings;
 mod dxfs_styles;
 mod escape;
 mod external_links;
+mod pivots;
 mod shared_strings;
 mod styles;
 mod styles_util;
@@ -156,6 +157,7 @@ fn get_content_types_xml(workbook: &Workbook) -> String {
             r#"<Override PartName="/xl/externalLinks/externalLink{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/>"#
         ));
     }
+    content.extend(pivots::plan(workbook).content_types());
     content.push(
         r#"<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>"#.to_string(),
     );
@@ -280,6 +282,7 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
     zip.add_directory("xl/worksheets", options)?;
     // sheet rels parts (one per sheet with external hyperlinks)
     let mut has_worksheet_rels = false;
+    let pivot_plan = pivots::plan(workbook);
     let mut table_counter = 1;
     for (sheet_index, worksheet) in real_sheets(workbook).iter().enumerate() {
         let comments_id = (!worksheet.comments.is_empty()).then_some(sheet_index + 1);
@@ -291,7 +294,13 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
         let table_ids: Vec<usize> = (table_counter..table_counter + table_count).collect();
         table_counter += table_count;
         if let Some(rels_xml) =
-            worksheets::get_worksheet_xml_rels(worksheet, comments_id, drawing_id, &table_ids)
+            worksheets::get_worksheet_xml_rels(
+                worksheet,
+                comments_id,
+                drawing_id,
+                &table_ids,
+                &pivot_plan.sheets[sheet_index],
+            )
         {
             if !has_worksheet_rels {
                 zip.add_directory("xl/worksheets/_rels", options)?;
@@ -384,6 +393,8 @@ pub fn save_xlsx_to_writer<W: Write + Seek>(model: &Model, writer: W) -> Result<
         )?;
         zip.write_all(external_links::get_external_link_rels(book).as_bytes())?;
     }
+    // ENS-Office: сводные таблицы из исходного файла.
+    pivots::write(&mut zip, &pivot_plan, workbook)?;
     // ENS-Office: макросы — как были в исходном файле.
     for part in &workbook.ens_vba_parts {
         zip.start_file(part.path.as_str(), options)?;

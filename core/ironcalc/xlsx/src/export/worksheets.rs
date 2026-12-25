@@ -230,6 +230,7 @@ pub(crate) fn get_worksheet_xml_rels(
     comments_id: Option<usize>,
     drawing_id: Option<usize>,
     table_ids: &[usize],
+    pivot_ids: &[usize],
 ) -> Option<String> {
     let mut relationships_str: Vec<String> = vec![];
     let mut rel_id = 0;
@@ -263,6 +264,7 @@ pub(crate) fn get_worksheet_xml_rels(
             first + i
         ));
     }
+    relationships_str.extend(super::pivots::sheet_rels(pivot_ids));
     if relationships_str.is_empty() {
         return None;
     }
