@@ -693,6 +693,81 @@ await test('лента по общей схеме; меню «Файл»: соз
   await named(p, 'снова.pdf');
 });
 
+// Лист 595×842: доли от левого верхнего угла.
+const at842 = (x, y) => [x / 595, 1 - y / 842];
+async function areaDoc() {
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, 'oblast.pdf');
+  await drawn(p);
+  await p.click('#ribbon [data-command="area.mode"]');
+  return p;
+}
+async function frameRect(p, x1, y1, x2, y2) {
+  const [a, b] = await at(p, 1, ...at842(x1, y1));
+  const [c, d] = await at(p, 1, ...at842(x2, y2));
+  await p.mouse.move(a, b);
+  await p.mouse.down();
+  await p.mouse.move(c, d, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForSelector('.area-box');
+}
+const BLUE = '0,0,255';
+
+await test('область: удалить — текст и картинка уходят из файла, соседнее на месте', async () => {
+  const p = await areaDoc();
+  await frameRect(p, 40, 790, 260, 740);
+  await p.keyboard.press('Delete');
+  await named(p, 'oblast.pdf *');
+  await frameRect(p, 40, 610, 200, 480);
+  await p.keyboard.press('Delete');
+  await painted(p, 1, ...at842(122, 550), WHITE);
+  ok(await color(p, 1, ...at842(380, 550)) === BLUE, 'задета соседняя фигура');
+  const { bytes } = await save(p);
+  ok(!bytes.includes('SECRETWORD'), 'стёртый текст остался в файле');
+  await reopen(p, bytes);
+  await drawn(p);
+  ok(!await finds(p, 'SECRETWORD') && await finds(p, 'KEEPWORD'), 'поиск');
+  await painted(p, 1, ...at842(122, 550), WHITE);
+});
+
+await test('область: перетащить картинку, копировать и вставить; отмена', async () => {
+  const p = await areaDoc();
+  await frameRect(p, 72, 600, 172, 500);
+  const [x, y] = await at(p, 1, ...at842(122, 550));
+  const [tx, ty] = await at(p, 1, ...at842(122, 350));
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(tx, ty, { steps: 6 });
+  await p.mouse.up();
+  await painted(p, 1, ...at842(122, 350), RED);
+  await painted(p, 1, ...at842(122, 550), WHITE);
+  await p.keyboard.press('Control+c');
+  await p.waitForSelector('#toast:has-text("скопирована")');
+  await p.keyboard.press('Control+v');
+  await painted(p, 1, ...at842(122 + 100 * 0.5, 350 - 40), RED);
+  await p.click('#qa-undo');
+  await p.click('#qa-undo');
+  await painted(p, 1, ...at842(122, 550), RED);
+  await painted(p, 1, ...at842(122, 350), WHITE);
+});
+
+await test('стиратель: убирает то, по чему провели; фигура закрашивается, соседнее цело', async () => {
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, 'oblast.pdf');
+  await drawn(p);
+  await p.click('.tab:has-text("Рисование")');
+  await p.click('#ribbon button:has-text("Стиратель")');
+  const y = 1 - 550 / 842;
+  await stylus(p, [300 / 595, y], [460 / 595, y], 0.5, 'mouse');
+  await painted(p, 1, ...at842(380, 550), WHITE);
+  ok(await color(p, 1, ...at842(380, 590)) === BLUE, 'стёрлось лишнее');
+  ok(await color(p, 1, ...at842(122, 550)) === RED, 'задета картинка');
+  await stylus(p, [60 / 595, 1 - 768 / 842], [250 / 595, 1 - 768 / 842], 0.5, 'mouse');
+  await p.waitForTimeout(800);
+  const { bytes } = await save(p);
+  ok(!bytes.includes('SECRETWORD'), 'стёртый текст остался в файле');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');

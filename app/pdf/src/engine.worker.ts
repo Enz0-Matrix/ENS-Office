@@ -496,6 +496,120 @@ function lift(p: number, out: Uint8Array, width: number, height: number): void {
   }
 }
 
+// ---------- область ----------
+
+/** Картинка куска листа: лист рисуется целиком и обрезается. */
+function cut(p: number, rect: Rect, dpi: number, flags: number): { pixels: Uint8Array; w: number; h: number } {
+  const full = { w: Math.round((P.FPDF_GetPageWidthF(p) * dpi) / 72), h: Math.round((P.FPDF_GetPageHeightF(p) * dpi) / 72) };
+  const bitmap = P.FPDFBitmap_Create(full.w, full.h, 1);
+  if (!bitmap) throw new Error('область слишком велика');
+  P.FPDFBitmap_FillRect(bitmap, 0, 0, full.w, full.h, 0xffffffff);
+  P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, full.w, full.h, 0, flags);
+  const x = Math.max(0, Math.round(rect.x * full.w)), y = Math.max(0, Math.round(rect.y * full.h));
+  const w = Math.max(1, Math.min(full.w - x, Math.round(rect.w * full.w))), h = Math.max(1, Math.min(full.h - y, Math.round(rect.h * full.h)));
+  const at = P.FPDFBitmap_GetBuffer(bitmap);
+  const pixels = new Uint8Array(w * h * 4);
+  for (let row = 0; row < h; row++) pixels.set(M().HEAPU8.subarray(at + ((y + row) * full.w + x) * 4, at + ((y + row) * full.w + x + w) * 4), row * w * 4);
+  P.FPDFBitmap_Destroy(bitmap);
+  return { pixels, w, h };
+}
+
+/** Прямоугольник экрана (доли листа) в координатах страницы. */
+function userRect(p: number, r: Rect): { left: number; bottom: number; right: number; top: number } {
+  const [x1, y1] = fromScreen(p, r.x, r.y);
+  const [x2, y2] = fromScreen(p, r.x + r.w, r.y + r.h);
+  return { left: Math.min(x1, x2), bottom: Math.min(y1, y2), right: Math.max(x1, x2), top: Math.max(y1, y2) };
+}
+
+type Box = ReturnType<typeof userRect>;
+const bounds = (o: number): Box => {
+  const b = malloc(16);
+  P.FPDFPageObj_GetBounds(o, b, b + 4, b + 8, b + 12);
+  const [left, bottom, right, top] = [0, 1, 2, 3].map((j) => M().HEAPF32[(b >> 2) + j]);
+  free(b);
+  return { left, bottom, right, top };
+};
+const touches = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom;
+const within = (a: Box, b: Box) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.bottom >= b.bottom - 0.5 && a.top <= b.top + 0.5;
+
+const pageObjects = (p: number): number[] => Array.from({ length: P.FPDFPage_CountObjects(p) }, (_, k) => P.FPDFPage_GetObject(p, k));
+
+/** Стереть содержимое в прямоугольниках; пометки целиком внутри убираются, если `notes`. */
+function wipe(p: number, rects: Rect[], stroke: Extract<ObjectOp, { t: 'wipe' }>['stroke'], removeNotes: boolean): void {
+  const boxes = rects.map((r) => userRect(p, r));
+  let cover = false;
+  // Фигуры и заливки движок не режет: целиком внутри — удаляем, задетые частично — закрасим.
+  for (const o of pageObjects(p)) {
+    const kind = P.FPDFPageObj_GetType(o);
+    if (kind !== 2 && kind !== 4 && kind !== 5) continue;
+    const b = bounds(o);
+    if (boxes.some((r) => within(b, r))) remove(p, o);
+    else if (boxes.some((r) => touches(b, r))) cover = true;
+  }
+  const rect = malloc(16);
+  for (const r of boxes) {
+    M().HEAPF32.set([r.left, r.top, r.right, r.bottom], rect >> 2);
+    P.EPDFText_RedactInRect(p, rect, true, false);
+  }
+  free(rect);
+  if (cover) {
+    const white = (path: number) => {
+      P.FPDFPath_SetDrawMode(path, 2, false);
+      P.FPDFPageObj_SetFillColor(path, 255, 255, 255, 255);
+      P.FPDFPage_InsertObject(p, path);
+    };
+    if (stroke) {
+      const dots = stroke.points.map(([x, y]) => { const [ux, uy] = fromScreen(p, x, y); return { x: ux, y: uy, w: stroke.width }; });
+      const path = P.FPDFPageObj_CreateNewPath(dots[0].x, dots[0].y);
+      outline(dots, {
+        move: (x, y) => { P.FPDFPath_MoveTo(path, x, y); },
+        line: (x, y) => { P.FPDFPath_LineTo(path, x, y); },
+        curve: (x1, y1, x2, y2, x, y) => { P.FPDFPath_BezierTo(path, x1, y1, x2, y2, x, y); },
+        close: () => { P.FPDFPath_Close(path); },
+      });
+      white(path);
+    } else for (const r of boxes) white(P.FPDFPageObj_CreateNewRect(r.left, r.bottom, r.right - r.left, r.top - r.bottom));
+  }
+  if (!removeNotes) return;
+  const q = malloc(16);
+  for (let k = P.FPDFPage_GetAnnotCount(p) - 1; k >= 0; k--) {
+    const a = P.FPDFPage_GetAnnot(p, k);
+    const kind = P.FPDFAnnot_GetSubtype(a);
+    const got = P.FPDFAnnot_GetRect(a, q);
+    const [left, top, right, bottom] = [0, 1, 2, 3].map((j) => M().HEAPF32[(q >> 2) + j]);
+    P.FPDFPage_CloseAnnot(a);
+    // Поля форм не трогаем: их значения живут не только на листе.
+    if (got && kind !== 20 && boxes.some((r) => within({ left, bottom, right, top }, r))) P.FPDFPage_RemoveAnnot(p, k);
+  }
+  free(q);
+}
+
+/** Картинка в прямоугольник листа, прямо на экране и на повёрнутом листе. */
+function placeImage(p: number, r: Rect, pixels: Uint8Array, pw: number, ph: number): void {
+  const bitmap = P.FPDFBitmap_Create(pw, ph, 1);
+  if (!bitmap) throw new Error('картинка слишком велика');
+  const at = P.FPDFBitmap_GetBuffer(bitmap), stride = P.FPDFBitmap_GetStride(bitmap);
+  const heap = M().HEAPU8;
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      const s = (y * pw + x) * 4, d = at + y * stride + x * 4;
+      heap[d] = pixels[s + 2]; heap[d + 1] = pixels[s + 1]; heap[d + 2] = pixels[s]; heap[d + 3] = pixels[s + 3];
+    }
+  }
+  const image = P.FPDFPageObj_NewImageObj(doc!.handle);
+  P.FPDFImageObj_SetBitmap(0, 0, image, bitmap);
+  P.FPDFBitmap_Destroy(bitmap);
+  // Матрица переводит единичный квадрат картинки (низ слева) в четырёхугольник на странице.
+  const [ex, ey] = fromScreen(p, r.x, r.y + r.h);
+  const [rx, ry] = fromScreen(p, r.x + r.w, r.y + r.h);
+  const [tx, ty] = fromScreen(p, r.x, r.y);
+  const m = malloc(24);
+  M().HEAPF32.set([rx - ex, ry - ey, tx - ex, ty - ey, ex, ey], m >> 2);
+  P.FPDFPageObj_SetMatrix(image, m);
+  free(m);
+  P.FPDFPage_InsertObject(p, image);
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
@@ -505,10 +619,12 @@ function change(op: ObjectOp): void {
   // Пометки лежат поверх страницы: её содержимое не переписывается.
   if (op.t === 'ink') { addInk(p, op); closePages(); return; }
   if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
-  if (op.t !== 'addtext') {
-    const targets = op.objs.map((i) => P.FPDFPage_GetObject(p, i));
+  if (op.t === 'image') placeImage(p, op.rect, op.pixels, op.pw, op.ph);
+  else if (op.t !== 'addtext') {
+    const boxes = op.t === 'wipe' ? op.rects.map((r) => userRect(p, r)) : op.t === 'areamove' ? [userRect(p, op.rect)] : null;
+    const targets = boxes ? pageObjects(p).filter((o) => boxes.some((b) => touches(bounds(o), b))) : (op as { objs: number[] }).objs.map((i) => P.FPDFPage_GetObject(p, i));
     if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
-    if (!op.force) {
+    if (!op.force && targets.length) {
       const before = snapshot(p);
       for (const o of targets) P.FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, 0);
       P.FPDFPage_GenerateContent(p);
@@ -517,7 +633,12 @@ function change(op: ObjectOp): void {
       change({ ...op, force: true });
       return;
     }
-    if (op.t === 'erase') targets.forEach((o) => remove(p, o));
+    if (op.t === 'wipe') wipe(p, op.rects, op.stroke, true);
+    else if (op.t === 'areamove') {
+      const shot = cut(p, op.rect, 200, 0x10);
+      wipe(p, [op.rect], undefined, false);
+      placeImage(p, { x: op.rect.x + op.dx, y: op.rect.y + op.dy, w: op.rect.w, h: op.rect.h }, shot.pixels, shot.w, shot.h);
+    } else if (op.t === 'erase') targets.forEach((o) => remove(p, o));
     else if (op.t === 'shift') {
       const [x, y] = toPage(p, op.dx, op.dy);
       targets.forEach((o) => move(o, x, y));
@@ -578,6 +699,9 @@ function apply(op: Op): void {
     case 'addtext':
     case 'ink':
     case 'unink':
+    case 'wipe':
+    case 'areamove':
+    case 'image':
       change(op);
       break;
   }
@@ -718,6 +842,10 @@ const api: Api = {
     return pieces(page(i), objs).text;
   },
 
+  snap(i, rect, dpi) {
+    return cut(page(i), rect, dpi, 0x11);
+  },
+
   inks(i) {
     const p = page(i);
     const out: InkStroke[] = [];
@@ -759,7 +887,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     await ready;
     if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext')) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
-    const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : [];
+    const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });
   } catch (x) {
     self.postMessage({ id, error: String((x as Error).message ?? x) });
