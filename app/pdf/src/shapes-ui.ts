@@ -278,6 +278,8 @@ export class Shapes {
     if (!d || e.pointerId !== d.pointer) return;
     this.drag = null;
     this.guides = [];
+    // Линии убираем сразу, не дожидаясь перерисовки листа; сам объект остаётся на виду до неё.
+    this.host.root.querySelectorAll('.shape-layer .guide, .shape-layer .guide-label').forEach((n) => n.remove());
     let s = this.current!;
     if (!d.creating) {
       // Привязка могла вернуть объект на место: пустой шаг в отмену не кладём.
