@@ -10,14 +10,14 @@ mkdir -p "$OUT"
 python3 - "$OUT" <<'PY'
 import json, sys, zipfile, pathlib
 out = pathlib.Path(sys.argv[1])
-themes = pathlib.Path('app/shared/themes')
+themes = pathlib.Path('themes')
 HOWTO = """Как поставить тему из файла (ENS-Table и ENS-Text, ENS-Slides при поддержке тем)
 1. Распакуйте архив в любую папку.
 2. В программе: Вид, Тема, «Загрузить тему из файла…» (в ENS-Text: Вид, Тема, кнопка «Загрузить тему из файла…»).
 3. Выберите нужные файлы .json (можно сразу несколько: выделите их мышью) и нажмите «Открыть». Тема включится, остальные появятся в списке тем.
 4. Загруженные темы запоминаются. Убрать: в том же меню «Удалить свою тему…».
 У тем с настройками (например, «Новогодняя») есть пункт «Настройки темы…».
-Формат файла темы и свои темы: app/shared/themes/README.md в репозитории ENS-Office.
+Формат файла темы и свои темы: themes/README.md в репозитории ENS-Office.
 """
 def pack(zipname, files, rename=None):
     with zipfile.ZipFile(out / zipname, 'w', zipfile.ZIP_DEFLATED) as z:

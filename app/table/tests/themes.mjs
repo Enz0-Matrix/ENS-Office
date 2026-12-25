@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Темы: во встроенных 8 базовых и 5 сезонных; «Космос», «Диско», «Матрица», «Пустошь», «Панцири», «Броня» лежат файлами (app/shared/themes)
+// Темы: во встроенных 8 базовых и 5 сезонных; «Космос», «Диско», «Матрица», «Пустошь», «Панцири», «Броня» лежат файлами (themes)
 // и грузятся через «Загрузить тему из файла…» (в том числе все сразу); у кого была выбрана вынесенная тема, включается классическая
 // с сообщением, загруженный файл остаётся; «Где взять темы…»; «Космос» и «Матрица» из файлов работают, при «уменьшить движение» без анимации.
 // Запуск: в app/table — npm run engine, npx vite --port 5173; затем node tests/themes.mjs
@@ -22,7 +22,7 @@ const menuText = async (page) => {
   await page.waitForTimeout(200);
   return page.evaluate(() => [...document.querySelectorAll('.menu button, .context-menu button, [role="menu"] *')].map((e) => e.textContent.trim()).filter(Boolean).join('|'));
 };
-const FILES = ['cosmos', 'disco', 'matrix', 'wasteland', 'panciri', 'bronya'].map((n) => `../shared/themes/${n}.json`);
+const FILES = ['cosmos', 'disco', 'matrix', 'wasteland', 'panciri', 'bronya'].map((n) => `../../themes/${n}.json`);
 
 let page = await open({});
 const names = await menuText(page);
@@ -37,7 +37,7 @@ await page.evaluate(() => window.__ens.run('view.theme'));
 await page.getByText('Где взять темы…').click();
 await page.waitForSelector('.ens-theme-help');
 const help = await page.evaluate(() => document.querySelector('.ens-theme-help').textContent);
-ok(help.includes('ens-themes-extra.zip') && help.includes('Загрузить тему из файла') && help.includes('github.com'), 'окно подсказки: архивы, как загрузить, адрес');
+ok(help.includes('каталоге themes') && help.includes('Загрузить тему из файла') && help.includes('/tree/main/themes'), 'окно подсказки: где лежат файлы, как загрузить, адрес');
 await page.click('.ens-theme-help button:has-text("Закрыть")');
 
 // Загрузка всех шести файлов сразу.

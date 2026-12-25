@@ -42,7 +42,7 @@ const look = (page) => page.evaluate(() => {
     document.documentElement.style.cssText,
   ].join('\n');
 });
-const FILE = new globalThis.URL('../../shared/themes/cosmos.json', import.meta.url);
+const FILE = new globalThis.URL('../../../themes/cosmos.json', import.meta.url);
 const { readFileSync } = await import('node:fs');
 const cosmosText = readFileSync(FILE, 'utf8');
 

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { earlySplash, SHARED_DIR, sharedDeps } from '../shared/vite-shared';
+import { earlySplash, SHARED_DIR, THEMES_DIR, sharedDeps } from '../shared/vite-shared';
 import { pdfLogo } from './src/logo';
 
 // Общий код интерфейса лежит в ../shared/src (ADR-016). Движок PDFium (WASM) работает в отдельном потоке (ADR-042).
@@ -10,6 +10,6 @@ export default defineConfig({
   build: { target: 'es2022' },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@embedpdf/pdfium'] },
-  server: { fs: { allow: ['.', SHARED_DIR, '../../docs/releases'] } },
+  server: { fs: { allow: ['.', SHARED_DIR, THEMES_DIR, '../../docs/releases'] } },
   clearScreen: false,
 });

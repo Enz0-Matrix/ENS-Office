@@ -91,13 +91,13 @@ export interface CustomTheme {
   vars: Record<string, string>;
   grid: Record<string, string>;
   css?: string;
-  /** Параметры, частицы, декор и «часы до даты» (themes-extras.ts, формат: app/shared/themes/README.md). */
+  /** Параметры, частицы, декор и «часы до даты» (themes-extras.ts, формат: themes/README.md). */
   extras?: ThemeExtras;
 }
 
 let custom: CustomTheme[] = [];
 
-/** Темы, вшитые в программу из файлов `app/shared/themes/seasons` (сезонные): тот же формат, что у загружаемых. */
+/** Темы, вшитые в программу из файлов `themes/seasons` (сезонные): тот же формат, что у загружаемых. */
 const fileThemes: CustomTheme[] = Object.entries(SEASON_JSON).flatMap(([id, j]) => { const t = themeFromJson(j, id); return typeof t === 'string' ? [] : [t]; });
 const themeCss = (t: CustomTheme): string => {
   const vars = Object.entries(t.vars).filter(([k]) => /^--[\w-]+$/.test(k)).map(([k, v]) => `${k}: ${cssValue(v)};`).join(' ');
@@ -152,7 +152,7 @@ export function allThemes(): Theme[] {
 }
 
 /**
- * Несколько файлов тем сразу (например, весь каталог `app/shared/themes`): возвращает добавленные темы и тексты ошибок
+ * Несколько файлов тем сразу (например, весь каталог `themes`): возвращает добавленные темы и тексты ошибок
  * по файлам. Одноимённая тема заменяется новой.
  */
 export async function readThemeFiles(files: File[]): Promise<{ themes: CustomTheme[]; errors: string[] }> {
@@ -266,7 +266,7 @@ export function themeTemplate(id: string): string {
 }
 
 /**
- * Номера тем, которые были встроенными и ушли в файлы (`app/shared/themes`), для сохранённых настроек: такая тема
+ * Номера тем, которые были встроенными и ушли в файлы (`themes`), для сохранённых настроек: такая тема
  * открывается классической, а не ломает запуск. (Переименованные темы сохраняют прежний номер: «neon» → «Диско»,
  * «clinic» → «Медицина», «bubbles» → «Детская», старые настройки продолжают работать.)
  */
