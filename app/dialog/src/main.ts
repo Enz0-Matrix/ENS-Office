@@ -10,10 +10,10 @@ import { dialogLogo } from './logo';
 import { APP_VERSION } from './version';
 import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
-import { DialogView } from './view';
+import { DialogView, isInvite } from './view';
 import { accountDialog } from './accounts-ui';
 import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
-import type { Mail } from './mail';
+import type { Attachment, Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
@@ -24,6 +24,7 @@ import { drawRibbonIcons } from './ribbon-icons';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
 import { startReminders } from './reminders';
+import { inviteDialog } from './invite-ui';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import { boltApply } from '../../shared/src/bolt';
 import './bolt-dialog';
@@ -248,7 +249,7 @@ async function openArchive(): Promise<boolean> {
     try { await run(await archiveAttachment(m.folder ?? first, m.id, index)); }
     catch (e) { toast(`Не удалось открыть вложение: ${(e as Error).message ?? e}`, true); }
   };
-  view.opener = (m, att) => get(m, att.index, (data) => openViewer(att.name, data, { save: give }));
+  view.opener = (m, att) => get(m, att.index, (data) => show(m, att, data, { save: give }));
   view.saver = (m, att) => get(m, att.index, (data) => give(att.name, data));
   render();
   return true;
@@ -356,7 +357,7 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     view.opener = async (m, att) => {
       try {
         const data = await attachmentData(a, m.folder ?? inboxPath, m.uid ?? 0, att.index);
-        openViewer(att.name, data, {
+        show(m, att, data, {
           save: async (name, bytes) => {
             const path = await pickSavePath(name);
             if (!path) return false;
@@ -457,6 +458,12 @@ initFileMenu({
 });
 document.getElementById('file')!.onclick = () => showFileMenu();
 drawRibbonIcons();
+/** Приглашение открывается своим окном, остальные вложения просмотрщиком. */
+function show(m: Mail, att: Attachment, data: Uint8Array, actions: Parameters<typeof openViewer>[2]): void {
+  if (!isInvite(att)) { openViewer(att.name, data, actions); return; }
+  const ref = { id: m.id, from: m.mine ? 'Вы' : m.from.name || m.from.addr, subject: m.subject, date: m.date };
+  inviteDialog({ log: tasksLog, me: () => current?.me ?? '', done: (t) => toast(t) }, data, ref).catch((e) => toast(`Не удалось открыть приглашение: ${(e as Error).message ?? e}`, true));
+}
 const tasksHost: TasksHost = {
   log: tasksLog,
   me: () => current?.me ?? '',
@@ -518,7 +525,7 @@ async function openEml(path: string): Promise<void> {
     try { await run(await emlAttachment(path, index)); }
     catch (e) { toast(`Не удалось открыть вложение: ${(e as Error).message ?? e}`, true); }
   };
-  view.opener = (_, att) => get(att.index, (data) => openViewer(att.name, data, { save: give }));
+  view.opener = (_, att) => get(att.index, (data) => show(m, att, data, { save: give }));
   view.saver = (_, att) => get(att.index, (data) => give(att.name, data));
   const list = buildConversations([m]);
   view.setConversations(list, current?.me ?? '');

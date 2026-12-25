@@ -41,6 +41,8 @@ export function renderBody(text: string): HTMLElement {
 
 export const fmtSize = (n: number): string => (n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} КБ` : `${(n / 1048576).toFixed(1)} МБ`);
 
+export const isInvite = (a: Attachment): boolean => /\.(ics|vcs)$/i.test(a.name) || /^(text\/calendar|application\/ics)$/i.test(a.mime);
+
 /** Список вложений письма: имя, размер, «Сохранить». Сохранение выполняет `save` (окно выбора файла и запись на диск). */
 export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Promise<void>, open?: (m: Mail, a: Attachment) => Promise<void>): HTMLElement | null {
   if (!m.attachments?.length) return null;
@@ -48,8 +50,9 @@ export function renderAttachments(m: Mail, save?: (m: Mail, a: Attachment) => Pr
   for (const a of m.attachments) {
     const chip = el('span', 'dlg-att');
     chip.append(el('span', 'dlg-att-name', a.name), el('span', 'dlg-att-size', fmtSize(a.size)));
-    if (open && VIEWABLE.test(a.name)) {
-      const o = el('button', 'dlg-att-open', 'Открыть');
+    const invite = isInvite(a);
+    if (open && (invite || VIEWABLE.test(a.name))) {
+      const o = el('button', 'dlg-att-open', invite ? 'Встреча' : 'Открыть');
       o.title = `Посмотреть «${a.name}», не сохраняя на диск`;
       o.onclick = async () => { o.disabled = true; try { await open(m, a); } finally { o.disabled = false; } };
       chip.append(o);

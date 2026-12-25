@@ -10,6 +10,6 @@ export default defineConfig({
   build: { target: 'es2022' },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@embedpdf/pdfium'] },
-  server: { fs: { allow: ['.', SHARED_DIR] } },
+  server: { fs: { allow: ['.', SHARED_DIR, '../../docs/releases'] } },
   clearScreen: false,
 });

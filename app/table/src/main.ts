@@ -175,7 +175,8 @@ function growEditor(): void {
 }
 
 /** Режим ввода, как в Excel: «ввод» (начали печатать — стрелки завершают ввод)
- *  или «правка» (F2, двойной щелчок, строка формул — стрелки двигают курсор). */
+ *  или «правка» (F2, двойной щелчок, щелчок в строке формул или по тексту в ячейке — стрелки двигают курсор
+ *  по тексту, даже после «=» и знаков действия). F2 переключает режимы; мышью ячейки выбираются в обоих. */
 let editMode: 'enter' | 'edit' = 'enter';
 
 /** Ячейка, которую редактируют: при вводе формулы можно перейти на другой
@@ -489,7 +490,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
 function editKey(e: KeyboardEvent): void {
   const inp = activeInput();
   const d = ARROWS[e.key];
-  if (d && !e.ctrlKey && !e.altKey && canPoint(inp)) {
+  if (d && !e.ctrlKey && !e.altKey && editMode === 'enter' && canPoint(inp)) {
     e.preventDefault();
     const from = point ? { row: point.row, col: point.col }
       : grid.sheet === editCell.sheet ? { row: editCell.row, col: editCell.column } : { row: grid.sel.row, col: grid.sel.column };
@@ -565,6 +566,9 @@ formula.addEventListener('blur', () => setTimeout(() => {
   commitEdit(0, 0);
 }, 0));
 formula.addEventListener('keydown', (e) => editKey(e));
+// Щелчок по тексту — «правка», как в Excel. Переходы фокуса из кода (другой лист) режим не меняют.
+formula.addEventListener('pointerdown', () => { editMode = 'edit'; });
+editor.addEventListener('pointerdown', () => { if (editing) editMode = 'edit'; });
 
 // §3: Ctrl+щелчок по ссылке в строке формул — переход к ячейке.
 const REF = /(?:'([^']+)'|([A-Za-zА-Яа-я_][\wА-Яа-я.]*))?!?\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?/g;

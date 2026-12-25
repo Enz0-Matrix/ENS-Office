@@ -3,6 +3,7 @@
 import { ask } from './ask';
 import { addressHints } from './contacts-ui';
 import { HAS_TASKS } from './reminders';
+import { inviteChanges, parseIcs, toIcs } from './ics';
 import { BLANK, calendarDays, changes, day, DONE, fold, STATUSES, todayList, WAITING, type Change, type Fields, type MailRef, type Task } from './tasks';
 
 export interface TasksHost {
@@ -16,7 +17,7 @@ export interface TasksHost {
   save(name: string, data: Uint8Array): Promise<boolean>;
 }
 
-const FIELD_NAMES: Record<string, string> = { title: 'название', note: 'заметка', status: 'статус', due: 'срок', remind: 'напоминание', responsible: 'ответственный', participants: 'участники', contact: 'контакт', mails: 'письма', deleted: 'удаление' };
+const FIELD_NAMES: Record<string, string> = { title: 'название', note: 'заметка', status: 'статус', due: 'срок', time: 'время', remind: 'напоминание', responsible: 'ответственный', participants: 'участники', contact: 'контакт', mails: 'письма', deleted: 'удаление' };
 const ruDay = (d: string) => (d ? d.split('-').reverse().join('.') : '');
 
 /** `from`: письмо, по которому нажали «В дело». */
@@ -33,7 +34,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       <button type="button" data-view="today">Сегодня</button><button type="button" data-view="all">Все дела</button><button type="button" data-view="month">Месяц</button><button type="button" data-view="week">Неделя</button>
       <button type="button" data-f="new">Новое дело</button>
       <span class="dlg-tasks-gap"></span>
-      <button type="button" data-f="export" title="Все дела с историей в файл">В файл…</button><button type="button" data-f="import" title="Добавить дела из файла">Из файла…</button><input type="file" accept=".json,application/json" hidden>
+      <button type="button" data-f="export" title="Все дела с историей в файл">В файл…</button><button type="button" data-f="ics" title="Дела со сроком: для Outlook, Thunderbird, телефона">Календарь .ics…</button><button type="button" data-f="import" title="Дела из файла или встречи из календаря .ics">Из файла…</button><input type="file" accept=".json,.ics,application/json,text/calendar" hidden>
     </div>
     <p class="dlg-err" role="alert" hidden></p>
     <div class="dlg-tasks-body"></div>
@@ -120,8 +121,8 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       num.title = `Новое дело на ${ruDay(iso)}`;
       num.onclick = () => edit(null, { due: iso });
       cell.append(num);
-      for (const t of tasks.filter((x) => x.due === iso)) {
-        const b = el('button', t.title, 'dlg-cal-task');
+      for (const t of tasks.filter((x) => x.due === iso).sort((a, b) => a.time.localeCompare(b.time))) {
+        const b = el('button', t.time ? `${t.time} ${t.title}` : t.title, 'dlg-cal-task');
         b.type = 'button';
         b.title = `${t.title} · ${t.status}`;
         if (t.status === DONE) b.classList.add('done');
@@ -140,7 +141,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     body.replaceChildren();
     const form = el('form', '', 'dlg-task-form');
     form.innerHTML = `<label>Что сделать<input name="title" required></label>
-      <div class="dlg-task-cols"><label>Статус<select name="status"></select></label><label>Срок<input name="due" type="date"></label><label>Напомнить<input name="remind" type="datetime-local"></label></div>
+      <div class="dlg-task-cols"><label>Статус<select name="status"></select></label><label>Срок<input name="due" type="date"></label><label>Время<input name="time" type="time"></label><label>Напомнить<input name="remind" type="datetime-local"></label></div>
       <div class="dlg-task-cols"><label>Контакт<input name="contact" autocomplete="off"></label><label>Ответственный<input name="responsible" autocomplete="off"></label></div>
       <label>Участники (через запятую)<input name="participants" autocomplete="off"></label>
       <label>Заметка<textarea name="note" rows="4"></textarea></label>
@@ -150,7 +151,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
     const status = f('status') as unknown as HTMLSelectElement;
     for (const s of STATUSES) status.append(new Option(s, s));
-    for (const n of ['title', 'status', 'due', 'remind', 'contact', 'responsible', 'note'] as const) f(n).value = cur[n];
+    for (const n of ['title', 'status', 'due', 'time', 'remind', 'contact', 'responsible', 'note'] as const) f(n).value = cur[n];
     f('participants').value = cur.participants.join(', ');
     addressHints(f('contact'), host.seen);
     const mails = [...cur.mails];
@@ -177,7 +178,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     form.onsubmit = (e) => {
       e.preventDefault();
       const after: Fields = {
-        title: f('title').value.trim(), note: f('note').value, status: status.value, due: f('due').value, remind: f('remind').value,
+        title: f('title').value.trim(), note: f('note').value, status: status.value, due: f('due').value, time: f('time').value, remind: f('remind').value,
         responsible: f('responsible').value.trim(), participants: f('participants').value.split(',').map((s) => s.trim()).filter(Boolean),
         contact: f('contact').value.trim(), mails, deleted: false,
       };
@@ -210,6 +211,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
   q('[data-f="new"]').onclick = () => edit(null);
   q('[data-f="close"]').onclick = () => box.remove();
   q('[data-f="export"]').onclick = () => { host.save('dela.json', new TextEncoder().encode(JSON.stringify({ format: 'ens-dialog-tasks', version: 1, changes: log }, null, 1))).catch(fail); };
+  q('[data-f="ics"]').onclick = () => { host.save('dela.ics', new TextEncoder().encode(toIcs(tasks))).catch(fail); };
   const input = q<HTMLInputElement>('input[type="file"]');
   q('[data-f="import"]').onclick = () => input.click();
   input.onchange = async () => {
@@ -217,7 +219,17 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     input.value = '';
     if (!picked) return;
     try {
-      const file = JSON.parse(await picked.text()) as { format?: string; changes?: Change[] };
+      const source = await picked.text();
+      if (source.replace(/^\uFEFF/, '').trimStart().startsWith('BEGIN:VCALENDAR')) {
+        const meetings = parseIcs(source).filter((i) => !i.cancelled);
+        if (!meetings.length) throw new Error('В этом календаре нет встреч.');
+        const add = meetings.flatMap((i) => inviteChanges(i, log, host.me()));
+        await write(add);
+        list();
+        body.prepend(el('p', `Встреч в файле: ${meetings.length}, изменено записей: ${new Set(add.map((c) => c.task)).size}.`, 'dlg-hint'));
+        return;
+      }
+      const file = JSON.parse(source) as { format?: string; changes?: Change[] };
       if (file.format !== 'ens-dialog-tasks' || !Array.isArray(file.changes)) throw new Error('Это не файл дел ENS-Dialog.');
       await write(file.changes);
       list();

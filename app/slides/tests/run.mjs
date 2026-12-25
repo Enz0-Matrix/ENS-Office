@@ -1194,6 +1194,45 @@ await test('«Формат фигуры»: заливка с прозрачно�
   eq(l.line.tail, { t: 'triangle', w: 'lg', l: 'lg' }, 'стрелка после записи');
 });
 
+await test('маркеры мышью: поворот, размер повёрнутого, регулировка формы, концы линии, столбец таблицы; запись регулировок', async () => {
+  const p = await page();
+  await p.evaluate(() => { const pr = window.ens.pres(); pr.slides[0].objs = [
+    { id: 61, kind: 'shape', geom: 'roundRect', x: 2000000, y: 2000000, w: 3000000, h: 1500000, fill: '#4472C4', line: null },
+    { id: 62, kind: 'shape', geom: 'line', x: 7000000, y: 1500000, w: 2000000, h: 1000000, line: { color: '#000000', width: 25400 } },
+    { id: 63, kind: 'table', x: 2000000, y: 4500000, w: 4000000, h: 740000, table: { cols: [2000000, 2000000], rows: [{ h: 370000, cells: [{ text: { paras: [{ runs: [] }] } }, { text: { paras: [{ runs: [] }] } }] }, { h: 370000, cells: [{ text: { paras: [{ runs: [] }] } }, { text: { paras: [{ runs: [] }] } }] }] } }]; window.ens.goSlide(0); });
+  const obj = (id) => p.evaluate((id) => window.ens.pres().slides[0].objs.find((o) => o.id === id), id);
+  const drag = async (h, dx, dy, shift) => {
+    const b = await p.locator(`.canvas .handle[data-h="${h}"]`).boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / (h.startsWith('col') ? 4 : 2);
+    if (shift) await p.keyboard.down('Shift');
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + dy, { steps: 6 }); await p.mouse.up();
+    if (shift) await p.keyboard.up('Shift');
+  };
+  await p.click('.canvas .slide > .obj[data-id="61"]');
+  await drag('adj:adj', 25, 0);
+  ok((await obj(61)).adj.adj > 16667, 'скругление увеличено');
+  const c = await p.locator('.canvas .slide > .obj[data-id="61"]').boundingBox();
+  const r = await p.locator('.canvas .handle[data-h="rot"]').boundingBox();
+  await drag('rot', c.x + c.width + 80 - (r.x + r.width / 2), c.y + c.height / 2 - (r.y + r.height / 2), true);
+  eq((await obj(61)).rot, 90, 'поворот на 90°');
+  const was = await obj(61);
+  await drag('e', 0, 40);
+  const now = await obj(61);
+  ok(now.w > was.w && now.h === was.h && Math.abs((now.x + now.w / 2) - (was.x + was.w / 2)) < 10000, `тянем вниз повёрнутый: растёт ширина ${was.w} → ${now.w}`);
+  const line = await p.locator('.canvas .slide > .obj[data-id="62"] svg.shape').boundingBox();
+  await p.mouse.click(line.x + line.width / 2, line.y + line.height / 2);
+  eq(await p.locator('.canvas .handle').count(), 2, 'у линии два маркера на концах');
+  await drag('p0', 0, 120);
+  const l = await obj(62);
+  ok(l.flipV === true && l.x === 7000000, 'начало линии ушло ниже конца');
+  await p.click('.canvas .slide > .obj[data-id="63"]', { position: { x: 20, y: 8 } });
+  await drag('col:0', 30, 0);
+  const t = await obj(63);
+  ok(t.table.cols[0] > 2000000 && t.table.cols[0] + t.table.cols[1] === 4000000 && t.w === 4000000, 'граница столбцов сдвинута');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs);
+  eq([back[0].adj, back[0].rot, back[1].flipV], [(await obj(61)).adj, 90, true], 'после записи и чтения');
+});
+
 await test('значок окна: страница даёт favicon (Chromium на РЕД ОС 7 берёт из него значок на панели задач)', async () => {
   const p = await page();
   const got = await p.evaluate(async () => { const l = document.querySelector('link[rel="icon"]'); if (!l) return null; const r = await fetch(l.href); return [r.ok, r.headers.get('content-type')]; });

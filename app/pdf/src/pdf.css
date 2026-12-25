@@ -51,5 +51,25 @@
 .theme-extra { display: flex; flex-wrap: wrap; gap: 6px; }
 .pdf-backstage .bs-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0 12px; }
 .pdf-backstage .bs-row { display: flex; }
+.bs-whatsnew { cursor: pointer; text-decoration: underline; }
 .pdf-backstage .bs-pin { border: 0; background: none; cursor: pointer; font: inherit; font-size: 16px; padding: 0 8px; color: var(--accent); }
 .pdf-backstage .bs-recent-item { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dlg-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.dlg-row[hidden] { display: none; }
+.dlg-row > select, .dlg-row > input { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; }
+.dlg-row > output { width: 44px; text-align: right; }
+.export-note { min-height: 1.4em; margin: 6px 0 0; }
+
+/* Печать: на бумагу идут только картинки листов. */
+.print-area { display: none; }
+@media print {
+  body > *:not(.print-area) { display: none !important; }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body { display: block; }
+  .print-area { display: block; }
+  .print-area img { display: block; width: 100vw; height: 100vh; object-fit: contain; break-after: page; }
+  .print-area img:last-child { break-after: auto; }
+}
+.pdf-backstage .bs-tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.pdf-backstage .bs-page { display: block; width: 72px; height: 100px; background: #fff; border: 1px solid #d0d0d0; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.pdf-backstage .bs-page.landscape { width: 100px; height: 72px; }

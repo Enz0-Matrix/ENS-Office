@@ -1,6 +1,6 @@
 [package]
 name = "ens-pdf"
-version = "0.0.1"
+version = "0.0.2"
 description = "ENS-PDF — просмотр и правка PDF (ENS-Office)"
 edition = "2021"
 publish = false

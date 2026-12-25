@@ -509,7 +509,7 @@ async function inking(tool = 'Перо', n = 'obekty.pdf') {
   const p = await page({ width: 1000, height: 1600 });
   await open(p, n);
   await drawn(p);
-  await p.click('.tab:has-text("Перо")');
+  await p.click('.tab:has-text("Рисование")');
   await p.click(`#ribbon button:has-text("${tool}")`);
   return p;
 }
@@ -575,6 +575,30 @@ await test('перо: штрих поверх поля формы виден', a
   ok(blue[2] > 150 && blue[0] < 80, `штрих под полем: ${blue}`);
 });
 
+await test('перо: дрожь сглаживается, угол остаётся, конец доходит до указателя', async () => {
+  const p = await page();
+  const r = await p.evaluate(async () => {
+    const { simplify, curve } = await import('/src/stroke.ts');
+    // Ломаная с дрожью ±0,4 пт и прямым углом посередине.
+    const raw = [];
+    for (let x = 0; x <= 100; x += 4) raw.push({ x, y: (x / 4) % 2 ? 0.4 : -0.4, p: 0.5 });
+    for (let y = 4; y <= 100; y += 4) raw.push({ x: 100 + ((y / 4) % 2 ? 0.4 : -0.4), y, p: 0.5 });
+    const out = curve(simplify(raw, 0.9), 1.5);
+    const turn = (l) => l.slice(2).reduce((s, c, i) => {
+      const a = l[i], b = l[i + 1];
+      const d = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
+      return s + Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    }, 0);
+    const corner = Math.min(...out.map((q) => Math.hypot(q.x - 100, q.y)));
+    const gap = Math.max(...out.slice(1).map((q, i) => Math.hypot(q.x - out[i].x, q.y - out[i].y)));
+    return { before: turn(raw), after: turn(out), corner, gap, end: [out.at(-1).x, out.at(-1).y], last: [raw.at(-1).x, raw.at(-1).y] };
+  });
+  ok(r.after < r.before / 3, `не сгладилось: ${r.before} → ${r.after}`);
+  ok(r.corner < 2, `угол срезан: ${r.corner}`);
+  ok(r.gap < 3, `ломаная крупными кусками: ${r.gap}`);
+  ok(r.end.join() === r.last.join(), 'конец не на месте');
+});
+
 await test('перо: после стилуса палец не рисует', async () => {
   const p = await inking();
   await stylus(p, [0.2, 0.45], [0.8, 0.45]);
@@ -615,6 +639,58 @@ await test('меню «Файл»: сведения, открыть, парам�
   await p.keyboard.press('Escape');
   await p.goto(`http://localhost:${PORT}/?splash=1`);
   ok(await p.locator('#ens-early').count() === 0, 'отключённая заставка показалась');
+});
+
+await test('экспорт в картинки: размер по разрешению, диапазон, JPEG; с правками', async () => {
+  const p = await pagesTab();
+  await ribbon(p, 'Пустой лист');
+  await sheets(p, 4);
+  await p.click('.tab:has-text("Вид")');
+  await ribbon(p, 'В картинки');
+  await p.selectOption('.modal [name=range]', 'custom');
+  await p.fill('.modal [name=pages]', '9');
+  ok(await p.isDisabled('.modal [name=ok]'), 'несуществующий лист принят');
+  await p.fill('.modal [name=pages]', '2-3');
+  await p.selectOption('.modal [name=dpi]', '96');
+  ok((await p.textContent('.modal .export-note')).includes('794×1123'), await p.textContent('.modal .export-note'));
+  const files = [];
+  p.on('download', (d) => files.push(d));
+  await p.click('.modal [name=ok]');
+  await p.waitForSelector('#toast:has-text("Сохранено картинок: 2")');
+  await p.waitForTimeout(500);
+  ok(files.map((d) => d.suggestedFilename()).join() === 'listy - лист 2.png,listy - лист 3.png', files.map((d) => d.suggestedFilename()).join());
+  const png = readFileSync(await files[0].path());
+  ok(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 794 && png.readUInt32BE(20) === 1123, 'размер PNG');
+  await ribbon(p, 'В картинки');
+  await p.selectOption('.modal [name=format]', 'jpeg');
+  await p.selectOption('.modal [name=range]', 'current');
+  const [one] = await Promise.all([p.waitForEvent('download'), p.click('.modal [name=ok]')]);
+  ok(one.suggestedFilename().endsWith('.jpg'), one.suggestedFilename());
+  ok(readFileSync(await one.path()).readUInt16BE(0) === 0xffd8, 'не JPEG');
+});
+
+await test('лента по общей схеме; меню «Файл»: создать, печать, что нового', async () => {
+  const p = await page();
+  ok((await p.$$eval('#tabs .tab', (t) => t.map((x) => x.textContent))).join() === 'Файл,Главная,Рисование,Листы,Вид', 'вкладки');
+  ok((await p.textContent('#ribbon')).includes('Отмена'), 'нет группы «Отмена»');
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="new"]');
+  await p.click('.pdf-backstage .bs-tile >> nth=1');
+  await named(p, 'Документ1.pdf *');
+  await p.waitForFunction(() => { const e = document.querySelector('#pages .sheet'); return e && e.offsetWidth > e.offsetHeight; });
+  await p.evaluate(() => { window.print = () => { window.printed = document.querySelectorAll('.print-area img').length; window.dispatchEvent(new Event('afterprint')); }; });
+  await p.keyboard.press('Control+p');
+  await p.waitForFunction(() => window.printed === 1 && !document.querySelector('.print-area img'));
+  await p.keyboard.press('Alt+f');
+  await p.click('.pdf-backstage [data-go="whatsNew"]');
+  // Карточка показывает заметки нынешней версии: берём из них первый пункт, чтобы тест не ломался от её смены.
+  const version = readFileSync(join(root, 'src', 'version.ts'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+  const first = readFileSync(join(root, '..', '..', 'docs', 'releases', `pdf-v${version}.md`), 'utf8').match(/^- \*\*(.+?)\.?\*\*/m)[1];
+  await p.waitForSelector(`text=${first}`);
+  const [download] = await Promise.all([p.waitForEvent('download'), p.click('#qa-save')]);
+  const bytes = readFileSync(await download.path());
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await named(p, 'снова.pdf');
 });
 
 await test('темы, «Что-то не так», команды', async () => {
