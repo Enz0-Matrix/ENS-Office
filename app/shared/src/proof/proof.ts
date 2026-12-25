@@ -4,6 +4,7 @@
 // (обычной правкой, с отменой). Проверяется только видимая на экране часть: скорость не зависит от размера файла.
 
 import './proof.css';
+import type { Finding } from './rules';
 import { known, learn, suggest } from './speller';
 import { words, type Word } from './words';
 
@@ -23,6 +24,8 @@ export interface Misspelled {
   field?: Field;
   from?: number;
   to?: number;
+  /** Находка проверки по кнопке (не орфография): что предложить взамен и почему. */
+  hint?: { fix: string; message: string; key: string };
 }
 
 export type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -32,6 +35,9 @@ interface Segment { node: Text; start: number }
 interface Block { text: string; segments: Segment[] }
 
 const NAME = 'ens-spell';
+const HINTS = 'ens-hint';
+// Находки проверки по кнопке, по тексту абзаца: после правки абзаца они сами пропадают до следующей проверки.
+const hints = new Map<string, Finding[]>();
 const BLOCK = /^(P|LI|H[1-6]|TD|TH|DIV|BLOCKQUOTE|PRE|FIGCAPTION|CAPTION|TABLE|TR|UL|OL)$/;
 const STORE = 'ens.proof.enabled';
 const skipped = new Set<string>();
@@ -163,7 +169,8 @@ async function scan(): Promise<void> {
   running = true;
   try {
     const list: { block: Block; word: Word; field?: Field }[] = [];
-    if (host && proofEnabled()) {
+    const noted: Misspelled[] = [];
+    if (host && proofSupported() && (proofEnabled() || hints.size)) {
       const roots = host.roots().filter((r) => r.isConnected);
       dropMirrors(new Set(roots));
       for (const root of roots) {
@@ -173,7 +180,13 @@ async function scan(): Promise<void> {
         if (!field && !watched.has(root)) { watched.add(root); observer?.observe(root, { subtree: true, childList: true, characterData: true }); }
         for (const block of blocks(area)) {
           if (!visible(block)) continue;
-          for (const word of words(block.text)) list.push({ block, word, field });
+          if (proofEnabled()) for (const word of words(block.text)) list.push({ block, word, field });
+          for (const f of hints.get(block.text) ?? []) {
+            const word = block.text.slice(f.from, f.to);
+            const key = `${block.text}\n${f.from}\n${f.fix}`;
+            if (skipped.has(key.toLowerCase())) continue;
+            noted.push({ word, lang: 'ru', range: toRange(block, { text: word, from: f.from, to: f.to, lang: 'ru' }), field, from: f.from, to: f.to, hint: { fix: f.fix, message: f.message, key } });
+          }
         }
       }
       await learn(list.map((x) => x.word));
@@ -183,9 +196,10 @@ async function scan(): Promise<void> {
     found = list
       .filter(({ word }) => known(word.text) === false && !skipped.has(word.text.toLowerCase()) && !host!.ignored(word.text))
       .filter(({ block }) => block.segments.every((s) => s.node.isConnected && s.start + s.node.length <= block.text.length))
-      .map(({ block, word, field }) => ({ word: word.text, lang: word.lang, range: toRange(block, word), field, from: word.from, to: word.to }));
+      .map(({ block, word, field }): Misspelled => ({ word: word.text, lang: word.lang, range: toRange(block, word), field, from: word.from, to: word.to }))
+      .concat(noted);
     paint();
-    if (!proofEnabled()) {
+    if (!proofEnabled() && !hints.size) {
       dropMirrors(new Set());
       for (const el of muted) el.setAttribute('spellcheck', 'true');
       muted.clear();
@@ -200,9 +214,13 @@ async function scan(): Promise<void> {
 
 function paint(): void {
   if (!proofSupported()) return;
+  const set = (name: string, list: Misspelled[]) => {
+    if (list.length) CSS.highlights.set(name, new Highlight(...list.map((m) => m.range)));
+    else CSS.highlights.delete(name);
+  };
   const show = found.filter((m) => !typing(m));
-  if (show.length) CSS.highlights.set(NAME, new Highlight(...show.map((m) => m.range)));
-  else CSS.highlights.delete(NAME);
+  set(NAME, show.filter((m) => !m.hint));
+  set(HINTS, show.filter((m) => m.hint));
 }
 
 /** Перепроверить вскоре: после правки, прокрутки, смены словаря или открытой области. */
@@ -251,7 +269,7 @@ export function misspelledAt(x: number, y: number): Misspelled | null {
 export function replaceWord(m: Misspelled, text: string): void {
   const f = m.field;
   if (f) {
-    if (!f.isConnected || f.readOnly || f.value.slice(m.from, m.to).replace(/[\u00AD\u200B]/g, '').replace(/’/g, "'") !== m.word) return;
+    if (!f.isConnected || f.readOnly || f.value.slice(m.from, m.to).replace(/[\u00AD\u200B]/g, '').replace(/’/g, "'") !== m.word.replace(/[\u00AD\u200B]/g, '').replace(/’/g, "'")) return;
     f.focus();
     f.setSelectionRange(m.from!, m.to!);
   } else {
@@ -266,14 +284,32 @@ export function replaceWord(m: Misspelled, text: string): void {
   schedule(0);
 }
 
+/** Абзацы всех открытых областей (весь текст, а не только видимый) — для проверки по кнопке. */
+export function allLines(): string[] {
+  const out = new Set<string>();
+  for (const root of host?.roots().filter((r) => r.isConnected) ?? []) {
+    if (isField(root)) { for (const l of [root.value]) if (l.trim()) out.add(l); }
+    else for (const b of blocks(root)) if (b.text.trim()) out.add(b.text);
+  }
+  return [...out];
+}
+
+/** Показать находки проверки (по тексту абзаца); прежние забываются. */
+export function setHints(list: Map<string, Finding[]>): void {
+  hints.clear();
+  for (const [line, found] of list) if (found.length) hints.set(line, found);
+  schedule(0);
+}
+
 /** «Пропустить всё»: до закрытия программы. */
-export function skipWord(word: string): void {
-  skipped.add(word.toLowerCase());
+export function skipWord(word: string, key = word): void {
+  skipped.add(key.toLowerCase());
   schedule(0);
 }
 
 /** Варианты замены с заглавной буквой там, где она была в слове. */
 export async function suggestions(m: Misspelled): Promise<string[]> {
+  if (m.hint) return [m.hint.fix];
   const list = await suggest(m.word, m.lang);
   const capital = m.word[0] !== m.word[0].toLowerCase();
   return list.map((s) => (capital ? s[0].toUpperCase() + s.slice(1) : s));
