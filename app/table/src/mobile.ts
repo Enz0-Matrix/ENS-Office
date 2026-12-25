@@ -2,6 +2,7 @@
 // Телефон (Android, docs/07-android.md). На ПК все функции отдают то же, что platform.ts.
 
 import { invoke } from '@tauri-apps/api/core';
+import { setupCompactChrome } from '../../shared/src/compact-chrome';
 import * as platform from '../../shared/src/platform';
 import type { FileInfo } from '../../shared/src/platform';
 
@@ -48,11 +49,15 @@ export async function pickSave(name: string): Promise<string | null> {
   return save({ defaultPath: file, filters: [{ name: 'Файл', extensions: [mime] }], title: 'Сохранить как' });
 }
 
-/** Отступы под вырез камеры, правила mobile.css, касания по У. Болту, уход в фон. */
+/** Отступы под вырез камеры, правила mobile.css, панели в горизонтали, касания по У. Болту, уход в фон. */
 export function setupMobile(onHide: () => void): void {
   document.documentElement.classList.add('android');
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onHide(); });
+  setupCompactChrome({
+    app: 'table', tabs: document.getElementById('tabs')!, ribbon: document.getElementById('ribbon')!,
+    statusbar: document.querySelector<HTMLElement>('.statusbar')!, workArea: '#grid, .formula-bar, footer, .titlebar',
+  });
   // Палец при касании дрожит: до 10 px это не перетаскивание, иначе Болт «убегает».
   let start: { x: number; y: number } | null = null;
   window.addEventListener('pointerdown', (e) => {

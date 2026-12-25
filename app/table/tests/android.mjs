@@ -75,6 +75,35 @@ ok(JSON.stringify(r.original) === JSON.stringify(original), 'исходный ф
 ok(r.title.startsWith('Смета (1)') && !r.title.includes('*'), `заголовок после сохранения: ${r.title}`);
 
 await page.screenshot({ path: process.env.ENS_SHOT ?? 'android.png' });
+
+// Горизонтально: лента и строка состояния прячутся сами и возвращаются.
+const ribbon = page.locator('#ribbon'), bar = page.locator('.statusbar'), toggle = page.locator('.compact-toggle');
+const home = page.locator('#tabs .tab', { hasText: 'Главная' });
+const gridHeight = async () => (await page.locator('#grid').boundingBox()).height;
+ok(!(await toggle.isVisible()) && await ribbon.isVisible() && await bar.isVisible(), 'вертикально панели на месте, переключателя нет');
+await page.setViewportSize({ width: 863, height: 360 });
+await page.waitForTimeout(300);
+ok(!(await ribbon.isVisible()) && !(await bar.isVisible()), 'горизонтально лента и строка состояния скрыты');
+const hidden = await gridHeight();
+await home.tap();
+ok(await ribbon.isVisible() && await gridHeight() === hidden, 'касание вкладки: лента поверх листа, лист не сдвинулся');
+if (process.env.ENS_SHOT) await page.screenshot({ path: process.env.ENS_SHOT.replace('.png', '-peek.png') });
+await home.tap();
+ok(!(await ribbon.isVisible()), 'повторное касание вкладки убирает ленту');
+await home.tap();
+const g = await page.locator('#grid').boundingBox();
+await page.touchscreen.tap(g.x + 200, g.y + g.height - 20);
+ok(!(await ribbon.isVisible()), 'касание листа убирает ленту');
+await toggle.tap();
+ok(await ribbon.isVisible() && await bar.isVisible() && await gridHeight() < hidden, '«Показать панели» возвращает обе');
+await page.touchscreen.tap(g.x + 200, g.y + 20);
+ok(await ribbon.isVisible(), 'закреплённая лента не прячется');
+await toggle.tap();
+ok(!(await ribbon.isVisible()) && !(await bar.isVisible()), '«Скрыть панели» прячет снова');
+if (process.env.ENS_SHOT) await page.screenshot({ path: process.env.ENS_SHOT.replace('.png', '-land.png') });
+await page.setViewportSize({ width: 412, height: 839 });
+await page.waitForTimeout(300);
+ok(await ribbon.isVisible() && await bar.isVisible(), 'вертикально панели вернулись');
 ok(errors.length === 0, `ошибок JS нет ${errors.join('; ')}`);
 await browser.close();
 process.exit(fails ? 1 : 0);
