@@ -59,7 +59,7 @@ let host: Host;
 let tracked = false;
 let lastBackup = 0;
 
-const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(docx|odt|doc|rtf|txt|md|markdown|html?)$/i, '');
+const baseName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(docx|docm|dotx|dotm|odt|doc|rtf|txt|md|markdown|html?)$/i, '');
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 
@@ -67,7 +67,7 @@ export async function start(h: Host): Promise<void> {
   host = h;
   setDialogProfile({
     app: 'ENS-Text', open: 'Открыть документ',
-    filters: [{ name: 'Документы', extensions: ['docx', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Документы Word', extensions: ['docx'] }, { name: 'Все файлы', extensions: ['*'] }],
+    filters: [{ name: 'Документы', extensions: ['docx', 'docm', 'dotx', 'dotm', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Документы Word', extensions: ['docx'] }, { name: 'Все файлы', extensions: ['*'] }],
   });
   setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
   if (isTauri) {

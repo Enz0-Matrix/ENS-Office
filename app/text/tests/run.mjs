@@ -5430,6 +5430,49 @@ await test('макрос Word: поиск — подстановочные зн�
   eq([r.cancel.cancelled, r.cancel.out], [true, ['не трогать']], 'отмена выбора папки');
 });
 
+await test('макросы .docm: открывается новым документом, сам ничего не запускает, выполняется после «Включить содержимое», останавливается', async () => {
+  const p = await page();
+  const msgs = [];
+  const r = await p.evaluate((a) => window.ens.openBytes(new Uint8Array(a), 'macros.docm', '/home/u/macros.docm'), fixture('macros.docm'));
+  ok(r.converted, 'не привязан к исходному файлу: перезаписать нельзя');
+  ok(r.notes.some((n) => /Макросы в \.docx не записываются/.test(n)), `предупреждение: ${r.notes}`);
+  await p.waitForSelector('#macro-bar:not([hidden])');
+  eq(await p.$('#dialog:not([hidden])'), null, 'AutoOpen не запускался');
+  await p.evaluate(() => window.ens.run('tools.macros'));
+  eq(await p.$$eval('select[aria-label="Макросы документа"] option', (o) => o.map((x) => x.value)), ['Module1.Hello', 'Module1.AutoOpen', 'Module1.Forever'], 'список');
+  ok(await p.isDisabled('#dialog button:text-is("Выполнить")'), 'без разрешения не выполняется');
+  await p.click('#dialog button:text-is("Включить содержимое")');
+  ok(await p.isHidden('#macro-bar'), 'полоса убрана');
+  await p.click('#dialog button:text-is("Выполнить")');
+  await p.click('#dialog button:text-is("Выполнить")');
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Привет из макроса'));
+  await p.evaluate(() => window.ens.run('tools.macros'));
+  await p.selectOption('select[aria-label="Макросы документа"]', 'Module1.Forever');
+  await p.click('#dialog button:text-is("Выполнить")');
+  await p.click('#dialog button:text-is("Выполнить")');
+  await p.click('.macro-running button', { timeout: 10000 });
+  await p.waitForSelector('#dialog:has-text("Макрос остановлен")');
+  // Другой документ: макросы и разрешение забыты; уровень «отключить все» — без полосы и без запуска.
+  await p.evaluate(() => localStorage.setItem('ens-text.macroSecurity', JSON.stringify({ level: 'disableAll', trustedLocations: [] })));
+  await p.evaluate((a) => window.ens.openBytes(new Uint8Array(a), 'macros.docm'), fixture('macros.docm'));
+  ok(await p.isHidden('#macro-bar'), 'без уведомления');
+  await p.click('#dialog button:text-is("Понятно")');
+  await p.evaluate(() => window.ens.run('tools.macros'));
+  ok(await p.isDisabled('#dialog button:text-is("Выполнить")'), 'отключено параметрами');
+});
+
+await test('макросы: настоящий vbaProject.bin читается, повреждённый не выдумывает модулей; шаблон .dotm открывается новым документом', async () => {
+  const p = await page();
+  const bin = [...readFileSync(join(root, '../../tools/test-files/vbaProject.bin'))];
+  const r = await p.evaluate(([bin, docm]) => {
+    const E = window.ens, files = E.unzip(new Uint8Array(docm));
+    const open = (b, name) => { files['word/vbaProject.bin'] = new Uint8Array(b); const x = E.openAny(E.zip(files), name); return { names: (x.macros ?? []).map((m) => m.name), converted: x.converted, notes: x.notes.join(' ') }; };
+    return { good: open(bin, 'a.dotm'), bad: open(bin.slice(0, 700), 'a.docx') };
+  }, [bin, fixture('macros.docm')]);
+  ok(r.good.names.includes('Module1') && r.good.converted, `модули: ${r.good.names}`);
+  ok(r.bad.converted && r.bad.names.length === 0 && /Прочитать макросы не удалось/.test(r.bad.notes), `повреждённый: ${r.bad.notes}`);
+});
+
 await test('окно «Макросы»: модуль .bas, подтверждение, выбор папки, сообщение, результат в новом документе; без подтверждения не запускается', async () => {
   const p = await page();
   const dir = join(mkdtempSync(join(tmpdir(), 'ens-macro-')), 'acts');

@@ -58,8 +58,8 @@ mod ident {
     pub const NAME: &str = "ENS-Text";
     pub const DIR: &str = "ens-text";
     pub const PKG: &str = "ens-text-r7";
-    pub const ZENITY_FILTER: &str = "--file-filter=Документы Word | *.docx *.DOCX";
-    pub const KDE_OPEN: &str = "*.docx|Документы Word";
+    pub const ZENITY_FILTER: &str = "--file-filter=Документы Word | *.docx *.docm *.dotx *.dotm *.DOCX *.DOCM";
+    pub const KDE_OPEN: &str = "*.docx *.docm *.dotx *.dotm|Документы Word";
     pub const KDE_SAVE: &str = "*.docx|Документ Word";
     pub const EXT: &str = ".docx";
 }

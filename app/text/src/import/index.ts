@@ -3,6 +3,7 @@
 // Правило «съедает всё, не падает»: сбой разбора даёт сначала то, что удалось прочесть, потом чистый текст, с предупреждением;
 // окно ошибки только когда читать нечего или это формат другой программы.
 
+import { docxMacros, type VbaModule } from '../macro/vbaproject';
 import { importDocx, newMeta, type DocMeta } from '../docx';
 import type { Node as PMNode } from 'prosemirror-model';
 import { crudeDoc, crudeRtf, parasToDoc, salvageDocx, salvageOdt, type Para } from './crude';
@@ -17,6 +18,8 @@ export { sniff, FORMAT_NAMES, type Format };
 export interface Opened {
   doc: PMNode;
   meta: DocMeta;
+  /** Модули VBA из .docm/.dotm. */
+  macros?: VbaModule[];
   /** Журнал версий из docx (только у настоящего docx). */
   history?: string;
   format: Format;
@@ -27,7 +30,7 @@ export interface Opened {
 }
 
 /** Расширения для окна выбора файла. */
-export const OPEN_EXTENSIONS = ['docx', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'];
+export const OPEN_EXTENSIONS = ['docx', 'docm', 'dotx', 'dotm', 'odt', 'doc', 'rtf', 'txt', 'md', 'markdown', 'html', 'htm'];
 
 const OTHER_APP: Partial<Record<Format, string>> = {
   xlsx: 'Книги Excel открывает ENS-Table.', xls: 'Книги Excel открывает ENS-Table.', ods: 'Таблицы OpenDocument открывает ENS-Table.',
@@ -52,7 +55,15 @@ export function openAny(bytes: Uint8Array, fileName = ''): Opened {
   if (format === 'docx') {
     try {
       const r = importDocx(bytes);
-      return { doc: r.doc, meta: r.meta, history: r.history, format, converted: false, notes: [] };
+      // Файл с макросами и шаблон нельзя перезаписывать обычным .docx: открываем как новый документ.
+      const macros = docxMacros(bytes);
+      const special = /\.(docm|dotm|dotx)$/i.exec(fileName)?.[1].toLowerCase();
+      const notes: string[] = [];
+      if (macros || special) {
+        const what = macros ? 'Файл с макросами' : special === 'docm' ? 'Файл .docm' : 'Шаблон Word';
+        notes.push(`${what} открыт как новый документ: исходный файл не изменён, сохранить можно как .docx.${macros ? ' Макросы в .docx не записываются, они остаются только в исходном файле.' : ''}${macros?.error ? ` Прочитать макросы не удалось: ${macros.error}.` : ''}`);
+      }
+      return { doc: r.doc, meta: r.meta, history: r.history, format, converted: !!(macros || special), notes, macros: macros?.modules };
     } catch (e) {
       const paras = salvageDocx(bytes);
       if (paras) return withParas(paras, format, [`Файл повреждён или нестандартный (${short(e)}). Открыт только текст: ${paras.length} абзацев; оформление, таблицы и картинки не восстановлены. Исходный файл не изменён.`]);
