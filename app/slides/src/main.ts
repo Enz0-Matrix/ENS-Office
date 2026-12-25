@@ -18,7 +18,7 @@ import { boltApply } from '../../shared/src/bolt';
 import { chartSimplified } from './chartpatch';
 import { chartForm } from './chartedit';
 import { align, distribute, drawGuides, sameSize, shift, snapDrag, snapResize } from './arrange';
-import { dragCrop, sizeForm } from './objformat';
+import { dragCrop } from './objformat';
 import { dragHandle, drawHandles } from './handles';
 import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
@@ -632,16 +632,13 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
 
 /** Выбранный объект для вкладки «Формат». */
 const single = (): Obj | undefined => (sel.size === 1 && !editing ? findObj([...sel][0]) : undefined);
+/** «Размер и положение» — в боковой области, объект остаётся виден. */
 function sizeDialog(): void {
-  const o = single();
-  if (!o) { toast('Выделите один объект.'); return; }
-  dialog((box, close) => {
-    const collect = sizeForm(box, o);
-    const [ok, cancel] = box.querySelectorAll('button');
-    ok.onclick = () => { const apply = collect(); close(); edit(() => { const it = findObj(o.id); if (it) apply(it); }); };
-    cancel.onclick = close;
-    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
-  });
+  if (!sel.size) { toast('Выделите объект.'); return; }
+  closeChartPane();
+  toggleShapePane(true);
+  document.getElementById('sp-size')?.scrollIntoView();
+  refreshRibbon();
 }
 function toggleCrop(): void {
   const o = single();
@@ -1024,15 +1021,38 @@ function tableDialog(): void {
   });
 }
 
+let chartPane: HTMLElement | null = null;
+function closeChartPane(): void { chartPane?.remove(); chartPane = null; }
+
+/** Данные и оформление диаграммы — в боковой области: диаграмма видна и меняется по «Применить». */
 function chartDialog(id?: number): void {
   const o = findObj(id ?? [...sel][0]);
   if (!o?.chart) { toast('Выделите диаграмму.'); return; }
-  dialog((box, close) => {
-    const collect = chartForm(box, o.chart!);
-    const actions = box.querySelectorAll<HTMLButtonElement>('.dlg-actions button');
-    actions[0].onclick = () => { const next = collect(); close(); edit(() => { const it = findObj(o.id); if (it) it.chart = next; }); };
-    actions[1].onclick = close;
-  });
+  closeChartPane();
+  toggleShapePane(false);
+  const box = document.createElement('aside');
+  box.id = 'chartpane';
+  box.className = 'animpane chartpane';
+  box.setAttribute('aria-label', 'Диаграмма');
+  $('work').append(box);
+  chartPane = box;
+  const slideId = slide().id, objId = o.id;
+  const fill = (): void => {
+    const now = slide().objs.length ? findObj(objId) : undefined;
+    if (!now?.chart) { closeChartPane(); return; }
+    const collect = chartForm(box, now.chart);
+    const [ok, cancel] = box.querySelectorAll<HTMLButtonElement>('.dlg-actions button');
+    ok.textContent = 'Применить';
+    cancel.textContent = 'Закрыть';
+    ok.onclick = () => {
+      if (slide().id !== slideId) { closeChartPane(); return; }
+      const next = collect();
+      edit(() => { const it = findObj(objId); if (it) it.chart = next; });
+      fill();
+    };
+    cancel.onclick = closeChartPane;
+  };
+  fill();
 }
 
 function shapeMenu(at: string | undefined): void {
@@ -1350,6 +1370,7 @@ initShapePanel({
     const flat = (o: Obj): Obj[] => (o.kind === 'group' ? (o.children ?? []).flatMap(flat) : [o]);
     return editing ? [] : slide().objs.filter((o) => sel.has(o.id)).flatMap(flat);
   },
+  top: () => (editing ? [] : slide().objs.filter((o) => sel.has(o.id))),
   edit: (fn) => edit(fn),
 });
 ap.initAnimPanel({

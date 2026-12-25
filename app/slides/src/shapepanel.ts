@@ -3,11 +3,14 @@
 // Применяется ко всем выделенным фигурам; изменение одного поля — один шаг отмены.
 
 import { EMU_PER_PT, type Fill, type Line, type LineEnd, type Obj, type Shadow } from './model';
+import { CM, setCrop, type Crop } from './objformat';
 import { DEFAULT_SHADOW, patchShadow } from './shadow';
 
 export interface ShapeHost {
   /** Выделенные объекты (группы раскрыты). */
   objs(): Obj[];
+  /** Выделенные объекты как есть (для размера и положения). */
+  top(): Obj[];
   edit(fn: () => void): void;
 }
 
@@ -23,6 +26,8 @@ export function initShapePanel(h: ShapeHost): void {
   pane.id = 'shapepane';
   pane.hidden = true;
   pane.setAttribute('aria-label', 'Формат фигуры');
+  // Изменение поля по Enter и при уходе из него.
+  pane.addEventListener('keydown', (e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); });
   work.append(pane);
 }
 
@@ -61,8 +66,9 @@ export function renderShapePane(): void {
   const list = host.objs();
   const o = list.find(hasFill) ?? list.find(hasLine);
   let html = '<div class="ap-head"><b>Формат фигуры</b><button class="ap-x" title="Закрыть" aria-label="Закрыть">×</button></div><div class="sp-body">';
-  if (!o) html += '<p class="ap-empty">Выделите фигуру, надпись, линию или рисунок.</p>';
-  else {
+  const first = host.top()[0];
+  if (!first) html += '<p class="ap-empty">Выделите объект на слайде.</p>';
+  if (o) {
     if (hasFill(o) && !isOpen(o)) {
       const f = o.fill;
       const kind = !f ? 'none' : typeof f === 'string' ? 'solid' : 'pic' in f ? 'pic' : 'grad';
@@ -92,6 +98,7 @@ export function renderShapePane(): void {
         + numRow('shadow.blur', 'Размытие, пт', s.blur / EMU_PER_PT, 100, 0.5) + numRow('shadow.dist', 'Расстояние, пт', s.dist / EMU_PER_PT, 200, 0.5) + numRow('shadow.dir', 'Угол, °', s.dir, 359);
     }
   }
+  if (first) html += sizeHtml(first);
   pane.innerHTML = `${html}</div>`;
   pane.querySelector<HTMLButtonElement>('.ap-x')!.onclick = () => toggleShapePane(false);
   for (const el of pane.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]')) {
@@ -104,14 +111,45 @@ export function renderShapePane(): void {
   }
 }
 
-const signature = (): string => (host?.objs() ?? []).map((o) => o.id).join(',');
+const signature = (): string => (host?.top() ?? []).map((o) => o.id).join(',');
+
+const cm = (v: number): number => Math.round((v / CM) * 100) / 100;
+
+/** «Размер и положение» и обрезка рисунка: значения первого выделенного, изменённое поле пишется всем. */
+function sizeHtml(o: Obj): string {
+  const field = (k: string, label: string, value: number) => `<label class="sp-row"><span>${label}</span><input id="of-${k}" type="number" step="0.1" data-k="size.${k}" value="${value}"></label>`;
+  let out = '<h4 id="sp-size">Размер, см</h4>' + field('w', 'Ширина', cm(o.w)) + field('h', 'Высота', cm(o.h)) + field('rot', 'Поворот, °', Math.round((o.rot ?? 0) * 100) / 100)
+    + '<h4>Положение, см</h4>' + field('x', 'Слева', cm(o.x)) + field('y', 'Сверху', cm(o.y));
+  if (o.kind === 'pic') {
+    const [l, t, r, b] = o.crop ?? [0, 0, 0, 0];
+    const fw = o.w / Math.max(1 - l - r, 0.01), fh = o.h / Math.max(1 - t - b, 0.01);
+    out += '<h4>Обрезка, см</h4>' + field('cl', 'Слева', cm(l * fw)) + field('ct', 'Сверху', cm(t * fh)) + field('cr', 'Справа', cm(r * fw)) + field('cb', 'Снизу', cm(b * fh));
+  }
+  return out;
+}
+
+function applySize(o: Obj, k: string, n: number): void {
+  if (k === 'x' || k === 'y') o[k] = Math.round(n * CM);
+  else if (k === 'w' || k === 'h') o[k] = Math.max(9525, Math.round(n * CM));
+  else if (k === 'rot') { const a = ((n % 360) + 360) % 360; if (a) o.rot = a; else delete o.rot; }
+  else if (o.kind === 'pic') {
+    const i = ['cl', 'ct', 'cr', 'cb'].indexOf(k);
+    const [l, t, r, b] = o.crop ?? [0, 0, 0, 0];
+    const full = i % 2 ? o.h / Math.max(1 - t - b, 0.01) : o.w / Math.max(1 - l - r, 0.01);
+    const next: Crop = [l, t, r, b];
+    next[i] = (n * CM) / full;
+    setCrop(o, { ...o }, next);
+  }
+}
 
 /** Применить одно поле ко всем выделенным. */
 function apply(key: string, value: string): void {
   if (!host) return;
   const list = host.objs();
-  const n = Number(value);
+  const n = Number(value.replace(',', '.'));
+  const top = host.top();
   host.edit(() => {
+    if (key.startsWith('size.')) { if (value.trim() && Number.isFinite(n)) top.forEach((o) => applySize(o, key.slice(5), n)); return; }
     for (const o of list) {
       const [group, field] = key.split('.');
       if (group === 'fill' && hasFill(o)) o.fill = fillWith(o.fill, field, value);

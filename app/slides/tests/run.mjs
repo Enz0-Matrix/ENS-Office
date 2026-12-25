@@ -967,7 +967,7 @@ await test('диаграмма: двойной щелчок открывает �
   await p.fill('[data-v="0,0"]', '123');
   await p.selectOption('#ch-kind', 'line');
   await p.click('#ch-row');
-  await p.click('.modal .dlg-actions button.primary');
+  await p.click('#chartpane .dlg-actions button.primary');
   const c = await chart();
   eq([c.title, c.kind, c.series[0].values[0], c.cats.length], ['Новое название', 'line', 123, was.cats.length + 1], 'изменено');
   const back = await p.evaluate((a) => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[a.i].objs.find((o) => o.chart).chart, at);
@@ -1022,10 +1022,8 @@ await test('«Размер и положение» и «Обрезка»: точ
   const b = await pic();
   ok(b.w < a.w && b.x > a.x && b.h === a.h && b.crop[0] > 0 && Math.abs(b.w / (1 - b.crop[0]) - a.w) < 20000, 'обрезано слева, масштаб тот же');
   await p.evaluate(() => window.ens.run('format.size'));
-  await p.fill('#of-rot', '30');
-  await p.fill('#of-w', '10');
-  await p.fill('#of-cl', '0');
-  await p.click('.modal button.primary');
+  for (const [k, v] of [['rot', '30'], ['cl', '0'], ['w', '10']]) { await p.fill(`#of-${k}`, v); await p.press(`#of-${k}`, 'Enter'); }
+  ok(await p.evaluate(() => !document.querySelector('.modal')), 'настройки без отдельного окна');
   const c = await pic();
   eq([c.rot, c.w, c.crop], [30, 3600000, null], 'угол, ширина и обрезка из окна');
   eq(await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides.flatMap((s) => s.objs).find((o) => o.kind === 'pic' && o.rot === 30)?.w ?? null), 3600000, 'после записи и чтения');

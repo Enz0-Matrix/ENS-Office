@@ -16,6 +16,7 @@ import { installInputMenu } from '../../shared/src/input-menu';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
+import { Area } from './area-ui';
 import * as desktop from './desktop';
 import { call } from './engine';
 import type { DocInfo, ObjectOp, Op, Rect } from './engine-types';
@@ -269,7 +270,31 @@ const objects = new Objects({
   toast: (text) => toast(text),
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image'].includes(op.t);
+
+const area = new Area({
+  root: pagesEl,
+  frame: (i) => view.frame(i),
+  size: (i) => doc!.info.sizes[i],
+  current: () => current,
+  act: (op) => void act(op, []),
+  status: (text) => { $('status-sel').textContent = text; },
+  toast: (text) => toast(text),
+});
+
+function toggleArea(on = !area.on): void {
+  if (on && !doc) return;
+  if (on) { if (objects.on) toggleSelectMode(false); if (pen.tool) setTool(null); }
+  area.setMode(on);
+  lamp('area.mode', on);
+  if (on) toast('Обведите область рамкой. Тащите её, чтобы перенести; Ctrl+C, Ctrl+X, Ctrl+V; Delete — стереть.');
+}
+/** Действия с областью включают режим сами. */
+function areaDo(f: () => unknown): void {
+  if (!doc) return;
+  if (!area.on) toggleArea(true);
+  void Promise.resolve(f()).catch((e) => toast(String((e as Error).message ?? e)));
+}
 
 const pen = new Pen({ root: pagesEl, size: (i) => doc!.info.sizes[i], act: (op) => void act(op, []) });
 
@@ -281,8 +306,9 @@ function lamp(command: string, on: boolean): void {
 function setTool(tool: Tool | null): void {
   if (tool && !doc) return;
   if (tool && objects.on) toggleSelectMode(false);
+  if (tool && area.on) toggleArea(false);
   pen.setTool(tool);
-  for (const t of ['pen', 'marker', 'eraser'] as const) lamp(`ink.${t}`, tool === t);
+  for (const t of ['pen', 'marker', 'eraser', 'wipe'] as const) lamp(`ink.${t}`, tool === t);
 }
 /** Повторное нажатие на инструмент выключает его. */
 const useTool = (tool: Tool): void => setTool(pen.tool === tool ? null : tool);
@@ -295,6 +321,7 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
   view.redraw(op.page);
   thumbs.redraw(op.page);
   objects.reset(op.t === 'shift');
+  area.redraw();
   // Временный штрих или подсветка ластика уходят, когда готова новая картинка страницы.
   view.frame(op.page)?.querySelectorAll('.ink-layer.sent').forEach((l) => l.classList.add('stale'));
   showName();
@@ -304,6 +331,7 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
 function toggleSelectMode(on = !objects.on): void {
   if (on && !doc) return;
   if (on && pen.tool) setTool(null);
+  if (on && area.on) toggleArea(false);
   objects.setMode(on);
   lamp('obj.mode', on);
   if (on) toast('Щёлкните строку, картинку или фигуру. Двойной щелчок — изменить текст. Двигать: мышью или стрелками, удалить: Delete.');
@@ -458,6 +486,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<boolean> {
   closeFind();
   objects.reset();
   setTool(null);
+  area.clear();
   showName();
   const warn: string[] = [];
   if (info.signatures) warn.push('В файле есть электронная подпись. Эта версия не проверяет её; копия, сохранённая программой, совпадает с исходным файлом.');
@@ -633,6 +662,11 @@ register(
   { id: 'ink.pen', label: 'Перо', keywords: ['стилус', 'рисовать', 'от руки', 'комментарий', 'подписать'], run: () => useTool('pen') },
   { id: 'ink.marker', label: 'Маркер', keywords: ['выделить цветом', 'подчеркнуть', 'фломастер'], run: () => useTool('marker') },
   { id: 'ink.eraser', label: 'Ластик', keywords: ['стереть штрих', 'пометку'], run: () => useTool('eraser') },
+  { id: 'ink.wipe', label: 'Стиратель', keywords: ['стереть всё', 'замазать', 'убрать лишнее', 'ластик'], run: () => useTool('wipe') },
+  { id: 'area.mode', label: 'Выделить область', keywords: ['рамка', 'фрагмент', 'кусок', 'снимок'], run: () => toggleArea() },
+  { id: 'edit.copy', label: 'Копировать', run: () => areaDo(() => area.copy()) },
+  { id: 'edit.cut', label: 'Вырезать', run: () => areaDo(() => area.cut()) },
+  { id: 'edit.paste', label: 'Вставить', run: () => areaDo(() => area.paste()) },
   { id: 'ink.color', label: 'Цвет пера', run: (v) => { if (v) { pen.color = v; setTool('pen'); } } },
   { id: 'ink.width', label: 'Толщина пера', run: (v) => { if (v) pen.width = Number(v); } },
   { id: 'page.delete', label: 'Удалить лист', keywords: ['страницу', 'убрать'], run: deletePages },
@@ -674,11 +708,12 @@ register(
 const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Отмена', items: [{ type: 'medium', command: 'edit.undo', icon: 'arrow_undo' }, { type: 'medium', command: 'edit.redo', icon: 'arrow_redo' }] },
-    { name: 'Объекты', items: [{ type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
+    { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
+    { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
     { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
   ] },
   { id: 'draw', label: 'Рисование', groups: [
-    { name: 'Инструменты', items: [{ type: 'large', command: 'ink.pen', icon: 'pen', label: 'Перо' }, { type: 'large', command: 'ink.marker', icon: 'marker', label: 'Маркер' }, { type: 'large', command: 'ink.eraser', icon: 'eraser', label: 'Ластик' }] },
+    { name: 'Инструменты', items: [{ type: 'large', command: 'ink.pen', icon: 'pen', label: 'Перо' }, { type: 'large', command: 'ink.marker', icon: 'marker', label: 'Маркер' }, { type: 'large', command: 'ink.eraser', icon: 'eraser', label: 'Ластик' }, { type: 'large', command: 'ink.wipe', icon: 'wipe', label: 'Стиратель' }] },
     { name: 'Вид линии', items: [
       { type: 'select', command: 'ink.color', options: [['#1f3fbf', 'Синий'], ['#111111', 'Чёрный'], ['#c62828', 'Красный'], ['#2e7d32', 'Зелёный']].map(([value, label]) => ({ value, label })), width: 110 },
       { type: 'select', command: 'ink.width', options: [['1', 'Тонкая'], ['1.6', 'Обычная'], ['3', 'Толстая'], ['5', 'Жирная']].map(([value, label]) => ({ value, label })), width: 110 },
@@ -700,7 +735,8 @@ renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
 // Лента перерисовывается при смене вкладки: возвращаем подсветку включённого и значения списков.
 onRibbonDrawn(() => {
   lamp('obj.mode', objects.on);
-  for (const t of ['pen', 'marker', 'eraser'] as const) lamp(`ink.${t}`, pen.tool === t);
+  lamp('area.mode', area.on);
+  for (const t of ['pen', 'marker', 'eraser', 'wipe'] as const) lamp(`ink.${t}`, pen.tool === t);
   const value = (command: string, v: string) => { const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`); if (s) s.value = v; };
   value('ink.color', pen.color);
   value('ink.width', String(pen.width));
@@ -735,6 +771,19 @@ document.addEventListener('keydown', (e) => {
   if (typing && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) return;
   if (!typing && e.code === 'Delete' && thumbsEl.contains(e.target as Node)) { e.preventDefault(); run('page.delete'); return; }
   if (!typing && pen.tool && e.code === 'Escape') { e.preventDefault(); setTool(null); return; }
+  if (!typing && area.on) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (e.code === 'Escape') { e.preventDefault(); if (area.selected) area.clear(); else toggleArea(false); return; }
+    if (ctrl && e.code === 'KeyV' && area.canPaste) { e.preventDefault(); run('edit.paste'); return; }
+    if (area.selected && !thumbsEl.contains(e.target as Node)) {
+      if (ctrl && e.code === 'KeyC') { e.preventDefault(); run('edit.copy'); return; }
+      if (ctrl && e.code === 'KeyX') { e.preventDefault(); run('edit.cut'); return; }
+      if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); if (!e.repeat) area.erase(); return; }
+      const a = arrows[e.code];
+      if (a && !ctrl && !e.altKey) { e.preventDefault(); const step = e.shiftKey ? 10 : 1; if (!e.repeat) area.nudge(a[0] * step, a[1] * step); return; }
+    }
+  }
   if (!typing && objects.on) {
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.code === 'Enter' && objects.selection && pagesEl.contains(e.target as Node)) { e.preventDefault(); void objects.edit(); return; }

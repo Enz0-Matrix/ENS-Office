@@ -7,6 +7,7 @@ import { addToUserDict } from './userdict';
 
 export async function spellChoices(m: Misspelled, replace: (s: string) => void = (s) => replaceWord(m, s)): Promise<ExtraItem[]> {
   const list = await suggestions(m).catch(() => []);
+  if (m.hint) return [[`${m.hint.message}: ${list[0]}`, () => replace(list[0])], ['Пропустить', () => skipWord(m.word, m.hint!.key)]];
   return [
     ...list.map((s): ExtraItem => [s, () => replace(s)]),
     ['Пропустить слово', () => skipWord(m.word)],

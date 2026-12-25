@@ -19,6 +19,15 @@ export type ObjectOp =
   | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean }
   /** Штрих пера: точки в долях страницы и нажим 0…1; `width` — толщина в пунктах; цвет `#rrggbb`. */
   | { t: 'ink'; page: number; points: [number, number, number][]; color: string; width: number; marker: boolean; force?: boolean }
+  /**
+   * Стереть: текст и точки картинок в прямоугольниках удаляются из файла; фигуры целиком внутри — тоже,
+   * остальное закрашивается белым (`stroke` — след стирателя, толщина в пунктах).
+   */
+  | { t: 'wipe'; page: number; rects: Rect[]; stroke?: { points: [number, number][]; width: number }; force?: boolean }
+  /** Перенести область: на новом месте она становится картинкой, на старом стирается. */
+  | { t: 'areamove'; page: number; rect: Rect; dx: number; dy: number; force?: boolean }
+  /** Вставить картинку (точки RGBA `pw`×`ph`) в прямоугольник листа. */
+  | { t: 'image'; page: number; rect: Rect; pixels: Uint8Array; pw: number; ph: number; force?: boolean }
   /** Убрать штрихи; `annots` — номера пометок страницы. */
   | { t: 'unink'; page: number; annots: number[]; force?: boolean };
 
@@ -43,6 +52,8 @@ export interface Api {
   objects(page: number): PageObject[];
   /** Текст строки из кусков `objs` — то, что пользователь правит. */
   textLine(page: number, objs: number[]): string;
+  /** Картинка области листа (вместе с пометками). */
+  snap(page: number, rect: Rect, dpi: number): { pixels: Uint8Array; w: number; h: number };
   inks(page: number): InkStroke[];
   /** Новый PDF из одного пустого листа (размер в пунктах). Открытый документ не меняется. */
   create(w: number, h: number): Uint8Array;

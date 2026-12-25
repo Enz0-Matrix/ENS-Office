@@ -6,7 +6,7 @@ import { call } from './engine';
 import type { InkStroke, ObjectOp } from './engine-types';
 import { curve, distance, outline, simplify, widthAt, type Sample } from './stroke';
 
-export type Tool = 'pen' | 'marker' | 'eraser';
+export type Tool = 'pen' | 'marker' | 'eraser' | 'wipe';
 
 export interface PenHost {
   root: HTMLElement;
@@ -44,7 +44,7 @@ export class Pen {
     this.abort();
     this.tool = tool;
     this.host.root.classList.toggle('inking', !!tool);
-    this.host.root.classList.toggle('erasing', tool === 'eraser');
+    this.host.root.classList.toggle('erasing', tool === 'eraser' || tool === 'wipe');
   }
 
   /** Бросить незаконченный штрих (смена инструмента или документа). */
@@ -77,7 +77,7 @@ export class Pen {
     layer.setAttribute('viewBox', `0 0 ${size.w} ${size.h}`);
     const path = document.createElementNS(SVG, 'path');
     if (tool !== 'eraser') {
-      path.setAttribute('fill', tool === 'marker' ? this.markerColor : this.color);
+      path.setAttribute('fill', tool === 'wipe' ? '#ffffff' : tool === 'marker' ? this.markerColor : this.color);
       if (tool === 'marker') path.setAttribute('fill-opacity', '0.45');
     }
     layer.append(path);
@@ -128,13 +128,38 @@ export class Pen {
   private preview(d: Draw): void {
     let s = '';
     const f = (...n: number[]) => n.map((v) => v.toFixed(2)).join(' ');
-    outline(this.shape(d, false).map(({ x, y, p }) => ({ x, y, w: d.tool === 'marker' ? this.width * 7 : widthAt(this.width, p) })), {
+    outline(this.shape(d, false).map(({ x, y, p }) => ({ x, y, w: d.tool === 'marker' ? this.width * 7 : d.tool === 'wipe' ? this.width * 7 : widthAt(this.width, p) })), {
       move: (x, y) => { s += `M${f(x, y)}`; },
       line: (x, y) => { s += `L${f(x, y)}`; },
       curve: (a, b, c, e2, x, y) => { s += `C${f(a, b, c, e2, x, y)}`; },
       close: () => { s += 'Z'; },
     });
     d.path.setAttribute('d', s);
+  }
+
+  /** Стиратель: след кисти раскладывается на квадраты, по ним движок удаляет содержимое. */
+  private wipe(page: number, line: Sample[], width: number): void {
+    const size = this.host.size(page);
+    const rects: { x: number; y: number; w: number; h: number }[] = [];
+    const add = (x: number, y: number) => rects.push({ x: (x - width / 2) / size.w, y: (y - width / 2) / size.h, w: width / size.w, h: width / size.h });
+    // Квадраты кладутся вдоль всего следа внахлёст: у прямой линии точек всего две.
+    let last = line[0];
+    add(last.x, last.y);
+    let left = width * 0.6;
+    for (const q of line.slice(1)) {
+      let len = Math.hypot(q.x - last.x, q.y - last.y);
+      while (len >= left) {
+        const k = left / len;
+        last = { x: last.x + (q.x - last.x) * k, y: last.y + (q.y - last.y) * k, p: 0.5 };
+        add(last.x, last.y);
+        len -= left;
+        left = width * 0.6;
+      }
+      left -= len;
+      last = q;
+    }
+    add(last.x, last.y);
+    this.host.act({ t: 'wipe', page, rects, stroke: { points: line.map((q): [number, number] => [q.x / size.w, q.y / size.h]), width } });
   }
 
   /** Ластик: стирает штрихи целиком; задетые подсвечиваются, удаляются по отпусканию. */
@@ -187,7 +212,9 @@ export class Pen {
     else {
       if (d.frameAsked) cancelAnimationFrame(d.frameAsked);
       const size = this.host.size(d.page);
-      const points = this.shape(d, true).map(({ x, y, p }): [number, number, number] => [x / size.w, y / size.h, p]);
+      const shaped = this.shape(d, true);
+      const points = shaped.map(({ x, y, p }): [number, number, number] => [x / size.w, y / size.h, p]);
+      if (d.tool === 'wipe') { this.wipe(d.page, shaped, this.width * 7); return; }
       this.host.act({ t: 'ink', page: d.page, points, color: d.tool === 'marker' ? this.markerColor : this.color, width: d.tool === 'marker' ? this.width * 7 : this.width, marker: d.tool === 'marker' });
     }
   }
