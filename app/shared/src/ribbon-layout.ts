@@ -57,15 +57,31 @@ function merge<D, S>(defaults: D[], saved: S[], key: (d: D) => string, savedKey:
   return out;
 }
 
-/** Кнопка для своей группы: копия кнопки этой команды из ленты приложения, иначе обычная кнопка. */
-function itemFor(command: string, tabs: RibbonTab[], fallbackIcon: string): RibbonItem {
+/** Значок и подпись команды на ленте приложения (в том числе в выпадающем меню), если она там есть. */
+export function findItem(command: string, tabs: RibbonTab[]): RibbonItem | undefined {
   for (const tab of tabs) {
     for (const group of tab.groups) {
-      const found = group.items.find((i) => 'command' in i && i.command === command);
-      if (found) return found;
+      for (const i of group.items) {
+        if ('command' in i && i.command === command) return i;
+        if (i.type !== 'menu') continue;
+        const m = i.items.find((x) => x.command === command);
+        if (m) return { type: 'large', command, icon: m.icon ?? i.icon, ...(m.label ? { label: m.label } : {}) };
+      }
     }
   }
-  return { type: 'medium', command, icon: fallbackIcon };
+  return undefined;
+}
+
+/**
+ * Кнопка для своей группы: копия кнопки этой команды из ленты приложения, всегда крупная, с подписью
+ * (значки без подписей в своей группе не различить). Списки и кнопки с палитрой остаются как есть.
+ */
+function itemFor(command: string, tabs: RibbonTab[], fallbackIcon: string): RibbonItem {
+  const found = findItem(command, tabs);
+  if (!found) return { type: 'large', command, icon: fallbackIcon };
+  if (found.type === 'small' || found.type === 'medium') return { ...found, type: 'large' };
+  if (found.type === 'split') return { ...found, large: true };
+  return found;
 }
 
 function applyGroups(tab: RibbonTab | undefined, saved: LayoutGroup[], all: RibbonTab[], known: (id: string) => boolean, icon: string): RibbonGroup[] {
@@ -73,7 +89,7 @@ function applyGroups(tab: RibbonTab | undefined, saved: LayoutGroup[], all: Ribb
   for (const { item, setting } of merge(tab?.groups ?? [], saved, (g) => g.name, (g) => (g.custom ? null : g.name))) {
     if (setting?.hidden) continue;
     if (item) out.push(item);
-    else if (setting.custom) out.push({ name: setting.name, items: (setting.commands ?? []).filter(known).map((c) => itemFor(c, all, icon)) });
+    else if (setting.custom) out.push({ name: setting.name, custom: true, items: (setting.commands ?? []).filter(known).map((c) => itemFor(c, all, icon)) });
   }
   return out;
 }
@@ -94,6 +110,38 @@ export function applyLayout(defaults: RibbonTab[], layout: RibbonLayout, known: 
   });
   const shown = build(false);
   return [...(shown.length ? shown : build(true)), ...defaults.filter((t) => t.context)];
+}
+
+// --- Черновик для окна «Настроить ленту»: все обычные вкладки и группы, включая скрытые, по порядку. ---
+
+export interface DraftGroup { name: string; hidden: boolean; custom: boolean; commands: string[] }
+export interface DraftTab { id: string; label: string; hidden: boolean; custom: boolean; groups: DraftGroup[] }
+
+export function toDraft(defaults: RibbonTab[], layout: RibbonLayout): DraftTab[] {
+  const groups = (tab: RibbonTab | undefined, saved: LayoutGroup[]): DraftGroup[] =>
+    merge(tab?.groups ?? [], saved, (g) => g.name, (g) => (g.custom ? null : g.name)).flatMap(({ item, setting }): DraftGroup[] => {
+      if (item) return [{ name: item.name, hidden: !!setting?.hidden, custom: false, commands: [] }];
+      return setting.custom ? [{ name: setting.name, hidden: !!setting.hidden, custom: true, commands: [...(setting.commands ?? [])] }] : [];
+    });
+  return merge(defaults.filter((t) => !t.context), layout.tabs ?? [], (t) => t.id, (t) => (t.custom ? null : t.id)).flatMap(({ item, setting }): DraftTab[] => {
+    if (item) return [{ id: item.id, label: item.label, hidden: !!setting?.hidden, custom: false, groups: groups(item, setting?.groups ?? []) }];
+    return setting.custom ? [{ id: setting.id, label: setting.label || 'Новая вкладка', hidden: !!setting.hidden, custom: true, groups: groups(undefined, setting.groups ?? []) }] : [];
+  });
+}
+
+/** Обратно в настройку: то, что совпадает с лентой по умолчанию, не записывается. */
+export function fromDraft(defaults: RibbonTab[], draft: DraftTab[], qat?: string[]): RibbonLayout {
+  const normal = defaults.filter((t) => !t.context);
+  let changed = draft.map((t) => t.id).join('\n') !== normal.map((t) => t.id).join('\n');
+  const tabs = draft.map((t): LayoutTab => {
+    const base = normal.find((d) => d.id === t.id);
+    const own = t.custom || t.groups.some((g) => g.custom || g.hidden)
+      || t.groups.map((g) => g.name).join('\n') !== (base?.groups ?? []).map((g) => g.name).join('\n');
+    if (own || t.hidden) changed = true;
+    const groups = t.groups.map((g): LayoutGroup => ({ name: g.name, ...(g.hidden ? { hidden: true } : {}), ...(g.custom ? { custom: true, commands: g.commands } : {}) }));
+    return { id: t.id, ...(t.hidden ? { hidden: true } : {}), ...(t.custom ? { custom: true, label: t.label } : {}), ...(own && groups.length ? { groups } : {}) };
+  });
+  return { version: 1, ...(changed ? { tabs } : {}), ...(qat ? { qat } : {}) };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

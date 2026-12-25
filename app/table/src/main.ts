@@ -4885,12 +4885,6 @@ function setRibbonCompact(on: boolean): void {
   grid.invalidateLayout();
   refreshRibbon();
 }
-// Правый щелчок по ленте: переключатель режима (как «Свернуть ленту» в Office).
-$('ribbon').addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  showMenu([{ label: 'Компактная лента (2 ряда)', checked: ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) }], e.clientX, e.clientY);
-});
-
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
@@ -4977,7 +4971,11 @@ window.addEventListener('keydown', (e) => {
   e.stopImmediatePropagation();
   void runMacro(macroHost, modules, macro);
 }, true);
-const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs);
+const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showBackstage(), tableTabs, {
+  app: 'table',
+  // Переключатель режима ленты (как «Свернуть ленту» в Office).
+  menu: () => [{ label: 'Компактная лента (2 ряда)', checked: ribbonCompact, run: () => setRibbonCompact(!ribbonCompact) }],
+});
 // После каждой перерисовки ленты: кнопка границ и выбор шрифта как в ENS-Text
 // (каждый шрифт своим начертанием, образец «R Ф 5» — латиница, кириллица, цифра).
 onRibbonDrawn(() => { syncBordersButton(); attachFontPicker({ sample: 'R Ф 5', recentKey: 'ens-table.recentFonts' }); });

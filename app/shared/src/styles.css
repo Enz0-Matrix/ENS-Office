@@ -556,3 +556,30 @@ body.painter-on canvas { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http:/
 .macro-run-row select { font: inherit; padding: 4px; max-width: 340px; }
 .macro-run-hint, .macro-edit-status { color: var(--muted); }
 textarea.macro-editor { resize: none; outline: 2px solid var(--accent); background: #fff; }
+
+/* Своя группа (окно «Настроить ленту»): кнопки в ряд; раскладка встроенных групп на неё не действует. */
+#ribbon.ribbon .group .items.custom.custom.custom { display: flex; flex-direction: row; flex-wrap: nowrap; width: auto; max-width: none; align-items: center; }
+#ribbon.ribbon .group .items.custom > * { flex: none; }
+#ribbon.ribbon .group .items.custom.custom::before, #ribbon.ribbon .group .items.custom.custom::after { content: none; }
+#ribbon.ribbon .group .items.custom.custom > [data-command] { display: inline-flex; order: 0; }
+#ribbon.ribbon .group .items.custom.custom > select[data-command] { display: block; flex: none; }
+
+.ribcust { width: min(820px, 96vw); display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.ribcust h2 { margin: 0; }
+.ribcust-cols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; min-height: 0; }
+.ribcust-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ribcust-list { height: min(360px, 48vh); overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+.modal .ribcust-row { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 3px 6px; border-radius: 4px; cursor: default; }
+.modal .ribcust-row:hover { background: var(--hover, #ececec); }
+.modal .ribcust-row.on { background: var(--accent); color: var(--on-accent); }
+.ribcust-row.l1 { padding-left: 22px; }
+.ribcust-row.l2 { padding-left: 48px; }
+.ribcust-row.off > span { opacity: .55; }
+.ribcust-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ribcust-mid { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.ribcust input[type="text"], .ribcust input[type="search"] { height: 28px; border: 1px solid var(--border); border-radius: 6px; padding: 0 8px; font: inherit; background: var(--panel); color: var(--text); min-width: 0; }
+.ribcust-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ribcust button:disabled { opacity: .45; cursor: default; }
+.ribcust-foot { display: flex; gap: 8px; justify-content: flex-end; }
+.ribcust-foot .reset { margin-right: auto; }
+.ribcust-note { margin: 0; font-size: 12px; min-height: 1.3em; }

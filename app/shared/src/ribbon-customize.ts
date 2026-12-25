@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Окно «Настроить ленту» (ADR-043, этап 2), общее для всех редакторов: порядок и скрытие вкладок и групп,
+// свои вкладки и группы, сброс. Правки идут в черновик и действуют только после «ОК».
+import { allCommands, command } from './commands';
+import type { RibbonTab } from './ribbon';
+import { findItem, fromDraft, toDraft, type DraftGroup, type DraftTab, type RibbonLayout } from './ribbon-layout';
+
+/** Что выделено в дереве: вкладка, группа в ней или команда своей группы. */
+interface Pick { tab: DraftTab; group?: DraftGroup; index?: number }
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.textContent = text;
+  return e;
+};
+
+export function openRibbonCustomize(host: { tabs: RibbonTab[]; layout: RibbonLayout; save: (layout: RibbonLayout) => void }): void {
+  if (document.querySelector('.ribcust')) return;
+  let draft = toDraft(host.tabs, host.layout);
+  let pick: Pick | null = draft.length ? { tab: draft[0] } : null;
+  let chosen = '';
+  const returnTo = document.activeElement as HTMLElement | null;
+
+  const overlay = el('div', 'overlay');
+  const box = el('div', 'modal ribcust');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', 'Настроить ленту');
+  box.tabIndex = -1;
+
+  const commandLabel = (id: string): string => {
+    const item = findItem(id, host.tabs);
+    return (item && 'label' in item ? item.label : undefined) ?? command(id)?.label ?? id;
+  };
+
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = 'Найти команду';
+  search.setAttribute('aria-label', 'Найти команду');
+  const source = el('div', 'ribcust-list source');
+  const tree = el('div', 'ribcust-list tree');
+  const note = el('p', 'ribcust-note');
+  const name = el('input');
+  name.type = 'text';
+  name.maxLength = 40;
+  name.setAttribute('aria-label', 'Название своей вкладки или группы');
+
+  const button = (label: string, run: () => void, className = ''): HTMLButtonElement => {
+    const b = el('button', className, label);
+    b.type = 'button';
+    b.addEventListener('click', run);
+    return b;
+  };
+
+  /** Список, в котором стоит выделенное, и место в нём. */
+  const place = (): { list: unknown[]; at: number } | null => {
+    if (!pick) return null;
+    if (pick.index !== undefined) return { list: pick.group!.commands, at: pick.index };
+    if (pick.group) return { list: pick.tab.groups, at: pick.tab.groups.indexOf(pick.group) };
+    return { list: draft, at: draft.indexOf(pick.tab) };
+  };
+  const move = (step: number): void => {
+    const p = place();
+    if (!p || p.at + step < 0 || p.at + step >= p.list.length) return;
+    [p.list[p.at], p.list[p.at + step]] = [p.list[p.at + step], p.list[p.at]];
+    if (pick!.index !== undefined) pick!.index += step;
+    render();
+  };
+  const addGroup = (tab: DraftTab, after?: DraftGroup): void => {
+    const group: DraftGroup = { name: 'Новая группа', hidden: false, custom: true, commands: [] };
+    tab.groups.splice(after ? tab.groups.indexOf(after) + 1 : tab.groups.length, 0, group);
+    pick = { tab, group };
+  };
+  const newTab = button('Новая вкладка', () => {
+    let n = 1;
+    while (draft.some((t) => t.id === `custom.${n}`)) n++;
+    const tab: DraftTab = { id: `custom.${n}`, label: 'Новая вкладка', hidden: false, custom: true, groups: [] };
+    draft.splice(pick ? draft.indexOf(pick.tab) + 1 : draft.length, 0, tab);
+    addGroup(tab);
+    render();
+  });
+  const newGroup = button('Новая группа', () => { if (pick) { addGroup(pick.tab, pick.group); render(); } });
+  const up = button('▲ Выше', () => move(-1), 'up');
+  const down = button('▼ Ниже', () => move(1), 'down');
+  const remove = button('Удалить', () => {
+    const p = place();
+    if (!p) return;
+    p.list.splice(p.at, 1);
+    if (pick!.index !== undefined) pick = { tab: pick!.tab, group: pick!.group };
+    else if (pick!.group) pick = { tab: pick!.tab };
+    else pick = draft.length ? { tab: draft[Math.max(0, p.at - 1)] } : null;
+    render();
+  }, 'remove');
+  const add = button('Добавить ▶', () => {
+    const group = pick?.group;
+    if (!group?.custom || !chosen || group.commands.includes(chosen)) return;
+    group.commands.splice(pick!.index === undefined ? group.commands.length : pick!.index + 1, 0, chosen);
+    pick = { tab: pick!.tab, group, index: group.commands.indexOf(chosen) };
+    render();
+  }, 'add');
+
+  name.addEventListener('input', () => {
+    if (!pick || pick.index !== undefined) return;
+    const value = name.value.trim();
+    if (pick.group?.custom) pick.group.name = value || 'Новая группа';
+    else if (!pick.group && pick.tab.custom) pick.tab.label = value || 'Новая вкладка';
+    renderTree();
+  });
+
+  function row(level: number, label: string, on: boolean, select: () => void, shown?: { hidden: boolean }): HTMLElement {
+    const r = el('div', `ribcust-row l${level}${on ? ' on' : ''}${shown?.hidden ? ' off' : ''}`);
+    r.tabIndex = 0;
+    r.setAttribute('role', 'treeitem');
+    r.setAttribute('aria-selected', String(on));
+    if (shown) {
+      const check = el('input');
+      check.type = 'checkbox';
+      check.checked = !shown.hidden;
+      check.setAttribute('aria-label', `Показывать «${label}»`);
+      check.addEventListener('click', (e) => e.stopPropagation());
+      check.addEventListener('change', () => { shown.hidden = !check.checked; select(); render(); });
+      r.append(check);
+    }
+    r.append(el('span', '', label));
+    const go = (): void => { select(); render(); };
+    r.addEventListener('click', go);
+    r.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    return r;
+  }
+
+  function renderTree(): void {
+    const top = tree.scrollTop;
+    tree.replaceChildren();
+    for (const tab of draft) {
+      tree.append(row(0, tab.custom ? `${tab.label} (своя)` : tab.label, pick?.tab === tab && !pick.group, () => { pick = { tab }; }, tab));
+      for (const group of tab.groups) {
+        tree.append(row(1, group.custom ? `${group.name} (своя)` : group.name, pick?.group === group && pick.index === undefined, () => { pick = { tab, group }; }, group));
+        group.commands.forEach((id, index) => {
+          tree.append(row(2, commandLabel(id), pick?.group === group && pick.index === index, () => { pick = { tab, group, index }; }));
+        });
+      }
+    }
+    tree.scrollTop = top;
+  }
+
+  function renderSource(): void {
+    const q = search.value.trim().toLowerCase();
+    const top = source.scrollTop;
+    source.replaceChildren();
+    const list = allCommands()
+      .filter((c) => !c.id.endsWith(':menu') && c.id !== 'view.ribbonCustomize')
+      .map((c) => ({ id: c.id, label: commandLabel(c.id), words: [c.label, ...(c.keywords ?? [])] }))
+      .filter((c) => !q || [c.label, ...c.words].some((w) => w.toLowerCase().includes(q)))
+      .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    for (const c of list) {
+      const r = row(0, c.label, chosen === c.id, () => { chosen = c.id; });
+      r.dataset.id = c.id;
+      r.addEventListener('dblclick', () => add.click());
+      source.append(r);
+    }
+    source.scrollTop = top;
+  }
+
+  function render(): void {
+    // Перерисовка убирает строку с фокусом: возвращаем его в окно, чтобы клавиши не уходили в документ.
+    const held = box.contains(document.activeElement);
+    renderTree();
+    renderSource();
+    if (held && !box.contains(document.activeElement)) box.focus();
+    const p = place();
+    const own = !!pick && pick.index === undefined && (pick.group ? pick.group.custom : pick.tab.custom);
+    name.disabled = !own;
+    name.value = !own ? '' : pick!.group ? pick!.group.name : pick!.tab.label;
+    up.disabled = !p || p.at === 0;
+    down.disabled = !p || p.at === p.list.length - 1;
+    remove.disabled = !(own || pick?.index !== undefined);
+    newGroup.disabled = !pick;
+    add.disabled = !pick?.group?.custom || !chosen || pick.group.commands.includes(chosen);
+    note.textContent = draft.length && draft.every((t) => t.hidden)
+      ? 'Все вкладки скрыть нельзя: пока скрыты все, они будут показаны.'
+      : 'Команды добавляются только в свои группы. Встроенные вкладки и группы можно скрыть и переставить.';
+  }
+
+  const close = (): void => {
+    overlay.remove();
+    returnTo?.focus?.();
+  };
+  const reset = button('Сбросить', () => {
+    draft = toDraft(host.tabs, { version: 1 });
+    pick = draft.length ? { tab: draft[0] } : null;
+    render();
+  }, 'reset');
+  reset.title = 'Лента по умолчанию (применится после «ОК»)';
+  const ok = button('ОК', () => { host.save(fromDraft(host.tabs, draft, host.layout.qat)); close(); }, 'primary ok');
+
+  const left = el('div', 'ribcust-col');
+  left.append(search, source);
+  const mid = el('div', 'ribcust-mid');
+  mid.append(add);
+  const right = el('div', 'ribcust-col');
+  const tools = el('div', 'ribcust-buttons');
+  tools.append(up, down, newTab, newGroup, remove);
+  right.append(name, tree, tools);
+  const cols = el('div', 'ribcust-cols');
+  cols.append(left, mid, right);
+  const foot = el('div', 'ribcust-foot');
+  foot.append(reset, button('Отмена', close, 'cancel'), ok);
+  box.append(el('h2', '', 'Настроить ленту'), cols, note, foot);
+  overlay.append(box);
+
+  search.addEventListener('input', renderSource);
+  // Пока окно открыто, клавиши не доходят до редактора.
+  overlay.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  document.body.append(overlay);
+  render();
+  box.focus();
+}

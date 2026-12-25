@@ -1389,7 +1389,7 @@ ap.initAnimPanel({
   toast: (t) => toast(t),
 });
 initTransitionTab({ pres: () => pres, index: () => cur, edit: (fn) => edit(fn), canvas: () => canvas, toast: (t) => toast(t) });
-refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu('info'), TABS);
+refreshRibbonToggles = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu('info'), TABS, { app: 'slides' });
 onRibbonDrawn(() => { refreshRibbon(); attachFontPicker({ recentKey: 'ens-slides.recentFonts' }); });
 document.addEventListener('selectionchange', () => { if (editing) refreshRibbon(); });
 

@@ -3,7 +3,9 @@
 
 import { placePopup } from './place';
 import { ownSelectList } from './select-list';
-import { command, keyLabel, run } from './commands';
+import { command, keyLabel, register, run } from './commands';
+import { openRibbonCustomize } from './ribbon-customize';
+import { applyLayout, EMPTY_LAYOUT, parseLayout, type RibbonLayout } from './ribbon-layout';
 import { ICONS } from './icons';
 import { OFFICE_FONTS } from './fonts';
 import { saveSettings, settings } from './settings';
@@ -35,6 +37,8 @@ export interface RibbonGroup {
   items: RibbonItem[];
   /** Рядов кнопок в группе: 3 (по умолчанию) или 2 (широкая группа, ряды по 28 px по центру высоты). */
   rows?: 2 | 3;
+  /** Группа пользователя (окно «Настроить ленту»): кнопки идут в ряд, без раскладки встроенных групп. */
+  custom?: boolean;
 }
 
 /**
@@ -406,32 +410,56 @@ export const TABS: RibbonTab[] = [
   },
 ];
 
+export interface RibbonOptions {
+  /** Приложение: настройка ленты хранится для каждого отдельно. */
+  app: 'table' | 'text' | 'slides' | 'pdf';
+  /** Свои пункты приложения в меню по правому щелчку на ленте (перед «Настроить ленту…»). */
+  menu?: () => { label: string; checked?: boolean; run: () => void }[];
+}
+
 /** Рисует ленту и строку вкладок. Возвращает функцию обновления состояний кнопок. */
 /** tabs — свои вкладки (ENS-Text); по умолчанию вкладки ENS-Table. */
-export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: () => void, tabs: RibbonTab[] = TABS): () => void {
+export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: () => void, tabs: RibbonTab[] = TABS, options: RibbonOptions = { app: 'table' }): () => void {
+  const layoutKey = `ens-${options.app}.ribbonLayout`;
+  const loadLayout = (): RibbonLayout => {
+    try { return parseLayout(localStorage.getItem(layoutKey) ?? '') ?? EMPTY_LAYOUT; } catch { return EMPTY_LAYOUT; }
+  };
+  let layout = loadLayout();
+  /** Лента с настройкой пользователя; считается заново, чтобы видеть изменения вкладок самим приложением. */
+  const current = (): RibbonTab[] => applyLayout(tabs, layout, (id) => !!command(id));
   let active = 'home';
   /** Последняя обычная вкладка: к ней возвращаемся, когда контекстная пропала. */
-  let lastNormal = tabs.find((t) => !t.context)?.id ?? 'home';
+  let lastNormal = 'home';
   const file = document.createElement('button');
   file.className = 'tab file';
   file.textContent = 'Файл';
   file.addEventListener('click', onFile);
   tabsEl.append(file);
   const tabButtons = new Map<string, HTMLButtonElement>();
-  // Контекстные вкладки стоят правее обычных, в каком бы порядке их ни описали.
-  for (const tab of [...tabs.filter((t) => !t.context), ...tabs.filter((t) => t.context)]) {
-    const b = document.createElement('button');
-    b.className = 'tab';
-    b.textContent = tab.label;
-    if (tab.context) {
-      b.classList.add('ctx');
-      b.style.setProperty('--ctx-color', tab.context.color);
-      b.setAttribute('aria-label', `${tab.label} (контекстная вкладка)`);
-      b.hidden = true;
+  function buildTabs(): void {
+    for (const b of tabButtons.values()) b.remove();
+    tabButtons.clear();
+    const list = current();
+    // Контекстные вкладки стоят правее обычных, в каком бы порядке их ни описали.
+    let after: Element = file;
+    for (const tab of [...list.filter((t) => !t.context), ...list.filter((t) => t.context)]) {
+      const b = document.createElement('button');
+      b.className = 'tab';
+      b.textContent = tab.label;
+      if (tab.context) {
+        b.classList.add('ctx');
+        b.style.setProperty('--ctx-color', tab.context.color);
+        b.setAttribute('aria-label', `${tab.label} (контекстная вкладка)`);
+        b.hidden = true;
+      }
+      b.addEventListener('click', () => { active = tab.id; if (!tab.context) lastNormal = tab.id; draw(); });
+      after.after(b);
+      after = b;
+      tabButtons.set(tab.id, b);
     }
-    b.addEventListener('click', () => { active = tab.id; if (!tab.context) lastNormal = tab.id; draw(); });
-    tabsEl.append(b);
-    tabButtons.set(tab.id, b);
+    const first = list.find((t) => !t.context)?.id ?? 'home';
+    if (!tabButtons.has(lastNormal)) lastNormal = tabButtons.has('home') ? 'home' : first;
+    if (!tabButtons.has(active)) active = lastNormal;
   }
 
   /** Показать или скрыть контекстные вкладки; если активная пропала, вернуть последнюю обычную. */
@@ -456,7 +484,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     for (const [id, b] of tabButtons) b.classList.toggle('active', id === active);
     bodyEl.replaceChildren();
     toggles.length = 0;
-    const tab = tabs.find((t) => t.id === active)!;
+    const tab = current().find((t) => t.id === active)!;
     for (const group of tab.groups) {
       const g = document.createElement('div');
       g.className = 'group';
@@ -465,6 +493,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
       if (group.rows === 2) items.classList.add('rows-2');
       // Группа без мелких кнопок — в один ряд: над и под большими кнопками ничего нет.
       if (group.items.every((i) => i.type !== 'small' && i.type !== 'medium' && i.type !== 'color')) items.classList.add('row');
+      if (group.custom) items.classList.add('custom', 'row');
       for (const item of group.items) items.append(renderItem(item));
       const name = document.createElement('div');
       name.className = 'group-name';
@@ -641,8 +670,62 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     for (const t of toggles) t.el.classList.toggle('on', !!command(t.id)?.checked?.());
   }
 
+  function redraw(): void {
+    closeMenu?.();
+    buildTabs();
+    draw();
+  }
+
+  const customize = (): void => openRibbonCustomize({
+    tabs,
+    layout,
+    save: (next) => {
+      layout = next;
+      try {
+        if (next.tabs || next.qat) localStorage.setItem(layoutKey, JSON.stringify(next));
+        else localStorage.removeItem(layoutKey);
+      } catch { /* хранилище недоступно: настройка действует до закрытия окна */ }
+      redraw();
+    },
+  });
+  register({ id: 'view.ribbonCustomize', label: 'Настроить ленту…', keywords: ['customize ribbon', 'лента', 'вкладки', 'группы', 'скрыть вкладку', 'порядок'], run: customize });
+
+  // Правый щелчок по ленте и строке вкладок, как в Office.
+  const context = (e: MouseEvent): void => {
+    e.preventDefault();
+    closeMenu?.();
+    const pop = document.createElement('div');
+    pop.className = 'ribbon-menu';
+    pop.setAttribute('role', 'menu');
+    const off = (ev: Event): void => { if (!(ev.target instanceof Node) || !pop.contains(ev.target)) closeMenu?.(); };
+    const key = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') closeMenu?.(); };
+    for (const it of [...(options.menu?.() ?? []), { label: 'Настроить ленту…', run: customize }]) {
+      const m = document.createElement('button');
+      m.className = 'ribbon-menu-item';
+      m.setAttribute('role', 'menuitem');
+      m.innerHTML = '<span class="ph"></span><span></span>';
+      m.firstElementChild!.textContent = 'checked' in it && it.checked ? '✓' : '';
+      m.lastElementChild!.textContent = it.label;
+      m.addEventListener('mousedown', (ev) => ev.preventDefault());
+      m.addEventListener('click', () => { closeMenu?.(); it.run(); });
+      pop.append(m);
+    }
+    document.body.append(pop);
+    placePopup(pop, new DOMRect(e.clientX, e.clientY, 0, 0));
+    document.addEventListener('mousedown', off, true);
+    document.addEventListener('keydown', key, true);
+    closeMenu = () => { pop.remove(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', key, true); closeMenu = null; };
+  };
+  bodyEl.addEventListener('contextmenu', context);
+  tabsEl.addEventListener('contextmenu', context);
+  // Настройку изменили в другом окне программы.
+  window.addEventListener('storage', (e) => { if (e.key === layoutKey) { layout = loadLayout(); redraw(); } });
+
   contextSync = syncContext;
+  buildTabs();
   draw();
   syncContext();
+  // Часть команд приложение регистрирует после ленты: своя группа должна увидеть и их.
+  if (layout.tabs) setTimeout(redraw);
   return refresh;
 }
