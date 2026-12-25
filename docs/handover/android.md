@@ -4,7 +4,7 @@
 
 ## Сделано
 - Этап 1 «открыть → поправить ячейку → сохранить» (#508): `content://`, открытый файл — копия,
-  исходный не перезаписывается; узкий экран. Код: `app/table/src/mobile.ts`, `mobile.css`,
+  исходный не перезаписывается; узкий экран. Код: `app/shared/src/mobile.ts`, `mobile.css`,
   ветки `isMobile` в `desktop.ts`, `src-tauri/src/android.rs`.
 - Сборка apk в CI (#511). `docs/android-ci.patch` из `docs/07-android.md` уже применён, файла нет.
 - apk собран (run 51635086639 на main, артефакт живёт до 07.01.2027).
