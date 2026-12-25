@@ -87,9 +87,9 @@ export function solve(f: (x: number) => number | null, start: number, target: nu
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const overlay = () => document.getElementById('recovery')!;
+export const overlay = () => document.getElementById('recovery')!;
 
-function modal(html: string, close: () => void): HTMLElement {
+export function modal(html: string, close: () => void): HTMLElement {
   const o = overlay();
   o.innerHTML = `<div class="modal sort-modal">${html}</div>`;
   o.hidden = false;

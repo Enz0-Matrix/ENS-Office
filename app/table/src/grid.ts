@@ -136,6 +136,8 @@ export class Grid {
   /** Окно приложения в фокусе (влияет только на яркость выделения). */
   windowActive = true;
   onSelect: (sel: Selection) => void = () => {};
+  /** Рисунок поверх ячеек (стрелки зависимостей). */
+  drawOverlay: ((ctx: CanvasRenderingContext2D, rect: (row: number, column: number) => { x: number; y: number; w: number; h: number }) => void) | null = null;
   /** Диапазон, выбираемый для формулы (пунктирная рамка, как в Excel). */
   pointRange: { r1: number; c1: number; r2: number; c2: number } | null = null;
   /** Ссылки редактируемой формулы на этом листе: у каждой свой цвет, как в Excel. */
@@ -1670,6 +1672,7 @@ export class Grid {
       ctx.fillRect(a.x, a.y, b.x + b.w - a.x, b.y + b.h - a.y);
       ctx.restore();
     }
+    this.drawOverlay?.(ctx, (r, c) => this.lrect(r, c));
     // Граница закреплённой области.
     ctx.strokeStyle = '#9a9a9a';
     ctx.lineWidth = 1.5;
