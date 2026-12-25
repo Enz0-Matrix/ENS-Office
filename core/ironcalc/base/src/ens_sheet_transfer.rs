@@ -315,6 +315,8 @@ impl<'a> Model<'a> {
         let rich: HashMap<i32, &Vec<RichRun>> = pkg.rich.iter().map(|(i, r)| (*i, r)).collect();
         let mut string_of: HashMap<i32, i32> = HashMap::new();
         let mut ws = pkg.worksheet.clone();
+        // Кэш сводных остался в той книге: здесь остаются только значения.
+        ws.ens_pivots.clear();
         let mut data = SheetData::new();
         for (row, column, cell) in pkg.worksheet.sheet_data.cells() {
             let mut cell = cell.into_owned();

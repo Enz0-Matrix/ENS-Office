@@ -103,11 +103,11 @@ fn test_ens_lost_features_list() {
     assert!(lost[0].starts_with("сводные таблицы"));
     assert!(lost[1].starts_with("связи с другими книгами"));
     assert!(lost[2].starts_with("элементы управления"));
-    // В example.xlsx есть сводная таблица и лист диаграммы: о них нужно предупредить
+    // В example.xlsx есть лист диаграммы: о нём нужно предупредить (сводная переносится)
     let model = load_from_xlsx("tests/example.xlsx", "en", "UTC", "en").unwrap();
     assert_eq!(
         model.workbook.ens_lost_features,
-        ["сводные таблицы", "листы диаграмм"]
+        ["листы диаграмм"]
     );
     // Книга, сохранённая ENS-Table, ничего не теряет
     let out = "temp_ens_lost_none.xlsx";

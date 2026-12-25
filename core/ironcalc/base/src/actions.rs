@@ -11,7 +11,7 @@ use crate::language::get_default_language;
 use crate::locale::get_default_locale;
 use crate::model::{CellStructure, Model};
 use crate::types::TableColumn;
-use crate::types::{ArrayKind, Cell, Link, MergedCell, Worksheet};
+use crate::types::{ArrayKind, Cell, Link, MergedCell, Workbook, Worksheet};
 
 /// Applies `map` to the (row, column) key of every link in the worksheet, so
 /// that links follow their cells when rows or columns are inserted, deleted or
@@ -27,14 +27,46 @@ where
         .collect();
 }
 
+/// ENS-Office: сводные таблицы и их источники двигаются вместе с ячейками.
+fn displace_pivots<F>(workbook: &mut Workbook, sheet: u32, map: &F)
+where
+    F: Fn(i32, i32, i32, i32) -> Option<(i32, i32, i32, i32)>,
+{
+    let Ok(worksheet) = workbook.worksheet_mut(sheet) else {
+        return;
+    };
+    for pivot in &mut worksheet.ens_pivots {
+        let [r1, c1, r2, c2] = pivot.location;
+        // Двигается только левый верхний угол: размер таблицы меняет лишь обновление.
+        if let Some((row, column, _, _)) = map(r1, c1, r1, c1) {
+            pivot.location = [row, column, row + r2 - r1, column + c2 - c1];
+        }
+    }
+    let sheet_id = worksheet.sheet_id;
+    for cache in &mut workbook.ens_pivot_caches {
+        if cache.source_sheet != Some(sheet_id) {
+            continue;
+        }
+        if let Some([r1, c1, r2, c2]) = cache.source_area {
+            if let Some((a, b, c, d)) = map(r1, c1, r2, c2) {
+                cache.source_area = Some([a, b, c, d]);
+            }
+        }
+    }
+}
+
 /// Applies `map` to the corners (first row, first column, last row, last column)
 /// of every merged cell of the worksheet, so that merged ranges follow their
 /// cells when rows or columns are inserted, deleted or moved. `None` removes
 /// the merged cell; ranges reduced to a single cell are removed as well.
-fn displace_merged_cells<F>(worksheet: &mut Worksheet, map: F)
+fn displace_merged_cells<F>(workbook: &mut Workbook, sheet: u32, map: F)
 where
     F: Fn(i32, i32, i32, i32) -> Option<(i32, i32, i32, i32)>,
 {
+    displace_pivots(workbook, sheet, &map);
+    let Ok(worksheet) = workbook.worksheet_mut(sheet) else {
+        return;
+    };
     let merged_cells = std::mem::take(&mut worksheet.merged_cells);
     worksheet.merged_cells = merged_cells
         .into_iter()
@@ -763,7 +795,8 @@ impl<'a> Model<'a> {
         // Merged ranges shift right or grow when columns are inserted inside them
         self.workbook.worksheet_mut(sheet)?.merged_cells = merged_cells;
         displace_merged_cells(
-            self.workbook.worksheet_mut(sheet)?,
+            &mut self.workbook,
+            sheet,
             |first_row, first_column, last_row, last_column| {
                 let first = if first_column >= column {
                     first_column + column_count
@@ -889,7 +922,8 @@ impl<'a> Model<'a> {
         // Merged ranges shrink or shift left; fully deleted ones are removed
         self.workbook.worksheet_mut(sheet)?.merged_cells = merged_cells;
         displace_merged_cells(
-            self.workbook.worksheet_mut(sheet)?,
+            &mut self.workbook,
+            sheet,
             |first_row, first_column, last_row, last_column| {
                 let first = if first_column < column_start {
                     first_column
@@ -1170,7 +1204,8 @@ impl<'a> Model<'a> {
         // Merged ranges shift down or grow when rows are inserted inside them
         self.workbook.worksheet_mut(sheet)?.merged_cells = merged_cells;
         displace_merged_cells(
-            self.workbook.worksheet_mut(sheet)?,
+            &mut self.workbook,
+            sheet,
             |first_row, first_column, last_row, last_column| {
                 let first = if first_row >= row {
                     first_row + row_count
@@ -1277,7 +1312,8 @@ impl<'a> Model<'a> {
         // Merged ranges shrink or shift up; fully deleted ones are removed
         self.workbook.worksheet_mut(sheet)?.merged_cells = merged_cells;
         displace_merged_cells(
-            self.workbook.worksheet_mut(sheet)?,
+            &mut self.workbook,
+            sheet,
             |first_row, first_column, last_row, last_column| {
                 let first = if first_row < row {
                     first_row
@@ -1856,6 +1892,11 @@ impl<'a> Model<'a> {
             })
             .collect();
 
+        displace_pivots(&mut self.workbook, sheet, &|r1, c1, r2, c2| {
+            let (f, l) = displace_interval_for_move(c1, c2, column, group_end, delta, column_count);
+            Some((r1, f, r2, l))
+        });
+
         Ok(())
     }
 
@@ -1930,6 +1971,11 @@ impl<'a> Model<'a> {
                 m
             })
             .collect();
+
+        displace_pivots(&mut self.workbook, sheet, &|r1, c1, r2, c2| {
+            let (f, l) = displace_interval_for_move(r1, r2, row, group_end, delta, row_count);
+            Some((f, c1, l, c2))
+        });
 
         Ok(())
     }

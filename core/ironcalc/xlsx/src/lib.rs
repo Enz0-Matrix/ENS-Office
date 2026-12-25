@@ -45,6 +45,7 @@
 
 pub mod compare;
 pub mod error;
+mod pivot_xml;
 pub mod export;
 pub mod import;
 pub mod util;
