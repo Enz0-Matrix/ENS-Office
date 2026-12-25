@@ -819,7 +819,7 @@ const TABS: RibbonTab[] = [
     { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }, { type: 'large', command: 'file.exportImages', icon: 'image', label: 'В картинки' }] },
   ] },
 ];
-renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS);
+renderRibbon($('tabs'), $('ribbon'), showFileMenu, TABS, { app: 'pdf' });
 // Лента перерисовывается при смене вкладки: возвращаем подсветку включённого и значения списков.
 onRibbonDrawn(() => {
   lamp('obj.mode', objects.on);

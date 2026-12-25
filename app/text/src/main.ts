@@ -1956,7 +1956,7 @@ const TABS: RibbonTab[] = [
 // «Что нового»: заметки версии из docs/releases встроены в сборку; карточка — при первом запуске после обновления.
 const WHATS_NEW: WhatsNewConfig = { app: 'text', title: 'ENS-Text', version: APP_VERSION, notes: import.meta.glob('../../../docs/releases/text-v*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string> };
 initWhatsNew(WHATS_NEW);
-const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS);
+const refreshRibbon = renderRibbon($('tabs'), $('ribbon'), () => showFileMenu(), TABS, { app: 'text' });
 initPainter(active, refreshRibbon);
 
 /** Показ исправлений: с пометками, «было» (исходный текст) или «стало» (как после принятия всех). */
