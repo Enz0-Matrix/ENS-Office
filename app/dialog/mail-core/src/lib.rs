@@ -155,6 +155,9 @@ pub struct Mail {
     pub html: Option<String>,
     pub mine: bool,
     pub unread: bool,
+    /// Флажок (`\Flagged`).
+    #[serde(default)]
+    pub flagged: bool,
     /// UID письма в папке (нужен, чтобы позже взять вложение). 0, если неизвестен.
     pub uid: u32,
     pub attachments: Vec<Attachment>,
@@ -400,7 +403,9 @@ impl Imap {
             let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
             let seen = meta.contains("\\Seen");
             let mine_folder = folder.special.as_deref() == Some("sent");
-            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0)));
+            let mut mail = parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0));
+            mail.flagged = meta.contains("\\Flagged");
+            out.push(mail);
         }
         out
     }
@@ -422,7 +427,9 @@ impl Imap {
             let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
             let seen = meta.contains("\\Seen");
             let mine_folder = folder.special.as_deref() == Some("sent");
-            out.push(parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0)));
+            let mut mail = parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0));
+            mail.flagged = meta.contains("\\Flagged");
+            out.push(mail);
         }
         Ok(out)
     }
@@ -513,7 +520,7 @@ fn addr(a: &mail_parser::Addr) -> Address {
 pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, unread: bool, uid: u32) -> Mail {
     let msg = mail_parser::MessageParser::default().parse(raw);
     let Some(m) = msg else {
-        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], cc: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, uid, attachments: vec![], headers: vec![] };
+        return Mail { id: fallback_id.into(), in_reply_to: None, references: vec![], from: Address { name: String::new(), addr: String::new() }, to: vec![], cc: vec![], date: 0, subject: String::new(), text: String::from_utf8_lossy(raw).into_owned(), html: None, mine: sent_folder, unread, flagged: false, uid, attachments: vec![], headers: vec![] };
     };
     let from = m.from().and_then(|a| a.first()).map(addr).unwrap_or(Address { name: String::new(), addr: String::new() });
     let to = m.to().map(|a| a.iter().map(addr).collect()).unwrap_or_default();
@@ -532,6 +539,7 @@ pub fn parse_mail(raw: &[u8], fallback_id: &str, sent_folder: bool, me: &str, un
         html: m.body_html(0).map(|t| t.into_owned()),
         mine,
         unread,
+        flagged: false,
         uid,
         headers: pick_headers(raw, &m),
         attachments: m.attachments().enumerate().map(|(i, a)| Attachment {
@@ -695,6 +703,41 @@ pub fn move_message(acc: &Account, from: &str, to: &str, uid: Option<u32>, messa
     };
     im.logout();
     Ok(new_uid)
+}
+
+/// Поставить или снять пометку письма на сервере: «прочитано» (`\Seen`) или флажок (`\Flagged`). Только по явной
+/// просьбе пользователя; обратная операция возвращает прежнее состояние, письмо и другие пометки не трогаются.
+/// Письмо сверяется по Message-ID; у письма без него (`uid-{UIDVALIDITY}-{UID}@local`) номер действителен,
+/// только пока не изменился UIDVALIDITY папки.
+pub fn set_flag(acc: &Account, folder: &str, uid: u32, message_id: &str, flag: &str, on: bool) -> Result<(), String> {
+    let flag = match flag {
+        "seen" => "\\Seen",
+        "flagged" => "\\Flagged",
+        _ => return Err("неизвестная пометка".into()),
+    };
+    let id = message_id.trim().trim_matches(['<', '>']);
+    if id.is_empty() || id.chars().any(|c| c.is_control()) {
+        return Err("письмо нельзя опознать на сервере".into());
+    }
+    let mut im = connect(acc)?;
+    let folders = im.folders()?;
+    let src = folders.iter().find(|f| f.name == folder || f.path == folder).cloned().ok_or_else(|| format!("папка «{folder}» не найдена"))?;
+    let sel = im.command(&format!("SELECT {}", quote(&src.path)))?;
+    let local = id.strip_prefix("uid-").and_then(|r| r.strip_suffix("@local")).and_then(|r| r.split_once('-'));
+    let uid = match local {
+        Some((validity, number)) => {
+            let same = sel.iter().any(|l| l.head.contains(&format!("[UIDVALIDITY {validity}]")));
+            number.parse::<u32>().ok().filter(|n| same && *n == uid).ok_or("папка на сервере изменилась: обновите список писем")?
+        }
+        None => {
+            let found = im.command(&format!("UID SEARCH HEADER Message-ID {}", quote(id)))?;
+            let uids: Vec<u32> = found.iter().filter_map(|l| l.head.strip_prefix("* SEARCH")).flat_map(|r| r.split_whitespace().filter_map(|n| n.parse().ok())).collect();
+            if uids.contains(&uid) { uid } else { *uids.last().ok_or("письмо не найдено в папке (возможно, перенесено)")? }
+        }
+    };
+    im.command(&format!("UID STORE {uid} {}FLAGS.SILENT ({flag})", if on { '+' } else { '-' }))?;
+    im.logout();
+    Ok(())
 }
 
 /// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.

@@ -37,6 +37,10 @@
 .dlg-text, .dlg-quote div { white-space: pre-wrap; }
 .dlg-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
 .dlg-quote summary { cursor: pointer; font-size: 12px; }
+.dlg-msg.new { border-left: 3px solid var(--accent); }
+.dlg-row.new b { font-weight: 700; }
+.dlg-new { color: var(--accent-text); font-weight: 600; }
+.dlg-flag { font-style: normal; color: #c42b1c; }
 .dlg-do-reply, .dlg-totask, .dlg-hdrbtn, .dlg-asmail { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-do-reply, .dlg-do-all, .dlg-do-fwd { margin-right: 12px; }
 .dlg-do-all, .dlg-do-fwd { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
@@ -132,7 +136,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 
 .dlg-chat-head { position: relative; }
 .dlg-tools { position: absolute; right: 14px; top: 10px; display: flex; gap: 6px; }
-.dlg-dbg, .dlg-treebtn { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.dlg-readall, .dlg-dbg, .dlg-treebtn { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .dlg-dbg:hover, .dlg-treebtn:hover { color: var(--accent-text); border-color: var(--accent); }
 .dlg-totask, .dlg-hdrbtn { margin-right: 12px; }
 .dlg-hdrs { width: min(760px, calc(100vw - 32px)); }
@@ -210,7 +214,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-hints[hidden] { display: none; }
 .dlg-hint-row { padding: 4px 8px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .dlg-hint-row:first-child, .dlg-hint-row:hover { background: var(--hover); }
-.dlg-do-contact { margin-right: 12px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.dlg-do-read, .dlg-do-flag, .dlg-do-contact { margin-right: 12px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .dlg-deep { display: block; margin: 8px auto; }
 .dlg-deep[hidden] { display: none; }
 .dlg-arch .dlg-btn { align-self: stretch; }

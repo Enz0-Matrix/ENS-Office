@@ -171,6 +171,25 @@ try {
     await conn.waitForFunction((n) => document.querySelectorAll('.dlg-msg').length === n, before);
     ok(moves.length === 2 && moves[1].from === 'Trash' && moves[1].uid === 99, '«Отменить» возвращает письмо обратно');
     await conn.evaluate(() => document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()));
+    // «Прочитано» и флажок: на сервер уходит только по кнопке, обратная кнопка возвращает.
+    const flags = [];
+    await conn.route('**/api/mail_flag', (route) => { flags.push(JSON.parse(route.request().postData())); return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }); });
+    await conn.locator('.dlg-row', { hasText: 'Отчёт' }).first().click();
+    ok(flags.length === 0, 'открытие беседы не ставит «прочитано»');
+    const msg = conn.locator('.dlg-msg', { has: conn.locator('.dlg-do-read') }).first();
+    const wasNew = (await msg.locator('.dlg-do-read').textContent()) === 'Прочитано';
+    await msg.locator('.dlg-do-read').click();
+    await conn.waitForFunction((t) => document.querySelector('.dlg-do-read').textContent === t, wasNew ? 'Не прочитано' : 'Прочитано');
+    ok(flags.length === 1 && flags[0].flag === 'seen' && flags[0].on === wasNew && flags[0].uid > 0 && !!flags[0].messageId, `отметка «прочитано» ушла на сервер (${flags[0].folder}, on=${flags[0].on})`);
+    await msg.locator('.dlg-do-read').click();
+    await conn.waitForFunction((t) => document.querySelector('.dlg-do-read').textContent === t, wasNew ? 'Прочитано' : 'Не прочитано');
+    ok(flags.length === 2 && flags[1].on === !wasNew, 'обратная кнопка возвращает отметку');
+    await msg.locator('.dlg-do-flag').click();
+    await conn.waitForSelector('.dlg-row .dlg-flag');
+    ok(flags[2].flag === 'flagged' && flags[2].on === true && await msg.locator('.dlg-do-flag').textContent() === 'Снять флажок', 'флажок поставлен и виден в списке');
+    await msg.locator('.dlg-do-flag').click();
+    await conn.waitForSelector('.dlg-row .dlg-flag', { state: 'detached' });
+    ok(flags[3].on === false, 'флажок снят');
   }
   const syncReqs = reqs;
   await conn.click('.dlg-sync-btn');

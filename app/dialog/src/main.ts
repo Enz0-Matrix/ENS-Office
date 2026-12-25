@@ -12,7 +12,7 @@ import { FIXTURES } from './fixtures';
 import { buildConversations } from './threads';
 import { DialogView, isInvite } from './view';
 import { accountDialog } from './accounts-ui';
-import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Attachment, Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -156,6 +156,33 @@ async function moveTo(m: Mail, to: string): Promise<void> {
   } catch (e) { toast(`Не удалось переместить: ${(e as Error).message ?? e}`, true); }
 }
 
+/** Пометки «прочитано» и флажок: только по кнопке. Обратная кнопка возвращает всё как было. */
+async function mark(mails: Mail[], flag: 'seen' | 'flagged', on: boolean): Promise<void> {
+  const b = box;
+  if (!b) return;
+  const done: Mail[] = [];
+  try {
+    for (const m of mails) {
+      if (!m.folder || !m.uid) continue;
+      await setMailFlag(b.a, m.folder, m.uid, m.id, flag, on);
+      done.push(m);
+      if (flag === 'flagged') m.flagged = on;
+      else if (!!m.unread === on) {
+        m.unread = !on;
+        const f = b.folders.find((x) => x.path === m.folder);
+        if (f && f.unseen !== null) f.unseen = Math.max(0, f.unseen + (on ? -1 : 1));
+      }
+    }
+  } catch (e) { toast(`Не удалось поставить отметку: ${(e as Error).message ?? e}`, true); }
+  if (box !== b || !done.length) return;
+  if (prefs.cache) for (const path of new Set(done.map((m) => m.folder!))) {
+    void mailCache(b.a, 'put', { folder: path, folders: b.folders, mails: done.filter((m) => m.folder === path), since: null }).catch(() => { /* копия поправится при следующей загрузке */ });
+  }
+  view.update();
+  renderFolders(foldersEl, b.folders, b.current, (f) => { void selectFolder(f); });
+  foldersEl.append(syncButton(b));
+}
+
 function undoToast(text: string, undo: () => Promise<void>): void {
   const t = document.createElement('div');
   t.className = 'dlg-toast dlg-undo';
@@ -219,7 +246,7 @@ async function openOffline(a: Account): Promise<boolean> {
   current = a;
   box = { a, folders: inbox.folders, loaded, current: inbox.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX' };
   writeBtn.hidden = true; refreshBtn.hidden = false; foldersEl.hidden = false; demoBtn.hidden = false;
-  view.saver = undefined; view.opener = undefined; view.mover = undefined; view.replier = undefined;
+  view.saver = undefined; view.opener = undefined; view.mover = undefined; view.marker = undefined; view.replier = undefined;
   view.deepSearch = deepSearch(a);
   offline = true;
   render();
@@ -237,7 +264,7 @@ async function openArchive(): Promise<boolean> {
   box = { a: ARCHIVE, folders, loaded, current: first };
   offline = true;
   writeBtn.hidden = true; refreshBtn.hidden = true; foldersEl.hidden = false; demoBtn.hidden = false;
-  view.mover = undefined; view.replier = undefined; view.replierAll = undefined; view.forwarder = undefined;
+  view.mover = undefined; view.marker = undefined; view.replier = undefined; view.replierAll = undefined; view.forwarder = undefined;
   view.deepSearch = deepSearch(ARCHIVE);
   const give = async (name: string, bytes: Uint8Array): Promise<boolean> => {
     const path = await pickSavePath(name);
@@ -375,6 +402,7 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
         });
       } catch (e) { toast(`Не удалось открыть: ${(e as Error).message ?? e}`, true); }
     };
+    view.marker = (mails, flag, on) => void mark(mails, flag, on);
     view.mover = {
       trash: (m) => { const t = trashOf(); return !!t && m.folder !== t; },
       toTrash: (m) => { const t = trashOf(); if (t) void moveTo(m, t); },
@@ -528,6 +556,7 @@ async function openEml(path: string): Promise<void> {
   view.opener = (_, att) => get(att.index, (data) => show(m, att, data, { save: give }));
   view.saver = (_, att) => get(att.index, (data) => give(att.name, data));
   const list = buildConversations([m]);
+  view.mover = undefined; view.marker = undefined;
   view.setConversations(list, current?.me ?? '');
   view.open(list[0]);
   srcEl.textContent = `Файл: ${path.split(/[\\/]/).pop()}`;
@@ -540,6 +569,7 @@ demoBtn.onclick = () => {
   offline = false;
   view.saver = undefined;
   view.mover = undefined;
+  view.marker = undefined;
   view.opener = undefined;
   view.replier = undefined;
   view.replierAll = undefined;
