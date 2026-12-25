@@ -7,6 +7,24 @@ export interface DocInfo { sizes: { w: number; h: number }[]; signatures: number
 export interface PageObject extends Rect { i: number; kind: 'text' | 'path' | 'image' | 'shading' | 'form'; text?: string }
 
 /**
+ * Поле формы; `k` — номер пометки на странице, место — в долях страницы. `multi` — список с несколькими пунктами,
+ * `edit` — список, в который можно вписать своё.
+ */
+export interface FormField extends Rect {
+  k: number;
+  kind: 'text' | 'check' | 'radio' | 'combo' | 'list';
+  name: string;
+  value: string;
+  checked: boolean;
+  options: string[];
+  selected: number[];
+  multiline: boolean;
+  multi: boolean;
+  edit: boolean;
+  password: boolean;
+}
+
+/**
  * Действия с объектами страницы; `objs` — их номера, `dx`, `dy` — сдвиг в долях страницы.
  * `force` — пользователь согласен, что повторная запись страницы изменит и другое (движок проверяет это заранее).
  */
@@ -31,7 +49,9 @@ export type ObjectOp =
   /** Добавить объект или заменить им пометку номер `replace`. */
   | { t: 'shape'; page: number; shape: Shape; replace?: number; force?: boolean }
   /** Убрать пометки (штрихи и объекты); `annots` — их номера. */
-  | { t: 'unink'; page: number; annots: number[]; force?: boolean };
+  | { t: 'unink'; page: number; annots: number[]; force?: boolean }
+  /** Заполнить поле `annot`: `text` — новый текст, `pick` — выбранные пункты списка, без них — щелчок по флажку. */
+  | { t: 'field'; page: number; annot: number; text?: string; pick?: number[]; force?: boolean };
 
 export type ShapeKind = 'line' | 'arrow' | 'arrow2' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'star' | 'callout' | 'comment';
 /**
@@ -66,6 +86,8 @@ export interface Api {
   /** Картинка области листа (вместе с пометками). */
   snap(page: number, rect: Rect, dpi: number): { pixels: Uint8Array; w: number; h: number };
   inks(page: number): InkStroke[];
+  /** Поля формы на странице, которые можно заполнить. */
+  fields(page: number): FormField[];
   shapes(page: number): PageShape[];
   /** Новый PDF из одного пустого листа (размер в пунктах). Открытый документ не меняется. */
   create(w: number, h: number): Uint8Array;
