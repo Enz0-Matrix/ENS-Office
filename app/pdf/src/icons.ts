@@ -27,7 +27,14 @@ import eraser24 from '@fluentui/svg-icons/icons/eraser_24_regular.svg?raw';
 import image24 from '@fluentui/svg-icons/icons/image_24_regular.svg?raw';
 import pdf24 from '@fluentui/svg-icons/icons/document_pdf_24_regular.svg?raw';
 
+import area24 from '@fluentui/svg-icons/icons/select_object_skew_24_regular.svg?raw';
+import wipe24 from '@fluentui/svg-icons/icons/broom_24_regular.svg?raw';
+import paste24 from '@fluentui/svg-icons/icons/clipboard_paste_24_regular.svg?raw';
+import cut20 from '@fluentui/svg-icons/icons/cut_20_regular.svg?raw';
+import copy20 from '@fluentui/svg-icons/icons/copy_20_regular.svg?raw';
+
 Object.assign(ICONS, {
+  area_24: area24, wipe_24: wipe24, clipboard_paste_24: paste24, cut_20: cut20, copy_20: copy20,
   image_24: image24,
   pdf_24: pdf24,
   pen_24: pen24, marker_24: marker24, eraser_24: eraser24,
