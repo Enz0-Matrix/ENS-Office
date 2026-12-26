@@ -566,6 +566,8 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 
 .ribcust { width: min(820px, 96vw); display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .ribcust h2 { margin: 0; }
+.ribcust-view { display: flex; align-items: center; gap: 8px; }
+.ribcust-view select { height: 28px; border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; font: inherit; background: var(--panel); color: var(--text); }
 .ribcust-cols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; min-height: 0; }
 .ribcust-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ribcust-list { height: min(360px, 48vh); overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }

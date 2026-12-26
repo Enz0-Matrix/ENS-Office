@@ -282,6 +282,8 @@ export interface Model {
   /** Цвет из числового формата ([Red]…): номер палитры Excel 1..56, 0 — нет. */
   getFormattedCellColor(sheet: number, row: number, column: number): number;
   /** Значение ячейки в формате code, книга не меняется (образец). */
+  /** Число с заполнителем `*x`: [до, знак, после]. */
+  getCellFill(sheet: number, row: number, column: number): string[] | undefined;
   formatCellValueAs(sheet: number, row: number, column: number, code: string): string;
   /** Переставить строки (столбцы) ровно на delta: с высотой, шириной и скрытием; одна отмена. */
   moveRowsExact(sheet: number, row: number, count: number, delta: number): void;

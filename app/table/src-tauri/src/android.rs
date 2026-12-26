@@ -51,7 +51,7 @@ fn write(app: &AppHandle, path: &str, data: &[u8]) -> Result<(), String> {
 #[tauri::command]
 pub async fn content_inspect(app: AppHandle, path: String) -> Result<ContentInfo, String> {
     let data = read(&app, &path)?;
-    let name = app.path().file_name(&path).unwrap_or_else(|| "Книга.xlsx".into());
+    let name = app.path().file_name(&path).unwrap_or_else(|| "Файл".into());
     Ok(ContentInfo { kind: files::detect_kind(&data), size: data.len() as u64, modified_ms: 0, readonly: false, name })
 }
 

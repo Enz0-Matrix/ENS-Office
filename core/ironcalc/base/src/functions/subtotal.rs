@@ -96,7 +96,7 @@ impl<'a> Model<'a> {
                 matches!(
                     node,
                     Node::FunctionKind {
-                        kind: Function::Subtotal,
+                        kind: Function::Subtotal | Function::Aggregate,
                         args: _
                     }
                 )

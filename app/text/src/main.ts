@@ -32,6 +32,7 @@ import {
 import { A4, exportDocx, importDocx, newMeta, type DocMeta, type HfDoc, type PageSetup } from './docx';
 import { clearRecovery, listRecovery, saveRecovery, type RecoveryRecord } from './recovery';
 import * as desktop from './desktop';
+import { isMobile } from '../../shared/src/mobile';
 import * as V from './versions';
 import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './history-ui';
 import { saveSettings, settings } from '../../shared/src/settings';
@@ -2464,6 +2465,8 @@ function printRestore(): void {
 }
 
 async function printDocument(): Promise<void> {
+  // window.print в WebView Android не работает.
+  if (isMobile) { toast('Печать и PDF на телефоне пока недоступны.'); return; }
   await printPrepare();
   window.addEventListener('afterprint', printRestore, { once: true });
   try {
@@ -2980,6 +2983,8 @@ if (desktop.isDesktop) {
 } else {
   void offerRecovery();
 }
+// Телефон: страница А4 шире экрана — сразу показываем по ширине.
+if (isMobile) setViewMode('width');
 
 // Для автоматических проверок (Playwright): доступ к редактору из консоли.
 // Помощник «У. Болт» (по настройке) и пасхалки — общие с ENS-Table (app/shared).

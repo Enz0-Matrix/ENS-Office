@@ -9,25 +9,28 @@ import './mobile.css';
 
 export const isMobile = platform.isTauri && /Android/i.test(navigator.userAgent);
 
+/** Файл из системного окна Android. Обычные пути (копии в папке программы) читает и пишет platform.ts. */
+const isContent = (path: string) => isMobile && path.startsWith('content://');
+
 /** Имена файлов по адресам content://: из самого адреса имя не получить. */
 const names = new Map<string, string>();
 
 export const fileName = (path: string): string => names.get(path) ?? path.split(/[\\/]/).pop()!;
 
 export async function inspectFile(path: string): Promise<FileInfo> {
-  if (!isMobile) return platform.inspectFile(path);
+  if (!isContent(path)) return platform.inspectFile(path);
   const info = await invoke<FileInfo>('content_inspect', { path });
   names.set(path, info.name);
   return info;
 }
 
 export async function readFile(path: string): Promise<Uint8Array> {
-  if (!isMobile) return platform.readFile(path);
+  if (!isContent(path)) return platform.readFile(path);
   return new Uint8Array(await invoke<ArrayBuffer>('content_read', { path }));
 }
 
 export function saveFile(path: string, bytes: Uint8Array, expectedModified: number, force = false): Promise<number> {
-  if (!isMobile) return platform.saveFile(path, bytes, expectedModified, force);
+  if (!isContent(path)) return platform.saveFile(path, bytes, expectedModified, force);
   return invoke<number>('content_save', bytes, { headers: { path: encodeURIComponent(path) } });
 }
 

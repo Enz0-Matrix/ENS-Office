@@ -243,7 +243,7 @@ export async function refreshPivots(host: PivotHost): Promise<void> {
 }
 
 /** «A1:D10» или «Лист2!A1:D10». */
-function parseRange(model: Model, text: string, current: number): { sheet: number; area: Rect } | null {
+export function parseRange(model: Model, text: string, current: number): { sheet: number; area: Rect } | null {
   const m = /^(?:(?:'((?:[^']|'')+)'|([^'!]+))!)?\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/i.exec(text.trim());
   if (!m) return null;
   const name = m[1]?.replace(/''/g, "'") ?? m[2];

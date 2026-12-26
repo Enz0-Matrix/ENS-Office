@@ -19,8 +19,9 @@ import { showStartupSplash } from '../../shared/src/splash';
 import { Area } from './area-ui';
 import { Forms } from './forms-ui';
 import * as desktop from './desktop';
+import { isMobile } from '../../shared/src/mobile';
 import { call } from './engine';
-import type { DocInfo, ObjectOp, Op, Rect, ShapeKind } from './engine-types';
+import type { DocInfo, ObjectOp, Op, PageObject, Rect, ShapeKind } from './engine-types';
 import { pdfLogo } from './logo';
 import { exportImages } from './export-images';
 import { NAMES } from './shape-geom';
@@ -267,6 +268,19 @@ async function insertFile(f: File): Promise<void> {
 
 // ---------- объекты на странице ----------
 
+/** Списки «Шрифт», «Кегль», «Цвет» показывают выделенное; чего нет в списке — заголовок списка. */
+let textSel: PageObject | undefined;
+function showTextStyle(): void {
+  const set = (command: string, v: string) => {
+    const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`);
+    if (s) s.value = [...s.options].some((o) => o.value === v) ? v : '';
+  };
+  const font = (textSel?.font ?? '').replace(/^[A-Z]{6}\+/, '').replace(/[- ,].*$/, '');
+  set('text.font', textSel?.font ? font : '');
+  set('text.size', textSel?.size ? String(Math.round(textSel.size)) : '');
+  set('text.color', textSel?.color ?? '');
+}
+
 const objects = new Objects({
   root: pagesEl,
   frame: (i) => view.frame(i),
@@ -274,9 +288,10 @@ const objects = new Objects({
   act: (op) => void act(op, []),
   status: (text) => { $('status-sel').textContent = text; },
   toast: (text) => toast(text),
+  selected: (list) => { textSel = list.find((o) => o.kind === 'text'); showTextStyle(); },
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape', 'field'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'restyle', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape', 'field'].includes(op.t);
 
 const area = new Area({
   root: pagesEl,
@@ -384,7 +399,7 @@ function applied(op: Op, info: DocInfo, select: number[]): void {
   closeFind();
   view.redraw(op.page);
   thumbs.redraw(op.page);
-  objects.reset(op.t === 'shift');
+  objects.reset(op.t === 'shift' || op.t === 'restyle');
   area.redraw();
   shapes.reset();
   // Временный штрих или подсветка ластика уходят, когда готова новая картинка страницы.
@@ -727,6 +742,9 @@ register(
   { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
   { id: 'obj.mode', label: 'Выделить объекты', keywords: ['переместить', 'удалить текст', 'картинку', 'правка', 'выбор'], run: () => toggleSelectMode() },
   { id: 'obj.text', label: 'Изменить текст', keywords: ['правка', 'исправить', 'редактировать', 'опечатка'], run: () => { if (!objects.on) toggleSelectMode(true); else void objects.edit(); } },
+  { id: 'text.font', label: 'Шрифт текста', keywords: ['гарнитура', 'изменить шрифт'], run: (v) => { if (v) objects.restyle({ family: v }); showTextStyle(); } },
+  { id: 'text.size', label: 'Кегль текста', keywords: ['размер шрифта', 'крупнее', 'мельче'], run: (v) => { if (v) objects.restyle({ size: Number(v) }); else showTextStyle(); } },
+  { id: 'text.color', label: 'Цвет текста', keywords: ['покрасить', 'красный'], run: (v) => { if (v) objects.restyle({ color: v }); else showTextStyle(); } },
   { id: 'obj.addText', label: 'Новая надпись', keywords: ['добавить текст', 'вписать', 'печатать'], run: () => { if (!doc) return; if (!objects.on) toggleSelectMode(true); objects.setPlacing(true); toast('Щёлкните место на странице, где начать надпись.'); } },
   { id: 'obj.delete', label: 'Удалить объект', keywords: ['стереть', 'убрать текст', 'картинку'], run: () => objects.erase() },
   { id: 'ink.pen', label: 'Перо', keywords: ['стилус', 'рисовать', 'от руки', 'комментарий', 'подписать'], run: () => useTool('pen') },
@@ -769,6 +787,7 @@ register(
   { id: 'file.new', label: 'Создать', keys: ['Ctrl+KeyN'], keywords: ['новый', 'пустой', 'документ'], run: (v) => void newDocument(v === 'landscape').catch((e) => toast(String((e as Error).message ?? e))) },
   { id: 'file.print', label: 'Печать', keys: ['Ctrl+KeyP'], keywords: ['print', 'принтер'], run: () => {
     if (!doc) return;
+    if (isMobile) { toast('Печать на телефоне пока недоступна.'); return; }
     void printDocument({ sizes: doc.info.sizes, render: async (i, w, h) => { await busy; return call('render', i, w, h); }, area: $('print-area'), toast: (t) => toast(t) }).catch((e) => toast(String((e as Error).message ?? e)));
   } },
   { id: 'file.menu', label: 'Файл: создать, открыть, сохранить, печать, параметры', keys: ['Alt+KeyF'], keywords: ['настройки', 'сведения', 'последние', 'избранное'], run: () => showFileMenu() },
@@ -787,6 +806,11 @@ const TABS: RibbonTab[] = [
     { name: 'Отмена', items: [{ type: 'medium', command: 'edit.undo', icon: 'arrow_undo' }, { type: 'medium', command: 'edit.redo', icon: 'arrow_redo' }] },
     { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
     { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
+    { name: 'Текст', items: [
+      { type: 'select', command: 'text.font', options: [['', 'Шрифт'], ['LiberationSans', 'Liberation Sans'], ['LiberationSerif', 'Liberation Serif'], ['LiberationMono', 'Liberation Mono'], ['Carlito', 'Carlito']].map(([value, label]) => ({ value, label })), width: 130 },
+      { type: 'select', command: 'text.size', options: ['', '8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36', '48', '72'].map((v) => ({ value: v, label: v || 'Кегль' })), width: 76 },
+      { type: 'select', command: 'text.color', options: [['', 'Цвет'], ['#000000', 'Чёрный'], ['#c62828', 'Красный'], ['#1f3fbf', 'Синий'], ['#2e7d32', 'Зелёный'], ['#ef6c00', 'Оранжевый'], ['#757575', 'Серый'], ['#ffffff', 'Белый']].map(([value, label]) => ({ value, label })), width: 96 },
+    ] },
     { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
   ] },
   { id: 'insert', label: 'Вставка', groups: [
@@ -827,6 +851,7 @@ onRibbonDrawn(() => {
   shapeLamps();
   for (const t of ['pen', 'marker', 'eraser', 'wipe'] as const) lamp(`ink.${t}`, pen.tool === t);
   const value = (command: string, v: string) => { const s = document.querySelector<HTMLSelectElement>(`select[data-command="${command}"]`); if (s) s.value = v; };
+  showTextStyle();
   value('ink.color', pen.color);
   value('ink.width', String(pen.width));
 });
@@ -956,7 +981,7 @@ initFileMenu({
 boltApply();
 initWhatsNew(WHATS_NEW);
 showPosition();
-if (platform.isTauri) void setupWindowButtons();
+if (platform.isTauri && !isMobile) void setupWindowButtons();
 void desktop.start({
   name: () => doc?.name ?? '',
   dirty,

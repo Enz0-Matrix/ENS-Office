@@ -787,6 +787,37 @@ try {
   await fm.waitForSelector('.dlg-cal-day.today .dlg-cal-task');
   await fm.click('.dlg-tasks [data-view=week]');
   ok(await fm.locator('.dlg-cal-week .dlg-cal-day').count() === 7 && /Позвонить Вере/.test(await fm.textContent('.dlg-cal-day.today')), 'неделя: дело в сегодняшнем дне');
+  // Доска и свои статусы.
+  await fm.click('.dlg-tasks [data-view=board]');
+  ok(await fm.locator('.dlg-col').count() === 4 && await fm.locator('.dlg-col[data-status="Новое"] .dlg-cardtask').count() === 1, 'доска: колонки по статусам');
+  await fm.dragAndDrop('.dlg-col[data-status="Новое"] .dlg-cardtask', '.dlg-col[data-status="В работе"]');
+  await fm.waitForSelector('.dlg-col[data-status="В работе"] .dlg-cardtask');
+  ok([...journal.values()].some((c) => c.field === 'status' && c.value === 'В работе'), 'карточка перетаскивается, статус пишется в журнал');
+  await fm.click('[data-f=statuses]');
+  ok(await fm.locator('.dlg-status-row button:has-text("Убрать"):disabled').count() === 4, 'обычные статусы убрать нельзя');
+  await fm.click('[data-f=status-add]');
+  await fm.locator('.dlg-status-row input').last().fill('На согласовании');
+  await fm.locator('.dlg-status-row input').nth(1).fill('Делаю');
+  await fm.click('[data-f=status-save]');
+  await fm.waitForSelector('.dlg-board');
+  ok(await fm.locator('.dlg-col').count() === 5 && /Делаю: 1/.test(await fm.textContent('.dlg-col[data-status="В работе"] h3')), 'свой статус добавлен; переименование не меняет значение в деле');
+  await fm.selectOption('.dlg-cardtask[data-id] select >> nth=0', 'На согласовании');
+  await fm.waitForSelector('.dlg-col[data-status="На согласовании"] .dlg-cardtask');
+  await fm.click('[data-f=statuses]');
+  await fm.locator('.dlg-status-row').last().locator('button:has-text("Убрать")').click();
+  await fm.click('[data-f=status-save]');
+  await fm.click('.dlg-ask button:not(.primary)');
+  ok(await fm.locator('.dlg-status-row').count() === 4, 'без подтверждения статус с делами не убирается');
+  await fm.click('[data-f=status-save]');
+  await fm.click('.dlg-ask .primary');
+  await fm.waitForSelector('.dlg-board');
+  ok(await fm.locator('.dlg-col').count() === 4 && await fm.locator('.dlg-col[data-status="Новое"] .dlg-cardtask').count() === 1, 'статус убран, дело перешло в «Новое» и не потерялось');
+  const cfg = await fm.evaluate(async (log) => {
+    const { fold, statusList } = await import('/src/tasks.ts');
+    return { titles: fold(log).map((t) => t.title), ids: statusList(log).map((s) => s.name) };
+  }, [...journal.values()]);
+  ok(cfg.titles.every(Boolean) && cfg.ids.includes('Делаю'), 'настройка статусов не выглядит делом');
+  await fm.click('.dlg-tasks [data-view=week]');
   await fm.click('.dlg-tasks [data-f=close]');
   await fm.reload();
   await fm.waitForSelector('.dlg-remind-card');

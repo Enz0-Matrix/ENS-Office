@@ -3,6 +3,7 @@
 // (app/shared/src/save-image.ts, как в ENS-Text), несколько — в выбранную папку (в браузере скачиваются по очереди).
 
 import * as platform from '../../shared/src/platform';
+import { isMobile } from '../../shared/src/mobile';
 import { saveImageAs } from '../../shared/src/save-image';
 
 export interface ExportHost {
@@ -55,6 +56,7 @@ async function picture(host: ExportHost, page: number, c: Choice): Promise<Blob>
 const dataUrl = (blob: Blob) => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(blob); });
 
 async function run(host: ExportHost, c: Choice, stopped: () => boolean): Promise<number> {
+  if (isMobile) { host.toast('Выгрузка в картинки на телефоне пока недоступна.'); return 0; }
   const base = host.name().replace(/\.pdf$/i, '');
   const ext = c.jpeg ? 'jpg' : 'png';
   const digits = String(host.sizes().length).length;

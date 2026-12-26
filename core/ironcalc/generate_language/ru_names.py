@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 RU = dict(x.split('=') for x in """
-ABS=ABS ACCRINT=НАКОПДОХОД ACCRINTM=НАКОПДОХОДПОГАШ ACOS=ACOS ACOSH=ACOSH ACOT=ACOT ACOTH=ACOTH
+ABS=ABS AGGREGATE=АГРЕГАТ ACCRINT=НАКОПДОХОД ACCRINTM=НАКОПДОХОДПОГАШ ACOS=ACOS ACOSH=ACOSH ACOT=ACOT ACOTH=ACOTH
 ADDRESS=АДРЕС AMORDEGRC=АМОРУМ AMORLINC=АМОРУВ AND=И ARABIC=АРАБСКОЕ AREAS=ОБЛАСТИ
 ARRAYTOTEXT=МАССИВВТЕКСТ ASIN=ASIN ASINH=ASINH ATAN=ATAN ATAN2=ATAN2 ATANH=ATANH AVEDEV=СРОТКЛ
 AVERAGE=СРЗНАЧ AVERAGEA=СРЗНАЧА AVERAGEIF=СРЗНАЧЕСЛИ AVERAGEIFS=СРЗНАЧЕСЛИМН BASE=ОСНОВАНИЕ

@@ -431,6 +431,35 @@ await test('текст: новые буквы — похожий шрифт и �
   ok(await finds(p, 'Щука жёлтая №5 «ЭЮЯ»'), 'новый текст не читается');
 });
 
+await test('текст: цвет, кегль и шрифт строки; отмена; круг открытия', async () => {
+  const p = await selecting('tekst.pdf');
+  await p.mouse.click(...await at(p, 1, ...TITLE));
+  await selected(p, 'Договор поставки');
+  const box = () => p.$eval('.obj-box', (e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; });
+  const before = await box();
+  const red = () => p.$eval('#pages .sheet canvas', (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) n++; return n; });
+  ok(await red() === 0, 'в образце уже есть красное');
+  ok(await p.inputValue('select[data-command="text.size"]') === '24', 'список не показывает кегль выделенного');
+  await p.selectOption('select[data-command="text.color"]', '#c62828');
+  await p.waitForFunction(() => document.querySelector('#doc-name').textContent.endsWith('*'));
+  for (let i = 0; i < 50 && !(await red()); i++) await p.waitForTimeout(100);
+  ok(await red() > 20, 'текст не стал красным');
+  await p.selectOption('select[data-command="text.size"]', '36');
+  await p.waitForFunction((h) => document.querySelector('.obj-box')?.getBoundingClientRect().height > h * 1.2, before.h);
+  ok(await p.inputValue('select[data-command="text.size"]') === '36', 'список кегля не показывает выбранный');
+  await p.selectOption('select[data-command="text.font"]', 'LiberationMono');
+  await p.waitForFunction(() => document.querySelector('select[data-command="text.font"]').value === 'LiberationMono');
+  ok(!(await p.textContent('#notice')).includes('не содержит'), 'лишнее предупреждение о замене');
+  const { bytes } = await save(p);
+  await p.click('#qa-undo');
+  await p.waitForTimeout(600);
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await p.click('.modal button:has-text("без сохранения")');
+  await named(p, 'снова.pdf');
+  await drawn(p);
+  ok(await finds(p, 'Договор поставки'), 'текст потерялся');
+});
+
 await test('текст: в строке из кусков меняется только затронутый, остальное сдвигается', async () => {
   const p = await selecting('tekst.pdf');
   const line = await editAt(p, SUM);
