@@ -475,9 +475,10 @@ jobs:
 
   release-text:
     name: Выпуск ENS-Text на GitHub
-    needs: desktop-text
+    needs: [desktop-text, android-probe]
     # По тегу text-v* или по кнопке «Run workflow» с заполненным полем release_text (тег создастся сам).
-    if: ${{ startsWith(github.ref, 'refs/tags/text-v') || inputs.release_text != '' }}
+    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    if: ${{ !cancelled() && needs.desktop-text.result == 'success' && (startsWith(github.ref, 'refs/tags/text-v') || inputs.release_text != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -487,10 +488,21 @@ jobs:
         with:
           pattern: ens-text-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-probe-text
+          path: apk
       - name: Собрать файлы выпуска и контрольные суммы
+        env:
+          RELEASE_INPUT: ${{ inputs.release_text }}
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          tag="${RELEASE_INPUT:-$GITHUB_REF_NAME}"
+          apk=$(find apk -type f -name '*.apk' 2>/dev/null | head -1)
+          if [ -n "$apk" ]; then cp "$apk" "release/ENS-Text_${tag#text-v}_android-arm64.apk"
+          else echo "::warning::apk не собран: выпуск без Android"; fi
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
@@ -647,9 +659,10 @@ jobs:
 
   release-slides:
     name: Выпуск ENS-Slides на GitHub
-    needs: desktop-slides
+    needs: [desktop-slides, android-probe]
     # По тегу slides-v* или по кнопке «Run workflow» с заполненным полем release_slides (тег создастся сам).
-    if: ${{ startsWith(github.ref, 'refs/tags/slides-v') || inputs.release_slides != '' }}
+    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    if: ${{ !cancelled() && needs.desktop-slides.result == 'success' && (startsWith(github.ref, 'refs/tags/slides-v') || inputs.release_slides != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -659,10 +672,21 @@ jobs:
         with:
           pattern: ens-slides-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-probe-slides
+          path: apk
       - name: Собрать файлы выпуска и контрольные суммы
+        env:
+          RELEASE_INPUT: ${{ inputs.release_slides }}
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*_redos7.tar.gz' \) -exec cp {} release/ \;
+          tag="${RELEASE_INPUT:-$GITHUB_REF_NAME}"
+          apk=$(find apk -type f -name '*.apk' 2>/dev/null | head -1)
+          if [ -n "$apk" ]; then cp "$apk" "release/ENS-Slides_${tag#slides-v}_android-arm64.apk"
+          else echo "::warning::apk не собран: выпуск без Android"; fi
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
@@ -915,16 +939,22 @@ jobs:
           path: app/dialog/matrix-core/out/*
           if-no-files-found: error
 
-  # Пробные apk остальных редакторов (docs/07-android.md): только по кнопке Run workflow, в выпуски не идут.
-  # Имя артефакта не начинается с ens-<редактор>-, чтобы выпуски их не подхватывали.
+  # apk остальных редакторов (docs/07-android.md): при выпуске редактора (его apk) и по кнопке Run workflow
+  # без полей выпуска (все четыре). apk пробные, подписаны ключом отладки. Выпуск ENS-Table — задание android выше.
+  # Имя артефакта не начинается с ens-<редактор>-: выпуск забирает apk отдельным шагом и без него не срывается.
   android-probe:
     name: Пробный apk ${{ matrix.app }}
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf && !inputs.attach_apk }}
+    if: ${{ startsWith(github.ref, 'refs/tags/text-v') || startsWith(github.ref, 'refs/tags/slides-v') || startsWith(github.ref, 'refs/tags/pdf-v') || startsWith(github.ref, 'refs/tags/dialog-v') || (github.event_name == 'workflow_dispatch' && !inputs.release_table && !inputs.attach_apk) }}
     strategy:
       fail-fast: false
       matrix:
-        # slides: разовая проба (решение пользователя 25.12.2026), в выпуски не идёт.
-        app: [text, pdf, dialog, slides]
+        app: >-
+          ${{ fromJSON(
+          (startsWith(github.ref, 'refs/tags/text-v') || inputs.release_text) && '["text"]' ||
+          (startsWith(github.ref, 'refs/tags/slides-v') || inputs.release_slides) && '["slides"]' ||
+          (startsWith(github.ref, 'refs/tags/pdf-v') || inputs.release_pdf) && '["pdf"]' ||
+          (startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog) && '["dialog"]' ||
+          '["text","pdf","dialog","slides"]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -977,9 +1007,10 @@ jobs:
 
   release-dialog:
     name: Выпуск ENS-Dialog на GitHub
-    needs: desktop-dialog
+    needs: [desktop-dialog, android-probe]
     # По тегу dialog-v* или по кнопке «Run workflow» с заполненным полем release_dialog (тег создастся сам).
-    if: ${{ startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog != '' }}
+    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    if: ${{ !cancelled() && needs.desktop-dialog.result == 'success' && (startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -989,10 +1020,21 @@ jobs:
         with:
           pattern: ens-dialog-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-probe-dialog
+          path: apk
       - name: Собрать файлы выпуска и контрольные суммы
+        env:
+          RELEASE_INPUT: ${{ inputs.release_dialog }}
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*-setup.exe' \) -exec cp {} release/ \;
+          tag="${RELEASE_INPUT:-$GITHUB_REF_NAME}"
+          apk=$(find apk -type f -name '*.apk' 2>/dev/null | head -1)
+          if [ -n "$apk" ]; then cp "$apk" "release/ENS-Dialog_${tag#dialog-v}_android-arm64.apk"
+          else echo "::warning::apk не собран: выпуск без Android"; fi
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
@@ -1151,9 +1193,10 @@ jobs:
 
   release-pdf:
     name: Выпуск ENS-PDF на GitHub
-    needs: desktop-pdf
+    needs: [desktop-pdf, android-probe]
     # По тегу pdf-v* или по кнопке «Run workflow» с заполненным полем release_pdf (тег создастся сам).
-    if: ${{ startsWith(github.ref, 'refs/tags/pdf-v') || inputs.release_pdf != '' }}
+    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    if: ${{ !cancelled() && needs.desktop-pdf.result == 'success' && (startsWith(github.ref, 'refs/tags/pdf-v') || inputs.release_pdf != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1163,10 +1206,21 @@ jobs:
         with:
           pattern: ens-pdf-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-probe-pdf
+          path: apk
       - name: Собрать файлы выпуска и контрольные суммы
+        env:
+          RELEASE_INPUT: ${{ inputs.release_pdf }}
         run: |
           mkdir -p release
           find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*_redos7.tar.gz' \) -exec cp {} release/ \;
+          tag="${RELEASE_INPUT:-$GITHUB_REF_NAME}"
+          apk=$(find apk -type f -name '*.apk' 2>/dev/null | head -1)
+          if [ -n "$apk" ]; then cp "$apk" "release/ENS-PDF_${tag#pdf-v}_android-arm64.apk"
+          else echo "::warning::apk не собран: выпуск без Android"; fi
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
