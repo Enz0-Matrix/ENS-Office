@@ -1031,6 +1031,16 @@ impl Model {
         self.model.format_cell_value_as(sheet, row, column, code).map_err(to_js_error)
     }
 
+    /// ENS-Office: число с заполнителем `*x`: `[до, знак, после]` или `undefined`.
+    #[wasm_bindgen(js_name = "getCellFill")]
+    pub fn get_cell_fill(&self, sheet: u32, row: i32, column: i32) -> Result<Option<Vec<String>>, JsError> {
+        Ok(self
+            .model
+            .get_cell_fill(sheet, row, column)
+            .map_err(to_js_error)?
+            .map(|(left, fill, right)| vec![left, fill.to_string(), right]))
+    }
+
     /// ENS-Office: цвет из числового формата ([Red] и т. п.): номер палитры Excel 1..56, 0 — нет.
     #[wasm_bindgen(js_name = "getFormattedCellColor")]
     pub fn get_formatted_cell_color(&self, sheet: u32, row: i32, column: i32) -> Result<i32, JsError> {
