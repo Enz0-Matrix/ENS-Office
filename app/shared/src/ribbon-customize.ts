@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Настроить ленту» (ADR-043, этап 2), общее для всех редакторов: порядок и скрытие вкладок и групп,
-// свои вкладки и группы, сброс. Правки идут в черновик и действуют только после «ОК».
+// свои вкладки и группы, готовые виды, сброс. Правки идут в черновик и действуют только после «ОК».
 import { allCommands, command } from './commands';
-import type { RibbonTab } from './ribbon';
+import type { RibbonOptions, RibbonTab } from './ribbon';
 import { findItem, fromDraft, toDraft, type DraftGroup, type DraftTab, type RibbonLayout } from './ribbon-layout';
+import { presetLayout, RIBBON_PRESETS, type RibbonPreset } from './ribbon-presets';
 
 /** Что выделено в дереве: вкладка, группа в ней или команда своей группы. */
 interface Pick { tab: DraftTab; group?: DraftGroup; index?: number }
@@ -15,7 +16,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
   return e;
 };
 
-export function openRibbonCustomize(host: { tabs: RibbonTab[]; layout: RibbonLayout; save: (layout: RibbonLayout) => void }): void {
+export function openRibbonCustomize(host: { app: RibbonOptions['app']; tabs: RibbonTab[]; layout: RibbonLayout; save: (layout: RibbonLayout) => void }): void {
   if (document.querySelector('.ribcust')) return;
   let draft = toDraft(host.tabs, host.layout);
   let pick: Pick | null = draft.length ? { tab: draft[0] } : null;
@@ -45,6 +46,33 @@ export function openRibbonCustomize(host: { tabs: RibbonTab[]; layout: RibbonLay
   name.type = 'text';
   name.maxLength = 40;
   name.setAttribute('aria-label', 'Название своей вкладки или группы');
+
+  const presets = RIBBON_PRESETS[host.app];
+  /** Своя группа из заготовки (не тронутая пользователем): при смене вида она не переносится. */
+  const fromPreset = (g: DraftGroup): boolean => presets.some((p) => Object.values(p.groups).flat()
+    .some((x) => typeof x !== 'string' && x.name === g.name && x.commands.join() === g.commands.join()));
+  /** Черновик выбранного вида; свои вкладки и группы пользователя остаются. */
+  const withOwn = (preset: RibbonPreset | undefined): DraftTab[] => {
+    const next = toDraft(host.tabs, preset ? presetLayout(preset) : { version: 1 });
+    for (const tab of draft) {
+      if (tab.custom) next.push(tab);
+      else next.find((t) => t.id === tab.id)?.groups.push(...tab.groups.filter((g) => g.custom && !fromPreset(g)));
+    }
+    return next;
+  };
+  const same = (a: DraftTab[], b: DraftTab[]): boolean => JSON.stringify(fromDraft(host.tabs, a)) === JSON.stringify(fromDraft(host.tabs, b));
+  const view = el('select');
+  view.setAttribute('aria-label', 'Вид ленты');
+  view.add(new Option('по умолчанию', 'default'));
+  for (const p of presets) view.add(new Option(p.label, p.id));
+  const mine = new Option('своя настройка', 'own');
+  mine.disabled = true;
+  view.add(mine);
+  view.addEventListener('change', () => {
+    draft = withOwn(presets.find((p) => p.id === view.value));
+    pick = draft.length ? { tab: draft[0] } : null;
+    render();
+  });
 
   const button = (label: string, run: () => void, className = ''): HTMLButtonElement => {
     const b = el('button', className, label);
@@ -163,6 +191,7 @@ export function openRibbonCustomize(host: { tabs: RibbonTab[]; layout: RibbonLay
   }
 
   function render(): void {
+    view.value = [undefined, ...presets].find((p) => same(draft, withOwn(p)))?.id ?? (same(draft, withOwn(undefined)) ? 'default' : 'own');
     // Перерисовка убирает строку с фокусом: возвращаем его в окно, чтобы клавиши не уходили в документ.
     const held = box.contains(document.activeElement);
     renderTree();
@@ -206,7 +235,9 @@ export function openRibbonCustomize(host: { tabs: RibbonTab[]; layout: RibbonLay
   cols.append(left, mid, right);
   const foot = el('div', 'ribcust-foot');
   foot.append(reset, button('Отмена', close, 'cancel'), ok);
-  box.append(el('h2', '', 'Настроить ленту'), cols, note, foot);
+  const viewRow = el('label', 'ribcust-view', 'Вид ленты');
+  viewRow.append(view);
+  box.append(el('h2', '', 'Настроить ленту'), viewRow, cols, note, foot);
   overlay.append(box);
 
   search.addEventListener('input', renderSource);

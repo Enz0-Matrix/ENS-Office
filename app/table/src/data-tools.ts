@@ -332,3 +332,129 @@ export function goalSeekDialog(host: DataHost): void {
     host.toast(`Подобрано: ${columnName(by.column)}${by.row} = ${model.getFormattedCellValue(sheet, by.row, by.column)}, результат ${got}. Отменить: Ctrl+Z.`);
   });
 }
+
+// --- Прогрессия (Excel: «Заполнить → Прогрессия») ---
+
+export type SeriesType = 'linear' | 'growth' | 'day' | 'weekday' | 'month' | 'year';
+const MAX_SERIES = 100_000;
+const serialDate = (n: number) => new Date(Math.round((n - 25569) * 86_400_000));
+const dateSerial = (d: Date) => d.getTime() / 86_400_000 + 25569;
+
+/** Член ряда с номером i (0 — начальное значение). Месяцы и годы считаются от начала: 31.01 → 28.02 → 31.03. */
+function term(type: Exclude<SeriesType, 'weekday'>, start: number, step: number, i: number): number {
+  if (type === 'linear' || type === 'day') return Number((start + step * i).toPrecision(15));
+  if (type === 'growth') return Number((start * step ** i).toPrecision(15));
+  const d = serialDate(start);
+  const months = d.getUTCMonth() + step * i * (type === 'year' ? 12 : 1);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), months + 1, 0)).getUTCDate();
+  const out = new Date(d.getTime());
+  out.setUTCFullYear(d.getUTCFullYear(), months, Math.min(d.getUTCDate(), last));
+  return dateSerial(out);
+}
+
+/**
+ * Ряд после начального значения: не больше `count` членов (null — до предела) и не дальше `stop`.
+ * Возрастает ряд или убывает, видно по первому шагу.
+ */
+export function series(type: SeriesType, start: number, step: number, count: number | null, stop: number | null): number[] {
+  const out: number[] = [];
+  const limit = Math.min(count ?? MAX_SERIES, MAX_SERIES);
+  let previous = start, up: boolean | null = null, day = start;
+  while (out.length < limit) {
+    let next: number;
+    if (type === 'weekday') {
+      // Шаг считается в рабочих днях: суббота и воскресенье пропускаются.
+      const dir = Math.sign(step);
+      if (!dir) break;
+      for (let left = Math.abs(Math.trunc(step)) || 1; left > 0;) {
+        day += dir;
+        const w = serialDate(day).getUTCDay();
+        if (w !== 0 && w !== 6) left--;
+      }
+      next = day;
+    } else next = term(type, start, step, out.length + 1);
+    if (!Number.isFinite(next)) break;
+    up ??= next === previous ? null : next > previous;
+    if (stop !== null) {
+      // Без шага вперёд предел не достичь.
+      if (up === null && count === null) break;
+      if (up === true ? next > stop : up === false ? next < stop : false) break;
+    }
+    out.push(next);
+    previous = next;
+  }
+  return out;
+}
+
+export function seriesDialog(host: DataHost): void {
+  const model = host.model(), sheet = host.sheet(), s = host.selection();
+  const close = () => { overlay().hidden = true; host.focus(); };
+  const byRows = s.c2 - s.c1 > s.r2 - s.r1;
+  const radio = (group: string, value: string, label: string, on: boolean) => `<label style="display:block"><input type="radio" name="${group}" value="${value}"${on ? ' checked' : ''}> ${label}</label>`;
+  const m = modal(`<h2>Прогрессия</h2>
+    <div style="display:flex;gap:28px;margin-bottom:12px">
+      <div><b>Расположение</b>${radio('sr-in', 'rows', 'по строкам', byRows)}${radio('sr-in', 'columns', 'по столбцам', !byRows)}</div>
+      <div><b>Тип</b>${radio('sr-type', 'linear', 'арифметическая', true)}${radio('sr-type', 'growth', 'геометрическая', false)}${radio('sr-type', 'day', 'даты: дни', false)}${radio('sr-type', 'weekday', 'даты: рабочие дни', false)}${radio('sr-type', 'month', 'даты: месяцы', false)}${radio('sr-type', 'year', 'даты: годы', false)}</div>
+    </div>
+    <p><label>Шаг: <input type="text" data-f="step" value="1" inputmode="decimal" style="width:8em"></label>
+      <label>Предельное значение: <input type="text" data-f="stop" style="width:10em" placeholder="до конца выделения"></label></p>
+    <p data-f="note" role="alert" style="color:var(--muted)">Ряд начинается с первой ячейки каждой строки или столбца. Если выделена одна ячейка, укажите предельное значение.</p>
+    <div class="rec-actions"><button data-act="ok" class="primary">Заполнить</button><button data-act="cancel">Отмена</button></div>`, close);
+  const field = (name: string) => m.querySelector<HTMLInputElement>(`[data-f="${name}"]`)!;
+  const chosen = (name: string) => m.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)!.value;
+  const say = (text: string) => { m.querySelector('[data-f="note"]')!.textContent = text; };
+  const number = (text: string) => {
+    const t = text.replace(/[\s\u00a0]/g, '').replace(',', '.');
+    const date = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t.replace(/,/g, '.')) ?? /^(\d{1,2})[.,](\d{1,2})[.,](\d{4})$/.exec(text.trim());
+    if (date) return dateSerial(new Date(Date.UTC(+date[3], +date[2] - 1, +date[1])));
+    return t && Number.isFinite(Number(t)) ? Number(t) : null;
+  };
+  field('step').select();
+  m.querySelector('[data-act="ok"]')!.addEventListener('click', () => {
+    const rows = chosen('sr-in') === 'rows', type = chosen('sr-type') as SeriesType;
+    const step = number(field('step').value);
+    const stopText = field('stop').value.trim();
+    const stop = stopText ? number(stopText) : null;
+    if (step === null) return say('Шаг должен быть числом.');
+    if (stopText && stop === null) return say('Предельное значение должно быть числом или датой вида 31.12.2026.');
+    const length = (rows ? s.c2 - s.c1 : s.r2 - s.r1) + 1;
+    if (length === 1 && stop === null) return say('Выделена одна ячейка: укажите предельное значение или выделите диапазон.');
+    const lines = (rows ? s.r2 - s.r1 : s.c2 - s.c1) + 1;
+    const d = model.getSheetDimension(sheet);
+    if (lines > Math.max(d[2], d[3], 1000)) return say('Слишком большое выделение.');
+    const plan: { row: number; column: number; values: number[]; format: string }[] = [];
+    for (let line = 0; line < lines; line++) {
+      const row = rows ? s.r1 + line : s.r1, column = rows ? s.c1 : s.c1 + line;
+      const start = model.getRangeNumbers(sheet, row, column, row, column)[0];
+      if (!Number.isFinite(start)) continue;
+      const values = series(type, start, step, length > 1 ? length - 1 : null, stop);
+      if (values.length >= MAX_SERIES) return say(`Получается больше ${MAX_SERIES} значений: уменьшите предел или увеличьте шаг.`);
+      if (values.length) plan.push({ row, column, values, format: model.getCellStyle(sheet, row, column).style.num_fmt });
+    }
+    if (!plan.length) return say('Заполнять нечего: в первой ячейке должно быть число или дата, а шаг должен вести к пределу.');
+    const longest = Math.max(...plan.map((p) => p.values.length));
+    const area: Rect = { r1: s.r1, c1: s.c1, r2: rows ? s.r2 : s.r1 + longest, c2: rows ? s.c1 + longest : s.c2 };
+    if (area.r2 > 1_048_576 || area.c2 > 16_384) return say('Ряд не помещается на листе.');
+    const no = refusal(host, area);
+    if (no) return say(no);
+    // За пределами выделения чужие данные не затираются.
+    if (length === 1 && plan.some((p) => p.values.some((_, i) => model.getCellContent(sheet, rows ? p.row : p.row + i + 1, rows ? p.column + i + 1 : p.column) !== ''))) {
+      return say('Дальше по ряду есть данные: выделите диапазон, который нужно заполнить.');
+    }
+    const mark = model.undoMark();
+    model.pauseEvaluation();
+    try {
+      for (const p of plan) {
+        p.values.forEach((v, i) => model.setUserInput(sheet, rows ? p.row : p.row + i + 1, rows ? p.column + i + 1 : p.column, String(v).replace('.', host.decimal())));
+        model.updateRangeStyle({ sheet, row: rows ? p.row : p.row + 1, column: rows ? p.column + 1 : p.column, width: rows ? p.values.length : 1, height: rows ? 1 : p.values.length }, 'num_fmt', p.format);
+      }
+    } finally {
+      model.resumeEvaluation();
+      model.evaluate();
+      model.mergeUndoSince(mark);
+    }
+    close();
+    host.select(area);
+    host.refresh();
+  });
+}

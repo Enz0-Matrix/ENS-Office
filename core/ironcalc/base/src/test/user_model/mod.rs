@@ -45,4 +45,5 @@ mod test_user_input_dates_quote;
 mod test_view;
 mod test_window_size;
 mod themes;
+mod test_ens_fill;
 mod util;

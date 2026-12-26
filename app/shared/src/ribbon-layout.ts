@@ -72,13 +72,16 @@ export function findItem(command: string, tabs: RibbonTab[]): RibbonItem | undef
   return undefined;
 }
 
+/** Значки команд, у которых нет кнопки на ленте (они нужны своим группам). */
+const ICONS_OFF_RIBBON: Record<string, string> = { 'file.new': 'document_add', 'file.open': 'folder_open', 'file.save': 'save', 'file.print': 'print' };
+
 /**
  * Кнопка для своей группы: копия кнопки этой команды из ленты приложения, всегда крупная, с подписью
  * (значки без подписей в своей группе не различить). Списки и кнопки с палитрой остаются как есть.
  */
 function itemFor(command: string, tabs: RibbonTab[], fallbackIcon: string): RibbonItem {
   const found = findItem(command, tabs);
-  if (!found) return { type: 'large', command, icon: fallbackIcon };
+  if (!found) return { type: 'large', command, icon: ICONS_OFF_RIBBON[command] ?? fallbackIcon };
   if (found.type === 'small' || found.type === 'medium') return { ...found, type: 'large' };
   if (found.type === 'split') return { ...found, large: true };
   return found;

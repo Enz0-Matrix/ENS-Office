@@ -507,6 +507,8 @@ document.addEventListener('keydown', (e) => {
   const m = view.printTarget;
   if (m && !document.querySelector('.dlg-modal')) printMail(m);
 });
+// Файл, брошенный на окно, не должен открываться вместо программы (в Tauri перехват файлов выключен ради доски дел).
+for (const type of ['dragover', 'drop']) addEventListener(type, (e) => { if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault(); });
 initFileMenu({
   info: () => [
     ['Ящик', box ? (box.a === ARCHIVE ? 'архив импортированной почты' : `${box.a.user} · ${box.a.host}${offline ? ' (без связи, копия)' : ''}`) : 'не подключён'],

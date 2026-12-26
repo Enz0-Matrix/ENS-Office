@@ -1500,7 +1500,12 @@ export class Grid {
             if (/^-?\d+([.,]\d+)?$/.test(full) && full.replace(/\D/g, '').replace(/^0+/, '').replace(/0+$/, '').length <= 15) wide = full;
           } catch { /* оставляем как есть */ }
         }
-        this.drawText(text, shownStyle, align, tc, Math.max(spillL, tc.x), spillR, wide);
+        // «*x» в формате (бухгалтерский): левая часть у левого края, правая у правого, между ними — x.
+        let filled: string[] | undefined;
+        if (style?.num_fmt.includes('*') && !al?.wrap_text && !al?.text_rotation) {
+          try { filled = model.getCellFill(this.sheet, cell.r, cell.c); } catch { /* старый движок */ }
+        }
+        if (!filled || !this.drawFilled(filled, shownStyle, tc)) this.drawText(text, shownStyle, align, tc, Math.max(spillL, tc.x), spillR, wide);
       }
     }
 
@@ -1696,6 +1701,21 @@ export class Grid {
   }
 
   /** Текст ячейки: шрифт, выравнивание по горизонтали и вертикали, перенос по словам. */
+  /** false — части не помещаются: рисовать обычным образом. */
+  private drawFilled([left, fill, right]: string[], style: CellStyle | null, cell: { x: number; y: number; w: number; h: number }): boolean {
+    const ctx = this.ctx;
+    // Шрифт и цвет берёт drawText (пустой строкой), чтобы вид совпадал с остальными ячейками.
+    this.drawText(' ', style, 'left', cell, cell.x, cell.x + cell.w);
+    const free = cell.w - 6 - ctx.measureText(left).width - ctx.measureText(right).width;
+    if (free < 0) return false;
+    let middle = '';
+    const step = ctx.measureText(fill).width;
+    if (fill !== ' ' && step > 0) middle = fill.repeat(Math.min(500, Math.floor(free / step)));
+    this.drawText(left + middle, style, 'left', cell, cell.x, cell.x + cell.w);
+    if (right) this.drawText(right, style, 'right', cell, cell.x, cell.x + cell.w);
+    return true;
+  }
+
   private drawText(text: string, style: CellStyle | null, align: string,
     cell: { x: number; y: number; w: number; h: number }, spillL: number, spillR: number, wide?: string): void {
     const ctx = this.ctx, model = this.model();

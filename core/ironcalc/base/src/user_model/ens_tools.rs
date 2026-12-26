@@ -123,6 +123,41 @@ pub enum Blanks {
     AsZero,
 }
 
+const FILL_MARK: char = '\u{1}';
+
+/// Заменяет каждый заполнитель `*x` формата меткой-текстом; возвращает формат и первый `x`.
+fn mark_fill(format: &str) -> Option<(String, char)> {
+    let mut out = String::with_capacity(format.len() + 8);
+    let mut fill = None;
+    let (mut quoted, mut bracket) = (false, false);
+    let mut chars = format.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if !bracket => quoted = !quoted,
+            '[' if !quoted => bracket = true,
+            ']' if !quoted => bracket = false,
+            // Следующий знак — сам по себе, это не заполнитель.
+            '\\' | '_' if !quoted && !bracket => {
+                out.push(c);
+                out.extend(chars.next());
+                continue;
+            }
+            '*' if !quoted && !bracket => {
+                if let Some(x) = chars.next() {
+                    fill.get_or_insert(x);
+                    // Экранированный знак, а не "…": две строки рядом дали бы кавычку в тексте.
+                    out.push('\\');
+                    out.push(FILL_MARK);
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    fill.map(|x| (out, x))
+}
+
 impl UserModel<'_> {
     /// ENS-Office: heights of the rows that differ from the default, for the grid:
     /// `[row, height, row, height, …]` (hidden rows have height 0). The grid
@@ -619,6 +654,27 @@ impl UserModel<'_> {
         Ok(cell.formatted_value(&self.model.workbook.shared_strings, self.model.language, |value| {
             crate::formatter::format::format_number(value, code, self.model.locale).text
         }))
+    }
+
+    /// ENS-Office: число в формате с заполнителем `*x` (бухгалтерский `_-* # ##0 ₽_-`):
+    /// текст до заполнителя, знак, которым заполняется ширина ячейки, и текст после.
+    /// `None` — не число или заполнителя в формате нет.
+    pub fn get_cell_fill(&self, sheet: u32, row: i32, column: i32) -> Result<Option<(String, char, String)>, String> {
+        let ws = self.model.workbook.worksheet(sheet)?;
+        let Some(cell) = ws.cell(row, column) else {
+            return Ok(None);
+        };
+        let CellValue::Number(value) = cell.value(&self.model.workbook.shared_strings, self.model.language) else {
+            return Ok(None);
+        };
+        let format = self.model.get_style_for_cell(sheet, row, column)?.num_fmt;
+        let Some((marked, fill)) = mark_fill(&format) else {
+            return Ok(None);
+        };
+        let text = crate::formatter::format::format_number(value, &marked, self.model.locale).text;
+        Ok(text
+            .split_once(FILL_MARK)
+            .map(|(left, right)| (left.to_string(), fill, right.to_string())))
     }
 
     /// Palette colour (Excel index 1..56, `[Red]` = 3) that the number format

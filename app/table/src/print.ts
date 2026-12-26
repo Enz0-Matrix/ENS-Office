@@ -137,7 +137,10 @@ function buildRows(model: Model, sheet: number, r: Range, opts: PrintOptions, co
       const st = (() => { try { return model.getCellStyle(sheet, row, c).style; } catch { return null; } })();
       const text = model.getFormattedCellValue(sheet, row, c);
       const attrs = span ? ` rowspan="${span[0]}" colspan="${span[1]}"` : '';
-      tds += `<td${attrs} style="${esc(cellCss(st, model, text ? model.getCellType(sheet, row, c) : 0))}">${esc(text)}</td>`;
+      // Заполнитель пробелом («бухгалтерский»): части расходятся по краям ячейки.
+      const fill = text && st?.num_fmt?.includes('*') ? model.getCellFill(sheet, row, c) : undefined;
+      const html = fill && fill[1] === ' ' ? `<span style="float:left">${esc(fill[0])}</span><span style="float:right">${esc(fill[2])}</span>` : esc(text);
+      tds += `<td${attrs} style="${esc(cellCss(st, model, text ? model.getCellType(sheet, row, c) : 0))}">${html}</td>`;
     }
     return { html: `<tr style="height:${h}px">${tds}</tr>`, h, row, keep: insideMerge.has(row) };
   };
