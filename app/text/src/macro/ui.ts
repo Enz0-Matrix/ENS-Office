@@ -9,6 +9,7 @@ import { createCodeEditor } from '../../../shared/src/vba/code-editor';
 import { parseModule } from '../../../shared/src/vba/parser';
 import type { FolderEntry } from '../../../shared/src/vba/fso';
 import { choose, dialog, el, toast } from '../ui';
+import { documentMacros, enableDocumentMacros, macrosAllowed, openSecurity } from './document';
 import { runMacro, type MacroHost } from './run';
 
 export interface MacroApp {
@@ -116,7 +117,22 @@ async function message(text: string, buttons: number, title: string): Promise<nu
   return kind === 0 ? 1 : kind === 4 ? 7 : 2;
 }
 
-async function execute(app: MacroApp, module: Module, name: string): Promise<void> {
+let running = false;
+
+/** Плашка «макрос выполняется» с кнопкой «Остановить»; появляется, если макрос не успел за полсекунды. */
+function runningPanel(cancel: () => void): () => void {
+  let panel: HTMLElement | null = null;
+  const timer = window.setTimeout(() => {
+    panel = el('div', { class: 'macro-running' }, 'Макрос выполняется… ', el('button', { textContent: 'Остановить', onclick: cancel }));
+    document.body.append(panel);
+  }, 500);
+  return () => { clearTimeout(timer); panel?.remove(); };
+}
+
+async function execute(app: MacroApp, code: string | Module[], name: string): Promise<void> {
+  if (running) { toast('Другой макрос ещё выполняется.'); return; }
+  running = true;
+  let hide = () => {};
   const folder = new PickedFolder();
   const before = app.currentDoc();
   const host: MacroHost = {
@@ -128,13 +144,17 @@ async function execute(app: MacroApp, module: Module, name: string): Promise<voi
     },
     list: (p) => folder.list(p),
     read: (p) => folder.read(p),
+    started: (cancel) => { hide = runningPanel(cancel); },
   };
   let result;
   try {
-    result = await runMacro(module.code, name, before, host);
+    result = await runMacro(code, name, before, host);
   } catch (e) {
     await choose('Макрос остановлен', e instanceof Error ? e.message : String(e), [{ id: 'ok', label: 'Понятно', primary: true }]);
     return;
+  } finally {
+    running = false;
+    hide();
   }
   const own = result.docs[0];
   if (own.tr.docChanged) {
@@ -163,10 +183,49 @@ export function openMacros(app: MacroApp): void {
       window.removeEventListener('keydown', guard, true);
       close();
     };
+    let fromDoc = documentMacros().length > 0;
+    const confirmRun = async (name: string, code: string | Module[]) => {
+      const ok = await choose(`Выполнить макрос «${name}»?`, 'Макрос может изменить документ и прочитать файлы из папки, которую вы выберете. Запускайте только макросы, которым доверяете.',
+        [{ id: 'run', label: 'Выполнить' }, { id: 'no', label: 'Отмена', primary: true }]);
+      if (ok === 'run') await execute(app, code, name);
+    };
+    const drawDocument = () => {
+      const modules = documentMacros();
+      const list = el('select', { class: 'macro-list', size: 6 });
+      list.setAttribute('aria-label', 'Макросы документа');
+      for (const m of modules) {
+        try {
+          for (const p of parseModule(m.code, m.name).procedures) {
+            if (p.kind === 'sub' && !p.isPrivate && !p.params.some((x) => !x.optional)) list.append(new Option(`${m.name}.${p.name}`, `${m.name}.${p.name}`));
+          }
+        } catch { /* класс или форма, которые не разбираются: код всё равно виден */ }
+      }
+      list.selectedIndex = list.options.length ? 0 : -1;
+      const view = el('textarea', { class: 'macro-viewer-code', readOnly: true, spellcheck: false });
+      const show = () => {
+        const name = list.value.split('.')[0];
+        view.value = name ? modules.find((m) => m.name === name)?.code ?? '' : modules.map((m) => `' ——— ${m.name} ———\n${m.code}`).join('\n');
+      };
+      list.addEventListener('change', show);
+      show();
+      const allowed = macrosAllowed('document');
+      const run = el('button', { class: 'primary', textContent: 'Выполнить', disabled: !allowed.ok, onclick: async () => {
+        const name = list.value;
+        if (!name) return;
+        shut();
+        await confirmRun(name, modules);
+      } });
+      const bas = el('button', { textContent: 'Модуль .bas…', onclick: () => { fromDoc = false; draw(); } });
+      const options = el('button', { textContent: 'Безопасность…', onclick: () => { shut(); openSecurity(); } });
+      const enable = el('button', { textContent: 'Включить содержимое', onclick: () => { enableDocumentMacros(); draw(); } });
+      body.append(el('p', { textContent: 'Макросы этого документа' }), list, el('p', { class: 'macro-list-note', textContent: allowed.ok ? '' : allowed.why }), view,
+        el('div', { class: 'dlg-actions' }, run, ...(!allowed.ok && allowed.why.includes('Включить') ? [enable] : []), bas, options, el('button', { textContent: 'Закрыть', onclick: shut })));
+    };
     const draw = () => {
       let m = load();
       body.replaceChildren();
       editor = null;
+      if (fromDoc) { drawDocument(); return; }
       const open = el('button', { textContent: 'Открыть модуль (.bas)…', onclick: async () => {
         if (editor?.editing() && !(await ask('Открыть другой модуль без сохранения изменений?', 'Открыть', 'Отмена'))) return;
         const [f] = await pickFiles(false);
@@ -208,10 +267,10 @@ export function openMacros(app: MacroApp): void {
         const name = list.value;
         if (!name) return;
         if (editor?.editing()) { toast('Сначала «Сохранить изменения» или «Отмена».'); return; }
+        const allowed = macrosAllowed('file');
+        if (!allowed.ok) { toast(allowed.why); return; }
         shut();
-        const ok = await choose(`Выполнить макрос «${name}»?`, 'Макрос может изменить документ и прочитать файлы из папки, которую вы выберете. Запускайте только макросы, которым доверяете.',
-          [{ id: 'run', label: 'Выполнить' }, { id: 'no', label: 'Отмена', primary: true }]);
-        if (ok === 'run') await execute(app, m!, name);
+        await confirmRun(name, m!.code);
       } });
       body.append(el('p', { textContent: m.name }), list, status, editor.view, editor.tools, el('div', { class: 'dlg-actions' }, run, open, el('button', { textContent: 'Закрыть', onclick: shut })));
     };
