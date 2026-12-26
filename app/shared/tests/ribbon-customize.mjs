@@ -7,6 +7,7 @@ import { spawn, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RIBBON_PRESETS } from '../src/ribbon-presets.ts';
 
 const apps = join(dirname(fileURLToPath(import.meta.url)), '../..');
 let pw;
@@ -100,6 +101,39 @@ for (const app of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(
     await p.locator('#tabs .tab', { hasText: tabs0[0] }).click();
     const html2 = await p.locator('#ribbon .group').evaluateAll((g) => g.map((x) => x.querySelector('.items').className + ':' + x.querySelectorAll('[data-command]').length).join('|'));
     ok((await tabs()).join() === tabs0.join() && (await groups()).join() === groups0.join() && html2 === html0 && (await stored()) === null, `сброс: ${await tabs()} / ${await groups()}`);
+    // Готовые виды: все названные вкладки и группы есть в приложении, ничего не пропадает, свои группы остаются.
+    const tree = () => p.locator('.ribcust .tree .ribcust-row:not(.l2)').allTextContents();
+    await openDialog();
+    const builtIn = await tree();
+    for (const preset of RIBBON_PRESETS[app]) {
+      await p.locator('.ribcust-view select').selectOption(preset.id);
+      const now = await tree();
+      ok(builtIn.every((x) => now.includes(x)), `${preset.id}: ничего не пропало`);
+      for (const list of Object.values(preset.groups)) {
+        for (const g of list) ok(now.includes(typeof g === 'string' ? g : `${g.name} (своя)`), `${preset.id}: нет группы ${JSON.stringify(g)}`);
+      }
+      await button('ОК');
+      await p.locator('#tabs .tab', { hasText: tabs0[0] }).click();
+      const home = preset.groups.home.map((g) => (typeof g === 'string' ? g : g.name));
+      ok((await groups()).join() === home.join(), `${preset.id}: «Главная» ${await groups()}`);
+      const off = await p.locator('#ribbon .items.custom [data-command]').count();
+      ok(off === (preset.id === 'libreoffice' ? 4 : 0), `${preset.id}: кнопок в своей группе ${off}`);
+      ok((await tabs()).length === tabs0.length, `${preset.id}: вкладки ${await tabs()}`);
+      if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `${app}-${preset.id}.png`) });
+      await openDialog();
+      ok((await p.locator('.ribcust-view select').inputValue()) === preset.id, `${preset.id}: выбранный вид запомнен`);
+    }
+    // Своя группа переживает смену вида.
+    await row(groups0[0], 1).click();
+    await button('Новая группа');
+    await p.locator('.ribcust input[type="text"]').fill('Моя');
+    await p.locator('.ribcust-view select').selectOption('libreoffice');
+    await p.locator('.ribcust-view select').selectOption('default');
+    ok((await tree()).filter((x) => x === 'Моя (своя)').length === 1 && !(await tree()).includes('Стандартная (своя)'), 'своя группа остаётся, группа заготовки уходит');
+    await click('reset');
+    ok((await p.locator('.ribcust-view select').inputValue()) === 'default', 'после сброса вид по умолчанию');
+    await button('ОК');
+    ok((await stored()) === null && (await groups()).join() === groups0.join(), 'вид по умолчанию не хранится');
     ok(!errors.length, `ошибки страницы: ${errors.join('; ')}`);
   } catch (e) {
     fails++; count++;

@@ -566,6 +566,8 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 
 .ribcust { width: min(820px, 96vw); display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .ribcust h2 { margin: 0; }
+.ribcust-view { display: flex; align-items: center; gap: 8px; }
+.ribcust-view select { height: 28px; border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; font: inherit; background: var(--panel); color: var(--text); }
 .ribcust-cols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; min-height: 0; }
 .ribcust-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ribcust-list { height: min(360px, 48vh); overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
@@ -583,3 +585,28 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .ribcust-foot { display: flex; gap: 8px; justify-content: flex-end; }
 .ribcust-foot .reset { margin-right: auto; }
 .ribcust-note { margin: 0; font-size: 12px; min-height: 1.3em; }
+
+/* Макросы: жёлтая полоса и «Центр управления безопасностью» (app/shared/src/macro). */
+/* Полоса о макросах (ADR-039): жёлтая, как в Office; цвета заданы здесь, чтобы читалась в любой теме. */
+.macro-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; color: #3b2f00; border-bottom: 1px solid #e0c875; font-size: 13px; }
+.macro-bar[hidden] { display: none; }
+.macro-bar-icon { font-size: 16px; }
+.macro-bar-text { flex: 1; min-width: 0; }
+.macro-bar button { font: inherit; padding: 3px 12px; border: 1px solid #8a7a3a; background: #fff; color: #3b2f00; border-radius: 3px; cursor: pointer; }
+.macro-bar button:hover { background: #fdf0b8; }
+
+/* Окно безопасности макросов (ADR-039) */
+.macro-security fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 12px; padding: 8px 12px; }
+.macro-security legend { padding: 0 6px; font-weight: 600; }
+.macro-sec-row { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.macro-sec-row label { display: flex; flex-direction: column; cursor: pointer; }
+.macro-sec-row small { color: var(--muted); }
+.macro-sec-row.danger b { color: #a4262c; }
+.macro-sec-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 140px; overflow: auto; }
+.macro-sec-list li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.macro-sec-list li.empty { color: var(--muted); border: 0; }
+.macro-sec-add { display: flex; gap: 8px; align-items: center; }
+.macro-sec-add input[type="text"] { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
+.macro-sec-msg { color: #a4262c; margin: 4px 0 0; min-height: 1em; }
+.macro-sec-policy { background: #fff4ce; color: #3b2f00; border: 1px solid #e0c875; border-radius: 4px; padding: 6px 10px; }
+.macro-security .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

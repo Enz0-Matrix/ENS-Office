@@ -2,6 +2,7 @@
 // Жёлтая полоса о макросах (ADR-039, этап 0.1): как в Microsoft Office, макросы по умолчанию выключены.
 // «Включить содержимое» разрешает запуск макросов книги на время сеанса (`macrosAllowed`): сами по себе,
 // при открытии, макросы не выполняются. Исходный файл не трогаем.
+import { fillMacroBar } from '../../shared/src/macro/bar';
 import type { Model } from './engine';
 import { decideMacros } from './macro-security';
 import { activeSecurity, currentPolicy, initPolicy } from './macro-policy';
@@ -59,36 +60,17 @@ export function updateMacroBar(m: Model, host: MacroBarHost, filePath?: string):
     if (decision.kind === 'on') host.toast(decision.why === 'trusted-location' ? 'Книга из доверенного расположения: макросы включены.' : 'Включены все макросы.', 6000);
     return;
   }
-  bar.replaceChildren();
-  const icon = document.createElement('span');
-  icon.className = 'macro-bar-icon';
-  icon.textContent = '⚠';
-  icon.setAttribute('aria-hidden', 'true');
-  const text = document.createElement('span');
-  text.className = 'macro-bar-text';
-  text.append(Object.assign(document.createElement('b'), { textContent: 'Предупреждение системы безопасности. ' }),
-    `Макросы отключены. В книге есть макросы: они сохранятся в файле без изменений и не будут выполняться.${decision.note ? ` ${decision.note}` : ''}`);
-  const on = document.createElement('button');
-  on.id = 'macro-bar-enable';
-  on.textContent = 'Включить содержимое';
-  on.title = 'Включить макросы для этой книги на время сеанса';
-  const off = document.createElement('button');
-  off.id = 'macro-bar-keep-off';
-  off.textContent = 'Не включать';
-  off.title = 'Оставить макросы выключенными и скрыть полосу';
-  on.addEventListener('click', () => {
-    answered.add(m);
-    enabled.add(m);
-    bar.hidden = true;
-    host.onAllowed?.(m);
-    host.toast('Макросы книги включены на время сеанса. Запуск: вкладка «Разработчик», «Макросы».', 6000);
+  fillMacroBar(bar, {
+    message: `Макросы отключены. В книге есть макросы: они сохранятся в файле без изменений и не будут выполняться.${decision.note ? ` ${decision.note}` : ''}`,
+    onEnable: decision.canEnable === false ? null : () => {
+      answered.add(m);
+      enabled.add(m);
+      bar.hidden = true;
+      host.onAllowed?.(m);
+      host.toast('Макросы книги включены на время сеанса. Запуск: вкладка «Разработчик», «Макросы».', 6000);
+    },
+    enableTitle: 'Включить макросы для этой книги на время сеанса',
+    onKeepOff: () => { answered.add(m); bar.hidden = true; },
+    onOptions: () => openMacroSecurity(() => {}, () => updateMacroBar(m, host, filePath)),
   });
-  off.addEventListener('click', () => { answered.add(m); bar.hidden = true; });
-  const opts = document.createElement('button');
-  opts.id = 'macro-bar-options';
-  opts.textContent = 'Параметры…';
-  opts.title = 'Центр управления безопасностью: уровни макросов и доверенные расположения';
-  opts.addEventListener('click', () => openMacroSecurity(() => {}, () => updateMacroBar(m, host, filePath)));
-  bar.append(icon, text, ...(decision.canEnable === false ? [] : [on]), off, opts);
-  bar.hidden = false;
 }

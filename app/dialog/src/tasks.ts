@@ -25,12 +25,40 @@ export const STATUSES = ['Новое', 'В работе', 'Жду ответа',
 export const WAITING = 'Жду ответа';
 export const DONE = 'Сделано';
 export const WAIT_DAYS = 3;
+
+/** Колонка доски. `id` это значение статуса в деле, оно не меняется; переименование меняет только `name`. */
+export interface Status { id: string; name: string }
+/** Четыре статуса программы: на них держатся «Жду ответа» и «Сделано», поэтому их можно переименовать, но не убрать. */
+export const BUILTIN = new Set(STATUSES);
+/** Под этим номером в журнале лежит список статусов: это настройка, а не дело. */
+export const CONFIG = 'config:statuses';
+
+/** Статусы по порядку: из последней записи в журнале, иначе четыре обычных. */
+export function statusList(log: Change[]): Status[] {
+  const own = [...log].filter((c) => c.task === CONFIG && c.field === 'statuses' && Array.isArray(c.value)).sort((a, b) => a.at - b.at || a.uid.localeCompare(b.uid)).pop();
+  const list = ((own?.value ?? []) as Status[]).filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string');
+  // Испорченный или неполный список из чужого файла не должен прятать обычные статусы.
+  return [...list, ...STATUSES.filter((id) => !list.some((s) => s.id === id)).map((id) => ({ id, name: id }))];
+}
+
+/** Записать новый список. Вторая запись («удалено») прячет настройку от прежних версий, не знающих о ней. */
+export function statusChanges(list: Status[], author: string, at = Date.now()): Change[] {
+  return [['statuses', list], ['deleted', true]].map(([field, value]) => ({ uid: crypto.randomUUID(), task: CONFIG, at, author, field: field as string, value }));
+}
+
+/** Номер нового статуса: его первое название, а при совпадении с занятым номером с цифрой. */
+export function newStatusId(name: string, taken: Set<string>): string {
+  let id = name;
+  for (let n = 2; taken.has(id); n++) id = `${name} (${n})`;
+  return id;
+}
 export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', time: '', remind: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
 
 /** Дела из журнала: по каждому полю берётся самая поздняя запись. Удалённые не показываются. */
 export function fold(log: Change[]): Task[] {
   const map = new Map<string, Task>();
   for (const c of [...log].sort((a, b) => a.at - b.at || a.uid.localeCompare(b.uid))) {
+    if (c.task === CONFIG) continue;
     let t = map.get(c.task);
     if (!t) map.set(c.task, (t = { ...BLANK, id: c.task, author: c.author, created: c.at, updated: c.at, statusSince: c.at }));
     if (!(c.field in BLANK)) continue;

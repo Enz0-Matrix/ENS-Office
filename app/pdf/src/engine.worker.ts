@@ -322,7 +322,7 @@ function setString(o: number, text: string): boolean {
 }
 
 /** Новый объект текста с цветом и положением прежнего, но другим шрифтом. */
-function recreate(p: number, old: number, at: number, text: string): number {
+function recreate(p: number, old: number, at: number, text: string, want?: string): number {
   const oldFont = P.FPDFTextObj_GetFont(old);
   const box = malloc(24);
   const traits = {
@@ -331,7 +331,7 @@ function recreate(p: number, old: number, at: number, text: string): number {
     weight: P.FPDFFont_GetWeight(oldFont),
     italicAngle: P.FPDFFont_GetItalicAngle(oldFont, box) ? M().HEAP32[box >> 2] : 0,
   };
-  const { file, family } = substitute(traits);
+  const { file, family } = substitute(traits, want);
   const size = P.FPDFTextObj_GetFontSize(old, box) ? M().HEAPF32[box >> 2] : 12;
   const o = P.FPDFPageObj_CreateTextObj(doc!.handle, loadedFont(file), size);
   setString(o, text);
@@ -345,7 +345,7 @@ function recreate(p: number, old: number, at: number, text: string): number {
   P.FPDFPage_InsertObjectAtIndex(p, o, at);
   P.FPDFPage_RemoveObject(p, old);
   P.FPDFPageObj_Destroy(old);
-  notes.add(`Шрифт «${traits.name.replace(/^[A-Z]{6}\+/, '') || 'без названия'}» не содержит нужных букв: изменённое набрано шрифтом ${family}.`);
+  if (!want) notes.add(`Шрифт «${traits.name.replace(/^[A-Z]{6}\+/, '') || 'без названия'}» не содержит нужных букв: изменённое набрано шрифтом ${family}.`);
   return o;
 }
 
@@ -396,6 +396,41 @@ function editLine(p: number, objs: number[], text: string): void {
       shift += Math.max(...along(o)) - (last.to + shift);
     }
     k = c.b;
+  }
+}
+
+/** Цвет, кегль или шрифт строки. Кегль меняется растяжением всей строки от её начала — шрифт остаётся прежним. */
+function restyle(p: number, op: Extract<ObjectOp, { t: 'restyle' }>): void {
+  const { list, u } = pieces(p, op.objs);
+  if (op.family) {
+    // В свободных шрифтах есть латиница, кириллица и греческий; иероглифы и т. п. пропали бы.
+    if (list.some((x) => /[\u2E80-\uD7FF\uF900-\uFAFF]/.test(x.text))) throw new Error('в этом шрифте нет знаков из строки: шрифт не изменён');
+    const along = (o: number) => quad(o).map(([x, y]) => x * u[0] + y * u[1]);
+    let shift = 0;
+    for (const piece of list) {
+      if (shift) move(piece.o, u[0] * shift, u[1] * shift);
+      const end = Math.max(...along(piece.o));
+      const index = pageObjects(p).indexOf(piece.o);
+      piece.o = recreate(p, piece.o, index, piece.text, op.family);
+      shift += Math.max(...along(piece.o)) - end;
+    }
+  }
+  if (op.size) {
+    const main = list.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    const k = op.size / main.size;
+    const [, , , , x, y] = matrix(list[0].o);
+    for (const { o } of list) {
+      P.FPDFPageObj_Transform(o, k, 0, 0, k, x * (1 - k), y * (1 - k));
+      if (P.FPDFClipPath_CountPaths(P.FPDFPageObj_GetClipPath(o)) > 0) P.FPDFPageObj_TransformClipPath(o, k, 0, 0, k, x * (1 - k), y * (1 - k));
+    }
+  }
+  if (op.color) {
+    const [r, g, b] = rgb(op.color);
+    for (const { o } of list) {
+      const mode = P.FPDFTextObj_GetTextRenderMode(o);
+      P.FPDFPageObj_SetFillColor(o, r, g, b, 255);
+      if (mode === 1 || mode === 2) P.FPDFPageObj_SetStrokeColor(o, r, g, b, 255);
+    }
   }
 }
 
@@ -929,7 +964,8 @@ function change(op: ObjectOp): void {
     else if (op.t === 'shift') {
       const [x, y] = toPage(p, op.dx, op.dy);
       targets.forEach((o) => move(o, x, y));
-    } else editLine(p, op.objs, op.text);
+    } else if (op.t === 'restyle') restyle(p, op);
+    else editLine(p, op.objs, op.text);
   } else addText(p, op);
   if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
   closePages(); // номера объектов дальше читаются из записанного: так же, как при повторе журнала
@@ -983,6 +1019,7 @@ function apply(op: Op): void {
     case 'erase':
     case 'shift':
     case 'text':
+    case 'restyle':
     case 'addtext':
     case 'ink':
     case 'shape':
@@ -1119,6 +1156,12 @@ const api: Api = {
         P.FPDFTextObj_GetText(o, textPage, buf, len);
         item.text = M().UTF16ToString(buf);
         free(buf);
+        const c = malloc(16);
+        const [, , mc, md] = matrix(o);
+        if (P.FPDFTextObj_GetFontSize(o, c)) item.size = M().HEAPF32[c >> 2] * Math.hypot(mc, md);
+        if (P.FPDFPageObj_GetFillColor(o, c, c + 4, c + 8, c + 12)) item.color = `#${[0, 1, 2].map((j) => M().HEAP32[(c >> 2) + j].toString(16).padStart(2, '0')).join('')}`;
+        free(c);
+        item.font = fontName(P.FPDFTextObj_GetFont(o));
       }
       out.push(item);
     }
@@ -1220,7 +1263,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
-    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || (o.t === 'restyle' && o.family) || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });
