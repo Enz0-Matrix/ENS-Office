@@ -4,7 +4,7 @@ import { ask } from './ask';
 import { addressHints } from './contacts-ui';
 import { HAS_TASKS } from './reminders';
 import { inviteChanges, parseIcs, toIcs } from './ics';
-import { BLANK, calendarDays, changes, day, DONE, fold, STATUSES, todayList, WAITING, type Change, type Fields, type MailRef, type Task } from './tasks';
+import { BLANK, BUILTIN, calendarDays, changes, day, DONE, fold, newStatusId, statusChanges, statusList, todayList, WAITING, type Change, type Fields, type MailRef, type Status, type Task } from './tasks';
 
 export interface TasksHost {
   log(add: Change[]): Promise<Change[]>;
@@ -21,7 +21,9 @@ const FIELD_NAMES: Record<string, string> = { title: 'название', note: '
 const ruDay = (d: string) => (d ? d.split('-').reverse().join('.') : '');
 
 /** `from`: письмо, по которому нажали «В дело». */
-export type View = 'today' | 'all' | 'month' | 'week';
+export type View = 'today' | 'all' | 'board' | 'month' | 'week';
+/** Столько карточек колонки рисуется сразу: «Сделано» за годы бывает большим. */
+const COLUMN = 100;
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string }, start: { view?: View; task?: string } = {}): void {
@@ -31,7 +33,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
   box.innerHTML = `<div class="dlg-form dlg-tasks" role="dialog" aria-label="Дела">
     <h2>Дела</h2>
     <div class="dlg-sig-row">
-      <button type="button" data-view="today">Сегодня</button><button type="button" data-view="all">Все дела</button><button type="button" data-view="month">Месяц</button><button type="button" data-view="week">Неделя</button>
+      <button type="button" data-view="today">Сегодня</button><button type="button" data-view="all">Все дела</button><button type="button" data-view="board">Доска</button><button type="button" data-view="month">Месяц</button><button type="button" data-view="week">Неделя</button>
       <button type="button" data-f="new">Новое дело</button>
       <span class="dlg-tasks-gap"></span>
       <button type="button" data-f="export" title="Все дела с историей в файл">В файл…</button><button type="button" data-f="ics" title="Дела со сроком: для Outlook, Thunderbird, телефона">Календарь .ics…</button><button type="button" data-f="import" title="Дела из файла или встречи из календаря .ics">Из файла…</button><input type="file" accept=".json,.ics,application/json,text/calendar" hidden>
@@ -46,17 +48,19 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
   const fail = (e: unknown) => { err.hidden = false; err.textContent = String((e as Error).message ?? e); };
   let log: Change[] = [];
   let tasks: Task[] = [];
+  let statuses: Status[] = statusList([]);
+  const label = (id: string) => statuses.find((s) => s.id === id)?.name ?? id;
   let view: View = start.view ?? 'today';
   let at = new Date();
 
-  const write = async (add: Change[]) => { log = await host.log(add); tasks = fold(log); err.hidden = true; if (log.length) localStorage.setItem(HAS_TASKS, '1'); };
+  const write = async (add: Change[]) => { log = await host.log(add); tasks = fold(log); statuses = statusList(log); err.hidden = true; if (log.length) localStorage.setItem(HAS_TASKS, '1'); };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
 
   const row = (t: Task): HTMLElement => {
     const b = el('div', '', 'dlg-task');
     const open = el('button', '', 'dlg-task-open');
     open.type = 'button';
-    open.append(el('b', t.title || '(без названия)'), el('small', [t.status, t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
+    open.append(el('b', t.title || '(без названия)'), el('small', [label(t.status), t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
     open.onclick = () => edit(t);
     b.append(open);
     if (t.status === WAITING && host.answered(t.mails, t.statusSince)) {
@@ -72,6 +76,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     box.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
     body.replaceChildren();
     if (view === 'month' || view === 'week') { calendar(view); return; }
+    if (view === 'board') { board(); return; }
     const section = (title: string, items: Task[]) => {
       if (!items.length) return;
       body.append(el('h3', `${title}: ${items.length}`), ...items.map(row));
@@ -92,20 +97,125 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     }
   };
 
+  const move = (id: string, status: string) => {
+    const t = tasks.find((x) => x.id === id);
+    if (t && t.status !== status) write(changes(t.id, t, { status }, host.me())).then(list).catch(fail);
+  };
+
+  const board = () => {
+    const setup = el('button', 'Статусы…', 'dlg-btn');
+    setup.type = 'button';
+    setup.dataset.f = 'statuses';
+    setup.onclick = editStatuses;
+    const bar = el('div', '', 'dlg-sig-row');
+    bar.append(setup, el('span', 'Перетащите карточку в другую колонку или выберите статус на ней.', 'dlg-hint'));
+    const grid = el('div', '', 'dlg-board');
+    // Статус из чужого файла, которого нет в списке, получает свою колонку: дела не пропадают.
+    const cols = [...statuses, ...[...new Set(tasks.map((t) => t.status))].filter((id) => !statuses.some((s) => s.id === id)).map((id) => ({ id, name: id }))];
+    const today = day(Date.now());
+    for (const s of cols) {
+      const col = el('section', '', 'dlg-col');
+      col.dataset.status = s.id;
+      const items = tasks.filter((t) => t.status === s.id).sort((a, b) => (s.id === DONE ? b.statusSince - a.statusSince : (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created));
+      col.append(el('h3', `${s.name}: ${items.length}`));
+      const card = (t: Task) => {
+        const c = el('div', '', 'dlg-cardtask');
+        c.draggable = true;
+        c.dataset.id = t.id;
+        if (t.due && t.due < today && t.status !== DONE) c.classList.add('late');
+        const open = el('button', '', 'dlg-task-open');
+        open.type = 'button';
+        open.append(el('b', t.title || '(без названия)'), el('small', [t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
+        open.onclick = () => edit(t);
+        const sel = el('select');
+        sel.setAttribute('aria-label', `Статус дела «${t.title}»`);
+        for (const x of cols) sel.append(new Option(x.name, x.id, false, x.id === t.status));
+        sel.onchange = () => move(t.id, sel.value);
+        c.append(open, sel);
+        c.ondragstart = (e) => { e.dataTransfer!.setData('text/x-ens-task', t.id); e.dataTransfer!.effectAllowed = 'move'; };
+        return c;
+      };
+      col.append(...items.slice(0, COLUMN).map(card));
+      if (items.length > COLUMN) {
+        const more = el('button', `Показать ещё ${items.length - COLUMN}`, 'dlg-btn');
+        more.type = 'button';
+        more.onclick = () => { more.replaceWith(...items.slice(COLUMN).map(card)); };
+        col.append(more);
+      }
+      const mine = (e: DragEvent) => !!e.dataTransfer?.types.includes('text/x-ens-task');
+      col.ondragover = (e) => { if (mine(e)) { e.preventDefault(); col.classList.add('over'); } };
+      col.ondragleave = (e) => { if (!col.contains(e.relatedTarget as Node | null)) col.classList.remove('over'); };
+      col.ondrop = (e) => { if (mine(e)) { e.preventDefault(); col.classList.remove('over'); move(e.dataTransfer!.getData('text/x-ens-task'), s.id); } };
+      grid.append(col);
+    }
+    body.append(bar, grid);
+  };
+
+  /** Свои статусы: добавить, переименовать, переставить, убрать. Применяется по «Сохранить». */
+  const editStatuses = () => {
+    const draft = statuses.map((s) => ({ ...s }));
+    const draw = () => {
+      body.replaceChildren(el('h3', 'Статусы дел (колонки доски)'));
+      draft.forEach((s, i) => {
+        const line = el('div', '', 'dlg-sig-row dlg-status-row');
+        const name = el('input');
+        name.value = s.name;
+        name.setAttribute('aria-label', `Название статуса ${i + 1}`);
+        name.oninput = () => { s.name = name.value; };
+        const button = (text: string, title: string, off: boolean, run: () => void) => {
+          const b = el('button', text, 'dlg-btn');
+          b.type = 'button';
+          b.title = title;
+          b.disabled = off;
+          b.onclick = () => { run(); draw(); };
+          return b;
+        };
+        line.append(name,
+          button('↑', 'Левее на доске', i === 0, () => draft.splice(i - 1, 0, ...draft.splice(i, 1))),
+          button('↓', 'Правее на доске', i === draft.length - 1, () => draft.splice(i + 1, 0, ...draft.splice(i, 1))),
+          button('Убрать', BUILTIN.has(s.id) ? 'Этот статус нужен программе: его можно только переименовать' : 'Убрать статус', BUILTIN.has(s.id), () => draft.splice(i, 1)));
+        body.append(line);
+      });
+      const actions = el('div', '', 'dlg-actions');
+      const action = (text: string, f: string, run: () => void, cls = 'dlg-btn') => { const b = el('button', text, cls); b.type = 'button'; b.dataset.f = f; b.onclick = run; actions.append(b); };
+      action('Добавить статус', 'status-add', () => { draft.push({ id: '', name: '' }); draw(); body.querySelectorAll('input')[draft.length - 1].focus(); });
+      action('Отмена', 'status-back', list);
+      action('Сохранить', 'status-save', () => { saveStatuses(draft).catch(fail); }, 'dlg-btn primary');
+      body.append(actions);
+    };
+    draw();
+  };
+
+  const saveStatuses = async (draft: Status[]) => {
+    const names = draft.map((s) => s.name.trim());
+    if (names.some((n) => !n)) throw new Error('У каждого статуса должно быть название.');
+    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw new Error('Названия статусов не должны повторяться.');
+    const taken = new Set([...statuses.map((s) => s.id), ...draft.map((s) => s.id), ...tasks.map((t) => t.status)]);
+    const next = draft.map((s, i) => { const id = s.id || newStatusId(names[i], taken); taken.add(id); return { id, name: names[i] }; });
+    // Дела из убранных статусов переходят в первый статус программы, после подтверждения; это видно в их истории.
+    const gone = statuses.filter((s) => !next.some((x) => x.id === s.id)).map((s) => s.id);
+    const orphans = tasks.filter((t) => gone.includes(t.status));
+    const to = BLANK.status;
+    if (orphans.length && !(await ask(`Дел в убираемых статусах: ${orphans.length}. Они перейдут в «${next.find((s) => s.id === to)!.name}».`, 'Убрать статус'))) return;
+    const author = host.me();
+    await write([...orphans.flatMap((t) => changes(t.id, t, { status: to }, author)), ...statusChanges(next, author)]);
+    list();
+  };
+
   const calendar = (kind: 'month' | 'week') => {
     const days = calendarDays(kind, at);
     const nav = el('div', '', 'dlg-sig-row');
-    const move = (text: string, label: string, step: number) => {
+    const step = (text: string, title: string, step: number) => {
       const b = el('button', text);
       b.type = 'button';
-      b.title = label;
+      b.title = title;
       b.dataset.step = String(step);
       b.onclick = () => { at = !step ? new Date() : kind === 'month' ? new Date(at.getFullYear(), at.getMonth() + step, 1) : new Date(at.getFullYear(), at.getMonth(), at.getDate() + 7 * step); list(); };
       nav.append(b);
     };
-    move('‹', 'Назад', -1);
-    move('Сегодня', 'К сегодняшнему дню', 0);
-    move('›', 'Вперёд', 1);
+    step('‹', 'Назад', -1);
+    step('Сегодня', 'К сегодняшнему дню', 0);
+    step('›', 'Вперёд', 1);
     nav.append(el('b', kind === 'month' ? at.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }) : `${ruDay(day(days[0].getTime()))} – ${ruDay(day(days[6].getTime()))}`, 'dlg-cal-title'));
     const grid = el('div', '', `dlg-cal dlg-cal-${kind}`);
     grid.append(...WEEKDAYS.map((w) => el('span', w, 'dlg-cal-head')));
@@ -124,7 +234,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       for (const t of tasks.filter((x) => x.due === iso).sort((a, b) => a.time.localeCompare(b.time))) {
         const b = el('button', t.time ? `${t.time} ${t.title}` : t.title, 'dlg-cal-task');
         b.type = 'button';
-        b.title = `${t.title} · ${t.status}`;
+        b.title = `${t.title} · ${label(t.status)}`;
         if (t.status === DONE) b.classList.add('done');
         else if (iso < today) b.classList.add('late');
         b.onclick = () => edit(t);
@@ -150,7 +260,8 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="del">Удалить</button><button type="button" class="dlg-btn" data-f="back">Назад к списку</button><button type="submit" class="dlg-btn primary">Сохранить дело</button></div>`;
     const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
     const status = f('status') as unknown as HTMLSelectElement;
-    for (const s of STATUSES) status.append(new Option(s, s));
+    for (const s of statuses) status.append(new Option(s.name, s.id));
+    if (!statuses.some((s) => s.id === cur.status)) status.append(new Option(cur.status, cur.status));
     for (const n of ['title', 'status', 'due', 'time', 'remind', 'contact', 'responsible', 'note'] as const) f(n).value = cur[n];
     f('participants').value = cur.participants.join(', ');
     addressHints(f('contact'), host.seen);
@@ -165,7 +276,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     const history = form.querySelector<HTMLElement>('.dlg-task-history')!;
     history.hidden = !task;
     for (const c of task ? log.filter((x) => x.task === task.id) : []) {
-      const v = c.field === 'mails' ? `${(c.value as MailRef[]).length}` : c.field === 'due' ? ruDay(String(c.value)) : String(c.value);
+      const v = c.field === 'mails' ? `${(c.value as MailRef[]).length}` : c.field === 'due' ? ruDay(String(c.value)) : c.field === 'status' ? label(String(c.value)) : String(c.value);
       history.querySelector('ul')!.append(el('li', `${new Date(c.at).toLocaleString('ru-RU')}, ${c.author || 'без имени'}: ${FIELD_NAMES[c.field] ?? c.field} → ${v || 'пусто'}`));
     }
     const del = form.querySelector<HTMLButtonElement>('[data-f="del"]')!;
