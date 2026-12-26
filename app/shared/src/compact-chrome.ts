@@ -6,7 +6,7 @@
 import './compact-chrome.css';
 
 export interface CompactChromeOptions {
-  app: 'table' | 'text' | 'slides' | 'pdf';
+  app: 'table' | 'text' | 'slides' | 'pdf' | 'dialog';
   /** Строка вкладок ленты (вкладки .tab, активная .active, «Файл» .file). */
   tabs: HTMLElement;
   ribbon: HTMLElement;

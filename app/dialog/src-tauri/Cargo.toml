@@ -28,6 +28,9 @@ serde_json = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri-plugin-notification = "=2.8.1"
 
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-fs = "=2.7.1"
+
 [profile.release]
 lto = true
 

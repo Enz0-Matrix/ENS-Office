@@ -202,6 +202,19 @@ pub(crate) fn tls(tcp: TcpStream, host: &str) -> Result<impl Stream, String> {
     for c in native.certs {
         let _ = roots.add(c);
     }
+    // Android: rustls-native-certs системное хранилище не читает, берём его сами.
+    #[cfg(target_os = "android")]
+    for dir in ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"] {
+        use rustls::pki_types::{pem::PemObject, CertificateDer};
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if let Ok(cert) = CertificateDer::from_pem_file(entry.path()) {
+                let _ = roots.add(cert);
+            }
+        }
+        if !roots.is_empty() {
+            break;
+        }
+    }
     if roots.is_empty() {
         return Err("в системе нет доверенных сертификатов: невозможно проверить сервер".into());
     }
