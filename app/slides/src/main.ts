@@ -22,6 +22,7 @@ import { dragCrop } from './objformat';
 import { dragHandle, drawHandles } from './handles';
 import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from './shapepanel';
 import * as platform from '../../shared/src/platform';
+import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { openCheck } from '../../shared/src/proof/check-ui';
 import { initSpelling, misspelledWords, proofEnabled, spellMenu, toggleSpelling } from './spelling';
@@ -793,7 +794,8 @@ function load(next: Pres, name: string, path?: string, modified?: number): void 
 function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: number): void {
   try {
     const { pres: p } = importPptx(bytes, name.replace(/\.pptx$/i, ''));
-    load(p, name, path, modified);
+    // Телефон: открытое считается копией, «Сохранить» спросит, куда записать новый файл.
+    load(p, name, isMobile ? undefined : path, isMobile ? undefined : modified);
     if (path) rememberFile(path);
   } catch (err) {
     alertDialog('Не удалось открыть файл', `«${name}»: ${err instanceof Error ? err.message : String(err)}. Открытая презентация не изменилась.`);
@@ -809,20 +811,20 @@ async function confirmDiscard(): Promise<boolean> {
 async function openByPath(path: string): Promise<void> {
   if (!(await confirmDiscard())) return;
   try {
-    const info = await platform.inspectFile(path);
-    openBytes(await platform.readFile(path), info.name, path, info.modified_ms);
+    const info = await inspectFile(path);
+    openBytes(await readFile(path), info.name, path, info.modified_ms);
   } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
 }
 
 async function openFile(): Promise<void> {
   if (!(await confirmDiscard())) return;
   if (platform.isDesktop) {
-    const path = await platform.pickOpen();
+    const path = await pickOpen(undefined, 'Открыть презентацию');
     if (!path) return;
     try {
-      const info = await platform.inspectFile(path);
+      const info = await inspectFile(path);
       if (info.kind !== 'pptx') { alertDialog('Не удалось открыть файл', `«${info.name}» — не презентация PowerPoint (.pptx).`); return; }
-      openBytes(await platform.readFile(path), info.name, path, info.modified_ms);
+      openBytes(await readFile(path), info.name, path, info.modified_ms);
     } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
     return;
   }
@@ -862,12 +864,13 @@ async function save(as = false): Promise<void> {
   }
   const opened = pres.meta.source === 'pptx' && !!file.path && !as;
   if (platform.isDesktop) {
-    const target = !as && file.path && pres.meta.source !== 'pptx' ? file.path : await platform.pickSave(copyName(file.path ?? file.name));
+    const target = !as && file.path && pres.meta.source !== 'pptx' ? file.path : await pickSave(copyName(isMobile ? file.name : file.path ?? file.name));
     if (!target) return;
     if (opened && target === file.path) { alertDialog('Сохранение', 'Поверх исходного файла эта версия не сохраняет: выберите другое имя.'); return; }
     try {
-      const m = await platform.saveFile(target, bytes, target === file.path ? (file.modified ?? 0) : 0);
-      file = { path: target, modified: m, name: target.split(/[\\/]/).pop() ?? target };
+      if (isMobile) await inspectFile(target).catch(() => {}); // имя по адресу content://
+      const m = await saveFile(target, bytes, target === file.path ? (file.modified ?? 0) : 0);
+      file = { path: target, modified: m, name: fileName(target) };
       pres.meta.source = 'new';
       rememberFile(target);
     } catch (err) {
@@ -915,6 +918,7 @@ async function newFromTemplate(id: string, title: string): Promise<void> {
 }
 
 function printPdf(): void {
+  if (isMobile) { toast('Печать и PDF на телефоне пока недоступны.'); return; }
   finishEditing();
   const area = $('print-area');
   const w = pres.w / EMU_PER_PX, h = pres.h / EMU_PER_PX;
@@ -974,7 +978,9 @@ async function setupWindowButtons(): Promise<void> {
   await sync();
 }
 
-if (platform.isTauri) {
+// Android может убить приложение в фоне; копии для восстановления пишутся по ходу правок (recovery.ts).
+if (isMobile) setupMobile({ app: 'slides', workArea: '#work, footer, .titlebar', onHide: () => {} });
+else if (platform.isTauri) {
   void setupWindowButtons();
   void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
     if (!dirty) return;
@@ -1455,7 +1461,7 @@ if (desktop.isLocal) {
     id: () => docId, name: () => file.name.replace(/\.pptx$/i, ''), path: () => file.path, modified: () => file.modified, dirty: () => dirty,
     bytes: () => exportPptx(pres),
     openPath: async (path) => {
-      try { const info = await platform.inspectFile(path); openBytes(await platform.readFile(path), info.name, path, info.modified_ms); }
+      try { const info = await inspectFile(path); openBytes(await readFile(path), info.name, path, info.modified_ms); }
       catch (err) { alertDialog('Не удалось открыть файл', `${String(err)}`); }
     },
     restored: (bytes, title) => { const { pres: p } = importPptx(bytes, title); load(p, `${title}.pptx`); dirty = true; desktop.touch(); renderStatus(); },
@@ -1465,7 +1471,7 @@ if (desktop.isLocal) {
 if (platform.isTauri) {
   void platform.startupFile().then(async (path) => {
     if (!path) return;
-    try { const info = await platform.inspectFile(path); openBytes(await platform.readFile(path), info.name, path, info.modified_ms); } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
+    try { const info = await inspectFile(path); openBytes(await readFile(path), info.name, path, info.modified_ms); } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
   });
 }
 

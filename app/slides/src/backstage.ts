@@ -31,6 +31,7 @@ const titleOf = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.pptx$/i,
 
 /** Файл открыт или сохранён: в начало списка «Последние» (не больше 20). */
 export function rememberFile(path: string): void {
+  if (path.startsWith('content://')) return; // Android: доступ по адресу не переживает перезапуск
   if (!/[\\/]/.test(path)) return; // в браузере пути нет — список не ведём
   store(RECENT, [{ path, title: titleOf(path), at: Date.now() }, ...load(RECENT).filter((r) => r.path !== path)].slice(0, 20));
 }

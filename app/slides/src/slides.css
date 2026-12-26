@@ -258,3 +258,13 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 .of-grid input { width: 90px; }
 .of-grid .dlg-row { justify-content: space-between; margin: 4px 0; }
 .modal.small:has(.of-grid) { width: auto; max-width: 92vw; }
+
+/* Телефон (класс ставит shared/src/mobile.ts): на узком экране слайды идут лентой снизу. */
+@media (max-width: 600px) {
+  .android .work { flex-direction: column-reverse; margin: 4px 4px 0; }
+  .android .thumbs { width: auto; height: 116px; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 6px; }
+  .android .thumbs .thumb { flex: none; margin: 0; }
+  .android .center { min-height: 0; }
+  .android .notes-pane { height: 56px; }
+}
+.android .statusbar { white-space: nowrap; overflow: hidden; }
