@@ -923,7 +923,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [text]
+        app: [text, pdf]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

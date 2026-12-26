@@ -30,6 +30,7 @@ const titleOf = (path: string) => path.split(/[\\/]/).pop()!;
 
 /** Файл открыт или сохранён: в начало списка «Последние» (не больше 20). */
 export function rememberFile(path: string): void {
+  if (path.startsWith('content://')) return; // Android: доступ по адресу не переживает перезапуск
   store(RECENT, [{ path, title: titleOf(path) }, ...load(RECENT).filter((r) => r.path !== path)].slice(0, 20));
 }
 
