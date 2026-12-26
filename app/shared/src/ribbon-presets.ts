@@ -37,8 +37,8 @@ export const RIBBON_PRESETS: Record<'table' | 'text' | 'slides' | 'pdf', RibbonP
     r7(['home', 'insert', 'transitions', 'anim', 'show', 'view'], ['Слайды', 'Буфер обмена', 'Шрифт', 'Абзац', 'Рисование']),
   ],
   pdf: [
-    lo(['home', 'insert', 'pages', 'view'], [STANDARD, 'Буфер обмена', 'Отмена', 'Объекты', 'Редактирование']),
-    r7(['home', 'insert', 'draw', 'pages', 'view'], ['Буфер обмена', 'Объекты', 'Редактирование', 'Отмена']),
+    lo(['home', 'insert', 'pages', 'view'], [STANDARD, 'Буфер обмена', 'Отмена', 'Объекты', 'Текст', 'Редактирование']),
+    r7(['home', 'insert', 'draw', 'pages', 'view'], ['Буфер обмена', 'Объекты', 'Текст', 'Редактирование', 'Отмена']),
   ],
 };
 
