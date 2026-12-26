@@ -7,7 +7,7 @@ const u32 = (b: Uint8Array, i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] <<
 
 const FREE = 0xffffffff, END = 0xfffffffe;
 
-export interface Cfb { streams: Map<string, Uint8Array> }
+export interface Cfb { streams: Map<string, Uint8Array>; /** Все потоки по полным путям, «VBA/dir». */ all: Map<string, Uint8Array> }
 
 export function readCfb(b: Uint8Array): Cfb {
   const sig = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -72,15 +72,21 @@ export function readCfb(b: Uint8Array): Cfb {
     }
     return o < size ? out.subarray(0, o) : out;
   };
-  const streams = new Map<string, Uint8Array>();
-  // Потоки верхнего уровня: дети корня.
-  const top = (i: number, depth: number): void => {
-    if (i === FREE || i >= ents.length || depth > 4096) return;
+  const streams = new Map<string, Uint8Array>(), all = new Map<string, Uint8Array>();
+  // Дети каталога — двоичное дерево; вложенные каталоги разбираем с путём (проект VBA).
+  const seen = new Set<number>();
+  const walk = (i: number, path: string, depth: number): void => {
+    if (i === FREE || i >= ents.length || depth > 4096 || seen.has(i)) return;
+    seen.add(i);
     const e = ents[i];
-    top(e.left, depth + 1);
-    if (e.type === 2) streams.set(e.name, e.size < cutoff ? readMini(e.start, e.size) : readChain(e.start, e.size));
-    top(e.right, depth + 1);
+    walk(e.left, path, depth + 1);
+    if (e.type === 2) {
+      const bytes = e.size < cutoff ? readMini(e.start, e.size) : readChain(e.start, e.size);
+      all.set(path + e.name, bytes);
+      if (!path) streams.set(e.name, bytes);
+    } else if (e.type === 1) walk(e.child, `${path}${e.name}/`, depth + 1);
+    walk(e.right, path, depth + 1);
   };
-  top(root.child, 0);
-  return { streams };
+  walk(root.child, '', 0);
+  return { streams, all };
 }

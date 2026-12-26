@@ -45,6 +45,8 @@ import { copyText, readText } from '../../shared/src/platform';
 import { dialog, el, setRestoreFocus, toast } from './ui';
 import { runMacro } from './macro/run';
 import { openMacros } from './macro/ui';
+import { openSecurity, setDocumentMacros } from './macro/document';
+import { initPolicy } from '../../shared/src/macro/policy';
 import { initPainter, painterOn, togglePainter } from './painter';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
 import { dateRu } from './russian';
@@ -1014,6 +1016,7 @@ register(
       { label: 'Специальная вставка…', keys: 'Ctrl+Alt+V', run: () => run('clipboard.pasteSpecial') },
     ], 'paste-menu');
   } },
+  { id: 'tools.macroSecurity', label: 'Безопасность макросов…', keywords: ['макрос', 'vba', 'уровень', 'доверенные', 'центр управления'], run: () => openSecurity() },
   { id: 'tools.macros', label: 'Макросы…', keys: ['Alt+F8'], keywords: ['макрос', 'vba', 'bas', 'автоматизация'], run: () => openMacros({
     currentDoc: () => view.state.doc,
     applySteps: (steps) => { const tr = view.state.tr; for (const s of steps) tr.step(s); view.dispatch(tr.scrollIntoView()); view.focus(); },
@@ -1917,7 +1920,7 @@ const TABS: RibbonTab[] = [
   {
     id: 'view', label: 'Вид',
     groups: [
-      { name: 'Макросы', items: [{ type: 'large', command: 'tools.macros', icon: 'math_formula', label: 'Макросы' }] },
+      { name: 'Макросы', items: [{ type: 'large', command: 'tools.macros', icon: 'math_formula', label: 'Макросы' }, { type: 'medium', command: 'tools.macroSecurity', icon: 'lock_closed', label: 'Безопасность' }] },
       {
         name: 'Масштаб',
         items: [
@@ -2605,6 +2608,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   paginationControl.off = false;
   if (isBigDoc(doc)) startBusy(name); else { busy?.close(); busy = null; }
   if (hfSession) { hfSession.close(); hfSession = null; $('sheet').classList.remove('hf-mode'); }
+  setDocumentMacros(undefined);
   meta = newMetaValue;
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
@@ -2736,6 +2740,7 @@ $('file-input').addEventListener('change', async (e) => {
     void clearRecovery(docId);
     // Файл не .docx (или спасён из повреждённого): документ новый и несохранённый, «Сохранить» предложит .docx.
     loadDoc(r.doc, r.meta, f.name.replace(/\.[a-z0-9]{1,8}$/i, ''), r.converted, r.converted ? undefined : { raw: r.history ?? '', key: f.name, mtime: f.lastModified }, r.notes);
+    setDocumentMacros(r.macros);
   } catch (err) {
     dialog((box, close) => {
       box.append(
@@ -2957,6 +2962,7 @@ if (desktop.isDesktop) {
     openBytes: (bytes, name, info) => {
       const r = openAny(bytes, info?.key ?? name);
       loadDoc(r.doc, r.meta, name, r.converted, info && !r.converted ? { raw: r.history ?? '', key: info.key, mtime: info.mtime } : undefined, r.notes);
+      setDocumentMacros(r.macros, info?.key);
       return { lossy: r.meta.lossy, converted: r.converted };
     },
     restoreJson: (json, title) => {
@@ -2988,7 +2994,7 @@ boltApply();
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   (window as unknown as Record<string, unknown>).ens = {
     ribbonApi: { renderRibbon, refreshContextTabs },
-    view, schema, dialog, misspelled: misspelledWords, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, runMacro, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
+    view, schema, dialog, misspelled: misspelledWords, pm: { NodeSelection, TextSelection }, whatsNew: { parseNotes, showWhatsNew, closeWhatsNew }, changeCase, runMacro, openBytes: (bytes: Uint8Array, name: string, path?: string) => { const r = openAny(bytes, name); loadDoc(r.doc, r.meta, name, r.converted, undefined, r.notes); setDocumentMacros(r.macros, path); return { converted: r.converted, notes: r.notes }; }, unzip: unzipSync, zip: zipSync, pageBoxes: () => pageBoxes(view), findState: () => findKey.getState(view.state)!, pageCount: () => pageCount(view), pagStats, geometry: () => geometry(effPage()), PRESETS, hist: () => hist, snap, V, buildDocx, rollbackSave, historyHost, effPage, printPrepare, printRestore, hfSession: () => hfSession, PX, tabShifts: () => tabShifts(view.state), listCaptions: () => listCaptions(view.state.doc), listBookmarks: () => listBookmarks(view.state.doc), biblio: () => { const b = numbering(view.state.doc); return b.order.map((x) => [b.num.get(x.id), formatSource(x), b.cited.has(x.id)]); }, listRevisions: () => listRevisions(view.state.doc), revView: () => revView, compareSides, brokenXrefs: () => brokenXrefs(view.state.doc), listNotes: () => listNotes(view.state.doc), listThreads: () => listThreads(view.state.doc), sections: () => sections(view.state.doc), importDocx, openAny, exportBytes: (f: ExportFormat, name = "doc") => exporterFor(f)!.build(view.state.doc, meta, name), exportDocx, loadDoc, getMeta: () => meta, isDirty, run, A4, lastColor,
   };
 }
 
@@ -2999,3 +3005,6 @@ if (!(navigator.webdriver && !location.search.includes('splash=1'))) {
   const total = Math.min(10, Math.max(1, Number(settings.startupSplashSeconds) || 3)) * 1000;
   void showStartupSplash(textLogo, { durationMs: Math.max((textLogo.durationMs ?? 2400) + 300, total - performance.now()) });
 }
+
+// Политика организации для макросов читается один раз при запуске.
+void initPolicy();

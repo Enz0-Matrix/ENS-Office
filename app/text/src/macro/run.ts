@@ -14,17 +14,24 @@ export interface MacroHost extends WordEnv {
   /** Перечень папки (null — нет такой или нет доступа). */
   list(path: string): Promise<FolderEntry[] | null>;
   read(path: string): Promise<Uint8Array | null>;
+  /** Исполнение началось: cancel останавливает макрос. */
+  started?(cancel: () => void): void;
 }
 
 export interface MacroResult { docs: WordDoc[]; active: WordDoc; cancelled: boolean; refused: string[] }
 
-export async function runMacro(code: string, name: string, current: PMNode, host: MacroHost): Promise<MacroResult> {
+export async function runMacro(code: string | { name: string; code: string }[], name: string, current: PMNode, host: MacroHost): Promise<MacroResult> {
   const session = new Session(current, host);
   const refused: string[] = [];
-  const module = parseModule(code, 'Macro');
-  const it = new Interpreter([module], { global: wordGlobals(session), refused: (w) => refused.push(w), locale: { decimal: ',' } });
+  // Из нескольких модулей пропускаем те, что не разбираются (классы, формы): выбранный при этом обязан разобраться.
+  const wanted = name.includes('.') ? name.split('.')[0].toLowerCase() : null;
+  const modules = typeof code === 'string' ? [parseModule(code, 'Macro')] : code.flatMap((m) => {
+    try { return [parseModule(m.code, m.name)]; } catch (e) { if (m.name.toLowerCase() === wanted) throw e; return []; }
+  });
+  const it = new Interpreter(modules, { global: wordGlobals(session), refused: (w) => refused.push(w), locale: { decimal: ',' } });
   let cancelled = false;
   const gen = it.run(name);
+  host.started?.(() => it.cancel());
   let step = gen.next();
   while (!step.done) {
     const request = step.value as Request | WordRequest;
@@ -44,7 +51,11 @@ export async function runMacro(code: string, name: string, current: PMNode, host
         if (list) (request as { entries?(l: FolderEntry[]): void }).entries?.(list);
         else answer = 76;
       } else answer = (await host.read(path)) ? 0 : 53;
-    } else if (request.type === 'pause') answer = undefined;
+    } else if (request.type === 'pause') {
+      // Отдаём окно браузеру: кнопка «Остановить» должна нажиматься и во время долгого цикла.
+      await new Promise((r) => setTimeout(r));
+      answer = undefined;
+    }
     else throw new Error('Макрос просит действие, которое в ENS-Text пока не поддерживается');
     step = gen.next(answer as never);
   }
