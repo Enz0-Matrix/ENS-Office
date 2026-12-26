@@ -45,6 +45,8 @@ await page.selectOption('#macro-assign-pick', { label: 'ErrorHandling.Safe' });
 await page.click('#macro-assign-ok');
 ok(await macroOf() === '[0]!Safe', `макрос назначен: ${await macroOf()}`);
 await page.keyboard.press('Escape');
+// Щелчок разбирает фигуры, прочитанные при последней перерисовке: ждём кадр после назначения.
+await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 await page.mouse.click(box.x + 600, box.y + 400);
 await page.mouse.click(at.x, at.y);
 await page.waitForTimeout(500);
