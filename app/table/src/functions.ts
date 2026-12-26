@@ -29,6 +29,7 @@ export const FUNCTIONS: FunctionInfo[] = [
   { ru: 'ОКРУГЛВВЕРХ', en: 'ROUNDUP', description: 'округление вверх' },
   { ru: 'ОКРУГЛВНИЗ', en: 'ROUNDDOWN', description: 'округление вниз' },
   { ru: 'ПРОМЕЖУТОЧНЫЕ.ИТОГИ', en: 'SUBTOTAL', description: 'итог по видимым ячейкам' },
+  { ru: 'АГРЕГАТ', en: 'AGGREGATE', description: 'итог с пропуском ошибок и скрытых строк' },
   { ru: 'СЦЕП', en: 'CONCAT', description: 'объединить текст' },
   { ru: 'ОБЪЕДИНИТЬ', en: 'TEXTJOIN', description: 'объединить текст с разделителем' },
   { ru: 'ЛЕВСИМВ', en: 'LEFT', description: 'первые символы текста' },
