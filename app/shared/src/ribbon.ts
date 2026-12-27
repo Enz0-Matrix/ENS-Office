@@ -1,6 +1,7 @@
 // Лента в стиле Office 2021–2024. Описана данными (ADR-003): элемент ленты
 // ссылается на команду по command_id; поле module — для модульной установки.
 
+import { attachKeyTips } from './keytips';
 import { placePopup } from './place';
 import { ownSelectList } from './select-list';
 import { command, keyLabel, register, run } from './commands';
@@ -723,6 +724,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   window.addEventListener('storage', (e) => { if (e.key === layoutKey) { layout = loadLayout(); redraw(); } });
 
   contextSync = syncContext;
+  attachKeyTips(tabsEl, bodyEl);
   buildTabs();
   draw();
   syncContext();
