@@ -34,6 +34,7 @@ export interface FileMenuHost {
   prefs(): void;
   theme(): void;
   signature(): void;
+  drafts(): void;
   /** Письма открытой беседы, которые можно сохранить файлом (пусто: сохранять нечего). */
   savable(): Mail[];
   /** Письма открытой беседы для печати. */
@@ -134,6 +135,7 @@ function render(section: Section): void {
   } else if (section === 'open') {
     add('h1', 'Открыть');
     wide('mail', 'Письмо из файла .eml…', () => { root.hidden = true; host.openEml(); });
+    wide('compose', 'Черновики…', () => { root.hidden = true; host.drafts(); });
   } else if (section === 'save') {
     add('h1', 'Сохранить как');
     const list = host.savable();
