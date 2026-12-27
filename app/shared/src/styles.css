@@ -80,6 +80,9 @@ body { display: flex; flex-direction: column; }
   align-items: center; justify-content: center; cursor: pointer; }
 .qa svg { width: 18px; height: 18px; fill: currentColor; }
 .qa-scope { width: auto; padding: 0 6px; font-size: 11px; }
+.quick-access > [hidden] { display: none; }
+.qa-added { font-weight: 700; }
+.qa-added.on { background: rgba(255,255,255,.28); }
 .qa:hover:not(:disabled) { background: rgba(255,255,255,.18); }
 .qa:disabled { color: rgba(255,255,255,.4); cursor: default; }
 .btn[data-command="edit.undo"]:not(.disabled) svg, .btn[data-command="edit.redo"]:not(.disabled) svg { fill: var(--accent); }
