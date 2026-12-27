@@ -312,6 +312,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 .ProseMirror .sect-break::before { content: ''; position: absolute; left: 0; right: 0; top: 0; border-top: 1px dashed var(--muted, #888); }
 .ProseMirror .sect-break::after { content: attr(data-label); position: absolute; right: 0; top: -10px; font: 10px/1 sans-serif; color: var(--muted, #666); background: var(--paper, #fff); padding: 1px 6px; pointer-events: none; }
 .ProseMirror .sect-break.ProseMirror-selectednode::before { border-top: 2px solid var(--accent); }
+/* Разрыв под колонками: следующий раздел начинается вплотную — подпись закрывала бы последние строки. */
+.ProseMirror .sect-break.under-cols::after { content: none; }
 @media print { .ProseMirror .sect-break { display: none; } }
 
 /* Плавающие рисунки (floats.ts): за текстом, перед текстом, с обтеканием */

@@ -83,7 +83,7 @@ export function columnsOf(p: PageSetup): ColGeo | null {
  * `cols` — колонки листа; `sepH` — высота разделителя (по самой длинной колонке листа), px. */
 /** Сноски внизу страницы (колонки): место на листе и сноски по порядку. */
 export interface NoteArea { x: number; y: number; w: number; h: number; list: { label: string; content: unknown }[] }
-export interface PageBox { top: number; H: number; W: number; page: PageSetup; eff: PageSetup; cols?: ColGeo; sepH?: number; /** Левый край листа на подложке (листы рядами), px. */ left?: number; notes?: NoteArea[] }
+export interface PageBox { top: number; H: number; W: number; page: PageSetup; eff: PageSetup; cols?: ColGeo; sepH?: number; /** Начало разделителя колонок ниже верха текста (колонки с середины листа), px. */ sepTop?: number; /** Поле раздела с колонками (лист мог начаться с раздела с другими полями), pt. */ sepLeft?: number; /** Левый край листа на подложке (листы рядами), px. */ left?: number; notes?: NoteArea[] }
 
 /** Отступ над сносками: линия-разделитель и промежуток, px. */
 export const NOTE_SEP = 14;
@@ -113,7 +113,7 @@ export function resetNoteCache(): void { noteCache.clear(); }
 interface PagState { deco: DecorationSet; pages: number; boxes: PageBox[]; rev: number; /** Растёт при правке и запросе пересчёта (не от своих распорок). */ ext: number }
 
 /** Параметры одного раздела для расчёта: настоящие и с учётом колонтитулов. */
-interface SecGeo { g: Geo; page: PageSetup; eff: PageSetup; cols: ColGeo | null }
+interface SecGeo { g: Geo; page: PageSetup; eff: PageSetup; cols: ColGeo | null; /** Раздел начинается на той же странице (w:type continuous). */ cont: boolean }
 
 export const pagKey = new PluginKey<PagState>('pagination');
 
@@ -163,7 +163,7 @@ function rowDom(h: number, cols: number): HTMLElement {
 
 interface Item { /** Строки заголовка таблицы (индексы в items), которые повторяются над этой строкой на новой странице. */ head?: number[]; sect?: boolean; pos: number; end: number; node: PMNode; el: HTMLElement; row: boolean; cols: number; /** Узел, которому ставится верхний отступ: у первого абзаца пункта списка — сам пункт (иначе номер остался бы на прошлой странице). */ padPos: number; padEnd: number }
 interface Line { pos: number; top: number; bottom: number }
-interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string; key?: string }
+interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string; key?: string; cls?: string }
 
 /** Расчёт разрывов по текущему DOM. */
 function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number; boxes: PageBox[]; items: number } {
@@ -319,10 +319,25 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
   let acc = 0;
   // Текущий раздел: y0 — где начинается текст на его первой странице; «виртуальные страницы» (страницы или,
   // в разделе с колонками, колонки) идут с шагом vP, страницы на экране — с шагом g.P.
+  // y0 — начало первой колонки (без колонок — верх текста первой страницы), start — где встаёт первый блок,
+  // top — верх текста первой страницы раздела, off — занято на ней предыдущим разделом; bal — выровненные колонки.
   let secIdx = 0;
-  const segOf = (y0: number, sg: SecGeo) => ({ y0, g: sg.g, cols: sg.cols, vP: sg.cols ? sg.g.C : sg.g.P });
+  const segOf = (top: number, sg: SecGeo, g: Geo = sg.g, off = 0, shared = false) =>
+    ({ top, off, start: top + off, y0: sg.cols ? top + off : top, g, cols: sg.cols, shared, bal: null as { page: number; h: number } | null });
   let seg = segOf(secs[0].g.top, secs[0]);
   let lastBottom = seg.y0;
+  /** Высота колонки на странице p раздела с колонками. */
+  const hOf = (p: number) => (seg.bal?.page === p ? seg.bal.h : p === 0 ? seg.g.C - seg.off : seg.g.C);
+  const nCols = () => seg.cols?.n ?? 1;
+  /** Начало виртуальной страницы v в потоке. */
+  const vStart = (v: number) => {
+    if (!seg.cols) return seg.y0 + v * seg.g.P;
+    let y = seg.y0;
+    const p = Math.floor(v / nCols());
+    for (let q = 0; q < p; q++) y += hOf(q) * nCols();
+    return y + (v - p * nCols()) * hOf(p);
+  };
+  const visualTop = (p: number) => (p === 0 ? seg.start : seg.top + p * seg.g.P);
   let startOfSection = false;
   const boxes: PageBox[] = [];
   // Листы рядами («Несколько страниц»): поток остаётся столбиком, лист g ставится в ряд floor(g/k), место g%k.
@@ -337,18 +352,23 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
   const gridLeft = (g: number) => (g % k) * colStep;
   /** Высота разделителя колонок по листам раздела. */
   let sepH: number[] = [];
-  const vIdx = (y: number) => Math.max(0, Math.floor((y - seg.y0 + 0.5) / seg.vP));
+  const vIdx = (y: number) => {
+    if (!seg.cols) return Math.max(0, Math.floor((y - seg.y0 + 0.5) / seg.g.P));
+    let v = 0;
+    while (v < 4000 && y - vStart(v + 1) + 0.5 >= 0) v++;
+    return v;
+  };
   const pageOfV = (v: number) => (seg.cols ? Math.floor(v / seg.cols.n) : v);
   /** Смещение виртуальной страницы v на экран (колонки, листы рядами): по вертикали и по горизонтали. */
   const dyOf = (v: number) => {
     const p = pageOfV(v);
-    const col = seg.cols ? p * seg.g.P - v * seg.vP : 0;
-    return grid ? col + gridTop(segFirst + p) - (seg.y0 - seg.g.top + p * seg.g.P) : col;
+    const col = seg.cols ? visualTop(p) - vStart(v) : 0;
+    return grid ? col + gridTop(segFirst + p) - (seg.top - seg.g.top + p * seg.g.P) : col;
   };
   const dxOf = (v: number) => (seg.cols ? seg.cols.x[v % seg.cols.n] : 0) + (grid ? gridLeft(segFirst + pageOfV(v)) : 0);
   const markSep = (v: number, h: number) => {
     const p = pageOfV(v);
-    sepH[p] = Math.max(sepH[p] ?? 0, Math.min(seg.g.C, h));
+    sepH[p] = Math.max(sepH[p] ?? 0, Math.min(hOf(p), h));
   };
   const colW = (v: number) => (seg.cols ? seg.cols.w[v % seg.cols.n] : (secs[secIdx].page.w - secs[secIdx].page.left - secs[secIdx].page.right) * PX);
   const noteH = (pos: number, v: number) => { const l = labels.get(pos)!; return noteHeight(l.label, l.content, colW(v)); };
@@ -366,13 +386,18 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     placed.set(k, had);
   };
   const closeSeg = (count: number) => {
-    const top0 = seg.y0 - seg.g.top;
+    const top0 = seg.top - seg.g.top;
     const sg = secs[secIdx];
     for (let j = 0; j < count; j++) {
+      // Первый лист раздела «на текущей странице» уже есть: дописываем в него колонки и сноски.
+      const had = j === 0 && seg.shared ? boxes[boxes.length - 1] : undefined;
       const g = boxes.length;
-      const b: PageBox = { top: grid ? gridTop(g) : top0 + j * seg.g.P, H: seg.g.H, W: sg.page.w * PX, page: sg.page, eff: sg.eff };
-      if (grid) b.left = gridLeft(g);
-      if (sg.cols) { b.cols = sg.cols; b.sepH = r1(sepH[j] ?? 0); }
+      const b: PageBox = had ?? { top: grid ? gridTop(g) : top0 + j * seg.g.P, H: seg.g.H, W: sg.page.w * PX, page: sg.page, eff: sg.eff };
+      if (grid && !had) b.left = gridLeft(g);
+      if (sg.cols && !b.cols) {
+        b.cols = sg.cols; b.sepH = r1(sepH[j] ?? 0);
+        if (had) { b.sepTop = r1(seg.off); b.sepLeft = sg.page.left; }
+      }
       const per = sg.cols ? sg.cols.n : 1;
       for (let c = 0; c < per; c++) {
         const v = j * per + c;
@@ -381,7 +406,7 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
         const h = Math.min(seg.g.C * 0.6, pl.h + NOTE_SEP);
         (b.notes ??= []).push({ x: sg.page.left * PX + (sg.cols ? sg.cols.x[c] : 0), y: seg.g.top + seg.g.C - h, w: colW(v), h: r1(h), list: pl.pos.map((p) => labels.get(p)!) });
       }
-      boxes.push(b);
+      if (!had) boxes.push(b);
     }
     sepH = [];
     segFirst = boxes.length;
@@ -390,19 +415,75 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
   const relStack: { to: number; dx: number; dy: number }[] = [];
   /** Абзац предыдущего элемента раздела: отступ при переходе в новую колонку ставится ему снизу. */
   let prevText: Item | null = null;
+  /** Колонки перед разрывом «на текущей странице» выравниваются по высоте: расчёт раздела повторяется с меньшей высотой. */
+  let undo = null as ((h: number) => number) | null;
+  const snapshot = (i: number) => {
+    const s = { acc, out: out.length, rel: [...relStack], placed: new Map([...placed].map(([k, v]) => [k, { pos: [...v.pos], h: v.h }])), sepH: [...sepH], lastBottom, prevText, startOfSection, seg: { ...seg } };
+    return () => {
+      acc = s.acc; out.length = s.out; relStack.length = 0; relStack.push(...s.rel); sepH = [...s.sepH]; lastBottom = s.lastBottom; prevText = s.prevText; startOfSection = s.startOfSection;
+      placed.clear(); for (const [k, v] of s.placed) placed.set(k, { pos: [...v.pos], h: v.h });
+      seg = { ...s.seg };
+      return i - 1;
+    };
+  };
+  /** Начало раздела, чьи колонки надо выровнять: следующий за ним разрыв — «на текущей странице». */
+  const mayBalance = (i: number) => {
+    undo = null;
+    if (!seg.cols || !secs[secIdx + 1]?.cont) return;
+    const back = snapshot(i);
+    undo = (h) => { const at = back(); seg.bal = h > 0 ? { page: balancePage, h } : null; return at; };
+  };
+  let balancePage = 0, balanceH = 0;
+  mayBalance(0);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const { top: nTop, bottom: nBottom } = nat[i];
     if (it.sect) {
-      // Разрыв раздела: следующий раздел начинается с новой страницы, у неё могут быть другие размер и поля.
-      const pIdx = pageOfV(vIdx(lastBottom - 1));
+      let pIdx = pageOfV(vIdx(lastBottom - 1));
+      if (undo) {
+        if (!balanceH) {
+          // Первый проход был без выравнивания: берём содержимое последней страницы и делим на колонки.
+          balancePage = pIdx;
+          const content = lastBottom - vStart(pIdx * nCols());
+          balanceH = Math.max(20, Math.ceil(content / nCols()));
+          if (balanceH < hOf(pIdx) - 1) { i = undo(balanceH); continue; }
+        } else if (pIdx > balancePage) {
+          balanceH += 8;
+          const full = balancePage === 0 ? seg.g.C - seg.off : seg.g.C;
+          i = undo(balanceH < full ? balanceH : 0);
+          if (balanceH >= full) { undo = null; balanceH = 0; }
+          continue;
+        }
+        undo = null;
+        balanceH = 0;
+      }
+      pIdx = pageOfV(vIdx(lastBottom - 1));
+      const next = secs[Math.min(secIdx + 1, secs.length - 1)];
+      // Сколько занято на последней странице раздела; там же встанет раздел «на текущей странице».
+      const pageTop = seg.top + pIdx * seg.g.P;
+      const used = seg.cols ? (pIdx === 0 ? seg.off : 0) + (sepH[pIdx] ?? 0) : lastBottom - pageTop;
+      // Новый лист, если так задано, не совпадает размер листа, на странице есть сноски (они внизу) или нет места.
+      const notes = [...placed.keys()].some((k) => { const [s, v] = k.split(':').map(Number); return s === secIdx && pageOfV(v) === pIdx; });
+      const same = next.cont && !notes && next.g.H === seg.g.H && next.page.w === secs[secIdx].page.w && used < seg.g.C - 30;
+      // Метка разрыва под колонками стоит там, где они кончаются на экране, а не в конце потока.
+      if (seg.cols && !grid) {
+        const dy = r1(visualTop(pIdx) + (sepH[pIdx] ?? 0) - (nTop + acc));
+        out.push({ kind: 'rel', pos: it.pos, end: it.end, h: dy, cols: 0, padPos: it.pos, padEnd: it.end, style: `position:relative;top:${dy}px`, cls: 'under-cols' });
+      }
       closeSeg(pIdx + 1);
-      const nextTop = seg.y0 - seg.g.top + (pIdx + 1) * seg.g.P;
       secIdx = Math.min(secIdx + 1, secs.length - 1);
-      seg = segOf(nextTop + secs[secIdx].g.top, secs[secIdx]);
+      if (same) {
+        // Верхнее и нижнее поле на общем листе — прежние.
+        seg = segOf(pageTop, secs[secIdx], seg.g, Math.max(0, used), true);
+        segFirst = boxes.length - 1;
+      } else {
+        const nextTop = pageTop - seg.g.top + seg.g.P;
+        seg = segOf(nextTop + secs[secIdx].g.top, secs[secIdx]);
+      }
       startOfSection = true;
-      lastBottom = seg.y0;
+      lastBottom = seg.start;
       prevText = null;
+      mayBalance(i + 1);
       continue;
     }
     const h0 = nBottom - nTop;
@@ -413,14 +494,14 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     let forced: 'page' | 'col' | null = !it.row && it.node.attrs.pageBreakBefore ? 'page' : !it.row && it.node.attrs.colBreakBefore ? (cols ? 'col' : 'page') : null;
     const heading = !it.row && it.node.type.name === 'heading';
     const region = (a: number) => {
-      const p = Math.max(0, Math.floor((a - seg.y0 + 0.5) / seg.vP));
-      const start = p * seg.vP + seg.y0;
-      return { start, end: start + seg.g.C, v: p };
+      const v = vIdx(a);
+      const start = vStart(v);
+      return { start, end: start + (seg.cols ? hOf(Math.floor(v / nCols())) : seg.g.C), next: vStart(v + 1), v };
     };
     if (startOfSection) {
       // Первый блок раздела встаёт в начало текста новой страницы (после колонок поток бывает и ниже — тогда
       // отступ отрицательный).
-      pad = seg.y0 - (nTop + acc);
+      pad = seg.start - (nTop + acc);
       startOfSection = false;
       forced = null;
     }
@@ -432,30 +513,32 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
         const f = forced;
         forced = null;
         if (f === 'page' && cols) {
-          if (a - R.start > 1 || R.v % cols.n) { pad += seg.y0 + (Math.floor(R.v / cols.n) + 1) * cols.n * seg.vP - a; continue; }
-        } else if (a - R.start > 1) { pad += R.start + seg.vP - a; continue; }
+          if (a - R.start > 1 || R.v % cols.n) { pad += vStart((Math.floor(R.v / cols.n) + 1) * cols.n) - a; continue; }
+        } else if (a - R.start > 1) { pad += R.next - a; continue; }
       }
-      if (a >= R.end - reserve(R.v, []) - 0.5) { pad += R.start + seg.vP - a; continue; }
+      if (a >= R.end - reserve(R.v, []) - 0.5) { pad += R.next - a; continue; }
+      // Верх колонки под предыдущим разделом — не «пустая страница»: отсюда блок можно перенести дальше.
+      const shortTop = seg.off > 0 && pageOfV(R.v) === 0;
       // Колонки разной ширины: блок сейчас свёрстан по ширине прежней колонки. Если новая уже, он станет выше —
       // высоту берём с запасом (пропорционально ширине), иначе расчёт качался бы между колонками.
       const h = cols && !cols.equal && !it.row ? h0 * Math.max(1, curW(it) / cols.w[R.v % cols.n]) : h0;
       if (a + h <= R.end - reserve(R.v, mine) + 0.5) {
         // Заголовок не остаётся один внизу страницы: за ним должны поместиться хотя бы две строки.
-        if (heading && i + 1 < items.length && !items[i + 1].sect && a - R.start > 1) {
+        if (heading && i + 1 < items.length && !items[i + 1].sect && (a - R.start > 1 || shortTop)) {
           const n = nat[i + 1];
           const need = n.top - nTop + Math.min(n.bottom - n.top, 2 * h0);
-          if (a + need > R.end - reserve(R.v, mine) + 0.5) { pad += R.start + seg.vP - a; continue; }
+          if (a + need > R.end - reserve(R.v, mine) + 0.5) { pad += R.next - a; continue; }
         }
         break;
       }
       // Не помещается.
       if (it.row) {
-        if (a - R.start > 1) { pad += R.start + seg.vP - a; continue; }
+        if (a - R.start > 1 || shortTop) { pad += R.next - a; continue; }
         break; // строка выше страницы — не рвём
       }
-      const atTop = a - R.start <= 1;
+      const atTop = a - R.start <= 1 && !shortTop;
       // Колонки разной ширины: абзац переносится целиком (строки одного абзаца не могут быть разной длины).
-      if (cols && !cols.equal && !atTop) { pad += R.start + seg.vP - a; continue; }
+      if (cols && !cols.equal && !atTop) { pad += R.next - a; continue; }
       const lines = lineBoxes(it, i);
       const n = lines.length;
       // Сноски строк from..to (включительно): строка сноски — та, в которой стоит её номер.
@@ -463,10 +546,10 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       let k = 0;
       while (k < n && lines[k].bottom + acc + pad <= R.end - reserve(R.v, lineNotes(0, k)) + 0.5) k++;
       if (k >= n) break;
-      if (k < 2 && n >= 2 && !atTop) { pad += R.start + seg.vP - a; continue; }
+      if (k < 2 && n >= 2 && !atTop) { pad += R.next - a; continue; }
       if (n - k < 2) {
         if (k >= 3) k -= 1;
-        else if (!atTop) { pad += R.start + seg.vP - a; continue; }
+        else if (!atTop) { pad += R.next - a; continue; }
       }
       k = Math.max(1, k);
       // Строчная распорка не сдвигает строку меньше, чем на высоту строки (у её строки есть «подпорка» шрифта).
@@ -477,7 +560,7 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       pitch = Number.isFinite(pitch) ? Math.ceil(pitch) + 1 : 0;
       let local = acc + pad;
       let end = R.end;
-      let next = R.start + seg.vP;
+      let next = R.next;
       let j = k;
       let from = 0;
       for (let safety = 0; safety < 200 && j < n; safety++) {
@@ -489,10 +572,11 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
         splits.push({ pos: lines[j].pos, h: spacer, v: vIdx(next) });
         if (cols) markSep(vIdx(next) - 1, seg.g.C);
         local += spacer;
-        end += seg.vP;
-        next += seg.vP;
+        const R2 = region(next);
+        end = R2.end;
+        next = R2.next;
         let m = j;
-        const vNext = vIdx(next - seg.vP);
+        const vNext = R2.v;
         while (m < n && lines[m].bottom + local <= end - reserve(vNext, lineNotes(j, m)) + 0.5) m++;
         if (m >= n) break;
         if (n - m < 2 && m - 1 >= j + 2) m -= 1;
@@ -567,7 +651,7 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
         }
       }
       const vLast = vIdx(lastBottom - 1);
-      if (cols) markSep(vLast, lastBottom - (seg.y0 + vLast * seg.vP));
+      if (cols) markSep(vLast, lastBottom - vStart(vLast));
     }
     prevText = it.row ? null : it;
   }
@@ -593,7 +677,7 @@ function toDecos(out: Planned[]): Decoration[] {
     if (p.kind === 'pad') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-pad', style: `padding-top:${p.h}px` }, { pg: 'pad', h: p.h });
     if (p.kind === 'padb') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-padb', style: `padding-bottom:${p.h}px` }, { pg: 'padb', h: p.h });
     if (p.kind === 'neg') return Decoration.widget(p.pos, () => negDom(p.h), { side: -1, key: `neg${p.h}`, pg: 'neg', h: p.h });
-    if (p.kind === 'rel') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-col', style: p.style ?? '' }, { pg: 'rel', h: p.h });
+    if (p.kind === 'rel') return Decoration.node(p.padPos, p.padEnd, { class: p.cls ? `pg-col ${p.cls}` : 'pg-col', style: p.style ?? '' }, { pg: 'rel', h: p.h });
     if (p.kind === 'seg') return Decoration.inline(p.padPos, p.padEnd, { class: 'pg-colseg', style: p.style ?? '' }, { pg: 'seg', h: p.h });
     if (p.kind === 'w') return Decoration.node(p.padPos, p.padEnd, { style: p.style ?? '' }, { pg: 'w', h: 0, key: p.style });
     if (p.kind === 'rhead') return Decoration.widget(p.pos, (view) => headDom(view, p.padPos, p.style), { side: -1, key: `rhead${p.h}:${p.key}:${p.style ?? ''}`, pg: 'rhead', h: p.h });
@@ -602,7 +686,7 @@ function toDecos(out: Planned[]): Decoration[] {
   });
 }
 
-const boxKey = (b: PageBox) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:${b.W}:${b.H}:${b.cols ? `${b.cols.n},${b.cols.sep ? 1 : 0},${b.sepH}` : ''}:${b.notes ? JSON.stringify(b.notes) : ''}`;
+const boxKey = (b: PageBox) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:${b.W}:${b.H}:${b.cols ? `${b.cols.n},${b.cols.sep ? 1 : 0},${b.sepH},${b.sepTop ?? 0}` : ''}:${b.notes ? JSON.stringify(b.notes) : ''}`;
 type Mark = { from: number; to: number; spec: Spec };
 const close = (a: Mark[], b: Mark[]): boolean => a.length === b.length && a.every((x, i) => {
   const y = b[i];
@@ -712,7 +796,7 @@ export function pagination(getBase: () => PageSetup, eff: (p: PageSetup) => Page
         if (paginationControl.off) { paginationControl.onDone?.(); return; }
         const st = pagKey.getState(view.state);
         if (!st) return;
-        const secs: SecGeo[] = sectionsOf(view.state.doc, getBase()).map((x) => { const e = eff(x.page); return { g: geometry(e), page: x.page, eff: e, cols: columnsOf(x.page) }; });
+        const secs: SecGeo[] = sectionsOf(view.state.doc, getBase()).map((x) => { const e = eff(x.page); return { g: geometry(e), page: x.page, eff: e, cols: columnsOf(x.page), cont: x.cont }; });
         const t0 = performance.now();
         const { out, pages, boxes, items } = plan(view, secs);
         big = items > 600;

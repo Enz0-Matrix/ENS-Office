@@ -418,7 +418,7 @@ function drawPapers(pages: number, boxes: PageBox[] = pageBoxes(view)): void {
   view.dom.style.width = layout.perRow > 1 ? `${pageW}px` : '';
   const papers = $('papers');
   const wm = meta.watermark?.trim() ?? '';
-  const sig = `${layout.gap}|${sheetW}|${wm}|${list.map((b) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:${b.W}:${b.H}:${b.cols?.sep ? `${b.cols.x.join('/')}:${b.sepH}:${b.eff.top}:${b.page.left}` : ''}:${b.notes ? JSON.stringify(b.notes) : ''}`).join(',')}`;
+  const sig = `${layout.gap}|${sheetW}|${wm}|${list.map((b) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:${b.W}:${b.H}:${b.cols?.sep ? `${b.cols.x.join('/')}:${b.sepH}:${b.sepTop ?? 0}:${b.eff.top}:${b.sepLeft ?? b.page.left}` : ''}:${b.notes ? JSON.stringify(b.notes) : ''}`).join(',')}`;
   if (papers.dataset.sig !== sig) {
     papers.replaceChildren(...list.map((b) => {
       const d = document.createElement('div');
@@ -429,7 +429,7 @@ function drawPapers(pages: number, boxes: PageBox[] = pageBoxes(view)): void {
         for (let k = 1; k < b.cols.n; k++) {
           const ln = document.createElement('div');
           ln.className = 'col-sep';
-          ln.style.cssText = `left:${b.page.left * PX + b.cols.x[k] - b.cols.gap / 2}px;top:${b.eff.top * PX}px;height:${b.sepH}px`;
+          ln.style.cssText = `left:${(b.sepLeft ?? b.page.left) * PX + b.cols.x[k] - b.cols.gap / 2}px;top:${b.eff.top * PX + (b.sepTop ?? 0)}px;height:${b.sepH}px`;
           d.append(ln);
         }
       }
@@ -1122,6 +1122,7 @@ register(
   { id: 'insert.deadline', label: 'Срок в рабочих днях', keywords: ['срок', 'рабочие дни', 'календарь', 'праздники', 'дедлайн'], run: () => deadlineDialog(active) },
   { id: 'insert.dateRu', label: 'Дата «29» октября 2026 г.', keywords: ['дата', 'сегодня'], run: () => { const v = active(); v.dispatch(v.state.tr.insertText(dateRu(new Date())).scrollIntoView()); v.focus(); } },
   { id: 'insert.sectionBreak', label: 'Разрыв раздела (со следующей страницы)', keywords: ['раздел', 'ориентация', 'альбомная', 'книжная', 'страница'], run: () => insertSectionBreak() },
+  { id: 'insert.sectionContinuous', label: 'Разрыв раздела (на текущей странице)', keywords: ['раздел', 'колонки', 'текущая страница', 'непрерывный'], run: () => insertSectionBreak(true) },
   { id: 'insert.pageBreak', label: 'Разрыв страницы', run: () => dispatchCmd(insertPageBreak) },
   { id: 'insert.columnBreak', label: 'Разрыв колонки', keywords: ['колонка', 'столбец текста', 'следующая колонка'], keys: ['Ctrl+Shift+Enter'], run: () => dispatchCmd(insertColumnBreak) },
   { id: 'layout.columns', label: 'Колонки', keywords: ['колонки', 'две колонки', 'три колонки', 'газетные колонки', 'столбцы текста'], run: () => columnsMenu() },
@@ -1627,7 +1628,7 @@ const TABS: RibbonTab[] = [
         items: [{ type: 'select', command: 'image.wrap', width: 150, options: [{ value: '', label: 'Обтекание: выделите рисунок' }, { value: 'inline', label: 'В тексте' }, { value: 'left', label: 'Слева, текст справа' }, { value: 'right', label: 'Справа, текст слева' }, { value: 'behind', label: 'За текстом' }, { value: 'front', label: 'Перед текстом' }] }],
       },
       { name: 'Колонки', items: [{ type: 'large', command: 'layout.columns', icon: 'columns', label: 'Колонки' }, { type: 'small', command: 'insert.columnBreak', icon: 'page_break' }] },
-      { name: 'Разделы', items: [{ type: 'large', command: 'insert.sectionBreak', icon: 'page_break', label: 'Разрыв раздела' }] },
+      { name: 'Разделы', items: [{ type: 'large', command: 'insert.sectionBreak', icon: 'page_break', label: 'Разрыв раздела' }, { type: 'medium', command: 'insert.sectionContinuous', icon: 'page_break', label: 'На этой странице' }] },
       {
         name: 'Текст и фон',
         items: [
@@ -2117,20 +2118,20 @@ function setImageWrap(mode: string): void {
   updateUi();
 }
 
-/** Новый раздел со следующей страницы: после текущего блока; страница нового раздела сначала как у текущего. */
-function insertSectionBreak(): void {
+/** Новый раздел (со следующей страницы или на текущей) после текущего блока; страница сначала как у текущего. */
+function insertSectionBreak(cont = false): void {
   closeHf();
   const sec = curSection();
   const { $from } = view.state.selection;
   const pos = $from.depth ? $from.after(1) : $from.pos;
-  const node = schema.nodes.section_break.create({ page: { ...sec.page } });
+  const node = schema.nodes.section_break.create({ page: { ...sec.page }, cont });
   let tr = view.state.tr.insert(pos, node);
   const after = pos + node.nodeSize;
   if (after >= tr.doc.content.size || tr.doc.resolve(after).nodeAfter?.type === schema.nodes.section_break) tr = tr.insert(after, schema.nodes.paragraph.create());
   tr = tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)));
   view.dispatch(tr.scrollIntoView());
   view.focus();
-  toast('Раздел начнётся со следующей страницы. Ориентацию и поля меняйте на вкладке «Макет» — для раздела, где стоит курсор.');
+  toast(cont ? 'Раздел начнётся на этой же странице. Колонки и боковые поля меняйте на вкладке «Макет» — для раздела, где стоит курсор.' : 'Раздел начнётся со следующей страницы. Ориентацию и поля меняйте на вкладке «Макет» — для раздела, где стоит курсор.');
 }
 
 function setPageSize(key: string): void {

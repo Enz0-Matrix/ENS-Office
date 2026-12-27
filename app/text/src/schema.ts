@@ -306,19 +306,20 @@ const nodes: Record<string, NodeSpec> = {
     },
   },
   /**
-   * Разрыв раздела («со следующей страницы»). `page` — параметры страницы раздела, который начинается после разрыва
+   * Разрыв раздела: со следующей страницы или (cont) на текущей. `page` — параметры страницы раздела, который начинается после разрыва
    * (размер, ориентация, поля); null — как у предыдущего. Первый раздел описан в DocMeta.page.
    */
   section_break: {
     group: 'block',
     atom: true,
     selectable: true,
-    attrs: { page: { default: null } },
-    parseDOM: [{ tag: 'div.sect-break', getAttrs: (d) => { try { return { page: JSON.parse((d as HTMLElement).getAttribute('data-page') ?? 'null') }; } catch { return { page: null }; } } }],
+    attrs: { page: { default: null }, cont: { default: false } },
+    parseDOM: [{ tag: 'div.sect-break', getAttrs: (d) => { const cont = (d as HTMLElement).hasAttribute('data-cont'); try { return { page: JSON.parse((d as HTMLElement).getAttribute('data-page') ?? 'null'), cont }; } catch { return { page: null, cont }; } } }],
     toDOM: (n) => {
       const p = n.attrs.page as { w: number; h: number } | null;
-      const label = p ? `Разрыв раздела · ${p.w > p.h ? 'альбомная' : 'книжная'}` : 'Разрыв раздела';
-      return ['div', { class: 'sect-break', 'data-label': label, 'data-page': JSON.stringify(p), contenteditable: 'false' }];
+      const name = n.attrs.cont ? 'Разрыв раздела (на текущей странице)' : 'Разрыв раздела';
+      const label = p ? `${name} · ${p.w > p.h ? 'альбомная' : 'книжная'}` : name;
+      return ['div', { class: 'sect-break', 'data-label': label, 'data-page': JSON.stringify(p), ...(n.attrs.cont ? { 'data-cont': '1' } : {}), contenteditable: 'false' }];
     },
   },
   /** Формула: запись в стиле LaTeX (tex); на листе — MathML, в docx — формула Word (OMML). */
