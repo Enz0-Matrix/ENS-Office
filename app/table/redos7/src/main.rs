@@ -28,8 +28,8 @@ mod ident {
     pub const NAME: &str = "ENS-Slides";
     pub const DIR: &str = "ens-slides";
     pub const PKG: &str = "ens-slides-r7";
-    pub const ZENITY_FILTER: &str = "--file-filter=Презентации | *.pptx *.PPTX *.odp *.ODP";
-    pub const KDE_OPEN: &str = "*.pptx *.odp|Презентации";
+    pub const ZENITY_FILTER: &str = "--file-filter=Презентации | *.pptx *.PPTX *.odp *.ODP *.ppt *.PPT *.pps *.pot";
+    pub const KDE_OPEN: &str = "*.pptx *.odp *.ppt *.pps *.pot|Презентации";
     pub const KDE_SAVE: &str = "*.pptx|Презентация PowerPoint";
     pub const EXT: &str = ".pptx";
 }

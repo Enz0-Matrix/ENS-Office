@@ -57,6 +57,17 @@
         "description": "Презентация OpenDocument",
         "role": "Viewer",
         "mimeType": "application/vnd.oasis.opendocument.presentation"
+      },
+      {
+        "ext": [
+          "ppt",
+          "pps",
+          "pot"
+        ],
+        "name": "Презентация PowerPoint 97–2003",
+        "description": "Презентация PowerPoint 97–2003",
+        "role": "Viewer",
+        "mimeType": "application/vnd.ms-powerpoint"
       }
     ],
     "windows": {
