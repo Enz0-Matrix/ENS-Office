@@ -613,3 +613,8 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .macro-sec-msg { color: #a4262c; margin: 4px 0 0; min-height: 1em; }
 .macro-sec-policy { background: #fff4ce; color: #3b2f00; border: 1px solid #e0c875; border-radius: 4px; padding: 6px 10px; }
 .macro-security .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Alt-подсказки ленты (keytips.ts). Цвет постоянный: должен читаться на любой теме. */
+.keytip { position: fixed; transform: translateX(-50%); z-index: 1000; pointer-events: none; min-width: 16px; padding: 0 3px;
+  text-align: center; font: 600 11px/16px system-ui, sans-serif; color: #fff; background: #222; border: 1px solid #fff; border-radius: 3px; }
+.keytip[hidden] { display: none; }
