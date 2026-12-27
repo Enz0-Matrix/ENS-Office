@@ -142,3 +142,27 @@ c.setFont('Helvetica', 14)
 c.drawString(72, 760, 'This page already has a real text layer, nothing to recognize here.')
 c.showPage()
 c.save()
+
+# Переверстка абзаца: абзац по левому краю с жирным словом и отступом, абзац по ширине, между ними и ниже — текст.
+from reportlab.platypus import Paragraph
+from reportlab.lib.styles import ParagraphStyle
+pdfmetrics.registerFontFamily('C', normal='C', bold='CB')
+c = canvas.Canvas('fixtures/abzac.pdf', invariant=1)
+c.setFont('CB', 16)
+c.drawString(72, 790, 'ДОГОВОР')
+left = ParagraphStyle('l', fontName='C', fontSize=12, leading=16, firstLineIndent=28)
+p = Paragraph('Поставщик обязуется передать товар в собственность <b>Покупателя</b>, а Покупатель обязуется принять '
+              'этот товар и уплатить за него установленную настоящим договором цену в порядке и в сроки, '
+              'предусмотренные договором и спецификацией к нему.', left)
+_, h = p.wrap(450, 400)
+p.drawOn(c, 72, 760 - h)
+just = ParagraphStyle('j', fontName='C', fontSize=12, leading=16, alignment=4)
+q = Paragraph('Качество товара должно соответствовать стандартам и техническим условиям изготовителя и '
+              'подтверждаться сертификатом, который передаётся вместе с товаром при каждой поставке, а также '
+              'паспортом изделия и инструкцией по эксплуатации на русском языке.', just)
+_, h2 = q.wrap(450, 400)
+q.drawOn(c, 72, 640 - h2)
+c.setFont('C', 12)
+c.drawString(72, 500, 'Подписи сторон')
+c.showPage()
+c.save()
