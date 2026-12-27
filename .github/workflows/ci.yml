@@ -183,7 +183,7 @@ jobs:
           retention-days: 30
 
   # ENS-Table под Android (docs/07-android.md): по кнопке Run workflow и при выпуске ENS-Table.
-  # apk пробный, подписан ключом отладки. Проект gen/android создаётся заново при каждом запуске.
+  # apk пробный (отладочный), подпись — постоянным ключом из секретов, без них ключом отладки. Проект gen/android создаётся заново при каждом запуске.
   android:
     name: Сборка Android (проба)
     if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !inputs.release_pdf) }}
@@ -232,6 +232,28 @@ jobs:
       - name: Сборка apk (отладочная, arm64)
         working-directory: app/table
         run: npm run tauri -- android build --debug --apk --target aarch64
+      # Постоянный ключ (docs/07-android.md). Секреты видны только этому шагу; в журнал и артефакты не попадают.
+      - name: Подписать apk постоянным ключом
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD не заданы: apk подписан ключом отладки"
+            exit 0
+          fi
+          ks="$RUNNER_TEMP/ens.p12"
+          trap 'rm -f "$ks"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks")
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          apks=$(find "app/table/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk')
+          [ -n "$apks" ] || { echo "apk не найден"; exit 1; }
+          while IFS= read -r apk; do
+            "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias ens \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD "$apk"
+            "$signer" verify "$apk"
+          done <<< "$apks"
       - uses: actions/upload-artifact@v4
         with:
           name: ens-table-android-probe
@@ -940,7 +962,7 @@ jobs:
           if-no-files-found: error
 
   # apk остальных редакторов (docs/07-android.md): при выпуске редактора (его apk) и по кнопке Run workflow
-  # без полей выпуска (все четыре). apk пробные, подписаны ключом отладки. Выпуск ENS-Table — задание android выше.
+  # без полей выпуска (все четыре). apk пробные (отладочные), подписаны постоянным ключом из секретов, без них — ключом отладки. Выпуск ENS-Table — задание android выше.
   # Имя артефакта не начинается с ens-<редактор>-: выпуск забирает apk отдельным шагом и без него не срывается.
   android-probe:
     name: Пробный apk ${{ matrix.app }}
@@ -998,6 +1020,28 @@ jobs:
       - name: Сборка apk (отладочная, arm64)
         working-directory: app/${{ matrix.app }}
         run: npm run tauri -- android build --debug --apk --target aarch64
+      # Постоянный ключ (docs/07-android.md). Секреты видны только этому шагу; в журнал и артефакты не попадают.
+      - name: Подписать apk постоянным ключом
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD не заданы: apk подписан ключом отладки"
+            exit 0
+          fi
+          ks="$RUNNER_TEMP/ens.p12"
+          trap 'rm -f "$ks"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks")
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          apks=$(find "app/${{ matrix.app }}/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk')
+          [ -n "$apks" ] || { echo "apk не найден"; exit 1; }
+          while IFS= read -r apk; do
+            "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias ens \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD "$apk"
+            "$signer" verify "$apk"
+          done <<< "$apks"
       - uses: actions/upload-artifact@v4
         with:
           name: android-probe-${{ matrix.app }}
