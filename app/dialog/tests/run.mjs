@@ -473,6 +473,44 @@ try {
   await pp.click('[data-go="print"]');
   ok(await pp.locator('.bs-body .bs-wide').count() >= 1, '«Файл → Печать»: список писем беседы');
   await pp.close();
+  // CardDAV: только чтение; пароль уходит помощнику и в ключницу, но не на диск.
+  const dv = await browser.newPage();
+  const davAsked = [], davVault = new Map();
+  await dv.route('**/api/carddav_fetch', (route) => {
+    davAsked.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ name: 'Рабочие', vcards: ['BEGIN:VCARD\r\nFN:Глеб Серверный\r\nEMAIL:gleb@dav.test\r\nEND:VCARD\r\n'] }]) });
+  });
+  await dv.route('**/api/mail_secret', (route) => {
+    const { account, op } = JSON.parse(route.request().postData());
+    const key = `${account.user}@${account.host}:${account.port}`;
+    if (op === 'set') davVault.set(key, account.pass); else if (op === 'delete') davVault.delete(key);
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(op === 'get' ? davVault.get(key) ?? null : null) });
+  });
+  await dv.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await dv.click('#book');
+  await dv.click('.dlg-book button:has-text("CardDAV")');
+  await dv.fill('.dlg-dav [name=url]', 'https://dav.example.test/');
+  await dv.fill('.dlg-dav [name=user]', 'me');
+  await dv.fill('.dlg-dav [name=pass]', 'davsecret');
+  await dv.check('.dlg-dav [name=remember]');
+  await dv.click('.dlg-dav [type=submit]');
+  await dv.waitForSelector('.dlg-remote');
+  ok(davAsked.length === 1 && davVault.get('me@carddav:dav.example.test:443') === 'davsecret', 'CardDAV: контакты загружены, пароль в ключнице');
+  ok(!(await dv.evaluate(() => JSON.stringify(localStorage))).includes('davsecret'), 'CardDAV: пароля в хранилище программы нет');
+  await dv.click('.dlg-remote');
+  ok(await dv.locator('.dlg-book-card [name=name]').evaluate((e) => e.readOnly) && await dv.locator('.dlg-book-actions button:has-text("Сохранить")').count() === 0, 'контакт с сервера только для чтения');
+  await dv.click('.dlg-book-actions button:has-text("Копировать в свои")');
+  ok(await dv.evaluate(() => JSON.parse(localStorage.getItem('ens-dialog.contacts')).length) === 1, 'копия в свои контакты по кнопке');
+  await dv.click('.dlg-book button:has-text("CardDAV")');
+  await dv.waitForFunction(() => document.querySelector('.dlg-dav [name=pass]').value === 'davsecret');
+  await dv.fill('.dlg-dav [name=url]', 'https://other.example.test/');
+  await dv.locator('.dlg-dav [name=url]').blur();
+  ok(await dv.inputValue('.dlg-dav [name=pass]') === '', 'сохранённый пароль не подставляется другому адресу');
+  await dv.click('.dlg-dav [data-f=drop]');
+  await dv.click('.dlg-ask .primary');
+  await dv.waitForSelector('.dlg-dav', { state: 'detached' });
+  ok(davVault.size === 0 && await dv.locator('.dlg-remote').count() === 0 && await dv.evaluate(() => JSON.parse(localStorage.getItem('ens-dialog.contacts')).length) === 1, '«Отключить»: книга и пароль забыты, свои контакты на месте');
+  await dv.close();
   const sp = await browser.newPage();
   await sp.goto(`http://127.0.0.1:${PORT}/`);
   await sp.click('#prefs');

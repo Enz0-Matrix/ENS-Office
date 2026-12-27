@@ -221,7 +221,7 @@ export interface Pres {
   parts?: Record<string, { type: string; data: string; rels?: Keep[] }>;
   /** Свои стили таблиц файла (ppt/tableStyles.xml). */
   tableStyles?: string;
-  meta: { lossy: string[]; title: string; source?: 'pptx' | 'new' };
+  meta: { lossy: string[]; title: string; source?: 'pptx' | 'odp' | 'new' };
 }
 
 let seq = 0;

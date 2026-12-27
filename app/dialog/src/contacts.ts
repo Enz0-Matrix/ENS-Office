@@ -85,11 +85,16 @@ export function toVcard(list: Contact[]): string {
   ].join('\r\n')).join('\r\n') + '\r\n';
 }
 
+/** Контакты с сервера CardDAV (кладёт carddav.ts), только для чтения. */
+export function remoteContacts(): Contact[] {
+  try { const l = (JSON.parse(localStorage.getItem('ens-dialog.carddav') ?? 'null') as { contacts?: Contact[] } | null)?.contacts; return Array.isArray(l) ? l : []; } catch { return []; }
+}
+
 /** Подсказки адреса по началу имени или адреса: сначала из книги, потом из переписки. */
 export function suggest(query: string, seen: { name: string; addr: string }[], limit = 6): { name: string; addr: string }[] {
   const q = low(query);
   if (!q) return [];
-  const all = [...loadContacts().flatMap((c) => c.emails.map((addr) => ({ name: c.name, addr }))), ...seen];
+  const all = [...[...loadContacts(), ...remoteContacts()].flatMap((c) => c.emails.map((addr) => ({ name: c.name, addr }))), ...seen];
   const used = new Set<string>();
   return all.filter((a) => a.addr && (low(a.addr).startsWith(q) || low(a.name).split(/\s+/).some((w) => w.startsWith(q))) && !used.has(low(a.addr)) && !!used.add(low(a.addr))).slice(0, limit);
 }

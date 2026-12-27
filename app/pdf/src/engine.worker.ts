@@ -7,6 +7,7 @@ import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { FONT_FILES, substitute } from './fonts-subst';
 import { fieldText, line, needsOwnLook, type Glyphs } from './form-look';
 import { changes } from './linediff';
+import { sweep } from './pdf-sweep';
 import { isLine, vertices } from './shape-geom';
 import { outline, widthAt } from './stroke';
 import type { Api, DocInfo, FormField, InkStroke, ObjectOp, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
@@ -26,7 +27,8 @@ const malloc = (n: number): number => {
 };
 const free = (p: number): void => { M().wasmExports.free(p); };
 
-interface Doc { handle: number; data: number; formInfo: number; form: number; pages: Map<number, number>; fonts: Map<string, number> }
+/** `redacted` — в документе вымарывали: при записи выбрасываются объекты, на которые никто не ссылается. */
+interface Doc { handle: number; data: number; formInfo: number; form: number; pages: Map<number, number>; fonts: Map<string, number>; redacted?: boolean }
 let doc: Doc | null = null;
 
 /** Исходный файл и файлы для вставки: по ним повторяется журнал. */
@@ -925,6 +927,123 @@ function fillField(op: Extract<ObjectOp, { t: 'field' }>): void {
   for (let i = 0, n = P.FPDF_GetPageCount(doc!.handle); i < n; i++) widgets(i, (w, name) => { if (name === f.name) ownLook(page(i), w); });
 }
 
+// ---------- вымарывание ----------
+
+/** Страница картинкой, как на экране: с пометками и полями. */
+function paint(p: number, width: number, height: number, flags: number): Uint8Array {
+  const bitmap = P.FPDFBitmap_Create(width, height, 1);
+  if (!bitmap) throw new Error('страница слишком велика');
+  P.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
+  P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, width, height, 0, flags);
+  if (flags & 1) P.FPDF_FFLDraw(doc!.form, bitmap, p, 0, 0, width, height, 0, flags);
+  const at = P.FPDFBitmap_GetBuffer(bitmap);
+  const out = M().HEAPU8.slice(at, at + width * height * 4);
+  P.FPDFBitmap_Destroy(bitmap);
+  return out;
+}
+
+/** Под прямоугольниками после удаления не должно быть видно ничего (край в пару точек не считается). */
+function blank(p: number, rects: Rect[]): boolean {
+  const w = 1200;
+  const h = Math.max(1, Math.round((w * P.FPDF_GetPageHeightF(p)) / P.FPDF_GetPageWidthF(p)));
+  const pixels = paint(p, w, h, 0x10);
+  return rects.every((r) => {
+    for (let y = Math.ceil(r.y * h) + 2; y < Math.floor((r.y + r.h) * h) - 2; y++) {
+      for (let x = Math.ceil(r.x * w) + 2; x < Math.floor((r.x + r.w) * w) - 2; x++) {
+        const i = (y * w + x) * 4;
+        if (x >= 0 && y >= 0 && x < w && y < h && pixels[i] + pixels[i + 1] + pixels[i + 2] < 750) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/** Удалить пометки и поля под прямоугольниками вместе с их значениями и внешним видом. */
+function dropNotes(p: number, boxes: Box[]): void {
+  const q = malloc(16);
+  const empty = malloc(2);
+  M().HEAPU8.fill(0, empty, empty + 2);
+  for (let k = P.FPDFPage_GetAnnotCount(p) - 1; k >= 0; k--) {
+    const a = P.FPDFPage_GetAnnot(p, k);
+    const got = P.FPDFAnnot_GetRect(a, q);
+    const [x1, y1, x2, y2] = [0, 1, 2, 3].map((j) => M().HEAPF32[(q >> 2) + j]);
+    const hit = got && boxes.some((b) => touches({ left: Math.min(x1, x2), right: Math.max(x1, x2), bottom: Math.min(y1, y2), top: Math.max(y1, y2) }, b));
+    if (hit) {
+      if (P.FPDFAnnot_GetSubtype(a) === 20) {
+        P.EPDFAnnot_SetFormFieldValue(doc!.form, a, empty);
+        P.FPDFAnnot_SetStringValue(a, 'V', empty);
+        P.FPDFAnnot_SetStringValue(a, 'DV', empty);
+      }
+      for (const key of ['Contents', 'RC', 'T', 'Subj']) if (P.FPDFAnnot_GetSubtype(a) !== 20 && P.FPDFAnnot_HasKey(a, key)) P.FPDFAnnot_SetStringValue(a, key, empty);
+      for (const mode of [0, 1, 2]) P.FPDFAnnot_SetAP(a, mode, 0);
+      notes.add('Пометки и поля под вымаранным удалены целиком.');
+    }
+    P.FPDFPage_CloseAnnot(a);
+    if (hit) P.FPDFPage_RemoveAnnot(p, k);
+  }
+  free(q);
+  free(empty);
+}
+
+const black = (p: number, r: Box): void => {
+  const path = P.FPDFPageObj_CreateNewRect(r.left, r.bottom, r.right - r.left, r.top - r.bottom);
+  P.FPDFPath_SetDrawMode(path, 2, false);
+  P.FPDFPageObj_SetFillColor(path, 0, 0, 0, 255);
+  P.FPDFPage_InsertObject(p, path);
+};
+
+/**
+ * Надёжный путь для сложных листов: лист целиком заменяется новым с его картинкой, где под плашками уже чёрные
+ * точки. Старый лист со всем содержимым удаляется.
+ */
+function flatten(i: number, rects: Rect[]): void {
+  const p = page(i);
+  const [pw, ph] = [P.FPDF_GetPageWidthF(p), P.FPDF_GetPageHeightF(p)];
+  const k = Math.min(200 / 72, 4000 / Math.max(pw, ph));
+  const w = Math.round(pw * k), h = Math.round(ph * k);
+  const pixels = paint(p, w, h, 0x11);
+  for (const r of rects) {
+    const x1 = Math.max(0, Math.floor(r.x * w)), x2 = Math.min(w, Math.ceil((r.x + r.w) * w));
+    for (let y = Math.max(0, Math.floor(r.y * h)); y < Math.min(h, Math.ceil((r.y + r.h) * h)); y++) {
+      for (let x = x1; x < x2; x++) pixels.set([0, 0, 0, 255], (y * w + x) * 4);
+    }
+  }
+  wipeFields(new Set([i]));
+  closePages();
+  const fresh = P.FPDFPage_New(doc!.handle, i, pw, ph);
+  placeImage(fresh, { x: 0, y: 0, w: 1, h: 1 }, pixels, w, h);
+  P.FPDFPage_GenerateContent(fresh);
+  P.FPDF_ClosePage(fresh);
+  P.FPDFPage_Delete(doc!.handle, i + 1);
+  notes.add(`Лист ${i + 1} устроен сложно и заменён изображением: текст на нём больше не ищется и не правится.`);
+}
+
+function redact(i: number, rects: Rect[]): void {
+  let p = page(i);
+  const boxes = rects.map((r) => userRect(p, r));
+  doc!.redacted = true;
+  dropNotes(p, boxes);
+  const touched = pageObjects(p).filter((o) => boxes.some((b) => touches(bounds(o), b)));
+  // Вложенный блок по краю не вырезать, а его содержимое остаётся в ресурсах листа: только картинкой.
+  if (touched.some((o) => P.FPDFPageObj_GetType(o) === 5)) { flatten(i, rects); return; }
+  // Линии и заливки движок не режет: задетые удаляются целиком, а не закрашиваются.
+  const vector = touched.filter((o) => [2, 4].includes(P.FPDFPageObj_GetType(o)));
+  if (vector.some((o) => !boxes.some((b) => within(bounds(o), b)))) notes.add('Линии и заливки, задетые краем, удалены целиком.');
+  vector.forEach((o) => remove(p, o));
+  const rect = malloc(16);
+  for (const r of boxes) {
+    M().HEAPF32.set([r.left, r.top, r.right, r.bottom], rect >> 2);
+    P.EPDFText_RedactInRect(p, rect, true, false);
+  }
+  free(rect);
+  if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
+  closePages();
+  p = page(i);
+  if (!blank(p, rects)) { flatten(i, rects); return; }
+  for (const r of boxes) black(p, r);
+  if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
+}
+
 /**
  * PDFium после правки записывает содержимое страницы заново и изредка меняет соседнее. Поэтому сначала переписываем
  * страницу без изменений и сверяем картинки; отличаются — без согласия пользователя не правим.
@@ -943,7 +1062,7 @@ function change(op: ObjectOp): void {
   if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
   if (op.t === 'image') placeImage(p, op.rect, op.pixels, op.pw, op.ph);
   else if (op.t !== 'addtext') {
-    const boxes = op.t === 'wipe' ? op.rects.map((r) => userRect(p, r)) : op.t === 'areamove' ? [userRect(p, op.rect)] : null;
+    const boxes = op.t === 'wipe' || op.t === 'redact' ? op.rects.map((r) => userRect(p, r)) : op.t === 'areamove' ? [userRect(p, op.rect)] : null;
     const targets = boxes ? pageObjects(p).filter((o) => boxes.some((b) => touches(bounds(o), b))) : (op as { objs: number[] }).objs.map((i) => P.FPDFPage_GetObject(p, i));
     if (targets.some((o) => !o)) throw new Error('объект на странице не найден');
     if (!op.force && targets.length) {
@@ -955,6 +1074,7 @@ function change(op: ObjectOp): void {
       change({ ...op, force: true });
       return;
     }
+    if (op.t === 'redact') { redact(op.page, op.rects); closePages(); return; }
     if (op.t === 'wipe') wipe(p, op.rects, op.stroke, true);
     else if (op.t === 'areamove') {
       const shot = cut(p, op.rect, 200, 0x10);
@@ -1026,6 +1146,7 @@ function apply(op: Op): void {
     case 'unink':
     case 'wipe':
     case 'areamove':
+    case 'redact':
     case 'image':
     case 'field':
       change(op);
@@ -1249,7 +1370,10 @@ const api: Api = {
   },
 
   save() {
-    const out = written(doc!.handle);
+    const raw = written(doc!.handle);
+    // После вымарывания убираем и то, на что файл больше не ссылается; миниатюры листов и дерево разметки (в нём
+    // бывает копия текста) выбрасываем совсем.
+    const out = doc!.redacted ? sweep(raw, ['/Thumb', '/PieceInfo', '/StructTreeRoot']) : raw;
     // Круг «сохранить — открыть»: не отдаём файл, который не читается или потерял листы.
     const check = load(out, source!.password);
     const same = check && JSON.stringify(sizes(check.handle)) === JSON.stringify(sizes(doc!.handle));

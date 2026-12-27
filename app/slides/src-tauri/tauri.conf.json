@@ -48,6 +48,15 @@
         "description": "Презентация PowerPoint",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      },
+      {
+        "ext": [
+          "odp"
+        ],
+        "name": "Презентация OpenDocument",
+        "description": "Презентация OpenDocument",
+        "role": "Viewer",
+        "mimeType": "application/vnd.oasis.opendocument.presentation"
       }
     ],
     "windows": {

@@ -46,6 +46,7 @@ import { dialog, el, setRestoreFocus, toast } from './ui';
 import { runMacro } from './macro/run';
 import { openMacros } from './macro/ui';
 import { openSecurity, setDocumentMacros } from './macro/document';
+import { projectModules } from './macro/vbaproject';
 import { initPolicy } from '../../shared/src/macro/policy';
 import { initPainter, painterOn, togglePainter } from './painter';
 import { deadlineDialog, nameDialog, sumDialog } from './russian-ui';
@@ -195,7 +196,7 @@ function snap(kind: V.VersionKind, label = ''): V.Version | null {
 let saveToken: { versions: V.Version[]; log: V.LogEntry[] } | null = null;
 
 /** Собирает docx для записи на диск: версия «Сохранение», запись в журнале, история внутри файла. Проверяет файл чтением. */
-function buildDocx(name: string): Uint8Array {
+function buildDocx(name: string, docm = false): Uint8Array {
   const plain = exportDocx(view.state.doc, meta, name);
   const back = importDocx(plain); // проверка: только что собранный файл должен читаться
   const hash = V.docHash(back.doc, back.meta);
@@ -211,7 +212,7 @@ function buildDocx(name: string): Uint8Array {
   if (changed || !last) V.addLog(hist, { u: me(), t: Date.now(), app: `ENS-Text ${APP_VERSION}`, kind: 'save', ch, h: hash });
   else { last.h = hash; last.t = Date.now(); }
   histRev++;
-  return exportDocx(view.state.doc, meta, name, histText());
+  return exportDocx(view.state.doc, meta, name, histText(), docm);
 }
 
 /** Запись на диск не удалась: версия и запись журнала «Сохранение» не должны остаться. */
@@ -2609,7 +2610,7 @@ function loadDoc(doc: PMNode, newMetaValue: DocMeta, name: string, dirty = false
   paginationControl.off = false;
   if (isBigDoc(doc)) startBusy(name); else { busy?.close(); busy = null; }
   if (hfSession) { hfSession.close(); hfSession = null; $('sheet').classList.remove('hf-mode'); }
-  setDocumentMacros(undefined);
+  setDocumentMacros(projectModules(newMetaValue.macros));
   meta = newMetaValue;
   meta.hf ??= newMeta().hf;
   hfPx = { header: measureHf(meta.hf, meta.page, 'header'), footer: measureHf(meta.hf, meta.page, 'footer') };
@@ -2758,18 +2759,20 @@ async function save(asNew = false): Promise<void> {
   if (desktop.isDesktop) { await desktop.save(asNew); return; }
   try {
     let name = docName;
+    let ext: 'docx' | 'docm' = meta.macros ? 'docm' : 'docx';
     if (asNew || docName === 'Документ1') {
       const choice = await chooseSaveFormat(view.state.doc, meta, { name: docName, withName: true });
       if (!choice) return;
       if (choice.format === 'pdf') { await printDocument(); return; }
-      if (choice.format !== 'docx') { exportDownload(choice.format, choice.name); return; }
+      if (choice.format !== 'docx' && choice.format !== 'docm') { exportDownload(choice.format, choice.name); return; }
+      ext = choice.format;
       name = choice.name;
     }
-    const bytes = buildDocx(name);
-    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const bytes = buildDocx(name, ext === 'docm');
+    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: FORMAT_INFO[ext].mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${name}.docx`;
+    a.download = `${name}.${ext}`;
     document.body.append(a);
     a.click();
     a.remove();
@@ -2778,9 +2781,9 @@ async function save(asNew = false): Promise<void> {
     savedDoc = view.state.doc;
     savedMeta = metaKey();
     void clearRecovery(docId);
-    afterSaved(`${name}.docx`);
+    afterSaved(`${name}.${ext}`);
     updateUi();
-    toast(`Сохранено: ${name}.docx`);
+    toast(`Сохранено: ${name}.${ext}`);
   } catch (err) {
     rollbackSave();
     dialog((box, close) => {
@@ -2958,7 +2961,8 @@ if (desktop.isDesktop) {
     print: () => void printDocument(),
     rollbackSave,
     afterSaved: (key) => afterSaved(key),
-    copyBytes: () => { snap('auto'); return exportDocx(view.state.doc, meta, docName, histText()); },
+    hasMacros: () => !!meta.macros,
+    copyBytes: () => { snap('auto'); return exportDocx(view.state.doc, meta, docName, histText(), !!meta.macros); },
     snapshotJson: () => JSON.stringify({ doc: view.state.doc.toJSON(), meta, name: docName, history: histText() }),
     openBytes: (bytes, name, info) => {
       const r = openAny(bytes, info?.key ?? name);
@@ -2973,12 +2977,12 @@ if (desktop.isDesktop) {
       loadDoc(doc, r.meta, title, true);
       if (r.history) { hist = V.parse(r.history); histRev++; }
     },
-    markSaved: (name) => {
+    markSaved: (name, ext = 'docx') => {
       docName = name;
       savedDoc = view.state.doc;
       savedMeta = metaKey();
       updateUi();
-      toast(`Сохранено: ${name}.docx`);
+      toast(`Сохранено: ${name}.${ext}`);
     },
   });
 } else {

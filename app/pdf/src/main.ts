@@ -291,7 +291,7 @@ const objects = new Objects({
   selected: (list) => { textSel = list.find((o) => o.kind === 'text'); showTextStyle(); },
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'restyle', 'addtext', 'ink', 'unink', 'wipe', 'areamove', 'image', 'shape', 'field'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'restyle', 'addtext', 'ink', 'unink', 'wipe', 'redact', 'areamove', 'image', 'shape', 'field'].includes(op.t);
 
 const area = new Area({
   root: pagesEl,
@@ -320,6 +320,40 @@ function shapeLamps(): void {
   value('shape.color', shapes.style.color);
   value('shape.fill', shapes.style.fill);
   value('shape.width', String(shapes.style.width));
+}
+
+/** Вымарать выделенную область. Без выделения — включить «Область» и подсказать. */
+function redactArea(): void {
+  if (!doc) return;
+  const s = area.selection;
+  if (!s) {
+    if (!area.on) toggleArea(true);
+    toast('Обведите то, что нужно вымарать, и нажмите «Вымарать» ещё раз.');
+    return;
+  }
+  dialog((box, close) => {
+    const h = document.createElement('h2');
+    h.textContent = 'Вымарать выделенное?';
+    const p = document.createElement('p');
+    p.textContent = 'Всё под рамкой будет удалено из документа, а не просто закрашено. Исходный файл не меняется; до закрытия программы можно отменить (Ctrl+Z).';
+    const actions = document.createElement('div');
+    actions.className = 'dlg-actions';
+    const no = document.createElement('button');
+    no.textContent = 'Отмена';
+    no.onclick = close;
+    const ok = document.createElement('button');
+    ok.className = 'primary';
+    ok.textContent = 'Вымарать';
+    ok.onclick = () => {
+      close();
+      area.clear();
+      void act({ t: 'redact', page: s.page, rects: [s.rect] }, []).then(() => {
+        if (done.at(-1)?.t === 'redact') notice(`${$('notice').hidden ? '' : `${$('notice').querySelector('span')!.textContent} `}Сохраните под новым именем. Сведения о файле, закладки, вложения и то же самое на других листах проверьте отдельно.`);
+      });
+    };
+    actions.append(no, ok);
+    box.append(h, p, actions);
+  });
 }
 
 /** Выбрать инструмент вставки: остальные режимы выключаются. */
@@ -758,6 +792,7 @@ register(
   { id: 'shape.width', label: 'Толщина контура', run: (v) => { if (v) shapes.restyle({ width: Number(v) }); } },
   { id: 'insert.picture', label: 'Рисунок', keywords: ['картинка', 'изображение', 'печать', 'подпись', 'вставить'], run: () => { if (doc) $<HTMLInputElement>('image-input').click(); } },
   { id: 'ink.wipe', label: 'Стиратель', keywords: ['стереть всё', 'замазать', 'убрать лишнее', 'ластик'], run: () => useTool('wipe') },
+  { id: 'area.redact', label: 'Вымарать', keywords: ['замазать', 'скрыть', 'конфиденциально', 'персональные данные', 'чёрным'], run: redactArea },
   { id: 'area.mode', label: 'Выделить область', keywords: ['рамка', 'фрагмент', 'кусок', 'снимок'], run: () => toggleArea() },
   { id: 'edit.copy', label: 'Копировать', run: () => areaDo(() => area.copy()) },
   { id: 'edit.cut', label: 'Вырезать', run: () => areaDo(() => area.cut()) },
@@ -805,7 +840,7 @@ const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Отмена', items: [{ type: 'medium', command: 'edit.undo', icon: 'arrow_undo' }, { type: 'medium', command: 'edit.redo', icon: 'arrow_redo' }] },
     { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
-    { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }] },
+    { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }, { type: 'large', command: 'area.redact', icon: 'redact', label: 'Вымарать' }] },
     { name: 'Текст', items: [
       { type: 'select', command: 'text.font', options: [['', 'Шрифт'], ['LiberationSans', 'Liberation Sans'], ['LiberationSerif', 'Liberation Serif'], ['LiberationMono', 'Liberation Mono'], ['Carlito', 'Carlito']].map(([value, label]) => ({ value, label })), width: 130 },
       { type: 'select', command: 'text.size', options: ['', '8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36', '48', '72'].map((v) => ({ value: v, label: v || 'Кегль' })), width: 76 },

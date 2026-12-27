@@ -123,6 +123,12 @@ export interface News { validity: number; next: number; mails: { from: string; s
 export function checkNew(account: Account, validity: number | null, since: number | null): Promise<News> {
   return command<News>('mail_new', { account, validity, since });
 }
+export interface DavBook { name: string; vcards: string[] }
+/** Адресная книга CardDAV: только чтение, на сервере ничего не меняется. */
+export function carddavFetch(url: string, user: string, pass: string): Promise<DavBook[]> {
+  if (!isTauri && !token) return Promise.reject(new Error('CardDAV работает только в установленной программе.'));
+  return command<DavBook[]>('carddav_fetch', { url, user, pass });
+}
 /** Копия писем на этом компьютере (только в установленной программе). */
 export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget' | 'attachment', args: Record<string, unknown> = {}): Promise<T> {
   if (!isTauri && !token) return Promise.reject(new Error('Копия писем есть только в установленной программе.'));

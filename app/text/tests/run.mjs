@@ -5526,8 +5526,7 @@ await test('макросы .docm: открывается новым докуме
   const p = await page();
   const msgs = [];
   const r = await p.evaluate((a) => window.ens.openBytes(new Uint8Array(a), 'macros.docm', '/home/u/macros.docm'), fixture('macros.docm'));
-  ok(r.converted, 'не привязан к исходному файлу: перезаписать нельзя');
-  ok(r.notes.some((n) => /Макросы в \.docx не записываются/.test(n)), `предупреждение: ${r.notes}`);
+  eq([r.converted, r.notes], [false, []], '.docm открыт как есть: макросы сохраняются вместе с файлом');
   await p.waitForSelector('#macro-bar:not([hidden])');
   eq(await p.$('#dialog:not([hidden])'), null, 'AutoOpen не запускался');
   await p.evaluate(() => window.ens.run('tools.macros'));
@@ -5551,6 +5550,65 @@ await test('макросы .docm: открывается новым докуме
   await p.click('#dialog button:text-is("Понятно")');
   await p.evaluate(() => window.ens.run('tools.macros'));
   ok(await p.isDisabled('#dialog button:text-is("Выполнить")'), 'отключено параметрами');
+});
+
+await test('макросы: круг .docm дважды — проект VBA байт в байт; в .docx не пишется; шаблон и обезличивание', async () => {
+  const p = await page();
+  const r = await p.evaluate(([docm, bin]) => {
+    const E = window.ens, files = E.unzip(new Uint8Array(docm)), dec = new TextDecoder(), enc = new TextEncoder();
+    const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+    // Настоящий проект со связями: vbaData и чужой путь, который переносить нельзя.
+    files['word/vbaProject.bin'] = new Uint8Array(bin);
+    files['word/vbaData.xml'] = enc.encode('<wne:vbaSuppData xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml"/>');
+    files['word/_rels/vbaProject.bin.rels'] = enc.encode('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/wordVbaData" Target="vbaData.xml"/><Relationship Id="rId2" Type="x" Target="../evil.xml"/></Relationships>');
+    let bytes = E.zip(files);
+    const rounds = [];
+    for (let i = 0; i < 2; i++) {
+      const o = E.openAny(bytes, 'a.docm');
+      bytes = E.exportDocx(o.doc, o.meta, 'a', '', true);
+      const out = E.unzip(bytes);
+      rounds.push({
+        converted: o.converted, modules: (o.macros ?? []).length,
+        same: same(out['word/vbaProject.bin'], files['word/vbaProject.bin']) && same(out['word/vbaData.xml'], files['word/vbaData.xml']),
+        type: /document\.macroEnabled\.main\+xml/.test(dec.decode(out['[Content_Types].xml'])),
+        rel: /relationships\/vbaProject" Target="vbaProject\.bin"/.test(dec.decode(out['word/_rels/document.xml.rels'])),
+        evil: Object.keys(out).some((n) => n.includes('evil')),
+      });
+    }
+    const o = E.openAny(bytes, 'a.docm');
+    const plain = E.unzip(E.exportDocx(o.doc, o.meta, 'a'));
+    const tpl = E.openAny(bytes, 'a.dotm');
+    const ribbon = E.unzip(bytes);
+    ribbon['customUI/customUI.xml'] = enc.encode('<customUI/>');
+    return {
+      rounds,
+      docx: [Object.keys(plain).filter((n) => /vba/i.test(n)), /macroEnabled/.test(dec.decode(plain['[Content_Types].xml']))],
+      tpl: [tpl.converted, !!tpl.meta.macros],
+      lossy: E.openAny(E.zip(ribbon), 'a.docm').meta.lossy,
+    };
+  }, [fixture('macros.docm'), [...readFileSync(join(root, '../../tools/test-files/vbaProject.bin'))]]);
+  for (const x of r.rounds) eq([x.converted, x.modules > 0, x.same, x.type, x.rel, x.evil], [false, true, true, true, true, false], 'круг .docm');
+  eq(r.docx, [[], false], 'в .docx макросов нет');
+  eq(r.tpl, [true, true], 'шаблон — новый документ, макросы при нём');
+  ok(r.lossy.some((x) => /кнопки ленты/.test(x)), 'своя лента: поверх не пишем');
+});
+
+await test('макросы: «Сохранить» у открытого .docm пишет .docm; «Сохранить как .docx» предупреждает; восстановление макросы не теряет', async () => {
+  const p = await page();
+  await p.evaluate((a) => window.ens.openBytes(new Uint8Array(a), 'report.docm'), fixture('macros.docm'));
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  eq(await p.$$eval('#dialog select[aria-label="Формат файла"] option', (o) => o.map((x) => x.value).slice(0, 2)), ['docm', 'docx'], 'docm предлагается первым');
+  await p.selectOption('#dialog select[aria-label="Формат файла"]', 'docx');
+  ok((await p.textContent('#dialog .export-losses')).includes('макросы VBA'), 'предупреждение');
+  await p.selectOption('#dialog select[aria-label="Формат файла"]', 'docm');
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#dialog button:text-is("Сохранить")')]);
+  ok(d.suggestedFilename().endsWith('.docm'), d.suggestedFilename());
+  const saved = [...readFileSync(await d.path())];
+  const names = await p.evaluate((a) => Object.keys(window.ens.unzip(new Uint8Array(a))), saved);
+  ok(names.includes('word/vbaProject.bin'), 'проект в сохранённом файле');
+  // Снимок восстановления — это JSON документа и meta: макросы переживают его.
+  const back = await p.evaluate(() => JSON.parse(JSON.stringify(window.ens.getMeta())).macros.parts.map((x) => x.name));
+  eq(back, ['vbaProject.bin'], 'части в meta');
 });
 
 await test('макросы: настоящий vbaProject.bin читается, повреждённый не выдумывает модулей; шаблон .dotm открывается новым документом', async () => {
@@ -6039,6 +6097,35 @@ await test('РЕД ОС 7, закрытие окна: правка ещё не �
   for (let i = 0; i < 20 && !dialogShown; i++) await new Promise((r) => setTimeout(r, 100));
   ok(dialogShown, 'браузер спросил, закрывать ли окно');
   ok(!calls.some((c) => c.cmd === 'window_closed' && JSON.parse(c.body).ask), 'помощник не спрашивает о снимке, которого нет');
+});
+await test('макросы, настольная версия: открытый .docm сохраняется в тот же .docm с проектом; в .docx только после предупреждения', async () => {
+  const docm = Buffer.from(fixture('macros.docm'));
+  const saved = [];
+  let target = '/home/u/copy.docx';
+  const { p, calls } = await localApp('&open=/home/u/a.docm', (cmd, body) => {
+    if (cmd === 'inspect_file') return { kind: 'docx', size: docm.length, modified_ms: 5, readonly: false, name: 'a.docm' };
+    if (cmd === 'read_file') return docm;
+    if (cmd === 'save_file') { saved.push(body); return 6; }
+    if (cmd === 'pick_save') return target;
+    if (cmd === 'recovery_list') return [];
+    return null;
+  });
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('Документ с макросом'));
+  const files = (b) => p.evaluate((a) => Object.keys(window.ens.unzip(new Uint8Array(a))), [...b]);
+  eq(saved.length, 0, 'открытие ничего не пишет');
+  await p.click('.ProseMirror');
+  await p.keyboard.type('Правка. ');
+  await p.keyboard.press('Control+KeyS');
+  for (let i = 0; i < 50 && saved.length < 1; i++) await p.waitForTimeout(100);
+  ok((await files(saved[0])).includes('word/vbaProject.bin'), 'Ctrl+S: проект на месте');
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  await p.click('#dialog button:text-is("Отмена")');
+  eq(saved.length, 1, 'после отмены ничего не записано');
+  await p.evaluate(() => window.ens.run('file.saveAs'));
+  await p.click('#dialog button:text-is("Сохранить без макросов")');
+  for (let i = 0; i < 50 && saved.length < 2; i++) await p.waitForTimeout(100);
+  ok(!(await files(saved[1])).some((n) => /vba/i.test(n)), 'в .docx проекта нет');
+  ok(calls.some((c) => c.cmd === 'pick_save' && c.body.includes('a.docm')), 'по умолчанию предлагается .docm');
 });
 await test('РЕД ОС 7, после вопроса помощника: окно снова открывает тот же документ, прежний снимок удаляется после нового', async () => {
   const p0 = await page();

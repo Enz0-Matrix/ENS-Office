@@ -28,8 +28,8 @@ mod ident {
     pub const NAME: &str = "ENS-Slides";
     pub const DIR: &str = "ens-slides";
     pub const PKG: &str = "ens-slides-r7";
-    pub const ZENITY_FILTER: &str = "--file-filter=Презентации PowerPoint | *.pptx *.PPTX";
-    pub const KDE_OPEN: &str = "*.pptx|Презентации PowerPoint";
+    pub const ZENITY_FILTER: &str = "--file-filter=Презентации | *.pptx *.PPTX *.odp *.ODP";
+    pub const KDE_OPEN: &str = "*.pptx *.odp|Презентации";
     pub const KDE_SAVE: &str = "*.pptx|Презентация PowerPoint";
     pub const EXT: &str = ".pptx";
 }
@@ -60,7 +60,7 @@ mod ident {
     pub const PKG: &str = "ens-text-r7";
     pub const ZENITY_FILTER: &str = "--file-filter=Документы Word | *.docx *.docm *.dotx *.dotm *.DOCX *.DOCM";
     pub const KDE_OPEN: &str = "*.docx *.docm *.dotx *.dotm|Документы Word";
-    pub const KDE_SAVE: &str = "*.docx|Документ Word";
+    pub const KDE_SAVE: &str = "*.docx *.docm|Документ Word";
     pub const EXT: &str = ".docx";
 }
 
@@ -460,6 +460,11 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
             let num = |k: &str| v.get(k).and_then(Value::as_u64).map(|n| n as u32);
             json_reply(json!(ens_dialog_mail::check_new(&account, num("validity"), num("since"))?))
+        }
+        #[cfg(feature = "dialog")]
+        "carddav_fetch" => {
+            let v = j();
+            json_reply(json!(ens_dialog_mail::carddav_fetch(&arg(&v, "url")?, &arg(&v, "user")?, &arg(&v, "pass")?)?))
         }
         #[cfg(feature = "dialog")]
         "mail_cache" => {
