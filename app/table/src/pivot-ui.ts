@@ -4,7 +4,7 @@
 import { ask } from '../../shared/src/platform';
 import { columnName, columnNumber, nextSheetName, realSheetCount, type Model } from './engine';
 import { modal, overlay } from './data-tools';
-import { build, cacheXml, FUNCS, itemsOf, keyOf, parsePivot, remap, tableXml, BLANK, type Func, type Parsed, type Source, type Spec, type Value } from './pivot';
+import { build, cacheXml, expand, groupError, FUNCS, itemsOf, keyOf, parsePivot, remap, tableXml, BLANK, type DateUnit, type Func, type Parsed, type Source, type Spec, type Value } from './pivot';
 
 export interface Rect { r1: number; c1: number; r2: number; c2: number }
 export interface PivotHost {
@@ -170,8 +170,8 @@ export async function apply(host: PivotHost, req: Request): Promise<string | nul
       for (let k = i; k < dataColumns; k += formats.length) style(top + built.headerRows, column + built.labelColumns + k, dataRows, 1, 'num_fmt', code);
     });
     // Даты в подписях строк.
-    req.spec.rows.forEach((f, i) => {
-      if (source.dates[f]) style(top + built.headerRows, column + i, dataRows - (built.totalRow ? 1 : 0), 1, 'num_fmt', 'dd.mm.yyyy');
+    expand(source, req.spec).spec.rows.forEach((f, i) => {
+      if (source.dates[f] && !req.spec.groups?.[f]?.length) style(top + built.headerRows, column + i, dataRows - (built.totalRow ? 1 : 0), 1, 'num_fmt', 'dd.mm.yyyy');
     });
     // На новом листе столбцы — по длине подписей.
     if (req.target.sheet === null) {
@@ -183,7 +183,7 @@ export async function apply(host: PivotHost, req: Request): Promise<string | nul
     const location: PivotInfo['location'] = [top, column, area.r2, area.c2];
     const info: PivotInfo = {
       xml: tableXml(source, req.spec, built, address({ r1: top, c1: column, r2: area.r2, c2: area.c2 }), req.name),
-      ...cacheXml(source, address(req.source.area), sourceName),
+      ...cacheXml(source, address(req.source.area), sourceName, req.spec),
       location,
       sourceSheet,
       sourceArea: [req.source.area.r1, req.source.area.c1, req.source.area.r2, req.source.area.c2],
@@ -329,6 +329,20 @@ export function pivotDialog(host: PivotHost): void {
       where.addEventListener('change', items);
       items();
       line.append(title, where, only);
+      // Даты в строках и столбцах можно сгруппировать.
+      if (!groupError(read, f)) {
+        const group = document.createElement('select');
+        group.dataset.group = String(f);
+        group.setAttribute('aria-label', `Группировка поля «${name}»`);
+        const now = (spec.groups?.[f] ?? []).join(',');
+        for (const [value, label] of [['', 'без группировки'], ['months', 'по месяцам'], ['quarters', 'по кварталам'], ['years', 'по годам'], ['years,quarters', 'годы и кварталы'], ['years,months', 'годы и месяцы'], ['years,quarters,months', 'годы, кварталы, месяцы']]) {
+          group.append(option(value, label, value === now));
+        }
+        const show = () => { group.hidden = where.value !== 'row' && where.value !== 'col'; };
+        where.addEventListener('change', show);
+        show();
+        line.append(group);
+      }
       list.append(line);
     });
   };
@@ -347,6 +361,8 @@ export function pivotDialog(host: PivotHost): void {
       filters: inOrder(at('page'), spec.filters.map((x) => x.field)).map((f) => ({ field: f, item: list.querySelector<HTMLSelectElement>(`select[data-filter="${f}"]`)!.value || null })),
       values: inOrder(values.map((c) => c.f), spec.values.map((v) => v.field)).map((f) => ({ field: f, func: values.find((c) => c.f === f)!.where.slice(2) as Func })),
       hidden: spec.hidden,
+      groups: Object.fromEntries(Array.from(list.querySelectorAll<HTMLSelectElement>('select[data-group]'), (e) => [e.dataset.group!, e.hidden || !e.value ? [] : e.value.split(',') as DateUnit[]])
+        .filter(([, units]) => (units as DateUnit[]).length)),
     };
   };
 
