@@ -27,13 +27,13 @@ export interface PivotInfo {
 }
 
 const MAX_ROWS = 200_000;
-const pivotsOf = (model: Model, sheet: number) => model.getPivots(sheet) as PivotInfo[];
+export const pivotsOf = (model: Model, sheet: number) => model.getPivots(sheet) as PivotInfo[];
 const address = (r: Rect) => `${columnName(r.c1)}${r.r1}:${columnName(r.c2)}${r.r2}`;
 const sheetNames = (m: Model) => m.getWorksheetsProperties().map((p) => p.name);
 
 /** Число фильтров отчёта над таблицей: они занимают строки и пустую строку под ними. */
 const pageRowsOf = (info: PivotInfo) => { const n = Number(/rowPageCount="(\d+)"/.exec(info.xml)?.[1] ?? 0); return n ? n + 1 : 0; };
-const areaOf = (info: PivotInfo): Rect => ({ r1: Math.max(1, info.location[0] - pageRowsOf(info)), c1: info.location[1], r2: info.location[2], c2: info.location[3] });
+export const areaOf = (info: PivotInfo): Rect => ({ r1: Math.max(1, info.location[0] - pageRowsOf(info)), c1: info.location[1], r2: info.location[2], c2: info.location[3] });
 
 export function pivotAt(model: Model, sheet: number, row: number, column: number): number {
   return pivotsOf(model, sheet).findIndex((p) => { const a = areaOf(p); return row >= a.r1 && row <= a.r2 && column >= a.c1 && column <= a.c2; });
@@ -197,10 +197,10 @@ export async function apply(host: PivotHost, req: Request): Promise<string | nul
   return null;
 }
 
-interface Existing { index: number; info: PivotInfo; parsed: Parsed; area: Rect }
+export interface Existing { index: number; info: PivotInfo; parsed: Parsed; area: Rect }
 
 /** Источник существующей сводной и её поля в нынешних столбцах; строка — почему нельзя. */
-function reopen(model: Model, info: PivotInfo, parsed: Parsed): { sheet: number; area: Rect; spec: Spec; source: Source } | string {
+export function reopen(model: Model, info: PivotInfo, parsed: Parsed): { sheet: number; area: Rect; spec: Spec; source: Source } | string {
   if (info.sourceSheet === null || info.sourceSheet === undefined || !info.sourceArea) {
     return parsed.sourceName ? `источник задан именем «${parsed.sourceName}»` : 'лист с источником удалён';
   }
@@ -212,13 +212,13 @@ function reopen(model: Model, info: PivotInfo, parsed: Parsed): { sheet: number;
   return typeof spec === 'string' ? spec : { sheet: info.sourceSheet, area, spec, source };
 }
 
-function existing(host: PivotHost, index: number): Existing | string {
+export function existing(host: PivotHost, index: number): Existing | string {
   const info = pivotsOf(host.model(), host.sheet())[index];
   const parsed = parsePivot(info.xml, info.definition);
   return typeof parsed === 'string' ? parsed : { index, info, parsed, area: areaOf(info) };
 }
 
-const confirmForeign = (p: Parsed) => p.own ? Promise.resolve(true)
+export const confirmForeign = (p: Parsed) => p.own ? Promise.resolve(true)
   : ask('Сводная создана в другой программе. После обновления здесь она станет табличной, без промежуточных итогов и своего оформления. Обновить? (Отменить: Ctrl+Z.)', 'Обновить', 'Отмена');
 
 /** «Обновить»: сводная под курсором, иначе все на листе. */
@@ -360,7 +360,9 @@ export function pivotDialog(host: PivotHost): void {
       cols: inOrder(at('col'), spec.cols),
       filters: inOrder(at('page'), spec.filters.map((x) => x.field)).map((f) => ({ field: f, item: list.querySelector<HTMLSelectElement>(`select[data-filter="${f}"]`)!.value || null })),
       values: inOrder(values.map((c) => c.f), spec.values.map((v) => v.field)).map((f) => ({ field: f, func: values.find((c) => c.f === f)!.where.slice(2) as Func })),
-      hidden: spec.hidden,
+      // Явный выбор значения фильтра в окне отменяет галочки среза.
+      hidden: Object.fromEntries(Object.entries(spec.hidden).filter(([f]) => !list.querySelector<HTMLSelectElement>(`select[data-filter="${f}"]`)?.value)),
+      slicers: spec.slicers,
       groups: Object.fromEntries(Array.from(list.querySelectorAll<HTMLSelectElement>('select[data-group]'), (e) => [e.dataset.group!, e.hidden || !e.value ? [] : e.value.split(',') as DateUnit[]])
         .filter(([, units]) => (units as DateUnit[]).length)),
     };

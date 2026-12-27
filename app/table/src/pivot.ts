@@ -16,6 +16,8 @@ export interface Spec {
   hidden: Record<number, string[]>;
   /** Группировка полей с датами (в строках и столбцах), от крупного к мелкому. */
   groups?: Record<number, DateUnit[]>;
+  /** Поля, для которых показаны срезы (панели с кнопками значений). */
+  slicers?: number[];
 }
 export interface Built {
   /** Ячейки от левого верхнего угла (вместе с фильтрами): число, текст или пусто. */
@@ -232,8 +234,11 @@ export function build(original: Source, chosen: Spec): Built {
   const pages: (number | string | null)[][] = spec.filters.map((f) => {
     const line = new Array(width < 2 ? 2 : width).fill(null);
     line[0] = source.headers[f.field];
-    const item = f.item === null ? null : itemsOf(source, f.field).find((v) => keyOf(v) === f.item);
-    line[1] = !item ? '(Все)' : item.t === 'm' ? BLANK : item.t === 'n' ? item.v : item.text;
+    const off = new Set(spec.hidden[f.field] ?? []);
+    const all = itemsOf(source, f.field);
+    const left = all.filter((v) => !off.has(keyOf(v)));
+    const item = f.item !== null ? all.find((v) => keyOf(v) === f.item) : off.size && left.length === 1 ? left[0] : null;
+    line[1] = !item ? (left.length < all.length ? '(несколько элементов)' : '(Все)') : item.t === 'm' ? BLANK : item.t === 'n' ? item.v : item.text;
     return line;
   });
   if (pages.length) pages.push(new Array(width).fill(null));
@@ -316,7 +321,8 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
     const list: Value[] = groups.get(f)?.items.map((text, i) => ({ t: 'n', v: i, text })) ?? itemsOf(source, f);
     const off = new Set(spec.hidden[f] ?? []);
     const items = list.map((v, i) => `<item${off.has(keyOf(v)) ? ' h="1"' : ''} x="${i}"/>`).join('');
-    return `<pivotField${axis ? ` axis="${axis}"` : ''}${flag} ${flat}><items count="${list.length}">${items}</items></pivotField>`;
+    const several = axis === 'axisPage' && off.size ? ' multipleItemSelectionAllowed="1"' : '';
+    return `<pivotField${axis ? ` axis="${axis}"` : ''}${flag}${several} ${flat}><items count="${list.length}">${items}</items></pivotField>`;
   }).join('');
   const group = (tag: string, list: string[]) => (list.length ? `<${tag}s count="${list.length}">${list.join('')}</${tag}s>` : '');
   const cols = spec.cols.map((f) => `<field x="${f}"/>`);
@@ -329,6 +335,7 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
   return `${HEAD}<pivotTableDefinition xmlns="${NS}" name="${esc(name)}" cacheId="{cacheId}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" `
     + 'applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Значения" updatedVersion="6" minRefreshableVersion="3" '
     + `itemPrintTitles="1" createdVersion="6" indent="0" compact="0" compactData="0" outline="0" outlineData="0" multipleFieldFilters="0">${OWN_MARK}`
+    + (spec.slicers?.length ? `<!--ens-slicers:${spec.slicers.join(',')}-->` : '')
     + `<location ref="${ref}" firstHeaderRow="1" firstDataRow="${built.headerRows}" firstDataCol="${built.labelColumns}"`
     + `${pages.length ? ` rowPageCount="${pages.length}" colPageCount="1"` : ''}/>`
     + `<pivotFields count="${source.headers.length}">${fields}</pivotFields>`
@@ -395,6 +402,8 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
     }),
     hidden,
   };
+  const slicers = /<!--ens-slicers:([\d,]+)-->/.exec(xml)?.[1].split(',').map(Number).filter((f) => f < cacheFields.length);
+  if (slicers?.length) spec.slicers = slicers;
   if (grouped.size) {
     if ([...grouped.keys()].some((i) => hidden[i])) return 'в группах дат сняты галочки';
     const groups: Record<number, DateUnit[]> = {};
@@ -431,6 +440,7 @@ export function remap(spec: Spec, fields: string[], headers: string[]): Spec | s
     filters: spec.filters.map((v) => ({ ...v, field: to(v.field) })),
     hidden: Object.fromEntries(Object.entries(spec.hidden).map(([f, keys]) => [to(Number(f)), keys])),
     groups: Object.fromEntries(Object.entries(spec.groups ?? {}).map(([f, units]) => [to(Number(f)), units])),
+    slicers: spec.slicers?.map(to),
   };
   return missing ? `в источнике нет столбца «${missing}»` : out;
 }
