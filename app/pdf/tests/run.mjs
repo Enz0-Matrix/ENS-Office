@@ -759,6 +759,64 @@ await test('область: удалить — текст и картинка у
   await painted(p, 1, ...at842(122, 550), WHITE);
 });
 
+await test('вымарать: текст, картинка и пометка уходят из файла без остатка; отмена', async () => {
+  const p = await areaDoc();
+  const redact = async () => {
+    await p.click('#ribbon [data-command="area.redact"]');
+    await p.click('.modal button:has-text("Вымарать")');
+  };
+  await p.click('.tab:has-text("Вставка")');
+  await ribbon(p, 'Комментарий');
+  await p.mouse.click(...await at(p, 1, ...at842(100, 765)));
+  await p.fill('.modal textarea', 'TAINA-V-POMETKE');
+  await p.click('.modal button.primary');
+  await selected(p, 'Комментарий');
+  await p.click('.tab:has-text("Главная")');
+  await p.click('#ribbon [data-command="area.mode"]');
+  await frameRect(p, 40, 790, 260, 740);
+  await redact();
+  await painted(p, 1, ...at842(150, 765), '0,0,0');
+  await p.waitForSelector('#notice:has-text("под новым именем")');
+  await frameRect(p, 40, 610, 200, 480);
+  await redact();
+  await painted(p, 1, ...at842(122, 550), '0,0,0');
+  ok(await color(p, 1, ...at842(380, 550)) === BLUE, 'задета соседняя фигура');
+  const { bytes } = await save(p);
+  // Во всём файле, включая сжатые потоки, не должно остаться ни текста, ни пометки.
+  const { inflateSync } = await import('node:zlib');
+  let all = bytes.toString('latin1');
+  for (const m of all.matchAll(/stream\r?\n/g)) {
+    const end = all.indexOf('endstream', m.index);
+    try { all += inflateSync(bytes.subarray(m.index + m[0].length, end), { finishFlush: 2 }).toString('latin1'); } catch { /* не сжат */ }
+  }
+  const hex = (s) => Buffer.from(s).toString('hex').toUpperCase();
+  for (const secret of ['SECRETWORD', 'TAINA']) ok(!all.includes(secret) && !all.includes(hex(secret)), `${secret} остался в файле`);
+  await reopen(p, bytes);
+  await drawn(p);
+  ok(!await finds(p, 'SECRETWORD') && await finds(p, 'KEEPWORD'), 'поиск');
+  await painted(p, 1, ...at842(122, 550), '0,0,0');
+});
+
+await test('вымарать: вложенный блок — лист становится картинкой; защищённый паролем файл читается', async () => {
+  const p = await page({ width: 1000, height: 1600 });
+  await open(p, 'parol.pdf');
+  await p.fill('.modal input', 'tajna');
+  await p.click('.modal button.primary');
+  await drawn(p);
+  await p.click('#ribbon [data-command="area.mode"]');
+  await frameRect(p, 40, 830, 300, 760);
+  await p.click('#ribbon [data-command="area.redact"]');
+  await p.click('.modal button:has-text("Вымарать")');
+  await named(p, 'parol.pdf *');
+  const { bytes } = await save(p);
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await p.fill('.modal input', 'tajna');
+  await p.click('.modal button.primary');
+  await named(p, 'снова.pdf');
+  await drawn(p);
+  await painted(p, 1, ...at842(100, 800), '0,0,0');
+});
+
 await test('область: перетащить картинку, копировать и вставить; отмена', async () => {
   const p = await areaDoc();
   await frameRect(p, 72, 600, 172, 500);

@@ -118,6 +118,11 @@ export class Area {
     if (this.rect) this.host.act({ t: 'wipe', page: this.page, rects: [this.rect] });
   }
 
+  /** Прямоугольник и лист, выделенные сейчас. */
+  get selection(): { page: number; rect: Rect } | null {
+    return this.rect ? { page: this.page, rect: { ...this.rect } } : null;
+  }
+
   async copy(): Promise<boolean> {
     if (!this.rect) { this.host.toast('Сначала выделите область рамкой.'); return false; }
     const page = this.page, r = { ...this.rect };

@@ -28,6 +28,7 @@ import image24 from '@fluentui/svg-icons/icons/image_24_regular.svg?raw';
 import pdf24 from '@fluentui/svg-icons/icons/document_pdf_24_regular.svg?raw';
 
 import area24 from '@fluentui/svg-icons/icons/select_object_skew_24_regular.svg?raw';
+import redact24 from '@fluentui/svg-icons/icons/highlight_24_regular.svg?raw';
 import wipe24 from '@fluentui/svg-icons/icons/broom_24_regular.svg?raw';
 import paste24 from '@fluentui/svg-icons/icons/clipboard_paste_24_regular.svg?raw';
 import cut20 from '@fluentui/svg-icons/icons/cut_20_regular.svg?raw';
@@ -43,7 +44,7 @@ import comment24 from '@fluentui/svg-icons/icons/comment_24_regular.svg?raw';
 
 Object.assign(ICONS, {
   line_24: line24, arrow_line_24: arrowLine24, rect_24: rect24, ellipse_24: ellipse24, shapes_24: shapes24, callout_24: callout24, comment_24: comment24,
-  area_24: area24, wipe_24: wipe24, clipboard_paste_24: paste24, cut_20: cut20, copy_20: copy20,
+  area_24: area24, redact_24: redact24, wipe_24: wipe24, clipboard_paste_24: paste24, cut_20: cut20, copy_20: copy20,
   image_24: image24,
   pdf_24: pdf24,
   pen_24: pen24, marker_24: marker24, eraser_24: eraser24,
