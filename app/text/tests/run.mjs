@@ -3231,7 +3231,25 @@ await test('демо-документ Word: диаграммы c:chart (стол
   eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
   ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
   eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
-  ok(!r.lossy.some((x) => /диаграмм/.test(x)), `про диаграммы нет сообщений о потерях: ${JSON.stringify(r.lossy)}`);
+  eq(r.lossy.filter((x) => /диаграмм/.test(x)), ['диаграммы Word (при сохранении станут картинками, в Word их данные не поправить): 3'], 'предупреждение: поверх исходного файла не пишем');
+});
+
+await test('настольная версия: DOCX с диаграммой Word не перезаписывается — «Сохранить» предлагает копию', async () => {
+  const bytes = Buffer.from(fixture('demo-msoffice.docx'));
+  const saved = [];
+  const { p } = await localApp('&open=/home/u/d.docx', (cmd, body) => {
+    if (cmd === 'inspect_file') return { kind: 'docx', size: bytes.length, modified_ms: 5, readonly: false, name: 'd.docx' };
+    if (cmd === 'read_file') return bytes;
+    if (cmd === 'save_file') { saved.push(body); return 6; }
+    if (cmd === 'recovery_list') return [];
+    return null;
+  });
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.length > 100);
+  ok((await p.textContent('#notice')).includes('диаграммы Word'), 'предупреждение при открытии');
+  await p.keyboard.press('Control+KeyS');
+  await p.waitForSelector('#dialog:has-text("Поверх этого файла сохранять нельзя")');
+  eq(saved.length, 0, 'без согласия ничего не записано');
+  await p.context().close();
 });
 
 await test('docx: диаграмма, которую не умеем (радар), даёт явное предупреждение, а не молчит', async () => {

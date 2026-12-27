@@ -715,6 +715,8 @@ function parseChart(ctx: Ctx, el: Element, ref: Element, acc: InlineAcc, marks: 
   const extent = descendants(el, 'extent')[0];
   const W = Math.max(120, Math.round((num(extent?.getAttribute('cx') ?? null) ?? 4800000) / 9525));
   const H = Math.max(90, Math.round((num(extent?.getAttribute('cy') ?? null) ?? 2700000) / 9525));
+  // Обратно диаграмма пишется картинкой с нашими данными: в Word её уже не поправить. Поверх такого файла не пишем.
+  lose(ctx, 'диаграммы Word (при сохранении станут картинками, в Word их данные не поправить)');
   const svg = chartSvg(kind, data, title, W, H);
   const anchor = descendants(el, 'anchor')[0];
   const float = anchor ? parseAnchor(anchor) : null;
