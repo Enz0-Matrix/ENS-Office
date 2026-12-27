@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Собственный разбор Word 97–2003 (.doc), ADR-036, шаг 4. Контейнер CFB (`cfb.ts`), потоки WordDocument, 0Table/1Table, Data.
+// Собственный разбор Word 97–2003 (.doc), ADR-036, шаг 4. Контейнер CFB (`app/shared/src/cfb.ts`), потоки WordDocument, 0Table/1Table, Data.
 // Переносится: текст по таблице кусков, абзацы и заголовки (по стилям), оформление знаков и абзацев, списки, таблицы
 // (объединение ячеек), картинки png и jpeg в строке текста, ссылки и номер страницы (поля), сноски, закладки, верхний и
 // нижний колонтитулы, размер и поля страницы. Что не перенесено, возвращается списком (`lossy`).
@@ -9,7 +9,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { schema } from '../schema';
 import type { Float } from '../floats';
 import { newMeta, type DocMeta, type HfDoc } from '../docx';
-import { readCfb } from './cfb';
+import { readCfb } from '../../../shared/src/cfb';
 import { groupLists, type BlockItem } from './lists';
 
 const u16 = (b: Uint8Array, i: number) => (i + 2 <= b.length ? b[i] | (b[i + 1] << 8) : 0);
