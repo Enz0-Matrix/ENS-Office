@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Значки ленты: берутся по одному, общий ribbon.ts тянет все значки и шрифты редакторов.
+import drafts_24 from '@fluentui/svg-icons/icons/drafts_24_regular.svg?raw';
 import compose_24 from '@fluentui/svg-icons/icons/compose_24_regular.svg?raw';
 import arrow_sync_24 from '@fluentui/svg-icons/icons/arrow_sync_24_regular.svg?raw';
 import person_accounts_24 from '@fluentui/svg-icons/icons/person_accounts_24_regular.svg?raw';
@@ -13,6 +14,7 @@ import task_list_square_ltr_24 from '@fluentui/svg-icons/icons/task_list_square_
 import calendar_24 from '@fluentui/svg-icons/icons/calendar_ltr_24_regular.svg?raw';
 
 const ICONS: Record<string, string> = {
+  drafts: drafts_24,
   calendar: calendar_24,
   tasks: task_list_square_ltr_24,
   sign: signature_24,
