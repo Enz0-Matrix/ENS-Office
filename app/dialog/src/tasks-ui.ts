@@ -3,8 +3,9 @@
 import { ask } from './ask';
 import { addressHints } from './contacts-ui';
 import { HAS_TASKS } from './reminders';
-import { inviteChanges, parseIcs, toIcs } from './ics';
-import { BLANK, BUILTIN, calendarDays, changes, day, DONE, fold, newStatusId, statusChanges, statusList, todayList, WAITING, type Change, type Fields, type MailRef, type Status, type Task } from './tasks';
+import { cancelChanges, inviteChanges, parseIcs, toIcs } from './ics';
+import { addDays, between, parseRule, PRESETS, withUntil } from './repeat';
+import { BLANK, BUILTIN, calendarDays, changes, day, DONE, dueNow, fold, newStatusId, statusChanges, statusList, todayList, WAITING, type Change, type Fields, type MailRef, type Status, type Task } from './tasks';
 
 export interface TasksHost {
   log(add: Change[]): Promise<Change[]>;
@@ -17,7 +18,7 @@ export interface TasksHost {
   save(name: string, data: Uint8Array): Promise<boolean>;
 }
 
-const FIELD_NAMES: Record<string, string> = { title: 'название', note: 'заметка', status: 'статус', due: 'срок', time: 'время', remind: 'напоминание', responsible: 'ответственный', participants: 'участники', contact: 'контакт', mails: 'письма', deleted: 'удаление' };
+const FIELD_NAMES: Record<string, string> = { title: 'название', note: 'заметка', status: 'статус', due: 'срок', time: 'время', remind: 'напоминание', responsible: 'ответственный', participants: 'участники', contact: 'контакт', mails: 'письма', repeat: 'повторение', except: 'пропущенные дни', doneTo: 'сделано по', deleted: 'удаление' };
 const ruDay = (d: string) => (d ? d.split('-').reverse().join('.') : '');
 
 /** `from`: письмо, по которому нажали «В дело». */
@@ -56,12 +57,17 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
   const write = async (add: Change[]) => { log = await host.log(add); tasks = fold(log); statuses = statusList(log); err.hidden = true; if (log.length) localStorage.setItem(HAS_TASKS, '1'); };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
 
+  const now = () => day(Date.now());
+  const repeatName = (rule: string) => (rule ? PRESETS.find(([v]) => v === rule.replace(/;(UNTIL|COUNT)=[^;]*/g, ''))?.[1] ?? 'повторяется' : '');
   const row = (t: Task): HTMLElement => {
+    // Карточке отдаётся само дело, а показывается ближайший раз.
+    const original = tasks.find((x) => x.id === t.id) ?? t;
+    const due = dueNow(original, now());
     const b = el('div', '', 'dlg-task');
     const open = el('button', '', 'dlg-task-open');
     open.type = 'button';
-    open.append(el('b', t.title || '(без названия)'), el('small', [label(t.status), t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
-    open.onclick = () => edit(t);
+    open.append(el('b', t.title || '(без названия)'), el('small', [label(t.status), due && `срок ${ruDay(due)}`, repeatName(t.repeat), t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
+    open.onclick = () => edit(original);
     b.append(open);
     if (t.status === WAITING && host.answered(t.mails, t.statusSince)) {
       const back = el('button', 'Пришёл ответ: вернуть в работу', 'dlg-btn');
@@ -116,16 +122,17 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     for (const s of cols) {
       const col = el('section', '', 'dlg-col');
       col.dataset.status = s.id;
-      const items = tasks.filter((t) => t.status === s.id).sort((a, b) => (s.id === DONE ? b.statusSince - a.statusSince : (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created));
+      const items = tasks.filter((t) => t.status === s.id).sort((a, b) => (s.id === DONE ? b.statusSince - a.statusSince : (dueNow(a, today) || '9999').localeCompare(dueNow(b, today) || '9999') || a.created - b.created));
       col.append(el('h3', `${s.name}: ${items.length}`));
       const card = (t: Task) => {
         const c = el('div', '', 'dlg-cardtask');
         c.draggable = true;
         c.dataset.id = t.id;
-        if (t.due && t.due < today && t.status !== DONE) c.classList.add('late');
+        const due = dueNow(t, today);
+        if (due && due < today && t.status !== DONE) c.classList.add('late');
         const open = el('button', '', 'dlg-task-open');
         open.type = 'button';
-        open.append(el('b', t.title || '(без названия)'), el('small', [t.due && `срок ${ruDay(t.due)}`, t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
+        open.append(el('b', t.title || '(без названия)'), el('small', [due && `срок ${ruDay(due)}`, repeatName(t.repeat), t.contact, t.responsible && `отв. ${t.responsible}`].filter(Boolean).join(' · ')));
         open.onclick = () => edit(t);
         const sel = el('select');
         sel.setAttribute('aria-label', `Статус дела «${t.title}»`);
@@ -202,6 +209,43 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     list();
   };
 
+  /** Напоминание переезжает вместе с делом на столько же дней. */
+  const moved = (remind: string, was: string, to: string) => {
+    if (!remind || !was) return remind;
+    const days = Math.round((Date.parse(to) - Date.parse(was)) / 86400000);
+    return `${addDays(remind.slice(0, 10), days)}${remind.slice(10)}`;
+  };
+
+  /** Перенос перетаскиванием. У повторяющегося переносится только этот раз. Всегда можно отменить. */
+  const reschedule = (id: string, was: string, to: string) => {
+    const t = tasks.find((x) => x.id === id);
+    if (!t || was === to) return;
+    const author = host.me();
+    let add: Change[], undo: () => Change[];
+    if (t.repeat) {
+      const copy = crypto.randomUUID();
+      const single: Partial<Fields> = { ...t, due: to, remind: moved(t.remind, t.due, to), repeat: '', except: [], doneTo: '', status: t.status === DONE || was <= t.doneTo ? DONE : t.status };
+      add = [...changes(id, t, { except: [...t.except, was].sort() }, author), ...changes(copy, null, single, author)];
+      undo = () => {
+        const series = tasks.find((x) => x.id === id), one = tasks.find((x) => x.id === copy);
+        return [...(series ? changes(id, series, { except: series.except.filter((x) => x !== was) }, author) : []), ...(one ? changes(copy, one, { deleted: true }, author) : [])];
+      };
+    } else {
+      add = changes(id, t, { due: to, remind: moved(t.remind, was, to) }, author);
+      undo = () => { const cur = tasks.find((x) => x.id === id); return cur ? changes(id, cur, { due: t.due, remind: t.remind }, author) : []; };
+    }
+    write(add).then(() => {
+      list();
+      const bar = el('div', '', 'dlg-sig-row dlg-moved');
+      bar.setAttribute('role', 'status');
+      const back = el('button', 'Отменить', 'dlg-btn');
+      back.type = 'button';
+      back.onclick = () => { write(undo()).then(list).catch(fail); };
+      bar.append(el('span', `«${t.title}» перенесено на ${ruDay(to)}.`), back);
+      body.prepend(bar);
+    }).catch(fail);
+  };
+
   const calendar = (kind: 'month' | 'week') => {
     const days = calendarDays(kind, at);
     const nav = el('div', '', 'dlg-sig-row');
@@ -220,6 +264,14 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     const grid = el('div', '', `dlg-cal dlg-cal-${kind}`);
     grid.append(...WEEKDAYS.map((w) => el('span', w, 'dlg-cal-head')));
     const today = day(Date.now());
+    const first = day(days[0].getTime()), last = day(days[days.length - 1].getTime());
+    const on = new Map<string, Task[]>();
+    for (const t of tasks) {
+      const rule = t.repeat && t.due ? parseRule(t.repeat, t.due) : null;
+      // Законченный ряд не тянется в будущее.
+      const list = rule ? between(t.due, rule, first, t.status === DONE && today < last ? today : last, t.except) : [t.due];
+      for (const x of list) if (x) on.set(x, [...(on.get(x) ?? []), t]);
+    }
     for (const d of days) {
       const iso = day(d.getTime());
       const cell = el('div', '', 'dlg-cal-day');
@@ -231,19 +283,32 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       num.title = `Новое дело на ${ruDay(iso)}`;
       num.onclick = () => edit(null, { due: iso });
       cell.append(num);
-      for (const t of tasks.filter((x) => x.due === iso).sort((a, b) => a.time.localeCompare(b.time))) {
+      const mine = (e: DragEvent) => !!e.dataTransfer?.types.includes('text/x-ens-day');
+      cell.ondragover = (e) => { if (mine(e)) { e.preventDefault(); cell.classList.add('over'); } };
+      cell.ondragleave = (e) => { if (!cell.contains(e.relatedTarget as Node | null)) cell.classList.remove('over'); };
+      cell.ondrop = (e) => {
+        if (!mine(e)) return;
+        e.preventDefault();
+        cell.classList.remove('over');
+        const [id, was] = JSON.parse(e.dataTransfer!.getData('text/x-ens-day')) as [string, string];
+        reschedule(id, was, iso);
+      };
+      for (const t of (on.get(iso) ?? []).sort((a, b) => a.time.localeCompare(b.time))) {
         const b = el('button', t.time ? `${t.time} ${t.title}` : t.title, 'dlg-cal-task');
         b.type = 'button';
         b.title = `${t.title} · ${label(t.status)}`;
-        if (t.status === DONE) b.classList.add('done');
-        else if (iso < today) b.classList.add('late');
+        if (t.status === DONE || (t.repeat && iso <= t.doneTo)) b.classList.add('done');
+        else if (iso < today && !(t.repeat && t.time)) b.classList.add('late');
+        if (t.repeat) b.title += ` · ${repeatName(t.repeat)}`;
+        b.draggable = true;
+        b.ondragstart = (e) => { e.dataTransfer!.setData('text/x-ens-day', JSON.stringify([t.id, iso])); e.dataTransfer!.effectAllowed = 'move'; };
         b.onclick = () => edit(t);
         cell.append(b);
       }
       grid.append(cell);
     }
     const undated = tasks.filter((t) => !t.due && t.status !== DONE).length;
-    body.append(nav, grid, el('p', `Щелчок по числу: новое дело на этот день.${undated ? ` Без срока: ${undated} (смотрите «Все дела»).` : ''}`, 'dlg-hint'));
+    body.append(nav, grid, el('p', `Щелчок по числу: новое дело на этот день. Перетащите дело на другой день, чтобы перенести.${undated ? ` Без срока: ${undated} (смотрите «Все дела»).` : ''}`, 'dlg-hint'));
   };
 
   const edit = (task: Task | null, preset: Partial<Fields> = {}) => {
@@ -252,6 +317,8 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     const form = el('form', '', 'dlg-task-form');
     form.innerHTML = `<label>Что сделать<input name="title" required></label>
       <div class="dlg-task-cols"><label>Статус<select name="status"></select></label><label>Срок<input name="due" type="date"></label><label>Время<input name="time" type="time"></label><label>Напомнить<input name="remind" type="datetime-local"></label></div>
+      <div class="dlg-task-cols"><label>Повторять<select name="repeat"></select></label><label>Повторять до<input name="until" type="date"></label></div>
+      <p class="dlg-hint dlg-task-next" hidden></p>
       <div class="dlg-task-cols"><label>Контакт<input name="contact" autocomplete="off"></label><label>Ответственный<input name="responsible" autocomplete="off"></label></div>
       <label>Участники (через запятую)<input name="participants" autocomplete="off"></label>
       <label>Заметка<textarea name="note" rows="4"></textarea></label>
@@ -264,6 +331,24 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     if (!statuses.some((s) => s.id === cur.status)) status.append(new Option(cur.status, cur.status));
     for (const n of ['title', 'status', 'due', 'time', 'remind', 'contact', 'responsible', 'note'] as const) f(n).value = cur[n];
     f('participants').value = cur.participants.join(', ');
+    const repeat = f('repeat') as unknown as HTMLSelectElement;
+    const base = cur.repeat.replace(/;(UNTIL|COUNT)=[^;]*/g, '');
+    for (const [value, name] of PRESETS) repeat.append(new Option(name, value));
+    if (!PRESETS.some(([v]) => v === base)) repeat.append(new Option('как в приглашении', base));
+    repeat.value = base;
+    const until = /UNTIL=(\d{4})(\d\d)(\d\d)/.exec(cur.repeat);
+    f('until').value = until ? `${until[1]}-${until[2]}-${until[3]}` : '';
+    const nextEl = form.querySelector<HTMLElement>('.dlg-task-next')!;
+    const current = task?.repeat ? dueNow(task, now()) : '';
+    if (task && current && task.status !== DONE) {
+      nextEl.hidden = false;
+      nextEl.textContent = `Ближайший раз: ${ruDay(current)}. `;
+      const did = el('button', 'Сделано на этот раз', 'dlg-btn');
+      did.type = 'button';
+      did.dataset.f = 'done-once';
+      did.onclick = () => { write(changes(task.id, task, { doneTo: current }, host.me())).then(list).catch(fail); };
+      nextEl.append(did);
+    }
     addressHints(f('contact'), host.seen);
     const mails = [...cur.mails];
     const mailsEl = form.querySelector<HTMLElement>('.dlg-task-mails')!;
@@ -276,7 +361,7 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     const history = form.querySelector<HTMLElement>('.dlg-task-history')!;
     history.hidden = !task;
     for (const c of task ? log.filter((x) => x.task === task.id) : []) {
-      const v = c.field === 'mails' ? `${(c.value as MailRef[]).length}` : c.field === 'due' ? ruDay(String(c.value)) : c.field === 'status' ? label(String(c.value)) : String(c.value);
+      const v = c.field === 'mails' ? `${(c.value as MailRef[]).length}` : c.field === 'repeat' ? repeatName(String(c.value)) : c.field === 'except' ? (c.value as string[]).map(ruDay).join(', ') : c.field === 'due' || c.field === 'doneTo' ? ruDay(String(c.value)) : c.field === 'status' ? label(String(c.value)) : String(c.value);
       history.querySelector('ul')!.append(el('li', `${new Date(c.at).toLocaleString('ru-RU')}, ${c.author || 'без имени'}: ${FIELD_NAMES[c.field] ?? c.field} → ${v || 'пусто'}`));
     }
     const del = form.querySelector<HTMLButtonElement>('[data-f="del"]')!;
@@ -291,9 +376,14 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
       const after: Fields = {
         title: f('title').value.trim(), note: f('note').value, status: status.value, due: f('due').value, time: f('time').value, remind: f('remind').value,
         responsible: f('responsible').value.trim(), participants: f('participants').value.split(',').map((s) => s.trim()).filter(Boolean),
-        contact: f('contact').value.trim(), mails, deleted: false,
+        contact: f('contact').value.trim(), mails, repeat: '', except: cur.except, doneTo: cur.doneTo, deleted: false,
       };
       if (!after.title) return;
+      // Правило с тем же выбором и тем же концом остаётся как было (там может быть COUNT).
+      const kept = repeat.value === base && f('until').value === (until ? `${until[1]}-${until[2]}-${until[3]}` : '');
+      after.repeat = kept ? cur.repeat : withUntil(repeat.value, f('until').value);
+      if (after.repeat && !after.due) { fail('Для повтора укажите срок: с него начинается ряд.'); return; }
+      if (after.repeat && !parseRule(after.repeat, after.due)) { fail('Это повторение не подходит к новому сроку: выберите другое.'); return; }
       write(changes(task?.id ?? crypto.randomUUID(), task, after, host.me())).then(list).catch(fail);
     };
     body.append(form);
@@ -332,9 +422,12 @@ export function tasksWindow(host: TasksHost, from?: MailRef & { contact: string 
     try {
       const source = await picked.text();
       if (source.replace(/^\uFEFF/, '').trimStart().startsWith('BEGIN:VCALENDAR')) {
-        const meetings = parseIcs(source).filter((i) => !i.cancelled);
+        // Сначала ряды, потом изменённые разы; отменённые разы убираются из ряда.
+        const found = parseIcs(source).sort((a, b) => Number(!!a.instance) - Number(!!b.instance));
+        const meetings = found.filter((i) => !i.cancelled);
         if (!meetings.length) throw new Error('В этом календаре нет встреч.');
-        const add = meetings.flatMap((i) => inviteChanges(i, log, host.me()));
+        const add: Change[] = [];
+        for (const i of found.filter((x) => !x.cancelled || x.instance)) add.push(...(i.cancelled ? cancelChanges(i, [...log, ...add], host.me()) : inviteChanges(i, [...log, ...add], host.me())));
         await write(add);
         list();
         body.prepend(el('p', `Встреч в файле: ${meetings.length}, изменено записей: ${new Set(add.map((c) => c.task)).size}.`, 'dlg-hint'));

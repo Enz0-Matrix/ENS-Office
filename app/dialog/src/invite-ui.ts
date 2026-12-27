@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Приглашение из вложения: что за встреча и «В календарь». Ответ организатору не отправляется.
-import { inviteChanges, parseIcs, taskId, whenText } from './ics';
+import { cancelChanges, inviteChanges, parseIcs, taskId, whenText } from './ics';
 import { HAS_TASKS } from './reminders';
-import { changes, fold, type Change, type MailRef } from './tasks';
+import { fold, type Change, type MailRef } from './tasks';
 
 export interface InviteHost { log(add: Change[]): Promise<Change[]>; me(): string; done(text: string): void }
 
@@ -28,10 +28,12 @@ export async function inviteDialog(host: InviteHost, data: Uint8Array, mail?: Ma
     add('p', i.organizer && `Организатор: ${i.organizer}`);
     add('p', i.description, 'dlg-invite-text');
     add('p', i.cancelled ? 'Встреча отменена.' : '', 'dlg-err');
-    add('p', i.recurring ? 'Встреча повторяется: в календарь попадёт только первая.' : '', 'dlg-hint');
+    add('p', i.recurring ? (i.repeat ? 'Встреча повторяется: в календарь попадут все разы.' : 'Встреча повторяется по сложному правилу: в календарь попадёт только первая.') : '', 'dlg-hint');
+    add('p', i.instance ? 'Изменён один раз повторяющейся встречи.' : '', 'dlg-hint');
     add('p', i.approx ? 'Часовой пояс пересчитан приблизительно: проверьте время.' : '', 'dlg-hint');
-    const cur = tasks.find((t) => t.id === taskId(i.uid));
-    if (!problem && (!i.cancelled || cur)) {
+    const series = tasks.find((t) => t.id === taskId(i.uid));
+    const cur = i.instance ? tasks.find((t) => t.id === `${taskId(i.uid)}#${i.instance}`) : series;
+    if (!problem && (!i.cancelled || cur || (i.instance && series && !series.except.includes(i.instance)))) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'dlg-btn primary';
@@ -39,7 +41,8 @@ export async function inviteDialog(host: InviteHost, data: Uint8Array, mail?: Ma
       b.onclick = async () => {
         b.disabled = true;
         try {
-          await host.log(i.cancelled ? changes(cur!.id, cur!, { deleted: true }, host.me()) : inviteChanges(i, log, host.me(), mail));
+          // Несколько событий одного файла: каждое считается от уже записанного.
+          log = await host.log(i.cancelled ? cancelChanges(i, log, host.me()) : inviteChanges(i, log, host.me(), mail));
           localStorage.setItem(HAS_TASKS, '1');
           host.done(i.cancelled ? 'Встреча убрана из календаря' : 'Встреча в календаре');
           box.remove();

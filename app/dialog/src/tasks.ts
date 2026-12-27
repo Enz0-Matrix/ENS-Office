@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Дела: сборка из журнала изменений и список «Сегодня» (docs/dialog-calendar-crm.md). Без обращений к диску.
 
+import { addDays, nextDay, parseRule, series } from './repeat';
+
 export interface Change { uid: string; task: string; at: number; author: string; field: string; value: unknown }
 export interface MailRef { id: string; from: string; subject: string; date: number }
 export interface Fields {
@@ -17,6 +19,12 @@ export interface Fields {
   participants: string[];
   contact: string;
   mails: MailRef[];
+  /** Повтор: правило RRULE или пусто. `due` тогда первый день ряда. */
+  repeat: string;
+  /** Дни ряда, которых не будет: отменённые и перенесённые. */
+  except: string[];
+  /** По какой день включительно разы отмечены сделанными. */
+  doneTo: string;
   deleted: boolean;
 }
 export interface Task extends Fields { id: string; author: string; created: number; updated: number; statusSince: number }
@@ -52,7 +60,7 @@ export function newStatusId(name: string, taken: Set<string>): string {
   for (let n = 2; taken.has(id); n++) id = `${name} (${n})`;
   return id;
 }
-export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', time: '', remind: '', responsible: '', participants: [], contact: '', mails: [], deleted: false };
+export const BLANK: Fields = { title: '', note: '', status: STATUSES[0], due: '', time: '', remind: '', responsible: '', participants: [], contact: '', mails: [], repeat: '', except: [], doneTo: '', deleted: false };
 
 /** Дела из журнала: по каждому полю берётся самая поздняя запись. Удалённые не показываются. */
 export function fold(log: Change[]): Task[] {
@@ -78,11 +86,21 @@ export function changes(id: string, before: Fields | null, after: Partial<Fields
 
 export const day = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+/** День, по которому дело сейчас значится: у повторяющегося это ближайший неотмеченный раз. Пусто: ряд кончился.
+ *  Встреча (есть время) переходит к следующему разу сама, дело без времени ждёт отметки «Сделано на этот раз». */
+export function dueNow(t: Task, today: string): string {
+  const rule = t.repeat && t.due ? parseRule(t.repeat, t.due) : null;
+  if (!rule || t.status === DONE) return t.due;
+  let from = t.doneTo ? addDays(t.doneTo, 1) : t.due;
+  if (t.time && today > from) from = today;
+  return nextDay(t.due, rule, from, t.except);
+}
+
 export interface Today { overdue: Task[]; today: Task[]; waiting: Task[] }
 /** Просроченное, на сегодня и «жду ответа» дольше нескольких дней. Каждое дело только в одном разделе. */
 export function todayList(tasks: Task[], now = Date.now()): Today {
   const t = day(now);
-  const open = tasks.filter((x) => x.status !== DONE).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created);
+  const open = tasks.map((x) => ({ ...x, due: dueNow(x, t) })).filter((x) => x.status !== DONE).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created);
   const overdue = open.filter((x) => x.due && x.due < t);
   const today = open.filter((x) => x.due === t);
   const waiting = open.filter((x) => x.status === WAITING && !overdue.includes(x) && !today.includes(x) && now - x.statusSince >= WAIT_DAYS * 86400000);
@@ -100,5 +118,21 @@ export function calendarDays(view: 'month' | 'week', at: Date): Date[] {
 export const reminderKey = (t: Task): string => `${t.id}|${t.remind}`;
 /** Напоминания, время которых настало; сделанные дела молчат. */
 export function dueReminders(tasks: Task[], shown: Set<string>, now = Date.now()): Task[] {
-  return tasks.filter((t) => t.status !== DONE && t.remind && new Date(t.remind).getTime() <= now && !shown.has(reminderKey(t)));
+  return tasks.map((t) => occurrence(t, now)).filter((t) => t.status !== DONE && t.remind && new Date(t.remind).getTime() <= now && !shown.has(reminderKey(t)));
+}
+
+/** У повторяющегося дела напоминание переносится на последний раз, время напомнить о котором уже настало:
+ *  за столько же до раза, за сколько задано до первого. Старше суток не поднимаем. */
+function occurrence(t: Task, now: number): Task {
+  const rule = t.repeat && t.due && t.remind ? parseRule(t.repeat, t.due) : null;
+  if (!rule) return t;
+  const at = (d: string) => new Date(`${d}T${t.time || '00:00'}`).getTime();
+  const lead = at(t.due) - new Date(t.remind).getTime();
+  let remind = '';
+  for (const d of series(t.due, rule, t.except)) {
+    const when = at(d) - lead;
+    if (when > now) break;
+    if (now - when < 86400000 && d > t.doneTo) { const x = new Date(when); remind = `${day(when)}T${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; }
+  }
+  return { ...t, remind };
 }

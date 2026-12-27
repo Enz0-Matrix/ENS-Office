@@ -865,6 +865,60 @@ try {
   await fm.waitForSelector('#tasks');
   await fm.waitForTimeout(500);
   ok(await fm.locator('.dlg-remind-card').count() === 0, 'прочитанное напоминание не повторяется');
+  // Повторы: правила, приглашения и перетаскивание по дням.
+  const reps = await fm.evaluate(async () => {
+    const r = await import('/src/repeat.ts');
+    const m = await import('/src/ics.ts');
+    const t = await import('/src/tasks.ts');
+    const list = (rule, start, to, except) => r.between(start, r.parseRule(rule, start), start, to, except).join(' ');
+    const src = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:r1\r\nSUMMARY:Планёрка\r\nDTSTART:20300107T070000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6\r\nEXDATE:20300109T070000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:r1\r\nRECURRENCE-ID:20300114T070000Z\r\nSUMMARY:Планёрка позже\r\nDTSTART:20300115T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    const events = m.parseIcs(src);
+    let log = [];
+    for (const i of events) log = [...log, ...m.inviteChanges(i, log, 'me')];
+    const again = events.flatMap((i) => m.inviteChanges(i, log, 'me')).length;
+    const tasks = t.fold(log);
+    const series = tasks.find((x) => x.id === 'ics:r1');
+    const out = m.parseIcs(m.toIcs(tasks));
+    const monthly = { ...t.BLANK, id: 'x', created: 0, updated: 0, statusSince: 0, author: '', title: 'Отчёт', due: '2030-01-05', repeat: 'FREQ=MONTHLY', doneTo: '2030-02-05' };
+    return {
+      month31: list('FREQ=MONTHLY;COUNT=3', '2030-01-31', '2030-12-31'),
+      last: list('FREQ=MONTHLY;BYDAY=-1FR', '2030-01-25', '2030-03-31'),
+      odd: r.parseRule('FREQ=MONTHLY;BYSETPOS=2;BYDAY=MO,TU', '2030-01-07'),
+      days: list(series.repeat, series.due, '2030-12-31', series.except),
+      again, moved: tasks.find((x) => x.id === 'ics:r1#2030-01-14')?.title,
+      ids: (m.toIcs(tasks).match(/RECURRENCE-ID:[0-9TZ]+|EXDATE:[0-9TZ,]+/g) ?? []).join(' '),
+      round: out.map((i) => `${i.instance}|${i.repeat}|${i.except.join(',')}`),
+      due: t.dueNow(monthly, '2030-06-01'),
+    };
+  });
+  ok(reps.month31 === '2030-01-31 2030-03-31 2030-05-31' && reps.last === '2030-01-25 2030-02-22 2030-03-29' && reps.odd === null, `повторы: 31-е число, последняя пятница, непонятное правило не угадывается (${reps.month31}; ${reps.last})`);
+  ok(reps.days === '2030-01-07 2030-01-16 2030-01-21 2030-01-23' && reps.moved === 'Планёрка позже' && reps.again === 0, `приглашение с повтором: EXDATE и изменённый раз, повторно ничего не плодится (${reps.days}; ${reps.again})`);
+  ok(reps.round.some((x) => x === '|FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6|2030-01-09') && reps.ids.includes('RECURRENCE-ID:20300114T070000Z') && reps.round.some((x) => x.startsWith('2030-01-14|')), `повтор выгружается в .ics и читается обратно (${reps.round.join(' ; ')})`);
+  ok(reps.due === '2030-03-05', `у повторяющегося дела срок это ближайший неотмеченный раз (${reps.due})`);
+  await fm.click('#calendar');
+  await fm.waitForSelector('.dlg-cal-day');
+  await fm.click('.dlg-cal-day.today .dlg-cal-num');
+  await fm.fill('.dlg-task-form [name=title]', 'Зарядка');
+  await fm.selectOption('.dlg-task-form [name=repeat]', 'FREQ=DAILY');
+  await fm.click('.dlg-task-form button[type=submit]');
+  await fm.waitForSelector('.dlg-cal-day.today .dlg-cal-task:has-text("Зарядка")');
+  const daily = () => fm.locator('.dlg-cal-task:has-text("Зарядка")').count();
+  const total = await daily();
+  ok(total > 1, `ежедневное дело стоит во всех следующих днях (${total})`);
+  const days = await fm.evaluate(() => [...document.querySelectorAll('.dlg-cal-day')].map((c) => c.dataset.day));
+  const at = days.indexOf(await fm.getAttribute('.dlg-cal-day.today', 'data-day'));
+  const count = (i) => fm.locator(`.dlg-cal-day[data-day="${days[i]}"] .dlg-cal-task:has-text("Зарядка")`).count();
+  await fm.dragAndDrop(`.dlg-cal-day[data-day="${days[at]}"] .dlg-cal-task:has-text("Зарядка")`, `.dlg-cal-day[data-day="${days[at + 1]}"]`);
+  await fm.waitForSelector('.dlg-moved');
+  ok(await count(at) === 0 && await count(at + 1) === 2 && await daily() === total, 'перетаскивание переносит только этот раз');
+  await fm.click('.dlg-moved button');
+  await fm.waitForSelector('.dlg-moved', { state: 'detached' });
+  ok(await count(at) === 1 && await count(at + 1) === 1, '«Отменить» возвращает раз на место');
+  await fm.click('.dlg-cal-day.today .dlg-cal-task:has-text("Зарядка")');
+  await fm.click('[data-f=done-once]');
+  await fm.waitForSelector('.dlg-cal-day.today .dlg-cal-task.done:has-text("Зарядка")');
+  ok(await count(at + 1) === 1, '«Сделано на этот раз» не закрывает весь ряд');
+  await fm.click('.dlg-tasks [data-f=close]');
   // Приглашения и .ics.
   const ics = await fm.evaluate(async () => {
     const m = await import('/src/ics.ts');
