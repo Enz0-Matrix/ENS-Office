@@ -136,6 +136,8 @@ export interface Obj {
   keep?: { xml: string; rels: Keep[] };
   /** Что это за объект, если ENS-Slides его не понимает (SmartArt, видео…): показываем рамку с подписью. */
   note?: string;
+  /** Готовый рисунок непонятного объекта (SmartArt) только для показа: фигуры в координатах рамки исходного размера w×h. В файл пишется keep. */
+  preview?: { w: number; h: number; objs: Obj[] };
 }
 
 /** Звук перехода или эффекта: ключ WAV в Pres.media, имя для списка, громкость 0…1, повтор до следующего звука. */
@@ -280,7 +282,7 @@ export const isEmptyText = (t?: TextBody): boolean => !t || t.paras.every((p) =>
 export function presFonts(p: Pres): Set<string> {
   const out = new Set<string>();
   const body = (t?: TextBody) => { if (!t) return; if (t.defFont) out.add(t.defFont); for (const pa of t.paras) for (const r of pa.runs) if (r.font) out.add(r.font); };
-  const walk = (list: Obj[]) => { for (const o of list) { body(o.text); o.table?.rows.forEach((r) => r.cells.forEach((c) => body(c.text))); if (o.children) walk(o.children); } };
+  const walk = (list: Obj[]) => { for (const o of list) { body(o.text); o.table?.rows.forEach((r) => r.cells.forEach((c) => body(c.text))); if (o.children) walk(o.children); if (o.preview) walk(o.preview.objs); } };
   for (const s of p.slides) walk(s.objs);
   return out;
 }

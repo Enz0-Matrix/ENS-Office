@@ -1355,6 +1355,27 @@ await test('PPT: линии, номера стандартных фигур, п�
   ok(r.cut === 'string' && r.junk.includes('.ppt'), `понятные ошибки: ${r.junk}`);
 });
 
+await test('SmartArt: готовый рисунок показывается и растягивается с рамкой; фигуры не выбираются; в файле остаётся как был', async () => {
+  const p = await page();
+  await p.setInputFiles('#file-input', join(here, 'fixtures', 'smartart.pptx'));
+  await p.waitForFunction(() => window.ens.pres().slides[0].objs.some((o) => o.preview));
+  const get = () => p.evaluate(() => window.ens.pres().slides[0].objs.find((o) => o.preview));
+  const o = await get();
+  eq(o.preview.objs.filter((c) => c.text).map((c) => c.text.paras[0].runs[0].text), ['Идея', 'План', 'Итог'], 'подписи');
+  eq(o.preview.objs.filter((c) => c.kind === 'shape').map((c) => c.geom), ['homePlate', 'chevron', 'ellipse'], 'фигуры');
+  eq(o.preview.objs.find((c) => c.text).text.defColor, '#FFFFFF', 'цвет подписей из стиля фигуры');
+  const el = p.locator(`.canvas .slide > .obj[data-id="${o.id}"]`);
+  ok((await el.textContent()).includes('План') && !(await el.textContent()).includes('SmartArt'), 'рисунок вместо рамки');
+  const inner = el.locator('.preview svg.shape').first();
+  const before = await inner.boundingBox();
+  await p.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+  eq(await p.evaluate(() => window.ens.sel()), [o.id], 'щелчок выбирает всю схему');
+  await p.evaluate((id) => { window.ens.pres().slides[0].objs.find((x) => x.id === id).w *= 1.5; window.ens.goSlide(0); }, o.id);
+  ok(Math.abs((await inner.boundingBox()).width / before.width - 1.5) < 0.05, 'растягивается вместе с рамкой');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.find((x) => x.preview));
+  eq([back.w, back.preview.objs.length], [(await get()).w, o.preview.objs.length], 'после записи и чтения');
+});
+
 await browser.close();
 server.kill();
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');
