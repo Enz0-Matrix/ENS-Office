@@ -4,7 +4,7 @@
 
 export type Func = 'sum' | 'count' | 'average' | 'min' | 'max';
 export const FUNCS: [Func, string][] = [['sum', 'Сумма'], ['count', 'Количество'], ['average', 'Среднее'], ['min', 'Минимум'], ['max', 'Максимум']];
-export interface Value { t: 'n' | 's' | 'b' | 'e' | 'm'; v: number | string; text: string }
+export interface Value { t: 'n' | 's' | 'b' | 'e' | 'm'; v: number | string; text: string; /** Подпись группы («янв»): значение v тогда только порядок. */ label?: string }
 export interface Source { headers: string[]; rows: Value[][]; dates: boolean[] }
 export interface Spec {
   rows: number[];
@@ -14,6 +14,8 @@ export interface Spec {
   filters: { field: number; item: string | null }[];
   /** Снятые галочки значений (из чужих файлов): сохраняются при обновлении. */
   hidden: Record<number, string[]>;
+  /** Группировка полей с датами (в строках и столбцах), от крупного к мелкому. */
+  groups?: Record<number, DateUnit[]>;
 }
 export interface Built {
   /** Ячейки от левого верхнего угла (вместе с фильтрами): число, текст или пусто. */
@@ -26,6 +28,74 @@ export interface Built {
 }
 
 export const BLANK = '(пусто)';
+
+// --- Группировка дат ---
+
+export type DateUnit = 'years' | 'quarters' | 'months';
+export const DATE_UNITS: DateUnit[] = ['years', 'quarters', 'months'];
+const UNIT_NAMES: Record<DateUnit, string> = { years: 'Годы', quarters: 'Кварталы', months: 'Месяцы' };
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const dateOf = (n: number) => new Date(Math.round((n - 25569) * 86_400_000));
+const dmy = (n: number) => { const d = dateOf(n); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`; };
+
+export interface Group { base: number; unit: DateUnit; items: string[]; from: number; to: number }
+export interface Expanded {
+  /** Источник с добавленными столбцами групп; в столбце даты — самая мелкая группа. */
+  source: Source;
+  spec: Spec;
+  /** Поле (своё или добавленное) → его группы. */
+  groups: Map<number, Group>;
+}
+
+/** Почему поле нельзя сгруппировать по датам, или null. */
+export function groupError(source: Source, field: number): string | null {
+  return source.dates[field] && source.rows.every((r) => r[field].t === 'n' && (r[field].v as number) >= 61) ? null
+    : `Группировать можно только столбец, где во всех строках даты: «${source.headers[field]}» не подходит.`;
+}
+
+/** Добавляет столбцы групп, как это делает Excel: годы и кварталы — новые поля, самое мелкое — само поле даты. */
+export function expand(source: Source, spec: Spec): Expanded {
+  const groups = new Map<number, Group>();
+  const wanted = Object.entries(spec.groups ?? {}).map(([f, units]) => [Number(f), DATE_UNITS.filter((u) => units.includes(u))] as const)
+    .filter(([f, units]) => units.length && (spec.rows.includes(f) || spec.cols.includes(f)));
+  if (!wanted.length) return { source, spec, groups };
+  const out: Source = { headers: [...source.headers], dates: [...source.dates], rows: source.rows.map((r) => [...r]) };
+  const used = new Set(out.headers.map((h) => h.toLowerCase()));
+  let rows = [...spec.rows], cols = [...spec.cols];
+  for (const [f, units] of wanted) {
+    const error = groupError(source, f);
+    if (error) throw new Error(error);
+    let from = Infinity, to = -Infinity;
+    for (const r of source.rows) { from = Math.min(from, r[f].v as number); to = Math.max(to, r[f].v as number); }
+    const years: number[] = [];
+    for (let y = dateOf(from).getUTCFullYear(); y <= dateOf(to).getUTCFullYear(); y++) years.push(y);
+    const all = (inner: string[]) => [`<${dmy(from)}`, ...inner, `>${dmy(to)}`];
+    const items: Record<DateUnit, string[]> = { years: all(years.map(String)), quarters: all(['Кв-л1', 'Кв-л2', 'Кв-л3', 'Кв-л4']), months: all(MONTHS) };
+    const at = (unit: DateUnit, n: number) => {
+      const d = dateOf(n);
+      return unit === 'years' ? d.getUTCFullYear() - years[0] + 1 : unit === 'quarters' ? Math.floor(d.getUTCMonth() / 3) + 1 : d.getUTCMonth() + 1;
+    };
+    const value = (unit: DateUnit, n: number): Value => { const i = at(unit, n); return { t: 'n', v: i, text: items[unit][i], label: items[unit][i] }; };
+    const added = units.map((unit, k) => {
+      const own = k === units.length - 1;
+      let index = f;
+      if (!own) {
+        let name = UNIT_NAMES[unit];
+        for (let i = 2; used.has(name.toLowerCase()); i++) name = `${UNIT_NAMES[unit]}${i}`;
+        used.add(name.toLowerCase());
+        index = out.headers.push(name) - 1;
+        out.dates.push(false);
+      }
+      out.rows.forEach((r, n) => { r[index] = value(unit, source.rows[n][f].v as number); });
+      groups.set(index, { base: f, unit, items: items[unit], from, to });
+      return index;
+    });
+    const replace = (list: number[]) => list.flatMap((x) => (x === f ? added : [x]));
+    rows = replace(rows);
+    cols = replace(cols);
+  }
+  return { source: out, spec: { ...spec, rows, cols }, groups };
+}
 export const keyOf = (v: Value) => (v.t === 's' ? `s:${(v.v as string).toLowerCase()}` : `${v.t}:${v.v}`);
 const RANK = { n: 0, s: 1, b: 2, e: 3, m: 4 };
 const compare = (a: Value, b: Value) => RANK[a.t] - RANK[b.t]
@@ -69,7 +139,8 @@ export function dataNames(source: Source, spec: Spec): string[] {
 
 const MAX_CELLS = 200_000;
 
-export function build(source: Source, spec: Spec): Built {
+export function build(original: Source, chosen: Spec): Built {
+  const { source, spec } = expand(original, chosen);
   const { rows: R, cols: C, values: V } = spec;
   const hidden = Object.entries(spec.hidden).map(([f, keys]) => [Number(f), new Set(keys)] as const);
   const data = source.rows.filter((row) => spec.filters.every((f) => f.item === null || keyOf(row[f.field]) === f.item)
@@ -113,7 +184,7 @@ export function build(source: Source, spec: Spec): Built {
   if (width > 16_000 || width * height > MAX_CELLS) throw new Error('Сводная получается слишком большой: уберите поле из столбцов или строк.');
   const names = dataNames(source, spec);
   const grid: (number | string | null)[][] = Array.from({ length: height }, () => new Array(width).fill(null));
-  const label = (f: number, i: number) => { const v = items.get(f)![i]; return v.t === 'm' ? BLANK : v.t === 'n' ? v.v as number : v.text; };
+  const label = (f: number, i: number) => { const v = items.get(f)![i]; return v.t === 'm' ? BLANK : v.label ?? (v.t === 'n' ? v.v as number : v.text); };
 
   if (C.length) {
     if (V.length === 1) grid[0][0] = names[0];
@@ -178,7 +249,23 @@ const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g
 const isoDate = (n: number) => new Date(Math.round((n - 25569) * 86_400_000)).toISOString().slice(0, 19);
 const fromIso = (s: string) => Date.parse(`${s}Z`) / 86_400_000 + 25569;
 
-export function cacheXml(source: Source, ref: string, sheetName: string): { definition: string; records: string } {
+export function cacheXml(source: Source, ref: string, sheetName: string, spec?: Spec): { definition: string; records: string } {
+  const grouped = spec ? expand(source, spec) : null;
+  const added = grouped ? grouped.source.headers.length - source.headers.length : 0;
+  const fieldGroup = (index: number) => {
+    const g = grouped?.groups.get(index);
+    if (!g) return '';
+    // par — следующее, более крупное поле той же даты.
+    const family = [...grouped!.groups].filter(([, x]) => x.base === g.base).sort((a, b) => DATE_UNITS.indexOf(b[1].unit) - DATE_UNITS.indexOf(a[1].unit));
+    const parent = family[family.findIndex(([i]) => i === index) + 1]?.[0];
+    return `<fieldGroup${index === g.base && parent !== undefined ? ` par="${parent}"` : ''} base="${g.base}">`
+      + `<rangePr groupBy="${g.unit}" startDate="${isoDate(g.from)}" endDate="${isoDate(g.to)}"/>`
+      + `<groupItems count="${g.items.length}">${g.items.map((s) => `<s v="${esc(s)}"/>`).join('')}</groupItems></fieldGroup>`;
+  };
+  const derived = Array.from({ length: added }, (_, i) => {
+    const index = source.headers.length + i;
+    return `<cacheField name="${esc(grouped!.source.headers[index])}" numFmtId="0" databaseField="0">${fieldGroup(index)}</cacheField>`;
+  }).join('');
   const all = source.headers.map((_, f) => itemsOf(source, f));
   const index = all.map((list) => new Map(list.map((v, i) => [keyOf(v), i])));
   const fields = source.headers.map((name, f) => {
@@ -202,11 +289,11 @@ export function cacheXml(source: Source, ref: string, sheetName: string): { defi
     } else if (has('m')) attrs += ' containsBlank="1"';
     const body = list.map((v) => (v.t === 'm' ? '<m/>' : v.t === 'n' ? (date ? `<d v="${isoDate(v.v as number)}"/>` : `<n v="${v.v}"/>`)
       : v.t === 'b' ? `<b v="${v.v}"/>` : v.t === 'e' ? `<e v="${esc(String(v.v))}"/>` : `<s v="${esc(String(v.v))}"/>`)).join('');
-    return `<cacheField name="${esc(name)}" numFmtId="${date ? 14 : 0}"><sharedItems${attrs} count="${list.length}">${body}</sharedItems></cacheField>`;
+    return `<cacheField name="${esc(name)}" numFmtId="${date ? 14 : 0}"><sharedItems${attrs} count="${list.length}">${body}</sharedItems>${fieldGroup(f)}</cacheField>`;
   }).join('');
   const definition = `${HEAD}<pivotCacheDefinition xmlns="${NS}" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="${source.rows.length}">`
     + `<cacheSource type="worksheet"><worksheetSource ref="${ref}" sheet="${esc(sheetName)}"/></cacheSource>`
-    + `<cacheFields count="${source.headers.length}">${fields}</cacheFields></pivotCacheDefinition>`;
+    + `<cacheFields count="${source.headers.length + added}">${fields}${derived}</cacheFields></pivotCacheDefinition>`;
   const records = `${HEAD}<pivotCacheRecords xmlns="${NS}" count="${source.rows.length}">`
     + source.rows.map((row) => `<r>${row.map((v, f) => `<x v="${index[f].get(keyOf(v))}"/>`).join('')}</r>`).join('')
     + '</pivotCacheRecords>';
@@ -217,14 +304,16 @@ export function cacheXml(source: Source, ref: string, sheetName: string): { defi
 export const OWN_MARK = '<!--ens-office-->';
 
 /** XML сводной; `{cacheId}` заменит движок. `ref` — место без фильтров отчёта. */
-export function tableXml(source: Source, spec: Spec, built: Built, ref: string, name: string): string {
+export function tableXml(original: Source, chosen: Spec, built: Built, ref: string, name: string): string {
+  const { source, spec, groups } = expand(original, chosen);
   const flat = 'compact="0" outline="0" showAll="0" defaultSubtotal="0"';
   const data = new Set(spec.values.map((v) => v.field));
   const fields = source.headers.map((_, f) => {
     const axis = spec.rows.includes(f) ? 'axisRow' : spec.cols.includes(f) ? 'axisCol' : spec.filters.some((x) => x.field === f) ? 'axisPage' : null;
     const flag = data.has(f) ? ' dataField="1"' : '';
     if (!axis && !spec.hidden[f]) return `<pivotField${flag} ${flat}/>`;
-    const list = itemsOf(source, f);
+    // У группированного поля перечисляются все группы, даже пустые.
+    const list: Value[] = groups.get(f)?.items.map((text, i) => ({ t: 'n', v: i, text })) ?? itemsOf(source, f);
     const off = new Set(spec.hidden[f] ?? []);
     const items = list.map((v, i) => `<item${off.has(keyOf(v)) ? ' h="1"' : ''} x="${i}"/>`).join('');
     return `<pivotField${axis ? ` axis="${axis}"` : ''}${flag} ${flat}><items count="${list.length}">${items}</items></pivotField>`;
@@ -268,16 +357,24 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
   const all = (doc: Document | Element, tag: string) => Array.from(doc.getElementsByTagNameNS('*', tag));
   const root = all(table, 'pivotTableDefinition')[0];
   if (!root || !all(cache, 'cacheFields')[0]) return 'описание сводной не читается';
-  if (all(cache, 'fieldGroup').length) return 'в ней есть группировка';
   const cacheFields = all(cache, 'cacheField');
+  // Группировка по годам, кварталам и месяцам — наша же раскладка; прочую не трогаем.
+  const grouped = new Map<number, { base: number; unit: DateUnit; count: number }>();
+  for (const [i, f] of cacheFields.entries()) {
+    const group = all(f, 'fieldGroup')[0];
+    if (!group) continue;
+    const unit = all(group, 'rangePr')[0]?.getAttribute('groupBy') as DateUnit;
+    if (!DATE_UNITS.includes(unit)) return 'в ней есть группировка, кроме годов, кварталов и месяцев';
+    grouped.set(i, { base: Number(group.getAttribute('base') ?? i), unit, count: all(group, 'groupItems')[0]?.children.length ?? 0 });
+  }
   if (cacheFields.some((f) => f.hasAttribute('formula'))) return 'в ней есть вычисляемые поля';
   if (all(table, 'dataField').some((f) => (f.getAttribute('showDataAs') ?? 'normal') !== 'normal')) return 'значения показаны как доли или разности';
   if (all(table, 'filter').length) return 'в ней есть фильтры по подписям или значениям';
-  const items = cacheFields.map((f) => Array.from(all(f, 'sharedItems')[0]?.children ?? [], (e): string => {
+  const items = cacheFields.map((f, i) => (grouped.has(i) ? Array.from({ length: grouped.get(i)!.count }, (_, n) => `n:${n}`) : Array.from(all(f, 'sharedItems')[0]?.children ?? [], (e): string => {
     const v = e.getAttribute('v') ?? '';
     return e.localName === 'm' ? 'm:' : e.localName === 'd' ? `n:${fromIso(v)}` : e.localName === 'n' ? `n:${Number(v)}`
       : e.localName === 'b' ? `b:${v === 'true' || v === '1' ? 1 : 0}` : e.localName === 's' ? `s:${v.toLowerCase()}` : `e:${v}`;
-  }));
+  })));
   const pivotFields = all(table, 'pivotField');
   const itemKey = (field: number, item: Element | undefined) => (item?.hasAttribute('x') ? items[field]?.[Number(item.getAttribute('x'))] : undefined);
   const hidden: Record<number, string[]> = {};
@@ -298,6 +395,16 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
     }),
     hidden,
   };
+  if (grouped.size) {
+    if ([...grouped.keys()].some((i) => hidden[i])) return 'в группах дат сняты галочки';
+    const groups: Record<number, DateUnit[]> = {};
+    for (const { base, unit } of grouped.values()) (groups[base] ??= []).push(unit);
+    for (const units of Object.values(groups)) units.sort((a, b) => DATE_UNITS.indexOf(a) - DATE_UNITS.indexOf(b));
+    const collapse = (list: number[]) => [...new Set(list.map((f) => grouped.get(f)?.base ?? f))];
+    spec.rows = collapse(spec.rows);
+    spec.cols = collapse(spec.cols);
+    spec.groups = groups;
+  }
   if (spec.values.some((v) => !FUNCS.some(([f]) => f === v.func))) return 'итог считается функцией, которой здесь нет';
   const range = all(cache, 'worksheetSource')[0];
   return {
@@ -323,6 +430,7 @@ export function remap(spec: Spec, fields: string[], headers: string[]): Spec | s
     values: spec.values.map((v) => ({ ...v, field: to(v.field) })),
     filters: spec.filters.map((v) => ({ ...v, field: to(v.field) })),
     hidden: Object.fromEntries(Object.entries(spec.hidden).map(([f, keys]) => [to(Number(f)), keys])),
+    groups: Object.fromEntries(Object.entries(spec.groups ?? {}).map(([f, units]) => [to(Number(f)), units])),
   };
   return missing ? `в источнике нет столбца «${missing}»` : out;
 }
