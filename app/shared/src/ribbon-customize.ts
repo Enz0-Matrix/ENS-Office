@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Настроить ленту» (ADR-043, этап 2), общее для всех редакторов: порядок и скрытие вкладок и групп,
-// свои вкладки и группы, готовые виды, сброс. Правки идут в черновик и действуют только после «ОК».
+// свои вкладки и группы, готовые виды, сброс, запись в файл и чтение из файла. Правки идут в черновик и действуют только после «ОК».
 import { allCommands, command } from './commands';
 import type { RibbonOptions, RibbonTab } from './ribbon';
-import { findItem, fromDraft, toDraft, type DraftGroup, type DraftTab, type RibbonLayout } from './ribbon-layout';
+import { findItem, fromDraft, parseLayout, toDraft, type DraftGroup, type DraftTab, type RibbonLayout } from './ribbon-layout';
 import { presetLayout, RIBBON_PRESETS, type RibbonPreset } from './ribbon-presets';
+import { saveJsonFile } from './save-text';
+
+/** Настоящая настройка занимает единицы килобайт: большее не читаем. */
+const IMPORT_LIMIT = 256 * 1024;
 
 /** Что выделено в дереве: вкладка, группа в ней или команда своей группы. */
 interface Pick { tab: DraftTab; group?: DraftGroup; index?: number }
@@ -21,6 +25,10 @@ export function openRibbonCustomize(host: { app: RibbonOptions['app']; tabs: Rib
   let draft = toDraft(host.tabs, host.layout);
   let pick: Pick | null = draft.length ? { tab: draft[0] } : null;
   let chosen = '';
+  /** Панель быстрого доступа здесь не редактируется, но приходит из файла вместе с лентой. */
+  let qat = host.layout.qat;
+  /** Ответ на экспорт или импорт: держится до следующего действия. */
+  let message = '';
   const returnTo = document.activeElement as HTMLElement | null;
 
   const overlay = el('div', 'overlay');
@@ -206,9 +214,10 @@ export function openRibbonCustomize(host: { app: RibbonOptions['app']; tabs: Rib
     remove.disabled = !(own || pick?.index !== undefined);
     newGroup.disabled = !pick;
     add.disabled = !pick?.group?.custom || !chosen || pick.group.commands.includes(chosen);
-    note.textContent = draft.length && draft.every((t) => t.hidden)
+    note.textContent = message || (draft.length && draft.every((t) => t.hidden)
       ? 'Все вкладки скрыть нельзя: пока скрыты все, они будут показаны.'
-      : 'Команды добавляются только в свои группы. Встроенные вкладки и группы можно скрыть и переставить.';
+      : 'Команды добавляются только в свои группы. Встроенные вкладки и группы можно скрыть и переставить.');
+    message = '';
   }
 
   const close = (): void => {
@@ -221,7 +230,36 @@ export function openRibbonCustomize(host: { app: RibbonOptions['app']; tabs: Rib
     render();
   }, 'reset');
   reset.title = 'Лента по умолчанию (применится после «ОК»)';
-  const ok = button('ОК', () => { host.save(fromDraft(host.tabs, draft, host.layout.qat)); close(); }, 'primary ok');
+  const ok = button('ОК', () => { host.save(fromDraft(host.tabs, draft, qat)); close(); }, 'primary ok');
+  const say = (text: string): void => { message = text; render(); };
+  const exportFile = button('Экспорт…', () => {
+    const text = JSON.stringify({ app: host.app, ...fromDraft(host.tabs, draft, qat) }, null, 2);
+    void saveJsonFile(`ens-${host.app}-ribbon.json`, text, 'Куда сохранить настройку ленты').then(
+      (where) => { if (where !== null) say(`Настройка сохранена: ${where}`); },
+      (e) => say(`Не удалось сохранить: ${String(e)}`),
+    );
+  }, 'export');
+  exportFile.title = 'Записать настройку ленты и панели быстрого доступа в файл';
+  const file = el('input');
+  file.type = 'file';
+  file.accept = '.json,application/json';
+  file.hidden = true;
+  file.addEventListener('change', () => {
+    const chosenFile = file.files?.[0];
+    file.value = ''; // тот же файл можно выбрать ещё раз
+    if (!chosenFile) return;
+    void (chosenFile.size > IMPORT_LIMIT ? Promise.resolve('') : chosenFile.text()).then((text) => {
+      const layout = parseLayout(text);
+      if (!layout) { say(`«${chosenFile.name}» — не файл настройки ленты. Ничего не изменено.`); return; }
+      draft = toDraft(host.tabs, layout);
+      qat = layout.qat;
+      pick = draft.length ? { tab: draft[0] } : null;
+      const from = String((JSON.parse(text) as { app?: unknown }).app ?? host.app);
+      say(`Загружено из «${chosenFile.name}»${from === host.app ? '' : ' (настройка другого редактора: незнакомое пропущено)'}. Нажмите «ОК», чтобы применить.`);
+    }, (e) => say(`Не удалось прочитать файл: ${String(e)}`));
+  });
+  const importFile = button('Импорт…', () => file.click(), 'import');
+  importFile.title = 'Заменить настройку ленты и панели быстрого доступа настройкой из файла';
 
   const left = el('div', 'ribcust-col');
   left.append(search, source);
@@ -234,7 +272,7 @@ export function openRibbonCustomize(host: { app: RibbonOptions['app']; tabs: Rib
   const cols = el('div', 'ribcust-cols');
   cols.append(left, mid, right);
   const foot = el('div', 'ribcust-foot');
-  foot.append(reset, button('Отмена', close, 'cancel'), ok);
+  foot.append(reset, exportFile, importFile, file, button('Отмена', close, 'cancel'), ok);
   const viewRow = el('label', 'ribcust-view', 'Вид ленты');
   viewRow.append(view);
   box.append(el('h2', '', 'Настроить ленту'), viewRow, cols, note, foot);
