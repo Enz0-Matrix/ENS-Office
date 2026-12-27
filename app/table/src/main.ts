@@ -4708,6 +4708,8 @@ register(
     keys: ['Ctrl+Alt+KeyV'], run: () => pasteSpecialMenu(lastPointer.x, lastPointer.y) },
   { id: 'view.freeze', label: 'Закрепить области', keywords: ['freeze panes', 'закрепить', 'заморозить', 'шапка', 'фиксировать'],
     run: () => freezeMenu(lastPointer.x, lastPointer.y + 8) },
+  { id: 'view.split', label: 'Разделить окно', keywords: ['split', 'разделение', 'две части листа', 'прокрутка отдельно'],
+    checked: () => !!grid.split, run: () => { if (editing) commitEdit(0, 0); grid.toggleSplit(); placeEditor(); refreshRibbon(); } },
   { id: 'view.gridlines', label: 'Сетка', keywords: ['gridlines', 'линии сетки'], checked: () => model.getShowGridLines(grid.sheet),
     run: () => { model.setShowGridLines(grid.sheet, !model.getShowGridLines(grid.sheet)); grid.render(); refreshRibbon(); } },
   { id: 'nav.precedents', label: 'Перейти к влияющим ячейкам', keywords: ['trace precedents', 'ссылки формулы'], keys: ['Ctrl+BracketLeft'],
@@ -4938,7 +4940,10 @@ function setRibbonCompact(on: boolean): void {
 
 // Вкладка «Вставка»: вместо отдельных кнопок фигур и диаграмм — галереи (кнопка с памятью + выпадающие группы).
 const developerTab = { id: 'developer', label: 'Разработчик', groups: [{ name: 'Код', items: [{ type: 'large' as const, command: 'developer.macros', icon: 'document', label: 'Макросы' }, { type: 'large' as const, command: 'developer.record', icon: 'document', label: 'Запись макроса' }, { type: 'large' as const, command: 'developer.recordRelative', icon: 'document', label: 'Относительные ссылки' }, { type: 'large' as const, command: 'developer.macroSecurity', icon: 'shield_keyhole', label: 'Безопасность макросов' }] }] };
-const tableTabs = [...TABS.map((t) => t.id === 'formulas' ? {
+const tableTabs = [...TABS.map((t) => t.id === 'view' ? {
+  ...t,
+  groups: t.groups.map((g) => g.name !== 'Окно' ? g : { ...g, items: [...g.items, { type: 'large' as const, command: 'view.split', icon: 'border_all', label: 'Разделить' }] }),
+} : t.id === 'formulas' ? {
   ...t,
   groups: t.groups.map((g) => g.name !== 'Зависимости формул' ? g : { ...g, items: [
     { type: 'large' as const, command: 'audit.precedents', icon: 'arrow_previous', label: 'Влияющие ячейки' },
