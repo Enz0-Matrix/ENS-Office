@@ -74,10 +74,12 @@ export function mergeDialog(host: Host): void {
         const render = (parts: MergePart[]) => {
           for (const part of parts) {
             if (part.kind === 'container') { render(part.children); continue; }
+            if (part.kind === 'inline') { render(part.parts); continue; }
             if (part.kind !== 'conflict') continue;
             const card = el('section', { class: 'merge-conflict' }, el('h3', { textContent: `Конфликт ${part.id + 1}` }));
+            if (part.context) card.append(el('p', { class: 'merge-context', textContent: `В абзаце: …${part.context.before}▮${part.context.after}…` }));
             for (const key of ['base', 'mine', 'theirs'] as const) card.append(el('b', { textContent: labels[key] }),
-              el('pre', { textContent: part[key].length ? part[key].map((n) => n.textContent || `[${n.type.name}]`).join('\n') : '(удалено / нет вставки)' }));
+              el('pre', { textContent: part[key].length ? part[key].map((n) => n.textContent || `[${n.type.name}]`).join(part.context ? '' : '\n') : '(удалено / нет вставки)' }));
             card.append(el('details', {}, el('summary', { textContent: 'Форматирование и структура (JSON)' }),
               el('pre', { textContent: describeMeta({ base: part.base.map((n) => n.toJSON()), mine: part.mine.map((n) => n.toJSON()), theirs: part.theirs.map((n) => n.toJSON()) }) })),
               select(`Решение конфликта ${part.id + 1}`, (value) => choices.set(part.id, value)));
@@ -89,7 +91,7 @@ export function mergeDialog(host: Host): void {
           el('h3', { textContent: 'Параметры страницы, шрифты по умолчанию и колонтитулы' }),
           ...copies.map((copy, i) => el('details', {}, el('summary', { textContent: labels[(['base', 'mine', 'theirs'] as const)[i]] }), el('pre', { textContent: describeMeta(copy.meta) }))),
           select('Параметры объединённого документа', (value) => { metaChoice = value; })));
-        results.append(el('p', { textContent: 'Независимые изменения объединяются автоматически. При конфликте выбирается целый фрагмент; таблицы и списки сравниваются по вложенным абзацам. Результат открывается новым документом; исходные файлы не перезаписываются.' }), apply);
+        results.append(el('p', { textContent: 'Независимые изменения объединяются автоматически. Внутри абзаца правки разных слов объединяются, спорным считается только изменённый обеими фрагмент; таблицы и списки сравниваются по вложенным абзацам. Результат открывается новым документом; исходные файлы не перезаписываются.' }), apply);
         sync();
       } catch (e) { if (token === generation) status.textContent = 'Не удалось объединить: ' + (e as Error).message; }
     } });
