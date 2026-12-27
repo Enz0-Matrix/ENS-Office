@@ -30,3 +30,5 @@
 `*.ppt` — они же, пересохранённые LibreOffice (`--convert-to ppt`), для проверки открытия PowerPoint 97–2003.
 
 `*.odp` — те же презентации, пересохранённые LibreOffice 24.2 (`soffice --headless --convert-to odp файл.pptx`), для проверки открытия ODP.
+
+`smartart.pptx` — `keep.pptx` с готовым рисунком SmartArt; собирается `tests/make_smartart.py`.
