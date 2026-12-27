@@ -18,7 +18,9 @@ await page.evaluate(() => {
   document.body.insertAdjacentHTML('beforeend',
     '<div style="position:fixed;left:20px;top:300px;z-index:1500;background:#fff"><input id="t-in" value="" style="width:240px"><br><textarea id="t-ta"></textarea><br><input id="t-cb" type="checkbox"></div>');
   window.__prevented = [];
-  document.addEventListener('contextmenu', (e) => setTimeout(() => window.__prevented.push(e.defaultPrevented), 0));
+  // Слушатель window срабатывает после всех слушателей document: признак записан уже к концу щелчка, без таймера
+  // (с setTimeout проверка могла читать пустой список раньше, чем тот сработает).
+  window.addEventListener('contextmenu', (e) => window.__prevented.push(e.defaultPrevented));
 });
 const menuVisible = () => page.evaluate(() => { const m = document.querySelector('.ctx-input'); return !!m && !m.hidden; });
 const item = (t) => page.locator('.ctx-input button', { hasText: t });
