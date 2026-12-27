@@ -124,6 +124,7 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 |---|---|---|---|---|
 | mail-parser | 0.11.9 | разбор писем (MIME, заголовки, кодировки) | Apache-2.0 или MIT | Stalwart Labs и участники |
 | rustls | 0.23.49 | TLS для IMAP | Apache-2.0 или ISC или MIT | участники проекта rustls |
+| roxmltree | 0.20.0 | разбор XML-ответов CardDAV | Apache-2.0 или MIT | RazrFalcon и участники |
 | rustls-native-certs | 0.8.5 | системное хранилище сертификатов (корпоративные корневые) | Apache-2.0 или ISC или MIT | участники проекта rustls |
 | rustls-webpki, untrusted | 0.103.17, 0.9.0 | проверка сертификатов (зависимости rustls) | ISC | Brian Smith и участники |
 | ring | 0.17.14 | криптография для rustls (в составе есть код с лицензиями ISC и в духе OpenSSL) | Apache-2.0 и ISC | Brian Smith и участники |

@@ -12,6 +12,8 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod carddav;
+pub use carddav::{carddav_fetch, Book};
 mod chat_module;
 pub use chat_module::{chat_call, chat_installed};
 mod cache;

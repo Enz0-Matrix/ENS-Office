@@ -76,6 +76,14 @@ async fn mail_new(account: Account, validity: Option<u32>, since: Option<u32>) -
         .map_err(|e| e.to_string())?
 }
 
+/// Адресная книга с сервера CardDAV (только чтение).
+#[tauri::command]
+async fn carddav_fetch(url: String, user: String, pass: String) -> Result<Vec<ens_dialog_mail::Book>, String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::carddav_fetch(&url, &user, &pass))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Копия писем на этом компьютере: чтение без сети и поиск.
 #[tauri::command]
 async fn mail_cache(account: String, op: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -178,7 +186,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(StartupFile(std::sync::Mutex::new(std::env::args().skip(1).find(|a| std::path::Path::new(a).is_file()))))
-        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call,
+        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, carddav_fetch, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call,
             #[cfg(target_os = "android")]
             eml_local,
             #[cfg(target_os = "android")]
