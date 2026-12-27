@@ -4,7 +4,8 @@
 // листов, буфер обмена и набранные знаки в файл не попадают; перед сохранением он показывается целиком.
 // Пока запись не включена, здесь нет ни обработчиков, ни замеров: только кнопка в заголовке окна.
 import { allCommands, register, type Command } from './commands';
-import { isDesktop, isTauri, pickFolder, saveFile, inspectFile } from './platform';
+import { isDesktop, isTauri } from './platform';
+import { saveJsonFile } from './save-text';
 
 export interface ProblemReportConfig {
   app: string;
@@ -289,7 +290,7 @@ class Recording {
     back.addEventListener('click', () => box.remove());
     drop.addEventListener('click', () => { box.remove(); this.stop(); });
     save.addEventListener('click', () => {
-      void saveReport(`${this.config.app.toLowerCase()}-problem-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`, text).then(
+      void saveJsonFile(`${this.config.app.toLowerCase()}-problem-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`, text, 'Куда сохранить отчёт').then(
         (where) => { if (where === null) return; note.textContent = `Сохранено: ${where}`; save.remove(); back.remove(); drop.textContent = 'Закрыть'; },
         (e) => { note.textContent = `Не сохранено: ${e instanceof Error ? e.message : String(e)}`; },
       );
@@ -304,26 +305,6 @@ class Recording {
     this.panel?.remove();
     this.bar.remove();
     this.ended();
-  }
-}
-
-/** Сохранить текст: в установленной программе в выбранную папку (файлы не затираются), в браузере скачать. */
-async function saveReport(name: string, text: string): Promise<string | null> {
-  const bytes = new TextEncoder().encode(text);
-  if (!isDesktop) {
-    const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/json' })), download: name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    return name;
-  }
-  const folder = await pickFolder('Куда сохранить отчёт');
-  if (!folder) return null;
-  const sep = folder.includes('\\') ? '\\' : '/';
-  for (let n = 1; ; n++) {
-    const path = `${folder.replace(/[\\/]$/, '')}${sep}${n === 1 ? name : name.replace(/\.json$/, ` (${n}).json`)}`;
-    if (await inspectFile(path).then(() => true, () => false)) continue;
-    await saveFile(path, bytes, 0, true);
-    return path;
   }
 }
 

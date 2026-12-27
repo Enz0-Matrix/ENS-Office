@@ -4,6 +4,7 @@
 //   node app/shared/tests/ribbon-customize.mjs [table text slides pdf]
 // ENS_CHROMIUM задаёт браузер, SHOTS=папка сохраняет снимки.
 import { spawn, execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,6 +135,32 @@ for (const app of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(
     ok((await p.locator('.ribcust-view select').inputValue()) === 'default', 'после сброса вид по умолчанию');
     await button('ОК');
     ok((await stored()) === null && (await groups()).join() === groups0.join(), 'вид по умолчанию не хранится');
+    // Экспорт и импорт: файл переносит ленту и панель; чужой файл ничего не меняет.
+    await openDialog();
+    await row(groups0[0], 1).locator('input').uncheck();
+    const [download] = await Promise.all([p.waitForEvent('download'), click('export')]);
+    const exported = readFileSync(await download.path(), 'utf8');
+    ok(download.suggestedFilename() === `ens-${app}-ribbon.json` && JSON.parse(exported).app === app, `экспорт: ${download.suggestedFilename()}`);
+    await button('Отмена');
+    const load = async (name, text) => {
+      await p.locator('.ribcust input[type="file"]').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+      await p.waitForFunction(() => /Загружено|не файл/.test(document.querySelector('.ribcust-note').textContent));
+      return p.locator('.ribcust-note').textContent();
+    };
+    await openDialog();
+    ok((await load('мусор.json', '{"a":1}')).includes('не файл настройки'), 'чужой файл отклонён');
+    ok(await row(groups0[0], 1).locator('input').isChecked(), 'чужой файл ничего не изменил');
+    ok((await load('моя.json', exported)).includes('Загружено') && !(await row(groups0[0], 1).locator('input').isChecked()), 'импорт в черновик');
+    ok((await stored()) === null, 'до «ОК» не записано');
+    await button('ОК');
+    await p.locator('#tabs .tab', { hasText: tabs0[0] }).click();
+    ok(!(await groups()).includes(groups0[0]), `импорт применён: ${await groups()}`);
+    await openDialog();
+    ok((await load('другой.json', JSON.stringify({ app: 'иной', version: 1, qat: ['edit.undo'] }))).includes('другого редактора'), 'файл другого редактора');
+    await button('ОК');
+    ok(JSON.stringify(JSON.parse(await stored()).qat) === '["edit.undo"]' && (await groups()).join() === groups0.join(), 'панель из файла записана, лента по умолчанию');
+    await p.evaluate((k) => localStorage.removeItem(k), key);
+    await p.reload(); await ready();
     ok(!errors.length, `ошибки страницы: ${errors.join('; ')}`);
   } catch (e) {
     fails++; count++;
