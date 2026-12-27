@@ -100,22 +100,178 @@ function luminance(c: string): number {
 }
 export const MARK_COLORS = { blue: '#2f6fd1', red: '#d93025', green: '#1e9e4a' };
 
+/** Разрез окна: высота верхней и ширина левой части, их прокрутка (px листа без масштаба). */
+export interface Split { h: number; w: number; top: number; left: number }
+type PaneKey = 'tl' | 'tr' | 'bl' | 'br';
+interface Pane { key: PaneKey; x0: number; y0: number; viewW: number; viewH: number; sTop: number; sLeft: number; clip: [number, number, number, number] }
+/** Толщина разделителя. */
+const GAP = 4;
+
 export class Grid {
   sheet = 0;
   /** Масштаб таблицы (1 — 100%): меняется только лист, лента и панели остаются как есть. */
   zoom = 1;
   onZoom: (zoom: number) => void = () => {};
   /** Видимая область и прокрутка в координатах листа (без масштаба). */
-  private get viewW(): number { return this.scroller.clientWidth / this.zoom; }
-  private get viewH(): number { return this.scroller.clientHeight / this.zoom; }
-  private get sTop(): number { return this.scroller.scrollTop / this.zoom; }
-  private get sLeft(): number { return this.scroller.scrollLeft / this.zoom; }
+  private get viewW(): number { return this.view?.viewW ?? this.scroller.clientWidth / this.zoom; }
+  private get viewH(): number { return this.view?.viewH ?? this.scroller.clientHeight / this.zoom; }
+  private get sTop(): number { return this.view?.sTop ?? this.scroller.scrollTop / this.zoom; }
+  private get sLeft(): number { return this.view?.sLeft ?? this.scroller.scrollLeft / this.zoom; }
+
+  // --- Разделение окна (Excel: «Вид → Разделить») ---
+  // Окно режется на 2 или 4 части одного листа со своей прокруткой. Отрисовка одна и та же: она
+  // зависит только от прокрутки и размеров, поэтому рисуется по разу на часть со сдвигом и обрезкой.
+  // Части сверху и слева крутятся колесом, нижняя правая — обычными полосами прокрутки.
+
+  private splits = new Map<number, Split>();
+  /** Часть, в которой идёт работа: по ней ставятся редактор и прокрутка к ячейке. */
+  private activeKey: PaneKey = 'br';
+  /** Часть, которую сейчас рисуют или в которой движется мышь (вместо активной). */
+  private through: PaneKey | null = null;
+  private paneMemo = new Map<PaneKey, { handle: Grid['handle']; dropdownBtn: Grid['dropdownBtn'] }>();
+  private splitDrag: { rows: boolean; cols: boolean } | null = null;
+
+  get split(): Split | null { return this.splits.get(this.sheet) ?? null; }
+
+  /** h, w — высота верхней и ширина левой части (px листа без заголовков), 0 — не резать. */
+  setSplit(h: number, w: number, top = 0, left = 0): void {
+    if (h <= 0 && w <= 0) this.splits.delete(this.sheet);
+    else this.splits.set(this.sheet, { h: Math.max(0, h), w: Math.max(0, w), top: Math.max(0, top), left: Math.max(0, left) });
+    this.activeKey = 'br';
+    this.paneMemo.clear();
+    this.updateExtent();
+    this.render();
+  }
+
+  /** «Разделить» по ячейке: выше и левее неё — отдельные части; в первой видимой ячейке — посередине. */
+  toggleSplit(): void {
+    if (this.split) { this.setSplit(0, 0); return; }
+    this.readFrozen();
+    if (this.fr || this.fc) this.setFrozen(0, 0);
+    const r0 = this.firstVisibleRow(), c0 = this.firstVisibleColumn();
+    const freeH = this.viewH - this.headerH, freeW = this.viewW - this.headerW;
+    let h = this.y(this.sel.row) - this.y(r0), w = this.x(this.sel.column) - this.x(c0);
+    if ((h <= 0 || h >= freeH - 40) && (w <= 0 || w >= freeW - 80)) { h = freeH / 2; w = 0; }
+    if (h >= freeH - 40) h = 0;
+    if (w >= freeW - 80) w = 0;
+    const top = this.y(r0), left = this.x(c0);
+    this.setSplit(h, w, top, left);
+    // Нижняя правая часть начинается с того места, где прошёл разрез.
+    if (h > 0) this.scroller.scrollTop = (top + h) * this.zoom;
+    if (w > 0) this.scroller.scrollLeft = (left + w) * this.zoom;
+  }
+
+  private panes(): Pane[] {
+    const sp = this.split;
+    const W = this.scroller.clientWidth / this.zoom, H = this.scroller.clientHeight / this.zoom;
+    const top = this.scroller.scrollTop / this.zoom, left = this.scroller.scrollLeft / this.zoom;
+    const h = sp ? Math.min(sp.h, Math.max(0, H - this.headerH - 60)) : 0;
+    const w = sp ? Math.min(sp.w, Math.max(0, W - this.headerW - 120)) : 0;
+    const ys = h > 0 ? [{ k: 't', y0: 0, viewH: this.headerH + h, sTop: sp!.top, cy: 0, ch: this.headerH + h },
+      { k: 'b', y0: h + GAP, viewH: H - h - GAP, sTop: top, cy: this.headerH + h + GAP, ch: H - this.headerH - h - GAP }]
+      : [{ k: 'b', y0: 0, viewH: H, sTop: top, cy: 0, ch: H }];
+    const xs = w > 0 ? [{ k: 'l', x0: 0, viewW: this.headerW + w, sLeft: sp!.left, cx: 0, cw: this.headerW + w },
+      { k: 'r', x0: w + GAP, viewW: W - w - GAP, sLeft: left, cx: this.headerW + w + GAP, cw: W - this.headerW - w - GAP }]
+      : [{ k: 'r', x0: 0, viewW: W, sLeft: left, cx: 0, cw: W }];
+    return ys.flatMap((y) => xs.map((x) => ({ key: `${y.k}${x.k}` as PaneKey, x0: x.x0, y0: y.y0, viewW: x.viewW, viewH: y.viewH, sTop: y.sTop, sLeft: x.sLeft, clip: [x.cx, y.cy, x.cw, y.ch] as [number, number, number, number] })));
+  }
+
+  private get view(): Pane | null {
+    if (!this.splits.size || !this.split) return null;
+    const list = this.panes();
+    return list.find((p) => p.key === (this.through ?? this.activeKey)) ?? list[list.length - 1];
+  }
+
+  /** Часть окна под точкой (координаты холста без масштаба). */
+  private paneAt(px: number, py: number): Pane | null {
+    if (!this.split) return null;
+    const list = this.panes();
+    return list.find((p) => px >= p.clip[0] && px < p.clip[0] + p.clip[2] && py >= p.clip[1] && py < p.clip[1] + p.clip[3]) ?? list[list.length - 1];
+  }
+
+  /** Прямоугольник холста в координатах текущей части: события считаются так же, как без разделения. */
+  private box(): { left: number; top: number } {
+    const r = this.canvas.getBoundingClientRect(), v = this.view;
+    return v ? { left: r.left + v.x0 * this.zoom, top: r.top + v.y0 * this.zoom } : r;
+  }
+
+  private point(e: MouseEvent): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / this.zoom, y: (e.clientY - r.top) / this.zoom };
+  }
+
+  private usePane(key: PaneKey): void {
+    const memo = this.paneMemo.get(key);
+    if (memo) { this.handle = memo.handle; this.dropdownBtn = memo.dropdownBtn; }
+  }
+
+  /** Щелчок делает часть под мышью активной; true — щелчок пришёлся на разделитель. */
+  private activate(e: MouseEvent): boolean {
+    const sp = this.split;
+    if (!sp) return false;
+    const at = this.point(e), near = this.dividerAt(at.x, at.y);
+    if (near.rows || near.cols) {
+      if (e.button === 0) { this.splitDrag = near; e.preventDefault(); }
+      return true;
+    }
+    this.activeKey = this.paneAt(at.x, at.y)!.key;
+    this.usePane(this.activeKey);
+    return false;
+  }
+
+  private dividerAt(px: number, py: number): { rows: boolean; cols: boolean } {
+    const sp = this.split;
+    return { rows: !!sp && sp.h > 0 && Math.abs(py - (this.headerH + sp.h + GAP / 2)) <= GAP, cols: !!sp && sp.w > 0 && Math.abs(px - (this.headerW + sp.w + GAP / 2)) <= GAP };
+  }
+
+  /** Движение мыши: во время перетаскивания — в активной части, иначе в той, что под мышью. */
+  private pointerMove(e: MouseEvent): void {
+    const sp = this.split;
+    if (!sp) { this.mouseMove(e); return; }
+    const at = this.point(e);
+    if (this.splitDrag) {
+      const h = this.splitDrag.rows ? at.y - this.headerH - GAP / 2 : sp.h;
+      const w = this.splitDrag.cols ? at.x - this.headerW - GAP / 2 : sp.w;
+      // Разделитель, доведённый до заголовка, убирается.
+      this.setSplit(h < 12 ? 0 : h, w < 24 ? 0 : w, sp.top, sp.left);
+      if (!this.split) this.splitDrag = null;
+      return;
+    }
+    const held = this.dragging || this.pointing || this.headerDrag || this.refDrag || this.resizing || this.filling || this.imgDrag;
+    if (held) { this.usePane(this.activeKey); this.mouseMove(e); return; }
+    if (e.target !== this.canvas) return;
+    const near = this.dividerAt(at.x, at.y);
+    if (near.rows || near.cols) { this.canvas.style.cursor = near.rows && near.cols ? 'move' : near.rows ? 'row-resize' : 'col-resize'; return; }
+    this.through = this.paneAt(at.x, at.y)!.key;
+    this.usePane(this.through);
+    try { this.mouseMove(e); } finally { this.through = null; this.usePane(this.activeKey); }
+  }
+
+  private wheelSplit(e: WheelEvent): void {
+    const at = this.point(e), pane = this.paneAt(at.x, at.y)!, sp = this.split!;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 20 : 1;
+    const dx = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, dy = (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * unit;
+    if (pane.key.startsWith('t')) sp.top = Math.max(0, sp.top + dy / this.zoom);
+    else this.scroller.scrollTop += dy;
+    if (pane.key.endsWith('l')) sp.left = Math.max(0, sp.left + dx / this.zoom);
+    else this.scroller.scrollLeft += dx;
+    this.render();
+  }
+
+  /** Прокрутка части, в которой идёт работа (px листа). */
+  private scrollView(top: number | null, left: number | null): void {
+    const sp = this.split, key = this.view?.key ?? 'br';
+    if (top !== null) { if (sp && key.startsWith('t')) sp.top = top; else this.scroller.scrollTop = top * this.zoom; }
+    if (left !== null) { if (sp && key.endsWith('l')) sp.left = left; else this.scroller.scrollLeft = left * this.zoom; }
+    if (sp) this.render();
+  }
 
   setZoom(z: number): void {
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
     if (next === this.zoom) return;
     // Верхний левый угол видимой области остаётся на месте.
-    const top = this.sTop, left = this.sLeft;
+    const top = this.scroller.scrollTop / this.zoom, left = this.scroller.scrollLeft / this.zoom;
     this.zoom = next;
     this.resize();
     this.scroller.scrollTop = top * next;
@@ -148,7 +304,7 @@ export class Grid {
 
   /** Рамка ссылки под курсором: за угол — растянуть, за край — переместить. */
   private refFrameAt(e: MouseEvent): { id: number; mode: 'move' | 'resize'; orig: { r1: number; c1: number; r2: number; c2: number } } | null {
-    const cr = this.canvas.getBoundingClientRect();
+    const cr = this.box();
     const px = (e.clientX - cr.left) / this.zoom, py = (e.clientY - cr.top) / this.zoom;
     for (const h of this.refHighlights) {
       if (h.id === undefined) continue;
@@ -393,16 +549,21 @@ export class Grid {
     document.fonts?.addEventListener?.('loadingdone', () => this.render());
     // Ctrl + колесо: масштаб листа, а не всей страницы (лента и панели остаются как есть).
     this.scroller.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey && this.split) { this.wheelSplit(e); return; }
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
     }, { passive: false });
     new ResizeObserver(() => this.resize()).observe(this.scroller);
-    this.canvas.addEventListener('mousedown', (e) => this.mouseDown(e));
-    window.addEventListener('mousemove', (e) => this.mouseMove(e));
+    this.canvas.addEventListener('mousedown', (e) => { if (!this.activate(e)) this.mouseDown(e); });
+    window.addEventListener('mousemove', (e) => this.pointerMove(e));
+    window.addEventListener('mouseup', () => { this.splitDrag = null; });
     window.addEventListener('mouseup', () => { this.dragging = false; this.pointing = false; this.headerDrag = null; this.refDrag = null; });
     window.addEventListener('mouseup', () => { this.endResize(); this.endFill(); this.endImageDrag(); });
     this.canvas.addEventListener('dblclick', (e) => {
+      const at = this.point(e), near = this.dividerAt(at.x, at.y), sp = this.split;
+      // Двойной щелчок по разделителю убирает его.
+      if (sp && (near.rows || near.cols)) { this.setSplit(near.rows ? 0 : sp.h, near.cols ? 0 : sp.w, sp.top, sp.left); return; }
       const g = this.grip(e);
       const h = this.hit(e);
       if (this.selObj >= 0) this.onObjectDouble();
@@ -414,7 +575,7 @@ export class Grid {
     this.canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (this.shapes.length) {
-        const rect = this.canvas.getBoundingClientRect();
+        const rect = this.box();
         const { hit } = this.objHit((e.clientX - rect.left) / this.zoom, (e.clientY - rect.top) / this.zoom);
         const o = hit >= 0 ? this.objAt(hit) : null;
         if (o?.kind === 'shape') {
@@ -675,13 +836,13 @@ export class Grid {
   /** Высота полосы закреплённых снизу (не больше половины окна). */
   private get bottomH(): number {
     const p = this.pinRows;
-    if (!p) return 0;
+    if (!p || this.split) return 0;
     return Math.min(this.y(p.b + 1) - this.y(p.a), Math.max(0, (this.viewH - this.headerH) / 2));
   }
 
   private get rightW(): number {
     const p = this.pinCols;
-    if (!p) return 0;
+    if (!p || this.split) return 0;
     return Math.min(this.x(p.b + 1) - this.x(p.a), Math.max(0, (this.viewW - this.headerW) / 2));
   }
 
@@ -739,12 +900,13 @@ export class Grid {
 
   /** Прямоугольник ячейки в пикселях окна (с учётом масштаба): для полей ввода и подсказок. */
   cellRect(row: number, column: number): { x: number; y: number; w: number; h: number } {
-    const r = this.lrect(row, column), z = this.zoom;
-    return { x: r.x * z, y: r.y * z, w: r.w * z, h: r.h * z };
+    const r = this.lrect(row, column), z = this.zoom, v = this.view;
+    return { x: (r.x + (v?.x0 ?? 0)) * z, y: (r.y + (v?.y0 ?? 0)) * z, w: r.w * z, h: r.h * z };
   }
 
   /** Закрепить области: строки выше и столбцы левее ячейки (0 — снять). */
   setFrozen(rows: number, columns: number, fromRow = 1, fromColumn = 1): void {
+    if (rows || columns) this.splits.delete(this.sheet);
     this.model().setFrozenRowsCount(this.sheet, rows);
     this.model().setFrozenColumnsCount(this.sheet, columns);
     // Закрепили после прокрутки: верх и левый край закреплённой части там, где окно, а не в строке 1 и столбце A.
@@ -894,14 +1056,14 @@ export class Grid {
     if (row > this.fr && !(this.pinRows && row >= this.pinRows.a && row <= this.pinRows.b)) {
       const top = this.y(row) - this.frozenH, rh = this.height(row);
       const viewH = this.viewH - this.headerH - this.frozenH - this.bottomH;
-      if (top < this.sTop) this.scroller.scrollTop = top * z;
-      else if (top + rh > this.sTop + viewH) this.scroller.scrollTop = (top + rh - viewH) * z;
+      if (top < this.sTop) this.scrollView(top, null);
+      else if (top + rh > this.sTop + viewH) this.scrollView(top + rh - viewH, null);
     }
     if (column > this.fc && !(this.pinCols && column >= this.pinCols.a && column <= this.pinCols.b)) {
       const left = this.x(column) - this.frozenW, cw = this.width(column);
       const viewW = this.viewW - this.headerW - this.frozenW - this.rightW;
-      if (left < this.sLeft) this.scroller.scrollLeft = left * z;
-      else if (left + cw > this.sLeft + viewW) this.scroller.scrollLeft = (left + cw - viewW) * z;
+      if (left < this.sLeft) this.scrollView(null, left);
+      else if (left + cw > this.sLeft + viewW) this.scrollView(null, left + cw - viewW);
     }
   }
 
@@ -938,7 +1100,7 @@ export class Grid {
   }
 
   private hit(e: MouseEvent): { row: number; column: number; header: 'row' | 'column' | 'corner' | null } {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.box();
     const px = (e.clientX - r.left) / this.zoom, py = (e.clientY - r.top) / this.zoom;
     const row = py < this.headerH ? 0 : (px < this.headerW && this.narrowRow(this.sheetY(py))) || this.rowAt(this.sheetY(py));
     const column = px < this.headerW ? 0 : (py < this.headerH && this.narrowCol(this.sheetX(px))) || this.columnAt(this.sheetX(px));
@@ -949,7 +1111,7 @@ export class Grid {
 
   /** Курсор у границы заголовка: какой столбец/строку тянуть. */
   private grip(e: MouseEvent): { kind: 'column' | 'row'; index: number } | null {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.box();
     const px = (e.clientX - r.left) / this.zoom, py = (e.clientY - r.top) / this.zoom;
     if (py < this.headerH && px > this.headerW) {
       const sx = this.sheetX(px);
@@ -1028,11 +1190,11 @@ export class Grid {
   private mouseDown(e: MouseEvent): void {
     if (e.button !== 0) return;
     {
-      const cr0 = this.canvas.getBoundingClientRect();
+      const cr0 = this.box();
       if (this.outlineClick((e.clientX - cr0.left) / this.zoom, (e.clientY - cr0.top) / this.zoom)) { e.preventDefault(); return; }
     }
     if (this.dropdownBtn) {
-      const cr2 = this.canvas.getBoundingClientRect(), b = this.dropdownBtn;
+      const cr2 = this.box(), b = this.dropdownBtn;
       const px = (e.clientX - cr2.left) / this.zoom, py = (e.clientY - cr2.top) / this.zoom;
       if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
         e.preventDefault();
@@ -1041,7 +1203,7 @@ export class Grid {
       }
     }
     if (this.images.length || this.charts.length || this.shapes.length) {
-      const cr1 = this.canvas.getBoundingClientRect();
+      const cr1 = this.box();
       const px = (e.clientX - cr1.left) / this.zoom, py = (e.clientY - cr1.top) / this.zoom;
       const { hit, handle, onKnob } = this.objHit(px, py);
       if (hit >= 0 && px > this.headerW && py > this.headerH) {
@@ -1067,7 +1229,7 @@ export class Grid {
       document.body.style.cursor = g.kind === 'column' ? 'col-resize' : 'row-resize';
       return;
     }
-    const cr = this.canvas.getBoundingClientRect();
+    const cr = this.box();
     if (this.filters.length) {
       const h0 = this.hit(e);
       const f = this.filters.find((t) => h0.row === t.r1 && h0.column >= t.c1 && h0.column <= t.c2);
@@ -1152,7 +1314,7 @@ export class Grid {
   private mouseMove(e: MouseEvent): void {
     const d = this.imgDrag;
     if (d) {
-      const cr = this.canvas.getBoundingClientRect();
+      const cr = this.box();
       const px = (e.clientX - cr.left) / this.zoom, py = (e.clientY - cr.top) / this.zoom;
       if (d.mode === 'rotate') {
         const cx = d.orig.x + d.orig.w / 2, cy = d.orig.y + d.orig.h / 2;
@@ -1229,7 +1391,7 @@ export class Grid {
     }
     if (e.target === this.canvas && !this.dragging && !this.pointing) {
       const g = this.grip(e);
-      const cr = this.canvas.getBoundingClientRect();
+      const cr = this.box();
       const onHandle = Math.abs((e.clientX - cr.left) / this.zoom - this.handle.x) <= 5 && Math.abs((e.clientY - cr.top) / this.zoom - this.handle.y) <= 5;
       const frame = g || onHandle ? null : this.refFrameAt(e);
       // Над объектом: ручка размера и поворота, сам объект; над ячейками листа: крест ячейки.
@@ -1284,6 +1446,30 @@ export class Grid {
   readonly drawStats = { frames: 0, cells: 0, maxCells: 0 };
 
   private draw(): void {
+    if (!this.split) { this.drawView(); return; }
+    const ctx = this.ctx, z = this.zoom, list = this.panes();
+    for (const p of list) {
+      this.through = p.key;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(...p.clip);
+      ctx.clip();
+      ctx.translate(p.x0, p.y0);
+      this.drawView();
+      ctx.restore();
+      this.paneMemo.set(p.key, { handle: this.handle, dropdownBtn: this.dropdownBtn });
+    }
+    this.through = null;
+    this.usePane(this.activeKey);
+    // Разделители — по фактическим границам частей.
+    const sp = this.split!, W = this.scroller.clientWidth / z, H = this.scroller.clientHeight / z;
+    ctx.fillStyle = this.theme.activeBorderInactive;
+    const low = list[list.length - 1];
+    if (sp.h > 0 && low.clip[1] > 0) ctx.fillRect(0, low.clip[1] - GAP, W, GAP);
+    if (sp.w > 0 && low.clip[0] > 0) ctx.fillRect(low.clip[0] - GAP, 0, GAP, H);
+  }
+
+  private drawView(): void {
     const ctx = this.ctx;
     const cellsBefore = this.drawStats.cells;
     this.drawStats.frames++;
@@ -1309,7 +1495,8 @@ export class Grid {
     const gridLines = (() => { try { return model.getShowGridLines(this.sheet); } catch { return true; } })();
 
     // Ширина заголовков строк — по количеству цифр.
-    const hw = Math.max(40, 12 + 8 * String(rN).length) + this.outlineW;
+    const lowest = this.split ? Math.max(rN, this.rowAt(this.scroller.scrollTop / this.zoom + this.scroller.clientHeight / this.zoom)) : rN;
+    const hw = Math.max(40, 12 + 8 * String(lowest).length) + this.outlineW;
     if (hw !== this.headerW) { this.headerW = hw; this.updateExtent(); }
 
     ctx.fillStyle = this.theme.sheetBg;

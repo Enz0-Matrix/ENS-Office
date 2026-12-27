@@ -103,7 +103,8 @@ import { initTableMove, updateTableMove } from './table-move';
 import { hideContextMenu, initContextMenu } from './contextmenu';
 import { tabsPlugin, tabShifts, setTabStep } from './tabs';
 import { hiddenMarksOn, hiddenMarksPlugin, setHiddenMarks } from './marks';
-import { BUILTIN_WORDS, addWords, dictPlugin, removeWord, userWords } from './dict';
+import { dictPlugin } from './dict';
+import { dictContent } from '../../shared/src/proof/dict-ui';
 import { initFileMenu, rememberFile, showFileMenu } from './backstage-ui';
 import { attachFontPicker, missingFonts, missingFontsText } from '../../shared/src/font-picker';
 import { formulasPlugin } from './table-formulas';
@@ -1301,7 +1302,7 @@ register(
   { id: 'rev.view', label: 'Показ исправлений', keywords: ['было', 'стало', 'исходный', 'пометки'], run: (v) => setRevView((v as RevView) ?? 'markup') },
   { id: 'review.spelling', label: 'Проверка орфографии', keywords: ['орфография', 'ошибки', 'правописание', 'подчёркивание'], checked: () => proofEnabled(), run: () => { toggleSpelling(); updateUi(); } },
   { id: 'review.punctuation', label: 'Проверить запятые и ошибки…', keywords: ['запятые', 'пунктуация', 'грамматика', 'проверка текста', 'модуль'], run: () => { void openCheck(); } },
-  { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dictDialog() },
+  { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dialog(dictContent) },
   { id: 'review.check', label: 'Проверка оформления (ГОСТ)', keywords: ['гост', 'оформление', 'проверка', 'поля', 'шрифт', 'интервал'], run: () => checkDialog(checkHost, (l) => { snap('before', l); }, () => view) },
   { id: 'review.compat', label: 'Совместимость с Word', keywords: ['word', 'ворд', 'расхождения', 'плывёт', 'вёрстка', 'отправка', 'шрифты'], run: () => compatDialog({ view: () => view, meta: () => meta, pages: () => pageCount(view) }) },
   { id: 'review.anonymize', label: 'Обезличить документ…', keywords: ['обезличивание', 'персональные данные', 'фио', 'телефон', 'паспорт', 'снилс', 'инн', 'скрыть', 'анонимизация', 'псевдоним'], run: () => anonymizeDialog({ doc: () => view.state.doc, meta: () => meta, name: () => docName }) },
@@ -2250,42 +2251,6 @@ function tableDialog(): void {
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'С границами' }), borders),
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), ok),
     );
-  });
-}
-
-/** Окно «Словарь»: свои слова, которые проверка орфографии не подчёркивает; для фамилий — сразу все формы. */
-function dictDialog(): void {
-  dialog((box, close) => {
-    const input = el('input', { type: 'text', placeholder: 'Слово или фамилия' });
-    const forms = el('input', { type: 'checkbox', checked: true });
-    const list = el('div', { class: 'dict-list' });
-    const draw = () => {
-      const words = userWords();
-      list.replaceChildren(...(words.length ? words.map((w) => el('div', { class: 'dict-row' },
-        el('span', { textContent: w }),
-        el('button', { textContent: 'Удалить', title: `Удалить «${w}» из словаря`, onclick: () => { removeWord(view, w); draw(); } }))) : [el('p', { class: 'dict-empty', textContent: 'Своих слов пока нет.' })]));
-    };
-    const add = () => {
-      const w = input.value.trim();
-      if (!w) return;
-      const added = addWords(view, w, forms.checked);
-      toast(added.length ? `В словарь добавлено: ${added.join(', ')}` : 'Это слово уже есть в словаре');
-      input.value = '';
-      input.focus();
-      draw();
-    };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    box.append(
-      el('h2', { textContent: 'Словарь' }),
-      el('p', { textContent: 'Слова из словаря проверка орфографии не подчёркивает. Словарь хранится на этом компьютере.' }),
-      el('div', { class: 'dlg-row' }, el('label', { textContent: 'Новое слово' }), input, el('button', { class: 'primary', textContent: 'Добавить', onclick: add })),
-      el('label', { class: 'dict-forms' }, forms, ' Для фамилии на -ов, -ев, -ин добавить все формы (Иванов, Иванова, Иванову…)'),
-      list,
-      el('p', { class: 'dict-builtin', textContent: `Встроено в программу: ${BUILTIN_WORDS.slice(0, 3).join(', ')} и другие формы (${BUILTIN_WORDS.length}).` }),
-      el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Закрыть', onclick: close })),
-    );
-    draw();
-    input.focus();
   });
 }
 

@@ -1079,6 +1079,35 @@ await test('распознавание: текст на скане находи�
   await p.waitForSelector('#toast:has-text("остановлено")');
 });
 
+await test('абзац: текст переносится заново, отступ, выравнивание и жирное слово остаются; отмена', async () => {
+  const p = await selecting('abzac.pdf');
+  const edit = async (point, change) => {
+    await p.mouse.click(...await at(p, 1, ...point));
+    await selected(p, 'Выделено');
+    await p.click('#ribbon [data-command="obj.paragraph"]');
+    await p.waitForSelector('.para-edit');
+    const was = await p.inputValue('.para-edit');
+    await p.fill('.para-edit', change(was));
+    await p.press('.para-edit', 'Control+Enter');
+    await p.waitForTimeout(1200);
+    return was;
+  };
+  const first = await edit(at842(200, 752), (t) => t.replace('этот товар', 'этот качественный и своевременно доставленный товар'));
+  ok(first.startsWith('Поставщик обязуется') && first.endsWith('к нему.') && !first.includes('\n'), `абзац взят не целиком: ${first}`);
+  const second = await edit(at842(200, 633), (t) => t.replace('паспортом', 'гарантийным талоном и паспортом'));
+  ok(second.startsWith('Качество') && second.endsWith('языке.'), `второй абзац: ${second}`);
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  for (const q of ['своевременно доставленный', 'собственность Покупателя, а', 'гарантийным талоном', 'Подписи сторон']) ok(await finds(p, q), `не находится: ${q}`);
+  // Открытое заново снова читается абзацем.
+  await p.click('.tab:has-text("Главная")');
+  if (!await p.$('#pages.selecting')) await p.click('#ribbon [data-command="obj.mode"]');
+  const again = await edit(at842(200, 752), (t) => t);
+  ok(again.includes('собственность Покупателя, а Покупатель') && again.includes('своевременно') && again.endsWith('к нему.'), `после открытия: ${again}`);
+  await p.press('body', 'Escape').catch(() => {});
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');

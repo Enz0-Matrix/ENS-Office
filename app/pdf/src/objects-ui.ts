@@ -4,7 +4,7 @@
 
 import { call } from './engine';
 import type { ObjectOp, PageObject } from './engine-types';
-import { lines } from './lines';
+import { lines, paragraph } from './lines';
 
 export interface Host {
   root: HTMLElement;
@@ -26,7 +26,7 @@ export class Objects {
   private ids = new Set<number>();
   private cache = new Map<number, Promise<Loaded>>();
   private generation = 0;
-  private editor: HTMLInputElement | null = null;
+  private editor: HTMLInputElement | HTMLTextAreaElement | null = null;
   private placing = false;
   private chosen: PageObject[] = [];
   private pressed: Promise<void> = Promise.resolve();
@@ -38,7 +38,7 @@ export class Objects {
     host.root.addEventListener('pointerup', (e) => this.up(e));
     host.root.addEventListener('pointercancel', () => { this.drag = null; this.draw(); });
     // Двойной щелчок приходит раньше, чем прочитаны объекты страницы: ждём выбора.
-    host.root.addEventListener('dblclick', (e) => { if (this.on && !(e.target instanceof HTMLInputElement)) void this.pressed.then(() => this.edit()); });
+    host.root.addEventListener('dblclick', (e) => { if (this.on && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) void this.pressed.then(() => this.edit()); });
   }
 
   setMode(on: boolean): void {
@@ -133,6 +133,52 @@ export class Objects {
     input.focus();
   }
 
+  /** Править абзац, в котором выделенная строка: после записи текст переносится по словам заново. */
+  async editParagraph(): Promise<void> {
+    const s = this.selection;
+    const first = this.chosen.find((o) => o.kind === 'text');
+    if (!s || !first) { this.host.toast('Сначала щёлкните строку абзаца, который нужно изменить.'); return; }
+    const ticket = this.generation;
+    const { list, line } = await this.load(s.page);
+    const size = this.host.size(s.page);
+    const objs = paragraph(list, line, first.i, size.h / size.w);
+    const chosen = list.filter((o) => objs.includes(o.i));
+    if (!chosen.length) return;
+    const text = await call('textParagraph', s.page, objs);
+    const frame = this.host.frame(s.page);
+    if (ticket !== this.generation || !frame) return;
+    this.cancelEditor();
+    const x = Math.min(...chosen.map((o) => o.x)), y = Math.min(...chosen.map((o) => o.y));
+    const w = Math.max(...chosen.map((o) => o.x + o.w)) - x, h = Math.max(...chosen.map((o) => o.y + o.h)) - y;
+    const input = document.createElement('textarea');
+    input.className = 'line-edit para-edit';
+    input.value = text;
+    input.setAttribute('aria-label', 'Текст абзаца');
+    const lineHeight = Math.max(...chosen.map((o) => o.h)) * frame.clientHeight;
+    Object.assign(input.style, {
+      left: `${x * 100}%`, top: `${y * 100}%`, width: `${Math.max(w * frame.clientWidth + 24, 240)}px`,
+      height: `${Math.max(h * frame.clientHeight + 2 * lineHeight, 80)}px`, fontSize: `${Math.max(11, Math.min(20, lineHeight * 0.85))}px`,
+    });
+    const done = (save: boolean) => {
+      if (this.editor !== input) return;
+      const next = input.value;
+      this.cancelEditor();
+      if (save && next !== text) this.host.act(next.trim() ? { t: 'reflow', page: s.page, objs, text: next } : { t: 'erase', page: s.page, objs });
+      this.host.root.focus({ preventScroll: true });
+    };
+    input.addEventListener('keydown', (ev) => {
+      const e = ev as KeyboardEvent;
+      e.stopPropagation();
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(true); }
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    });
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    input.addEventListener('blur', () => done(true));
+    this.editor = input;
+    frame.append(input);
+    input.focus();
+  }
+
   /** Править текст выделенной строки. */
   async edit(): Promise<void> {
     const s = this.selection;
@@ -162,7 +208,7 @@ export class Objects {
   }
 
   private async down(e: PointerEvent): Promise<void> {
-    if (!this.on || e.button !== 0 || e.target instanceof HTMLInputElement) return;
+    if (!this.on || e.button !== 0 || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const frame = (e.target as HTMLElement).closest<HTMLElement>('.sheet');
     if (!frame) return;
     e.preventDefault();

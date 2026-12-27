@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Написать» и «Ответить» (ADR-037). Безопасность отправки:
 // - письмо уходит только после нажатия «Отправить» И подтверждения списка адресатов;
-// - при любой ошибке окно остаётся открытым, текст не теряется; черновик сохраняется в окне и на этом компьютере (localStorage)
-//   и стирается только после успешной отправки;
+// - при любой ошибке окно остаётся открытым, текст не теряется; черновик (drafts.ts) сохраняется по ходу набора и при закрытии
+//   и стирается после успешной отправки или по «Удалить черновик»;
 // - адреса проверяются до отправки, пустое письмо без получателя не уходит.
 import { isEmpty, loadSignature, withSignature, cleanSignature } from './signature';
 import { signatureDialog } from './signature-ui';
@@ -16,6 +16,8 @@ export interface ComposeInit { attachments?: string[];
   forward?: { folder: string; uid: number; files: { index: number; name: string }[] };
   to?: string; cc?: string; subject?: string; text?: string;
   inReplyTo?: string | null; references?: string[];
+  /** Цитата, с которой письмо открылось: подпись встаёт перед ней и в восстановленном черновике. */
+  quoted?: string;
 }
 export interface ComposeHost {
   me: string;
@@ -26,20 +28,17 @@ export interface ComposeHost {
   onSent: (r: SendReport) => void;
 }
 
+import { ask } from './ask';
+import { removeDraft, saveDraft, type Draft } from './drafts';
 import { boltMail } from './bolt-dialog';
 import { addressHints } from './contacts-ui';
 import { openCheck } from '../../shared/src/proof/check-ui';
 
-const DRAFT = 'ens-dialog.draft';
 const COPY = 'ens-dialog.saveCopy';
 const ADDR = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 
 export const splitAddrs = (s: string): string[] => s.split(/[;,\n]/).map((x) => x.trim().replace(/^.*<([^>]+)>.*$/, '$1')).filter(Boolean);
 export const badAddr = (list: string[]): string | null => list.find((a) => !ADDR.test(a)) ?? null;
-
-const readDraft = (): (ComposeInit & { attachments?: string[] }) | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? 'null'); } catch { return null; } };
-const writeDraft = (d: unknown): void => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch { /* без черновика на диске */ } };
-const clearDraft = (): void => { try { localStorage.removeItem(DRAFT); } catch { /* нечего стирать */ } };
 
 /** «Ответить всем»: отправитель и получатели в «Кому», копия остаётся в «Копии», свой адрес не повторяется. */
 export function replyAllInit(m: Mail, me: string, fmtWhen: (ms: number) => string): ComposeInit {
@@ -71,14 +70,14 @@ export function replyInit(m: Mail, me: string, fmtWhen: (ms: number) => string):
   return { to: to === me ? '' : to, subject: subj, text: `\n\n${fmtWhen(m.date)}, ${who} писал(а):\n${quote}\n`, inReplyTo: m.id, references: m.references };
 }
 
-export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: { restoreDraft?: boolean } = {}): void {
-  const draft = opts.restoreDraft ? readDraft() : null;
-  const st = { ...init, ...(draft ?? {}) } as ComposeInit & { attachments?: string[] };
-  const files: string[] = [...(draft?.attachments ?? init.attachments ?? [])];
+export function composeDialog(host: ComposeHost, init: ComposeInit = {}, draft?: Draft): void {
+  const st: ComposeInit = draft?.data ?? init;
+  const files: string[] = [...(st.attachments ?? [])];
+  const id = draft?.id ?? crypto.randomUUID();
   const box = document.createElement('div');
   box.className = 'dlg-modal';
   box.innerHTML = `<form class="dlg-form dlg-compose" role="dialog" aria-label="Новое письмо">
-    <h2>${init.inReplyTo ? 'Ответ' : init.forward ? 'Пересылка' : 'Новое письмо'}</h2>
+    <h2>${st.inReplyTo ? 'Ответ' : st.forward ? 'Пересылка' : 'Новое письмо'}</h2>
     <label>От<input name="from" disabled></label>
     <label>Кому (через запятую)<input name="to" autocomplete="off"></label>
     <label>Копия<input name="cc" autocomplete="off"></label>
@@ -92,9 +91,9 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     <div class="dlg-compose-row"><button type="button" class="dlg-btn" data-f="attach">Прикрепить файл…</button>
       <button type="button" class="dlg-btn" data-f="check">Проверить запятые…</button>
       <label class="dlg-inline"><input type="checkbox" name="copy"> Положить копию в «Отправленные»</label></div>
-    <p class="dlg-hint">Письмо уйдёт только после «Отправить» и подтверждения адресатов. Черновик сохраняется на этом компьютере и стирается после успешной отправки. Яндекс и Gmail сами кладут копию в «Отправленные»: тогда галочку можно снять.</p>
+    <p class="dlg-hint">Письмо уйдёт только после «Отправить» и подтверждения адресатов. Черновик сохраняется на этом компьютере (список: «Черновики») и стирается после успешной отправки. Яндекс и Gmail сами кладут копию в «Отправленные»: тогда галочку можно снять.</p>
     <p class="dlg-err" role="alert" hidden></p>
-    <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="close">Закрыть</button><button type="submit" class="dlg-btn primary">Отправить…</button></div>
+    <div class="dlg-actions"><button type="button" class="dlg-btn" data-f="discard">Удалить черновик</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button><button type="submit" class="dlg-btn primary">Отправить…</button></div>
   </form>`;
   const form = box.querySelector('form')!;
   const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement & HTMLTextAreaElement;
@@ -117,12 +116,26 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     const kept = (forward?.files ?? []).map((a) => chip(a.name, 'Вложение пересылаемого письма', () => { forward = { ...forward!, files: forward!.files.filter((x) => x.index !== a.index) }; }));
     filesEl.replaceChildren(...kept, ...files.map((p, i) => chip(base(p), p, () => { files.splice(i, 1); })));
   };
-  const state = () => ({ forward, to: f('to').value, cc: f('cc').value, bcc: f('bcc').value, subject: f('subject').value, text: f('text').value, inReplyTo: init.inReplyTo ?? null, references: init.references ?? [], attachments: files });
-  let timer = 0;
-  const save = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); }, 250); };
+  const state = () => ({ forward, to: f('to').value, cc: f('cc').value, bcc: f('bcc').value, subject: f('subject').value, text: f('text').value, inReplyTo: st.inReplyTo ?? null, references: st.references ?? [], attachments: files, quoted: st.quoted ?? st.text ?? '' });
+  let timer = 0, gone = false;
+  // Отсчёт «изменено ли что-нибудь»: открытый и закрытый без правок ответ черновика не создаёт.
+  let untouched = '';
+  const keep = (): void => {
+    window.clearTimeout(timer);
+    if (gone) return;
+    const s = state(), now = JSON.stringify(s);
+    if (now === untouched) { if (!draft) removeDraft(id); return; }
+    if (!draft && !(s.to || s.cc || s.bcc || s.subject || s.text.trim() || files.length)) { removeDraft(id); return; }
+    if (!saveDraft({ id, me: host.me, updated: Date.now(), data: s })) showErr('Черновик не сохраняется: в хранилище программы нет места. Не закрывайте окно, пока не отправите письмо или не скопируете текст.');
+  };
+  const save = () => { window.clearTimeout(timer); timer = window.setTimeout(keep, 250); };
   form.addEventListener('input', save);
+  // Программу закрывают или сворачивают: записываем сразу, не дожидаясь паузы в наборе.
+  const leaving = new AbortController();
+  addEventListener('pagehide', keep, { signal: leaving.signal });
+  document.addEventListener('visibilitychange', keep, { signal: leaving.signal });
   // Помощник читает черновик, когда переходят к другому полю, а не на каждой букве.
-  form.addEventListener('focusout', () => boltMail({ subject: f('subject').value, text: f('text').value, to: splitAddrs(f('to').value), files: files.length, reply: !!init.inReplyTo }));
+  form.addEventListener('focusout', () => boltMail({ subject: f('subject').value, text: f('text').value, to: splitAddrs(f('to').value), files: files.length, reply: !!st.inReplyTo }));
   const preview = form.querySelector<HTMLElement>('.dlg-sig-preview')!;
   let signature = loadSignature(host.me);
   const drawSig = () => {
@@ -136,9 +149,15 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
   form.querySelector<HTMLElement>('[data-f="sig"]')!.onclick = () => signatureDialog(host.me, () => { signature = loadSignature(host.me); drawSig(); });
   drawSig();
   drawFiles();
-  const close = () => { window.clearTimeout(timer); box.remove(); };
-  form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { const s = state(); if (s.to || s.subject || s.text.trim() || files.length) writeDraft(s); close(); };
-  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg-confirm')) { const s = state(); if (s.to || s.subject || s.text.trim()) writeDraft(s); close(); } });
+  untouched = JSON.stringify(state());
+  const close = () => { window.clearTimeout(timer); gone = true; leaving.abort(); box.remove(); };
+  form.querySelector<HTMLElement>('[data-f="close"]')!.onclick = () => { keep(); close(); };
+  form.querySelector<HTMLElement>('[data-f="discard"]')!.onclick = async () => {
+    if (!(await ask('Удалить этот черновик? Вернуть его будет нельзя.', 'Удалить'))) return;
+    close();
+    removeDraft(id);
+  };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dlg-confirm')) { keep(); close(); } });
   form.querySelector<HTMLElement>('[data-f="check"]')!.onclick = () => void openCheck();
   form.querySelector<HTMLElement>('[data-f="attach"]')!.onclick = async () => {
     try { const p = await pickAttachment(); if (p && !files.includes(p)) { files.push(p); drawFiles(); save(); } } catch (e) { showErr(String((e as Error).message ?? e)); }
@@ -152,19 +171,19 @@ export function composeDialog(host: ComposeHost, init: ComposeInit = {}, opts: {
     const bad = badAddr([...to, ...cc, ...bcc]);
     if (bad) return showErr(`Неверный адрес: «${bad}».`);
     const subject = f('subject').value.trim();
-    const o: Outgoing = { from_name: host.fromName, to, cc, bcc, subject, text: f('text').value, in_reply_to: init.inReplyTo ?? null, references: init.references ?? [], attachments: files,
+    const o: Outgoing = { from_name: host.fromName, to, cc, bcc, subject, text: f('text').value, in_reply_to: st.inReplyTo ?? null, references: st.references ?? [], attachments: files,
       forward: forward?.files.length ? { folder: forward.folder, uid: forward.uid, indexes: forward.files.map((a) => a.index) } : null };
     // Подпись добавляется только в отправляемое письмо: черновик хранит свой текст без неё.
-    if (f('sig').checked) Object.assign(o, withSignature(o.text, init.text ?? '', signature.html));
+    if (f('sig').checked) Object.assign(o, withSignature(o.text, st.quoted ?? st.text ?? '', signature.html));
     confirmSend(host.me, o, subject === '', async () => {
       const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       btn.disabled = true;
-      writeDraft(state());
+      keep();
       try {
         try { localStorage.setItem(COPY, f('copy').checked ? '1' : '0'); } catch { /* настройка не сохранена */ }
         const r = await host.send(o, f('copy').checked);
-        clearDraft();
         close();
+        removeDraft(id);
         host.onSent(r);
       } catch (ex) {
         showErr(`Письмо не отправлено: ${String((ex as Error).message ?? ex)}. Текст сохранён, его можно отправить ещё раз.`);

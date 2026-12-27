@@ -294,7 +294,7 @@ const objects = new Objects({
   selected: (list) => { textSel = list.find((o) => o.kind === 'text'); showTextStyle(); },
 });
 
-const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'restyle', 'addtext', 'ink', 'unink', 'wipe', 'redact', 'areamove', 'image', 'shape', 'field'].includes(op.t);
+const isObjectOp = (op: Op): op is ObjectOp => ['erase', 'shift', 'text', 'reflow', 'restyle', 'addtext', 'ink', 'unink', 'wipe', 'redact', 'areamove', 'image', 'shape', 'field'].includes(op.t);
 
 const area = new Area({
   root: pagesEl,
@@ -796,6 +796,7 @@ register(
   { id: 'text.font', label: 'Шрифт текста', keywords: ['гарнитура', 'изменить шрифт'], run: (v) => { if (v) objects.restyle({ family: v }); showTextStyle(); } },
   { id: 'text.size', label: 'Кегль текста', keywords: ['размер шрифта', 'крупнее', 'мельче'], run: (v) => { if (v) objects.restyle({ size: Number(v) }); else showTextStyle(); } },
   { id: 'text.color', label: 'Цвет текста', keywords: ['покрасить', 'красный'], run: (v) => { if (v) objects.restyle({ color: v }); else showTextStyle(); } },
+  { id: 'obj.paragraph', label: 'Изменить абзац', keywords: ['перенос', 'переверстать', 'правка текста'], run: () => { if (!objects.on) toggleSelectMode(true); else void objects.editParagraph(); } },
   { id: 'obj.addText', label: 'Новая надпись', keywords: ['добавить текст', 'вписать', 'печатать'], run: () => { if (!doc) return; if (!objects.on) toggleSelectMode(true); objects.setPlacing(true); toast('Щёлкните место на странице, где начать надпись.'); } },
   { id: 'obj.delete', label: 'Удалить объект', keywords: ['стереть', 'убрать текст', 'картинку'], run: () => objects.erase() },
   { id: 'ink.pen', label: 'Перо', keywords: ['стилус', 'рисовать', 'от руки', 'комментарий', 'подписать'], run: () => useTool('pen') },
@@ -857,7 +858,7 @@ const TABS: RibbonTab[] = [
   { id: 'home', label: 'Главная', groups: [
     { name: 'Отмена', items: [{ type: 'medium', command: 'edit.undo', icon: 'arrow_undo' }, { type: 'medium', command: 'edit.redo', icon: 'arrow_redo' }] },
     { name: 'Буфер обмена', items: [{ type: 'large', command: 'edit.paste', icon: 'clipboard_paste', label: 'Вставить' }, { type: 'small', command: 'edit.cut', icon: 'cut' }, { type: 'small', command: 'edit.copy', icon: 'copy' }] },
-    { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }, { type: 'large', command: 'area.redact', icon: 'redact', label: 'Вымарать' }] },
+    { name: 'Объекты', items: [{ type: 'large', command: 'area.mode', icon: 'area', label: 'Область' }, { type: 'large', command: 'obj.mode', icon: 'select_object', label: 'Выделить' }, { type: 'large', command: 'obj.text', icon: 'text_edit', label: 'Изменить текст' }, { type: 'large', command: 'obj.paragraph', icon: 'paragraph', label: 'Абзац' }, { type: 'large', command: 'obj.addText', icon: 'text_add', label: 'Надпись' }, { type: 'large', command: 'obj.delete', icon: 'delete', label: 'Удалить' }, { type: 'large', command: 'area.redact', icon: 'redact', label: 'Вымарать' }] },
     { name: 'Текст', items: [
       { type: 'select', command: 'text.font', options: [['', 'Шрифт'], ['LiberationSans', 'Liberation Sans'], ['LiberationSerif', 'Liberation Serif'], ['LiberationMono', 'Liberation Mono'], ['Carlito', 'Carlito']].map(([value, label]) => ({ value, label })), width: 130 },
       { type: 'select', command: 'text.size', options: ['', '8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36', '48', '72'].map((v) => ({ value: v, label: v || 'Кегль' })), width: 76 },

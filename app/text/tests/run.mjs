@@ -3502,7 +3502,7 @@ await test('словарь: фамилия Едренников во всех ф
   ok((await p.$$eval('#dialog .dict-row span', (a) => a.map((x) => x.textContent))).includes('ЕНСОфис'), 'слово добавлено из окна');
   await p.click('#dialog .dict-row:has-text("Зюзюкинцев") >> nth=0 >> button');
   await p.keyboard.press('Escape');
-  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('ens-text.dict')));
+  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('ens.proof.words')));
   ok(saved.includes('ЕНСОфис') && !saved.includes('Зюзюкинцев'), `словарь сохранён у пользователя: ${saved.length} слов`);
   ok(!(await ok1()).includes('Зюзюкинцев'), 'удалённое слово снова проверяется');
   eq(await p.evaluate(() => window.ens.view.state.doc.textContent.includes('Зюзюкинцевым')), true, 'текст документа не тронут');
@@ -5702,6 +5702,41 @@ await test('макросы: «Сохранить» у открытого .docm �
   // Снимок восстановления — это JSON документа и meta: макросы переживают его.
   const back = await p.evaluate(() => JSON.parse(JSON.stringify(window.ens.getMeta())).macros.parts.map((x) => x.name));
   eq(back, ['vbaProject.bin'], 'части в meta');
+});
+
+await test('отладка макроса по шагам: текущая строка, переменные, текст на шаге, точка останова, «Остановить» не меняет документ', async () => {
+  const p = await page();
+  const code = `Sub Steps()\n    Dim n As Long\n    n = 5\n    ActiveDocument.Content.InsertAfter "первый"\n    n = n + 1\n    ActiveDocument.Content.InsertAfter "второй"\nEnd Sub\n`;
+  await p.evaluate((code) => localStorage.setItem('ens-text.macro-module', JSON.stringify({ name: 'Шаги.bas', code })), code);
+  const text = () => p.evaluate(() => window.ens.view.state.doc.textContent);
+  const start = async () => {
+    await p.evaluate(() => window.ens.run('tools.macros'));
+    await p.click('#dialog button:text-is("Отладка")');
+    await p.click('#dialog button:text-is("Выполнить")');
+  };
+  const current = () => p.textContent('.macro-debug-code li.current code');
+  await start();
+  await p.waitForSelector('.macro-debug');
+  ok(/n = 5/.test(await current()), `первая остановка, Dim пропущен: ${await current()}`);
+  await p.keyboard.press('F8');
+  await p.waitForFunction(() => /первый/.test(document.querySelector('.macro-debug-code li.current code')?.textContent ?? ''));
+  ok((await p.textContent('.macro-debug-vars')).includes('5'), 'переменная видна');
+  await p.keyboard.press('F8');
+  await p.waitForFunction(() => /n = n \+ 1/.test(document.querySelector('.macro-debug-code li.current code')?.textContent ?? ''));
+  ok((await p.textContent('.macro-debug-note')).includes('первый'), 'текст на шаге');
+  eq(await text(), '', 'сам документ до конца макроса не меняется');
+  await p.click('[data-debug="stop"]');
+  await p.click('#dialog button:text-is("Понятно")');
+  eq(await text(), '', '«Остановить» — документ без изменений');
+  // Точка останова: ставим во время отладки и продолжаем до неё.
+  await start();
+  await p.locator('.macro-debug-code li', { hasText: 'второй' }).locator('.macro-debug-mark').click();
+  await p.click('[data-debug="continue"]');
+  await p.waitForFunction(() => /второй/.test(document.querySelector('.macro-debug-code li.current code')?.textContent ?? ''));
+  await p.keyboard.press('F5');
+  await p.waitForFunction(() => window.ens.view.state.doc.textContent.includes('второй'));
+  ok(await p.locator('.macro-debug').count() === 0, 'панель закрыта');
+  await p.context().close();
 });
 
 await test('макросы: настоящий vbaProject.bin читается, повреждённый не выдумывает модулей; шаблон .dotm открывается новым документом', async () => {
