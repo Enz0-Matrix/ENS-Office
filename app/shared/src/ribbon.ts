@@ -4,6 +4,7 @@
 import { placePopup } from './place';
 import { ownSelectList } from './select-list';
 import { command, keyLabel, register, run } from './commands';
+import { openQatCustomize, QAT_MAX, quickAccess } from './qat';
 import { openRibbonCustomize } from './ribbon-customize';
 import { applyLayout, EMPTY_LAYOUT, parseLayout, type RibbonLayout } from './ribbon-layout';
 import { ICONS } from './icons';
@@ -668,28 +669,40 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   function refresh(): void {
     syncContext();
     for (const t of toggles) t.el.classList.toggle('on', !!command(t.id)?.checked?.());
+    qat.refresh();
   }
 
   function redraw(): void {
     closeMenu?.();
     buildTabs();
     draw();
+    qat.apply(layout.qat);
   }
+
+  const qat = quickAccess(tabs, (kind) => lastColor[kind]);
+  /** Записать настройку и перерисовать ленту и панель быстрого доступа. */
+  const save = (next: RibbonLayout): void => {
+    layout = next;
+    try {
+      if (next.tabs || next.qat) localStorage.setItem(layoutKey, JSON.stringify(next));
+      else localStorage.removeItem(layoutKey);
+    } catch { /* хранилище недоступно: настройка действует до закрытия окна */ }
+    redraw();
+  };
+  const saveQat = (list: string[] | undefined): void => {
+    const { qat: _, ...rest } = layout;
+    save(list ? { ...rest, qat: list } : rest);
+  };
+  const customizeQat = (): void => openQatCustomize(qat, saveQat);
 
   const customize = (): void => openRibbonCustomize({
     app: options.app,
     tabs,
     layout,
-    save: (next) => {
-      layout = next;
-      try {
-        if (next.tabs || next.qat) localStorage.setItem(layoutKey, JSON.stringify(next));
-        else localStorage.removeItem(layoutKey);
-      } catch { /* хранилище недоступно: настройка действует до закрытия окна */ }
-      redraw();
-    },
+    save,
   });
   register({ id: 'view.ribbonCustomize', label: 'Настроить ленту…', keywords: ['customize ribbon', 'лента', 'вкладки', 'группы', 'скрыть вкладку', 'порядок'], run: customize });
+  register({ id: 'view.qatCustomize', label: 'Панель быстрого доступа…', keywords: ['quick access', 'быстрый доступ', 'панель', 'заголовок', 'кнопки'], run: customizeQat });
 
   // Правый щелчок по ленте и строке вкладок, как в Office.
   const context = (e: MouseEvent): void => {
@@ -700,7 +713,14 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     pop.setAttribute('role', 'menu');
     const off = (ev: Event): void => { if (!(ev.target instanceof Node) || !pop.contains(ev.target)) closeMenu?.(); };
     const key = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') closeMenu?.(); };
-    for (const it of [...(options.menu?.() ?? []), { label: 'Настроить ленту…', run: customize }]) {
+    // Как в Office: кнопку под указателем можно вынести на панель или убрать с неё.
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-command], button[data-qa]') : null;
+    const id = target?.dataset.qa ?? target?.dataset.command;
+    const list = qat.current();
+    const own: { label: string; run: () => void }[] = [];
+    if (id && target!.closest('.quick-access')) own.push({ label: 'Удалить с панели быстрого доступа', run: () => saveQat(list.filter((x) => x !== id)) });
+    else if (id && qat.allowed(id) && !list.includes(id) && list.length < QAT_MAX) own.push({ label: 'Добавить на панель быстрого доступа', run: () => saveQat([...list, id]) });
+    for (const it of [...own, ...(options.menu?.() ?? []), { label: 'Панель быстрого доступа…', run: customizeQat }, { label: 'Настроить ленту…', run: customize }]) {
       const m = document.createElement('button');
       m.className = 'ribbon-menu-item';
       m.setAttribute('role', 'menuitem');
@@ -719,6 +739,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   };
   bodyEl.addEventListener('contextmenu', context);
   tabsEl.addEventListener('contextmenu', context);
+  document.querySelector<HTMLElement>('.quick-access')?.addEventListener('contextmenu', context);
   // Настройку изменили в другом окне программы.
   window.addEventListener('storage', (e) => { if (e.key === layoutKey) { layout = loadLayout(); redraw(); } });
 
@@ -726,7 +747,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
   buildTabs();
   draw();
   syncContext();
-  // Часть команд приложение регистрирует после ленты: своя группа должна увидеть и их.
-  if (layout.tabs) setTimeout(redraw);
+  // Часть команд приложение регистрирует после ленты: своя группа и панель должны увидеть и их.
+  if (layout.tabs || layout.qat) setTimeout(redraw);
   return refresh;
 }

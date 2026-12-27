@@ -73,7 +73,7 @@ export function findItem(command: string, tabs: RibbonTab[]): RibbonItem | undef
 }
 
 /** Значки команд, у которых нет кнопки на ленте (они нужны своим группам). */
-const ICONS_OFF_RIBBON: Record<string, string> = { 'file.new': 'document_add', 'file.open': 'folder_open', 'file.save': 'save', 'file.print': 'print' };
+export const ICONS_OFF_RIBBON: Record<string, string> = { 'file.new': 'document_add', 'file.open': 'folder_open', 'file.save': 'save', 'file.print': 'print' };
 
 /**
  * Кнопка для своей группы: копия кнопки этой команды из ленты приложения, всегда крупная, с подписью
