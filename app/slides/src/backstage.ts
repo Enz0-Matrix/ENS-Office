@@ -197,7 +197,7 @@ function render(section: Section): void {
     check('Упрощать движение в показе (эффекты заменяются выцветанием, переходы — без движения)', reducedMotion(), (v) => { try { localStorage.setItem(MOTION_KEY, v ? '1' : '0'); } catch { /* без хранилища */ } });
     add('h2', 'Помощник');
     check('«У. Болт»: замечает перегруженные слайды и мелкий шрифт (скептик, но добрый)', settings.helper, (v) => { settings.helper = v; boltApply(); });
-    actions(wide('paint_brush', 'Тема оформления…', 'view.theme'));
+    actions(wide('book_open', 'Словарь: слова, которые не подчёркиваются…', 'review.dictionary'), wide('paint_brush', 'Тема оформления…', 'view.theme'));
     add('p', 'Параметры хранятся на этом компьютере.', 'bs-muted');
   }
 }

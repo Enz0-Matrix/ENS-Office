@@ -25,6 +25,7 @@ import * as platform from '../../shared/src/platform';
 import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { installInputMenu } from '../../shared/src/input-menu';
 import { openCheck } from '../../shared/src/proof/check-ui';
+import { dictContent } from '../../shared/src/proof/dict-ui';
 import { initSpelling, misspelledWords, proofEnabled, spellMenu, toggleSpelling } from './spelling';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { showStartupSplash } from '../../shared/src/splash';
@@ -1234,6 +1235,7 @@ register(
   ...ap.PRESETS.map((p, i) => ({ id: `anim.add.${i}`, label: `${ap.CLASS_NAME[p.cls]}: ${p.name}`, keywords: ['анимация', 'добавить'], run: () => ap.applyPreset(p, true) })),
   ...TRANSITION_COMMANDS,
   { id: 'view.spelling', label: 'Проверка орфографии', keywords: ['орфография', 'ошибки', 'правописание', 'подчёркивание'], checked: () => proofEnabled(), run: () => { toggleSpelling(view()); refreshRibbon(); } },
+  { id: 'review.dictionary', label: 'Словарь…', keywords: ['словарь', 'орфография', 'фамилия', 'не подчёркивать', 'исключения'], run: () => dialog(dictContent) },
   { id: 'view.punctuation', label: 'Проверить запятые и ошибки…', keywords: ['запятые', 'пунктуация', 'грамматика', 'проверка текста', 'модуль'], run: () => { void openCheck('Проверяются надпись, которую вы сейчас правите, и заметки этого слайда.'); } },
   { id: 'view.theme', label: 'Тема оформления', keywords: ['theme', 'тема', 'оформление', 'сезон', 'гирлянда'], run: () => themeDialog() },
   { id: 'view.zoomIn', label: 'Увеличить', run: () => { zoom = Math.min(4, (zoom === 'fit' ? scale : zoom) * 1.2); renderCanvas(); } },
@@ -1302,7 +1304,7 @@ const TABS: RibbonTab[] = [
     { name: 'Поворот', items: [{ type: 'large', command: 'format.rotateLeft', icon: 'rot_left', label: 'Влево 90°' }, { type: 'large', command: 'format.rotateRight', icon: 'rot_right', label: 'Вправо 90°' }, { type: 'large', command: 'format.flipH', icon: 'flip_h', label: 'Отразить по горизонтали' }, { type: 'large', command: 'format.flipV', icon: 'flip_v', label: 'Отразить по вертикали' }] },
   ] },
   { id: 'view', label: 'Вид', groups: [
-    { name: 'Правописание', items: [{ type: 'large', command: 'view.spelling', icon: 'checkmark', label: 'Орфография' }, { type: 'large', command: 'view.punctuation', icon: 'checkmark', label: 'Запятые' }] },
+    { name: 'Правописание', items: [{ type: 'large', command: 'view.spelling', icon: 'checkmark', label: 'Орфография' }, { type: 'large', command: 'view.punctuation', icon: 'checkmark', label: 'Запятые' }, { type: 'large', command: 'review.dictionary', icon: 'book_open', label: 'Словарь' }] },
     { name: 'Масштаб', items: [{ type: 'large', command: 'view.fit', icon: 'zoom_fit', label: 'По размеру окна' }] },
     { name: 'Оформление', items: [{ type: 'large', command: 'view.theme', icon: 'paint_brush', label: 'Тема' }] },
     { name: 'Экспорт', items: [{ type: 'large', command: 'file.print', icon: 'pdf', label: 'Печать и PDF' }] },

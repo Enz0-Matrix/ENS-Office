@@ -2,7 +2,7 @@
 // Запуск макроса над документами ENS-Text: ведёт генератор исполнителя и выполняет его запросы через вызывающего
 // (окна и файлы — только у него). Изменения документов остаются в копиях, применить их решает приложение.
 import type { Node as PMNode } from 'prosemirror-model';
-import { Interpreter, type Request } from '../../../shared/src/vba/interpreter';
+import { Interpreter, type DebugCommand, type Debugger, type Request } from '../../../shared/src/vba/interpreter';
 import { parseModule } from '../../../shared/src/vba/parser';
 import type { FolderEntry } from '../../../shared/src/vba/fso';
 import { Session, wordGlobals, type WordDoc, type WordEnv, type WordRequest } from './word';
@@ -16,6 +16,9 @@ export interface MacroHost extends WordEnv {
   read(path: string): Promise<Uint8Array | null>;
   /** Исполнение началось: cancel останавливает макрос. */
   started?(cancel: () => void): void;
+  /** Отладка: с чего начать и что показать на остановке (`doc` — каким стал документ к этому шагу). */
+  debugger?: Debugger;
+  debugStop?(stop: Extract<Request, { type: 'debug' }>, doc: PMNode): Promise<DebugCommand>;
 }
 
 export interface MacroResult { docs: WordDoc[]; active: WordDoc; cancelled: boolean; refused: string[] }
@@ -29,6 +32,7 @@ export async function runMacro(code: string | { name: string; code: string }[], 
     try { return [parseModule(m.code, m.name)]; } catch (e) { if (m.name.toLowerCase() === wanted) throw e; return []; }
   });
   const it = new Interpreter(modules, { global: wordGlobals(session), refused: (w) => refused.push(w), locale: { decimal: ',' } });
+  if (host.debugger) it.debugger = host.debugger;
   let cancelled = false;
   const gen = it.run(name);
   host.started?.(() => it.cancel());
@@ -51,6 +55,8 @@ export async function runMacro(code: string | { name: string; code: string }[], 
         if (list) (request as { entries?(l: FolderEntry[]): void }).entries?.(list);
         else answer = 76;
       } else answer = (await host.read(path)) ? 0 : 53;
+    } else if (request.type === 'debug' && host.debugStop) {
+      answer = await host.debugStop(request, session.active.tr.doc);
     } else if (request.type === 'pause') {
       // Отдаём окно браузеру: кнопка «Остановить» должна нажиматься и во время долгого цикла.
       await new Promise((r) => setTimeout(r));

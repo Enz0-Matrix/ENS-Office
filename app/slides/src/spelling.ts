@@ -4,13 +4,13 @@
 import type { EditorView } from 'prosemirror-view';
 import { initFieldSpelling, spellChoices } from '../../shared/src/proof/fields';
 import { misspelledAt, misspelledWords, proofEnabled, schedule, setProofEnabled, startProof } from '../../shared/src/proof/proof';
-import { inUserDict } from '../../shared/src/proof/userdict';
+import { isKnownWord } from '../../shared/src/proof/userdict';
 import type { MenuItem } from './popmenu';
 
 export function initSpelling(view: () => EditorView | undefined): void {
   startProof({
     roots: () => [view()?.dom, document.getElementById('notes')].filter((x): x is HTMLElement => !!x),
-    ignored: inUserDict,
+    ignored: isKnownWord,
   });
   initFieldSpelling();
 }

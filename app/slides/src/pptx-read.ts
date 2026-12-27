@@ -7,7 +7,7 @@
 import { keepElement, type Source } from './keep';
 import { unzipSync } from 'fflate';
 import type { Sound, AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, CustPath, Fill, Gradient, Line, Obj, Para, Pres, Run, Series, Slide, Step, TextBody } from './model';
-import { newSlideId, SLIDE_H, SLIDE_W } from './model';
+import { isEmptyText, newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { EXTRA_FX } from './anim-fx';
 import { chartSig } from './chartbook';
 import { shapePath } from './geometry';
@@ -701,10 +701,51 @@ function readFrame(ctx: SlideCtx, gf: Element, map: Map2): Obj | null {
   // В mc:AlternateContent сохраняем всю обёртку: в ней и новый, и запасной вариант объекта.
   const whole = gf.parentElement?.parentElement?.localName === 'AlternateContent' ? gf.parentElement.parentElement : gf;
   o.keep = keepElement(ctx.source, ctx.part, whole);
-  if (uri.includes('diagram')) { o.note = 'Рисунок SmartArt'; lose(ctx, 'рисунки SmartArt (показана рамка; в файле сохраняются)'); return o; }
+  if (uri.includes('diagram')) {
+    o.note = 'Рисунок SmartArt';
+    const size = xfrm(kid(gf, 'xfrm'))!;
+    const objs = readDiagram(ctx, kid(data, 'relIds'));
+    if (objs.length && size.w && size.h) o.preview = { w: size.w, h: size.h, objs };
+    else lose(ctx, 'рисунки SmartArt без готового рисунка (показана рамка; в файле сохраняются)');
+    return o;
+  }
   o.note = 'Внедрённый объект';
   lose(ctx, 'внедрённые объекты OLE (показана рамка; в файле сохраняются)');
   return o;
+}
+
+/**
+ * SmartArt: PowerPoint хранит рядом готовый рисунок (dsp:drawing) из обычных фигур — его и показываем. Номер связи
+ * слайда с рисунком записан в данных схемы. Нет рисунка (старые или чужие файлы) — пустой список.
+ */
+function readDiagram(ctx: SlideCtx, ids: Element | undefined): Obj[] {
+  const dm = ids ? rid(ids, 'dm') : null;
+  const dataPart = dm ? ctx.rels[dm]?.target : undefined;
+  const relId = dataPart ? /\brelId="([^"]+)"/.exec(readText(ctx.files, dataPart) ?? '')?.[1] : undefined;
+  const part = relId ? ctx.rels[relId]?.target : undefined;
+  const xml = part ? readText(ctx.files, part) : null;
+  if (!part || !xml) return [];
+  const local: SlideCtx = { ...ctx, part, rels: rels(ctx.files, part) };
+  const out: Obj[] = [];
+  // Номера отрицательные: эти фигуры не выбираются и не путаются с объектами слайда.
+  const add = (o: Obj) => { o.id = -(++ctx.nextId); out.push(o); };
+  for (const sp of kids(kid(parse(xml).documentElement, 'spTree'), 'sp')) {
+    const o = readSp(local, sp, identity);
+    if (!o) continue;
+    // Цвет подписи задаёт стиль фигуры: он важнее цвета текста по умолчанию из образца.
+    const font = color(local, kid(kid(sp, 'style'), 'fontRef'));
+    if (o.text && font) o.text.defColor = font;
+    // Текст часто занимает не всю фигуру (шевроны, круги): у него своя рамка dsp:txXfrm.
+    const tx = xfrm(kid(sp, 'txXfrm'));
+    if (o.text && tx && !isEmptyText(o.text)) {
+      const label: Obj = { id: 0, kind: 'text', x: 0, y: 0, w: 0, h: 0, text: o.text };
+      placeObj(label, tx, identity);
+      delete o.text;
+      add(o);
+      add(label);
+    } else add(o);
+  }
+  return out;
 }
 
 function readTree(ctx: SlideCtx, tree: Element | undefined, map: Map2, out: Obj[]): void {

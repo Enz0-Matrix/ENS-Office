@@ -37,6 +37,8 @@ export type ObjectOp =
   | { t: 'text'; page: number; objs: number[]; text: string; force?: boolean }
   /** Цвет, кегль (пункты) или шрифт (семейство из `public/fonts`) у строки из кусков `objs`. */
   | { t: 'restyle'; page: number; objs: number[]; color?: string; size?: number; family?: string; force?: boolean }
+  /** Новый текст абзаца из кусков `objs` с переносом по словам в прежней ширине. */
+  | { t: 'reflow'; page: number; objs: number[]; text: string; force?: boolean }
   /** Новая надпись; `x`, `y` — начало базовой линии в долях страницы, `size` — кегль в пунктах. */
   | { t: 'addtext'; page: number; x: number; y: number; text: string; size: number; force?: boolean }
   /** Штрих пера: точки в долях страницы и нажим 0…1; `width` — толщина в пунктах; цвет `#rrggbb`. */
@@ -98,6 +100,8 @@ export interface Api {
   objects(page: number): PageObject[];
   /** Текст строки из кусков `objs` — то, что пользователь правит. */
   textLine(page: number, objs: number[]): string;
+  /** Текст абзаца из кусков `objs`: строки склеены, переносы слов убраны. */
+  textParagraph(page: number, objs: number[]): string;
   /** Картинка области листа (вместе с пометками). */
   snap(page: number, rect: Rect, dpi: number): { pixels: Uint8Array; w: number; h: number };
   inks(page: number): InkStroke[];

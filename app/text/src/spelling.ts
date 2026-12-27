@@ -6,7 +6,7 @@ import type { EditorView } from 'prosemirror-view';
 import {
   misspelledAt, misspelledWords, proofEnabled, schedule, setProofEnabled, skipWord, startProof, suggestions, type Misspelled,
 } from '../../shared/src/proof/proof';
-import { isKnownWord } from './dict';
+import { isKnownWord } from '../../shared/src/proof/userdict';
 
 const views = new Set<EditorView>();
 const viewOf = (m: Misspelled) => [...views].find((v) => v.dom.isConnected && v.dom.contains(m.range.startContainer));

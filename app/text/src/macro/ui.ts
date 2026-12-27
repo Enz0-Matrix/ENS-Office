@@ -9,6 +9,7 @@ import { createCodeEditor } from '../../../shared/src/vba/code-editor';
 import { parseModule } from '../../../shared/src/vba/parser';
 import type { FolderEntry } from '../../../shared/src/vba/fso';
 import { choose, dialog, el, toast } from '../ui';
+import { breakpoints, debugStop } from '../../../shared/src/macro/debug-ui';
 import { documentMacros, enableDocumentMacros, macrosAllowed, openSecurity } from './document';
 import { runMacro, type MacroHost } from './run';
 
@@ -129,10 +130,21 @@ function runningPanel(cancel: () => void): () => void {
   return () => { clearTimeout(timer); panel?.remove(); };
 }
 
-async function execute(app: MacroApp, code: string | Module[], name: string): Promise<void> {
+/** Остановка отладчика: панель справа; под переменными — конец текста, каким он стал к этому шагу (сам документ ещё не менялся). */
+async function showStop(code: string | Module[], stop: Parameters<NonNullable<MacroHost['debugStop']>>[0], doc: PMNode) {
+  const overlay = document.body.appendChild(el('div', { class: 'overlay macro-debug-overlay' }));
+  const source = typeof code === 'string' ? code : code.find((m) => m.name === stop.module)?.code ?? '';
+  const text = doc.textBetween(0, doc.content.size, '\n', '▫');
+  try {
+    return await debugStop(overlay, stop, source, { title: 'Текст документа на этом шаге', text: text.length > 600 ? `…${text.slice(-600)}` : text });
+  } finally { overlay.remove(); }
+}
+
+async function execute(app: MacroApp, code: string | Module[], name: string, step = false): Promise<void> {
   if (running) { toast('Другой макрос ещё выполняется.'); return; }
   running = true;
   let hide = () => {};
+  let cancel = () => {};
   const folder = new PickedFolder();
   const before = app.currentDoc();
   const host: MacroHost = {
@@ -144,7 +156,16 @@ async function execute(app: MacroApp, code: string | Module[], name: string): Pr
     },
     list: (p) => folder.list(p),
     read: (p) => folder.read(p),
-    started: (cancel) => { hide = runningPanel(cancel); },
+    started: (stop) => { cancel = stop; hide = runningPanel(stop); },
+    ...(step || breakpoints().size ? {
+      debugger: { breakpoints: breakpoints(), mode: step ? 'into' as const : 'continue' as const },
+      debugStop: async (stop, doc) => {
+        hide();
+        const command = await showStop(code, stop, doc);
+        if (command !== 'stop') hide = runningPanel(() => cancel());
+        return command;
+      },
+    } : {}),
   };
   let result;
   try {
@@ -184,10 +205,10 @@ export function openMacros(app: MacroApp): void {
       close();
     };
     let fromDoc = documentMacros().length > 0;
-    const confirmRun = async (name: string, code: string | Module[]) => {
+    const confirmRun = async (name: string, code: string | Module[], step = false) => {
       const ok = await choose(`Выполнить макрос «${name}»?`, 'Макрос может изменить документ и прочитать файлы из папки, которую вы выберете. Запускайте только макросы, которым доверяете.',
         [{ id: 'run', label: 'Выполнить' }, { id: 'no', label: 'Отмена', primary: true }]);
-      if (ok === 'run') await execute(app, code, name);
+      if (ok === 'run') await execute(app, code, name, step);
     };
     const drawDocument = () => {
       const modules = documentMacros();
@@ -215,11 +236,17 @@ export function openMacros(app: MacroApp): void {
         shut();
         await confirmRun(name, modules);
       } });
+      const debug = el('button', { textContent: 'Отладка', title: 'Выполнять по шагам (F8)', disabled: !allowed.ok, onclick: async () => {
+        const name = list.value;
+        if (!name) return;
+        shut();
+        await confirmRun(name, modules, true);
+      } });
       const bas = el('button', { textContent: 'Модуль .bas…', onclick: () => { fromDoc = false; draw(); } });
       const options = el('button', { textContent: 'Безопасность…', onclick: () => { shut(); openSecurity(); } });
       const enable = el('button', { textContent: 'Включить содержимое', onclick: () => { enableDocumentMacros(); draw(); } });
       body.append(el('p', { textContent: 'Макросы этого документа' }), list, el('p', { class: 'macro-list-note', textContent: allowed.ok ? '' : allowed.why }), view,
-        el('div', { class: 'dlg-actions' }, run, ...(!allowed.ok && allowed.why.includes('Включить') ? [enable] : []), bas, options, el('button', { textContent: 'Закрыть', onclick: shut })));
+        el('div', { class: 'dlg-actions' }, run, debug, ...(!allowed.ok && allowed.why.includes('Включить') ? [enable] : []), bas, options, el('button', { textContent: 'Закрыть', onclick: shut })));
     };
     const draw = () => {
       let m = load();
@@ -263,16 +290,18 @@ export function openMacros(app: MacroApp): void {
         select: () => {},
       }, box);
       editor.refresh();
-      const run = el('button', { class: 'primary', textContent: 'Выполнить', onclick: async () => {
+      const start = async (step: boolean) => {
         const name = list.value;
         if (!name) return;
         if (editor?.editing()) { toast('Сначала «Сохранить изменения» или «Отмена».'); return; }
         const allowed = macrosAllowed('file');
         if (!allowed.ok) { toast(allowed.why); return; }
         shut();
-        await confirmRun(name, m!.code);
-      } });
-      body.append(el('p', { textContent: m.name }), list, status, editor.view, editor.tools, el('div', { class: 'dlg-actions' }, run, open, el('button', { textContent: 'Закрыть', onclick: shut })));
+        await confirmRun(name, m!.code, step);
+      };
+      const run = el('button', { class: 'primary', textContent: 'Выполнить', onclick: () => start(false) });
+      const debug = el('button', { textContent: 'Отладка', title: 'Выполнять по шагам (F8)', onclick: () => start(true) });
+      body.append(el('p', { textContent: m.name }), list, status, editor.view, editor.tools, el('div', { class: 'dlg-actions' }, run, debug, open, el('button', { textContent: 'Закрыть', onclick: shut })));
     };
     box.append(el('h2', { textContent: 'Макросы' }), body);
     draw();

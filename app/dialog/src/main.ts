@@ -22,9 +22,12 @@ import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
+import { openDictionary } from '../../shared/src/proof/dict-ui';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
 import { printMail } from './print';
+import { CHANGED, listDrafts, type Draft } from './drafts';
+import { draftsWindow } from './drafts-ui';
 import { startReminders } from './reminders';
 import { askNotifyPermission, watchMail } from './notify';
 import { inviteDialog } from './invite-ui';
@@ -64,13 +67,13 @@ const srcEl = document.getElementById('src')!;
 const demoBtn = document.getElementById('demo')!;
 const accBtn = document.getElementById('acc')!;
 const writeBtn = document.getElementById('write')!;
-writeBtn.onclick = () => compose({}, true);
+writeBtn.onclick = () => compose();
 srcEl.textContent = 'Тестовые письма';
 
 let current: Account | null = null;
 const whenText = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
 
-function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = false): void {
+function compose(init: Parameters<typeof composeDialog>[1] = {}, draft?: Draft): void {
   if (isMobile) { toast('Отправка писем с телефона пока не включена.', true); return; }
   const a = current;
   if (!a) return;
@@ -82,8 +85,26 @@ function compose(init: Parameters<typeof composeDialog>[1] = {}, restoreDraft = 
       toast(r.copy_error ? `Письмо отправлено. Копию в «Отправленные» сохранить не удалось: ${r.copy_error}` : r.copy ? `Письмо отправлено, копия в «${r.copy}»` : 'Письмо отправлено', !!r.copy_error);
       void connectAccount(a, true).catch(() => { /* список обновится при следующем подключении */ });
     },
-  }, init, { restoreDraft });
+  }, init, draft);
 }
+
+/** Продолжить черновик: только из того ящика, где его писали. */
+function openDraft(d: Draft): boolean {
+  if (isMobile) { toast('Отправка писем с телефона пока не включена.', true); return false; }
+  if (!current || writeBtn.hidden || (d.me && d.me.toLowerCase() !== current.me.toLowerCase())) { toast(d.me ? `Сначала подключите ящик ${d.me}: черновик писали из него.` : 'Сначала подключите почтовый ящик', true); return false; }
+  compose({}, d);
+  return true;
+}
+const draftsBtn = document.getElementById('drafts')!;
+const showDrafts = (): void => draftsWindow(openDraft);
+draftsBtn.onclick = showDrafts;
+function countDrafts(): void {
+  const n = listDrafts().length;
+  draftsBtn.hidden = !n;
+  draftsBtn.querySelector('.dlg-count')!.textContent = `Черновики (${n})`;
+}
+addEventListener(CHANGED, countDrafts);
+countDrafts();
 
 /** Открытый ящик: папки, загруженные письма по папкам, выбранная папка. */
 let offline = false;
@@ -435,6 +456,8 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     render();
     demoBtn.hidden = false;
     watch(a);
+    const left = listDrafts().length;
+    if (left) toast(`Есть неотправленные черновики: ${left}. Они в «Черновиках» на ленте.`);
   } catch (e) {
     if (!/нет соединения/.test(String((e as Error).message ?? e)) || !(await openOffline(a))) throw e;
   } finally {
@@ -529,6 +552,7 @@ initFileMenu({
   prefs: () => document.getElementById('prefs')!.click(),
   theme: themeDialog,
   signature: () => editSignature(),
+  drafts: showDrafts,
   printable: () => view.openMails,
   print: printMail,
   savable: () => (box ? view.openMails.filter((x) => !!x.folder && (box!.a === ARCHIVE || !!x.uid)) : []),
@@ -584,6 +608,7 @@ const book: ContactsHost = {
 };
 document.getElementById('book')!.onclick = () => contactsWindow(book);
 view.contact = (a) => contactsWindow(book, a);
+document.getElementById('dict')!.onclick = () => openDictionary();
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
   helper: settings.helper,
   setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },

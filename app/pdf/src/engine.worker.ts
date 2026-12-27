@@ -8,6 +8,7 @@ import { FONT_FILES, substitute } from './fonts-subst';
 import { fieldText, line, needsOwnLook, type Glyphs } from './form-look';
 import { changes } from './linediff';
 import { sweep } from './pdf-sweep';
+import { joinLines, restyleEdit, words, wrap, type Styled } from './reflow';
 import { isLine, vertices } from './shape-geom';
 import { outline, widthAt } from './stroke';
 import type { Api, DocInfo, FormField, InkStroke, ObjectOp, OcrWord, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
@@ -433,6 +434,171 @@ function restyle(p: number, op: Extract<ObjectOp, { t: 'restyle' }>): void {
       P.FPDFPageObj_SetFillColor(o, r, g, b, 255);
       if (mode === 1 || mode === 2) P.FPDFPageObj_SetStrokeColor(o, r, g, b, 255);
     }
+  }
+}
+
+// ---------- переверстка абзаца ----------
+
+/** Куски абзаца по строкам (сверху вниз) и направление письма. */
+function paragraphLines(p: number, objs: number[]): { lines: (ReturnType<typeof pieces> & { base: number; start: number; end: number })[]; u: [number, number]; v: [number, number] } {
+  const [a, b] = matrix(P.FPDFPage_GetObject(p, objs[0]));
+  const n = Math.hypot(a, b) || 1;
+  const u: [number, number] = [a / n, b / n];
+  const v: [number, number] = [u[1], -u[0]]; // вниз от строки
+  const items = objs.map((i) => {
+    const o = P.FPDFPage_GetObject(p, i);
+    if (!o || P.FPDFPageObj_GetType(o) !== 1) throw new Error('это не абзац текста');
+    const [, , c, d, e, f] = matrix(o);
+    const s = malloc(4);
+    P.FPDFTextObj_GetFontSize(o, s);
+    const size = M().HEAPF32[s >> 2] * Math.hypot(c, d);
+    free(s);
+    return { i, base: e * v[0] + f * v[1], size };
+  }).sort((x, y) => x.base - y.base);
+  const groups: (typeof items)[] = [];
+  for (const item of items) {
+    const g = groups.at(-1);
+    // Надстрочные и подстрочные куски остаются в своей строке.
+    if (g && item.base - g[0].base < 0.6 * g[0].size) g.push(item); else groups.push([item]);
+  }
+  const lines = groups.map((g) => {
+    const line = pieces(p, g.map((x) => x.i));
+    const main = line.list.reduce((x, y) => (y.text.length > x.text.length ? y : x));
+    const [, , , , e, f] = matrix(main.o);
+    return { ...line, base: e * v[0] + f * v[1], start: matrix(line.list[0].o)[4] * u[0] + matrix(line.list[0].o)[5] * u[1], end: Math.max(...line.list.map((x) => x.to)) };
+  });
+  return { lines, u, v };
+}
+
+/** Текст абзаца с указанием, из какого куска каждый знак. */
+function paragraphText(lines: ReturnType<typeof paragraphLines>['lines']): { styled: Styled; parts: Piece[] } {
+  const parts = lines.flatMap((l) => l.list);
+  let at = 0;
+  const styled = joinLines(lines.map((l) => {
+    const style: number[] = Array(l.text.length).fill(at);
+    l.spans.forEach((span, k) => style.fill(at + k, span.start, span.end));
+    l.spans.forEach((span, k) => { if (k && span.start > l.spans[k - 1].end) style[span.start - 1] = at + k - 1; });
+    at += l.list.length;
+    return { text: l.text, style };
+  }));
+  return { styled, parts };
+}
+
+/**
+ * Новый текст абзаца: строки набираются заново в прежней ширине, с прежним шагом, отступом и выравниванием.
+ * Оформление (шрифт, кегль, цвет) у каждого слова своё, как было.
+ */
+function reflow(p: number, op: Extract<ObjectOp, { t: 'reflow' }>): void {
+  const { lines, u, v } = paragraphLines(p, op.objs);
+  const { styled, parts } = paragraphText(lines);
+  const next: Styled = { text: op.text.replace(/\r\n?/g, '\n'), style: [] };
+  next.style = restyleEdit(styled, next.text);
+  const old = new Set(parts.map((x) => x.o));
+
+  // Оформление куска: шрифт прежний, если в нём есть все нужные буквы, иначе похожий свободный.
+  const box = malloc(24);
+  const looks = new Map<number, { font: number; size: number; m: number[]; fill: number[] | null; mode: number; replaced: boolean }>();
+  const look = (k: number) => {
+    let found = looks.get(k);
+    if (found) return found;
+    const o = parts[k].o;
+    const own = P.FPDFTextObj_GetFont(o);
+    const need = new Set([...next.text].filter((c, i) => next.style[i] === k && c !== '\n'));
+    const keep = P.FPDFFont_GetIsEmbedded(own) === 1 ? hasLetters(fontName(own), need) : [...need].every((c) => c.charCodeAt(0) < 256);
+    const size = P.FPDFTextObj_GetFontSize(o, box) ? M().HEAPF32[box >> 2] : 12;
+    const fill = P.FPDFPageObj_GetFillColor(o, box, box + 4, box + 8, box + 12) ? [0, 1, 2, 3].map((j) => M().HEAP32[(box >> 2) + j]) : null;
+    found = { font: own, size, m: matrix(o), fill, mode: P.FPDFTextObj_GetTextRenderMode(o), replaced: false };
+    if (!keep) {
+      const traits = {
+        name: fontName(own), flags: P.FPDFFont_GetFlags(own), weight: P.FPDFFont_GetWeight(own),
+        italicAngle: P.FPDFFont_GetItalicAngle(own, box) ? M().HEAP32[box >> 2] : 0,
+      };
+      const { file, family } = substitute(traits);
+      found.font = loadedFont(file);
+      found.replaced = true;
+      notes.add(`В шрифте абзаца нет нужных букв: изменённое набрано шрифтом ${family}.`);
+    }
+    looks.set(k, found);
+    return found;
+  };
+
+  const make = (text: string, k: number, x: number, y: number): number => {
+    const s = look(k);
+    const o = P.FPDFPageObj_CreateTextObj(doc!.handle, s.font, s.size);
+    if (!o || !setString(o, text)) throw new Error('не удалось набрать абзац этим шрифтом');
+    M().HEAPF32.set([...s.m.slice(0, 4), x, y], box >> 2);
+    P.FPDFPageObj_SetMatrix(o, box);
+    if (s.fill) P.FPDFPageObj_SetFillColor(o, s.fill[0], s.fill[1], s.fill[2], s.fill[3]);
+    P.FPDFTextObj_SetTextRenderMode(o, s.mode);
+    return o;
+  };
+  /** Правый край букв набранного от начала объекта. */
+  const rights = new Map<string, number>();
+  const right0 = (text: string, k: number): number => {
+    const key = `${k}\u0000${text}`;
+    let w = rights.get(key);
+    if (w === undefined) {
+      const o = make(text, k, 0, 0);
+      w = Math.max(...quad(o).map(([x, y]) => x * u[0] + y * u[1]));
+      P.FPDFPageObj_Destroy(o);
+      rights.set(key, w);
+    }
+    return w;
+  };
+  // Точная ширина вместе с пробелами: на сколько сдвигается следующая за текстом буква. Букву берём из того же
+  // куска: в подмножестве шрифта других может не быть.
+  const letter = (k: number): string => /\p{L}|\p{N}/u.exec(parts[k].text)?.[0] ?? parts[k].text.trim()[0] ?? 'а';
+  const measure = (text: string, k: number): number => right0(text + letter(k), k) - right0(letter(k), k);
+
+  const paragraphs = words(next, measure);
+  const probeStyle = next.style[Math.max(0, next.text.search(/\S/))] ?? 0;
+  const space = measure(' ', probeStyle);
+
+  const rest = lines.slice(1);
+  const left = Math.min(...(rest.length ? rest : lines).map((l) => l.start));
+  const indent = lines[0].start - left;
+  const right = Math.max(...lines.map((l) => l.end));
+  const full = lines.slice(0, -1);
+  const spread = (list: number[]) => Math.max(...list) - Math.min(...list);
+  const justify = full.length >= 2 && spread(full.map((l) => l.end)) < 1.5;
+  const centered = !justify && lines.length >= 2 && spread(lines.map((l) => l.start)) > 3 && spread(lines.map((l) => (l.start + l.end) / 2)) < 2;
+  const flushRight = !justify && !centered && lines.length >= 2 && spread(lines.map((l) => l.start)) > 3 && spread(lines.map((l) => l.end)) < 1.5;
+  const middle = (Math.min(...lines.map((l) => l.start)) + right) / 2;
+  const fullWidth = centered || flushRight ? right - Math.min(...lines.map((l) => l.start)) : right - left;
+  const step = lines.length > 1 ? (lines.at(-1)!.base - lines[0].base) / (lines.length - 1) : lines[0].list[0].size * 1.2;
+
+  const made: number[] = [];
+  const laid = wrap(paragraphs, space, (n) => (n || centered || flushRight ? fullWidth : fullWidth - indent));
+  laid.forEach((line, n) => {
+    const natural = line.words.reduce((w, x) => w + x.width, 0) + space * Math.max(0, line.words.length - 1);
+    let x = centered ? middle - natural / 2 : flushRight ? right - natural : left + (n ? 0 : indent);
+    const stretch = justify && !line.last && line.words.length > 1 ? (right - x - natural) / (line.words.length - 1) : 0;
+    const base = lines[0].base + n * step;
+    const place = (text: string, k: number, at: number) => made.push(make(text, k, u[0] * at + v[0] * base, u[1] * at + v[1] * base));
+    // Без растягивания соседние слова одного оформления — одним куском: так их проще править дальше.
+    let run = '', style = -1, from = x;
+    const flush = () => { if (run) place(run, style, from); run = ''; };
+    line.words.forEach((word, i) => {
+      if (i) { x += space + stretch; if (stretch) flush(); else run += ' '; }
+      for (const r of word.runs) {
+        if (r.style !== style || !run) { flush(); style = r.style; run = r.text; from = x; } else run += r.text;
+        // От начала куска, а не суммой по словам: так погрешности не копятся.
+        x = from + measure(run, style);
+      }
+    });
+    flush();
+  });
+  free(box);
+
+  const at = pageObjects(p).findIndex((o) => old.has(o));
+  made.forEach((o, i) => P.FPDFPage_InsertObjectAtIndex(p, o, at + i));
+  old.forEach((o) => remove(p, o));
+
+  // Абзац вырос и лёг на то, что ниже, — сказать об этом.
+  if (laid.length > lines.length) {
+    const added = made.map(bounds);
+    const hit = pageObjects(p).some((o) => !made.includes(o) && P.FPDFPageObj_GetType(o) === 1 && added.some((b) => touches(b, bounds(o))));
+    notes.add(hit ? 'Абзац стал длиннее и наезжает на соседний текст.' : 'Абзац стал длиннее: проверьте, что ниже.');
   }
 }
 
@@ -1116,6 +1282,7 @@ function change(op: ObjectOp): void {
       const [x, y] = toPage(p, op.dx, op.dy);
       targets.forEach((o) => move(o, x, y));
     } else if (op.t === 'restyle') restyle(p, op);
+    else if (op.t === 'reflow') reflow(p, op);
     else editLine(p, op.objs, op.text);
   } else addText(p, op);
   if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
@@ -1174,6 +1341,7 @@ function apply(op: Op): void {
     case 'shift':
     case 'text':
     case 'restyle':
+    case 'reflow':
     case 'addtext':
     case 'ink':
     case 'shape':
@@ -1289,6 +1457,10 @@ const api: Api = {
     P.FPDFText_ClosePage(text);
     free(what); free(box); free(pt);
     return out;
+  },
+
+  textParagraph(i, objs) {
+    return paragraphText(paragraphLines(page(i), objs).lines).styled.text;
   },
 
   objects(i) {
@@ -1421,7 +1593,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
-    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || o.t === 'ocr' || (o.t === 'restyle' && o.family) || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || o.t === 'reflow' || o.t === 'ocr' || (o.t === 'restyle' && o.family) || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });

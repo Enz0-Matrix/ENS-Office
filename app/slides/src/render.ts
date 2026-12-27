@@ -111,7 +111,14 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
   }
   if (o.kind === 'table' && o.table) el.append(table(o));
   if (o.kind === 'chart' && o.chart) el.append(drawChart(o.chart, px(o.w), px(o.h)));
-  if (o.kind === 'other') {
+  if (o.kind === 'other' && o.preview) {
+    el.classList.add('obj-preview');
+    const box = document.createElement('div');
+    box.className = 'preview';
+    box.style.transform = `scale(${o.w / o.preview.w}, ${o.h / o.preview.h})`;
+    for (const c of o.preview.objs) box.append(renderObj(pres, c, { ...opts, editing: undefined, hints: false }));
+    el.append(box);
+  } else if (o.kind === 'other') {
     el.classList.add('obj-unknown');
     el.textContent = o.note ?? 'Объект';
   }
