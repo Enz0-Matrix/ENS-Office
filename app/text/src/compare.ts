@@ -13,22 +13,26 @@ import { mergeKey, TOKEN } from './merge';
 import type { Revision } from './schema';
 import { diffBlocks } from './versions';
 import { NO_TRACK } from './track';
+import { FMT_MARKS } from './docx';
 
 export interface RevInfo { author: string; date: string }
 export interface CompareResult { doc: PMNode; inserted: number; deleted: number }
 
 const REV = new Set(['ins', 'del']);
+/** Всё, что не входит в содержимое при сравнении двух редакций. */
+const NOTES = new Set(['ins', 'del', 'fmtRev']);
 const children = (node: PMNode): PMNode[] => { const out: PMNode[] = []; node.forEach((n) => out.push(n)); return out; };
-const plainMarks = (marks: readonly Mark[]) => marks.filter((m) => !REV.has(m.type.name));
+const plainMarks = (marks: readonly Mark[]) => marks.filter((m) => !NOTES.has(m.type.name));
 /** Ключ блока без пометок исправлений: документ с исправлениями сравнивается по своему содержимому. */
 const blockKey = (n: PMNode) => mergeKey(stripRevisionsJSON(n.toJSON()));
 function stripRevisionsJSON(j: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...j };
   if (Array.isArray(j.marks)) {
-    const marks = (j.marks as { type: string }[]).filter((m) => !REV.has(m.type));
+    const marks = (j.marks as { type: string }[]).filter((m) => !NOTES.has(m.type));
     if (marks.length) out.marks = marks; else delete out.marks;
   }
-  if (j.attrs && (j.attrs as Record<string, unknown>).rev) out.attrs = { ...(j.attrs as Record<string, unknown>), rev: null };
+  const a = j.attrs as Record<string, unknown> | undefined;
+  if (a?.rev || a?.fmtRev) out.attrs = { ...a, rev: null, fmtRev: null };
   if (Array.isArray(j.content)) out.content = (j.content as Record<string, unknown>[]).map(stripRevisionsJSON);
   return out;
 }
@@ -196,12 +200,12 @@ export function compareDocs(oldDoc: PMNode, newDoc: PMNode, info: RevInfo): Comp
 
 // --- Исправления в документе
 
-export interface RevRange { id: number; kind: 'ins' | 'del'; from: number; to: number; author: string; date: string }
+export interface RevRange { id: number; kind: 'ins' | 'del' | 'fmt'; from: number; to: number; author: string; date: string }
 
 /** Все исправления по порядку: одно на id, диапазон — от первой до последней его части. */
 export function listRevisions(doc: PMNode): RevRange[] {
   const map = new Map<number, RevRange>();
-  const add = (id: number, kind: 'ins' | 'del', from: number, to: number, author: string, date: string) => {
+  const add = (id: number, kind: 'ins' | 'del' | 'fmt', from: number, to: number, author: string, date: string) => {
     const r = map.get(id);
     if (r) { r.from = Math.min(r.from, from); r.to = Math.max(r.to, to); } else map.set(id, { id, kind, from, to, author, date });
   };
@@ -209,6 +213,9 @@ export function listRevisions(doc: PMNode): RevRange[] {
     const rev = node.attrs.rev as Revision | null | undefined;
     // Атрибут rev — знак абзаца (конец узла).
     if (rev) add(rev.id, rev.kind, pos + node.nodeSize - 1, pos + node.nodeSize, rev.author, rev.date);
+    const fmt = node.attrs.fmtRev as { id: number; author: string; date: string } | null | undefined;
+    if (fmt) add(fmt.id, 'fmt', pos, pos + node.nodeSize, fmt.author, fmt.date);
+    if (node.isInline) for (const m of node.marks) if (m.type.name === 'fmtRev') add(m.attrs.id as number, 'fmt', pos, pos + node.nodeSize, m.attrs.author as string, m.attrs.date as string);
     if (node.isInline) for (const m of node.marks) if (REV.has(m.type.name)) {
       add(m.attrs.id as number, m.type.name as 'ins' | 'del', pos, pos + node.nodeSize, m.attrs.author as string, m.attrs.date as string);
     }
@@ -247,17 +254,32 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
     return any && all;
   };
   const CELL = new Set(['table_cell', 'table_header']);
+  /** Исправление оформления: принять — убрать пометку, отклонить — вернуть прежнее. */
+  const unformat = (c: PMNode): PMNode => {
+    const m = c.marks.find((x) => x.type.name === 'fmtRev' && hit(x.attrs.id as number));
+    if (!m) return c;
+    if (accept) return c.mark(m.removeFromSet(c.marks));
+    let marks: readonly Mark[] = c.marks.filter((x) => x.type.name !== 'fmtRev' && !FMT_MARKS.has(x.type.name));
+    for (const j of m.attrs.before as Record<string, unknown>[]) marks = state.schema.markFromJSON(j).addToSet(marks);
+    return c.mark(marks);
+  };
+  const blockAttrs = (n: PMNode): Record<string, unknown> => {
+    const rev = n.attrs.rev as Revision | null, fmt = n.attrs.fmtRev as { id: number; attrs: Record<string, unknown> } | null;
+    let a: Record<string, unknown> = rev && hit(rev.id) ? { ...n.attrs, rev: null } : n.attrs;
+    if (fmt && hit(fmt.id)) a = { ...a, ...(accept ? {} : fmt.attrs), fmtRev: null };
+    return a;
+  };
   const rebuild = (n: PMNode): PMNode[] => {
     if (n.isTextblock) {
       if (removedBlock(n)) return [];
       const inline: PMNode[] = [];
-      n.forEach((c) => {
+      n.forEach((node) => {
+        const c = unformat(node);
         const m = c.marks.find((x) => REV.has(x.type.name) && hit(x.attrs.id as number));
         if (!m) inline.push(c);
         else if (!removes(m.type.name as 'ins' | 'del')) inline.push(c.mark(m.removeFromSet(c.marks)));
       });
-      const rev = n.attrs.rev as Revision | null;
-      return [n.type.create(rev && hit(rev.id) ? { ...n.attrs, rev: null } : n.attrs, joinInline(inline), n.marks)];
+      return [n.type.create(blockAttrs(n), joinInline(inline), n.marks)];
     }
     if (n.isLeaf) return [n];
     if (!CELL.has(n.type.name) && allGone(n)) return [];
@@ -305,11 +327,13 @@ export function resolveRevisions(state: EditorState, ids: Set<number> | 'all', a
     node.descendants((d) => {
       if (touched) return false;
       const rev = d.attrs.rev as Revision | null | undefined;
-      if (rev && hit(rev.id)) touched = true;
-      else if (d.isInline && d.marks.some((m) => REV.has(m.type.name) && hit(m.attrs.id as number))) touched = true;
+      const fmt = d.attrs.fmtRev as { id: number } | null | undefined;
+      if ((rev && hit(rev.id)) || (fmt && hit(fmt.id))) touched = true;
+      else if (d.isInline && d.marks.some((m) => NOTES.has(m.type.name) && hit(m.attrs.id as number))) touched = true;
       return !touched;
     });
-    if (!touched && (node.attrs.rev as Revision | null | undefined) && hit((node.attrs.rev as Revision).id)) touched = true;
+    const own = [node.attrs.rev, node.attrs.fmtRev] as ({ id: number } | null | undefined)[];
+    if (!touched && own.some((r) => !!r && hit(r.id))) touched = true;
     if (touched) tops.push([offset, node]);
   });
   if (!tops.length) return null;

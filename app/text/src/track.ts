@@ -72,8 +72,10 @@ function revision(doc: PMNode, kind: Revision['kind'], author: string, from: num
   let max = 0;
   doc.descendants((n) => {
     const rev = n.attrs.rev as Revision | null | undefined;
+    const fmt = n.attrs.fmtRev as { id: number } | null | undefined;
     if (rev) max = Math.max(max, rev.id);
-    for (const m of n.marks) if (m.type.name === 'ins' || m.type.name === 'del') max = Math.max(max, m.attrs.id as number);
+    if (fmt) max = Math.max(max, fmt.id);
+    for (const m of n.marks) if (m.type.name === 'ins' || m.type.name === 'del' || m.type.name === 'fmtRev') max = Math.max(max, m.attrs.id as number);
     return true;
   });
   return { id: max + 1, author, date: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };

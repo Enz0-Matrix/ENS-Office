@@ -19,6 +19,10 @@ export function revTitle(r: Pick<Revision, 'kind' | 'author' | 'date'>): string 
   return `${r.kind === 'ins' ? 'Вставлено' : 'Удалено'}${r.author ? ': ' + r.author : ''}${at}`;
 }
 
+/** Исправление оформления: прежнее — в `before` (метки знаков) или `attrs` (свойства абзаца). */
+export interface FmtRevision { id: number; author: string; date: string }
+export const fmtTitle = (r: Pick<FmtRevision, 'author' | 'date'>): string => revTitle({ kind: 'ins', ...r }).replace('Вставлено', 'Изменено оформление');
+
 const revMark = (kind: 'ins' | 'del'): MarkSpec => ({
   attrs: { id: {}, author: { default: '' }, date: { default: '' } },
   inclusive: false,
@@ -71,6 +75,8 @@ const paraAttrs = {
   shade: { default: null },
   /** Метка на полях: 'red' — проверить, 'green' — готово. Живёт в документе и версиях, в docx не сохраняется. */
   flag: { default: null },
+  /** w:pPrChange: { id, author, date, attrs: прежние свойства абзаца }. */
+  fmtRev: { default: null },
   /** Исправление знака абзаца: { kind: 'ins' | 'del', id, author, date } (знак абзаца в docx — w:pPr/w:rPr/w:ins|w:del). */
   rev: { default: null },
 };
@@ -118,6 +124,8 @@ function paraDom(tag: string, node: PMNode): DOMOutputSpec {
   if (a.colBreakBefore) attrs['data-col-break'] = '1';
   if ((a as ParaAttrs & { flag?: string | null }).flag) attrs['data-flag'] = String((a as ParaAttrs & { flag?: string }).flag);
   const rev = (node.attrs as { rev?: Revision | null }).rev;
+  const fmt = (node.attrs as { fmtRev?: FmtRevision | null }).fmtRev;
+  if (fmt) { attrs['data-rev-fmt'] = '1'; attrs.title = fmtTitle(fmt); }
   if (rev) {
     // Весь абзац — та же правка: скрывается целиком в «Было» / «Стало»; иначе изменён только разрыв абзаца (знак ¶).
     let whole = true;
@@ -534,6 +542,13 @@ const marks: Record<string, MarkSpec> = {
   },
   ins: revMark('ins'),
   del: revMark('del'),
+  /** w:rPrChange: `before` — прежние метки оформления (JSON). Текущее оформление — обычные метки. */
+  fmtRev: {
+    attrs: { id: {}, author: { default: '' }, date: { default: '' }, before: { default: [] } },
+    inclusive: false,
+    parseDOM: [{ tag: 'span[data-fmt-rev]', priority: 60, getAttrs: (d) => { try { return JSON.parse((d as HTMLElement).getAttribute('data-fmt-rev') ?? ''); } catch { return false; } } }],
+    toDOM: (m) => ['span', { class: 'rev-fmt', 'data-fmt-rev': JSON.stringify(m.attrs), title: fmtTitle(m.attrs as FmtRevision) }, 0],
+  },
   /** Шрифт, кегль (pt), цвет текста и заливка (#RRGGBB) — одним слоем. */
   textStyle: {
     // fx — эффекты символов через пробел: caps, smallcaps, shadow, outline, emboss, imprint (docx: w:caps, w:smallCaps, w:shadow, w:outline, w:emboss, w:imprint).

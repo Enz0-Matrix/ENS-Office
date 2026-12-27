@@ -117,7 +117,7 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
     if (m.type === schema.marks.comment) {
       const a = m.attrs as { id: number; author: string; text: string; replies: { author: string; date: string; text: string }[] };
       if (!comments.has(a.id)) comments.set(a.id, { id: a.id, author: a.author, text: a.text, replies: a.replies ?? [] });
-    } else if (m.type === schema.marks.ins || m.type === schema.marks.del) {
+    } else if (m.type === schema.marks.ins || m.type === schema.marks.del || m.type === schema.marks.fmtRev) {
       const au = String(m.attrs.author ?? '');
       if (au) authors.add(au);
     } else if (m.type === schema.marks.link) {
@@ -128,6 +128,8 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
   doc.descendants((node, pos) => {
     const rev = node.attrs?.rev as { author?: string } | null | undefined;
     if (rev?.author) authors.add(rev.author);
+    const fmt = node.attrs?.fmtRev as { author?: string } | null | undefined;
+    if (fmt?.author) authors.add(fmt.author);
     if (node.isTextblock) {
       let text = '';
       const segs: Seg[] = [];
@@ -232,7 +234,7 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
     }
     const markFix = (m: Mark): Mark | null => {
       if (m.type === schema.marks.comment) return schema.marks.comment.create({ ...m.attrs, ...newComments.get(m.attrs.id as number) });
-      if (m.type === schema.marks.ins || m.type === schema.marks.del) {
+      if (m.type === schema.marks.ins || m.type === schema.marks.del || m.type === schema.marks.fmtRev) {
         const au = String(m.attrs.author ?? '');
         return au && authorAlias(au) !== au ? m.type.create({ ...m.attrs, author: authorAlias(au) }) : null;
       }
@@ -265,6 +267,14 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
       const rev = node.attrs?.rev as { author?: string } | null | undefined;
       if (node.isTextblock && rev?.author && authorAlias(rev.author) !== rev.author) t.setNodeMarkup(pos, undefined, { ...node.attrs, rev: { ...rev, author: authorAlias(rev.author) } });
       return !node.isTextblock;
+    });
+
+    // Авторы исправлений оформления абзацев.
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true;
+      const fmt = node.attrs.fmtRev as { author?: string } | null;
+      if (fmt?.author && authorAlias(fmt.author) !== fmt.author) t.setNodeMarkup(pos, undefined, { ...t.doc.nodeAt(pos)!.attrs, fmtRev: { ...fmt, author: authorAlias(fmt.author) } });
+      return false;
     });
 
     // 2) текст и сноски — от конца к началу, чтобы позиции не сдвигались
