@@ -3,7 +3,7 @@
 // Только чтение. Файл недоверенный: размеры и число модулей ограничены, при ошибке модули не выдумываются.
 import { unzipSync } from 'fflate';
 import { visibleSource } from '../../../shared/src/vba/attributes';
-import { readCfb } from '../import/cfb';
+import { readCfb } from '../../../shared/src/cfb';
 import { fromBase64, type MacroPackage } from './package';
 
 export interface VbaModule { name: string; code: string }
