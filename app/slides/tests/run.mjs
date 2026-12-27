@@ -1315,6 +1315,46 @@ await test('ODP: линии, свободные контуры, переходы
   ok(err.includes('OpenDocument'), 'понятная ошибка');
 });
 
+// ---------- PPT (PowerPoint 97–2003) ----------
+
+const ppt = (n) => readFileSync(join(here, 'fixtures', `${n}.ppt`)).toString('base64');
+
+await test('PPT: открытие, предупреждение, текст, списки, таблица, рисунки, переходы, заметки; круг через .pptx', async () => {
+  const p = await page();
+  await p.evaluate(([data]) => window.ens.openBytes(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), 'демо.ppt'), [ppt('ens-slides-demo')]);
+  const a = await pres(p);
+  eq([a.slides.length, a.meta.source, a.w, a.h], [11, 'ppt', 12192000, 6858000], 'слайды и размер');
+  eq([a.slides[0].transition, a.slides[1].transition], ['fade', 'push'], 'переходы');
+  ok(a.slides[0].notes.startsWith('Слайд 1.'), 'заметки');
+  eq(a.slides[2].objs[1].text.paras.map((q) => q.level ?? 0), [0, 1, 2, 1, 0], 'уровни списка');
+  ok(a.slides[1].objs[1].text.paras[0].runs.some((r) => r.b), 'полужирный');
+  eq(a.slides[4].objs.filter((o) => o.kind === 'pic').length, 3, 'рисунки');
+  const t = a.slides[5].objs.find((o) => o.kind === 'table').table;
+  ok(t.cols.length === 5 && t.rows.length === 6 && t.rows[1].cells[4].rowSpan === 3 && t.rows[0].cells[0].fill, 'таблица с объединением');
+  ok(a.meta.lossy.includes('анимации объектов') && a.meta.lossy.some((x) => x.startsWith('вложенные объекты')), `непереносимое названо: ${a.meta.lossy}`);
+  ok((await p.textContent('body')).includes('PowerPoint 97–2003'), 'предупреждение на экране');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.ens.run('file.save'))]);
+  eq(dl.suggestedFilename(), 'демо (ENS-Slides).pptx', 'сохраняется новый .pptx');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres())).pres);
+  eq(allText(back), allText(a), 'тексты после .pptx');
+});
+
+await test('PPT: линии, номера стандартных фигур, повреждённые файлы', async () => {
+  const p = await page();
+  const r = await p.evaluate(([data]) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const read = (b) => { try { return window.ens.importPpt(b).pres; } catch (e) { return e.message; } };
+    const plain = read(bytes).slides[0].objs;
+    // PowerPoint пишет стандартные фигуры номером вида (LibreOffice — контуром): подменяем прямоугольник эллипсом.
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i + 8 < bytes.length; i++) if (view.getUint16(i, true) === 0x12 && view.getUint16(i + 2, true) === 0xf00a && view.getUint32(i + 4, true) === 8) view.setUint16(i, 0x32, true);
+    return { lines: plain.filter((o) => o.geom === 'straightConnector1').length, ellipses: read(bytes).slides[0].objs.filter((o) => o.geom === 'ellipse').length, cut: typeof read(bytes.subarray(0, 4000)), junk: read(new Uint8Array([1, 2, 3])) };
+  }, [ppt('lines')]);
+  eq(r.lines, 5, 'линии');
+  ok(r.ellipses > 0, 'номер вида → фигура');
+  ok(r.cut === 'string' && r.junk.includes('.ppt'), `понятные ошибки: ${r.junk}`);
+});
+
 await browser.close();
 server.kill();
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');

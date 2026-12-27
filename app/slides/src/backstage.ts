@@ -27,7 +27,7 @@ const RECENT = 'ens-slides.recent';
 const PINNED = 'ens-slides.pinned';
 const load = (k: string): FileRef[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 const store = (k: string, v: FileRef[]) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* без хранилища — до закрытия окна */ } };
-const titleOf = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(pptx|odp)$/i, '');
+const titleOf = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(pptx|odp|ppt|pps|pot)$/i, '');
 
 /** Файл открыт или сохранён: в начало списка «Последние» (не больше 20). */
 export function rememberFile(path: string): void {
