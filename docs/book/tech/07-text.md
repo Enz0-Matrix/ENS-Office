@@ -36,7 +36,7 @@ ENS-Text написан на TypeScript, собирается Vite. Текст �
 | Редактирование | `editor.ts`, `marks.ts`, `textcase.ts`, `tabs.ts`, `numbering.ts`, `outline.ts`, `toc.ts` | состояние, форматирование, списки, структура, оглавление |
 | Вёрстка | `pagination.ts`, `sections.ts`, `hf.ts`, `ruler.ts` | страницы, разделы, колонтитулы, линейки |
 | DOCX | `docx.ts` | чтение и запись Office Open XML |
-| Чужие форматы | `import/` (`index.ts`, `sniff.ts`, `zipscan.ts`, `odt.ts`, `rtf.ts`, `doc.ts`, `cfb.ts`, `text.ts`, `crude.ts`, `lists.ts`), `export/` (`index.ts`, `odt.ts`, `rtf.ts`, `save-as-ui.ts`) | открытие odt, rtf, doc, txt, md, html и запись odt и rtf (ADR-036) |
+| Чужие форматы | `import/` (`index.ts`, `sniff.ts`, `zipscan.ts`, `odt.ts`, `rtf.ts`, `doc.ts`, `text.ts`, `crude.ts`, `lists.ts`), `export/` (`index.ts`, `odt.ts`, `rtf.ts`, `save-as-ui.ts`), контейнер CFB — `app/shared/src/cfb.ts` | открытие odt, rtf, doc, txt, md, html и запись odt и rtf (ADR-036) |
 | Стили | `styles-gallery.ts` | галерея стилей на «Главной» (ADR-034) |
 | Рисунки и таблицы | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `app/shared/src/smart-guides.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts`, `paste-special.ts` | ручки размера, плавающие объекты, фигуры, направляющие, таблицы, вставка из Excel |
 | Ссылки | `bookmarks*.ts`, `captions*.ts`, `xref.ts`, `footnotes.ts`, `biblio*.ts`, `comments.ts` | закладки, подписи, перекрёстные ссылки, сноски, литература, примечания |
