@@ -10,7 +10,7 @@ import { changes } from './linediff';
 import { sweep } from './pdf-sweep';
 import { isLine, vertices } from './shape-geom';
 import { outline, widthAt } from './stroke';
-import type { Api, DocInfo, FormField, InkStroke, ObjectOp, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
+import type { Api, DocInfo, FormField, InkStroke, ObjectOp, OcrWord, Op, PageObject, PageShape, Rect, Request, Shape } from './engine-types';
 
 let P: WrappedPdfiumModule;
 const ready = (async () => {
@@ -449,6 +449,37 @@ function addText(p: number, op: Extract<ObjectOp, { t: 'addtext' }>): void {
   const [cos, sin] = [Math.round(Math.cos(angle)), Math.round(Math.sin(angle))];
   P.FPDFPageObj_Transform(o, cos, sin, -sin, cos, x, y);
   P.FPDFPage_InsertObject(p, o);
+}
+
+/**
+ * Распознанные слова — невидимым текстом (режим 3) ровно поверх картинки: ширина подгоняется под слово на скане.
+ * Вид листа сверяется до и после; изменился — лист не трогаем.
+ */
+function addWords(i: number, words: OcrWord[]): void {
+  let p = page(i);
+  const before = snapshot(p);
+  const angle = (P.FPDFPage_GetRotation(p) * Math.PI) / 2;
+  const [cos, sin] = [Math.round(Math.cos(angle)), Math.round(Math.sin(angle))];
+  const [pw, ph] = [P.FPDF_GetPageWidthF(p), P.FPDF_GetPageHeightF(p)];
+  const font = loadedFont('LiberationSans-Regular');
+  const box = malloc(16);
+  for (const word of words) {
+    // Кегль — по высоте строки; `ph` — высота листа на экране (PDFium уже учёл поворот).
+    const size = Math.max(2, word.h * ph * 0.85);
+    const o = P.FPDFPageObj_CreateTextObj(doc!.handle, font, size);
+    setString(o, word.text);
+    P.FPDFTextObj_SetTextRenderMode(o, 3);
+    const wide = P.FPDFPageObj_GetBounds(o, box, box + 4, box + 8, box + 12) ? M().HEAPF32[(box >> 2) + 2] - M().HEAPF32[box >> 2] : 0;
+    if (wide > 0) P.FPDFPageObj_Transform(o, (word.w * pw) / wide, 0, 0, 1, 0, 0);
+    const [x, y] = fromScreen(p, word.x, word.y);
+    P.FPDFPageObj_Transform(o, cos, sin, -sin, cos, x, y);
+    P.FPDFPage_InsertObject(p, o);
+  }
+  free(box);
+  if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
+  closePages();
+  p = page(i);
+  if (differs(before, snapshot(p))) throw new Error(`лист ${i + 1} устроен сложно: добавить распознанный текст без изменения вида не получилось`);
 }
 
 // ---------- перо ----------
@@ -1132,6 +1163,9 @@ function apply(op: Op): void {
       if (!ok) throw new Error('не удалось переставить листы');
       break;
     }
+    case 'ocr':
+      for (const x of op.pages) addWords(x.page, x.words);
+      break;
     case 'rotate':
       for (const i of op.pages) { const p = page(i); P.FPDFPage_SetRotation(p, (P.FPDFPage_GetRotation(p) + op.by) % 4); }
       closePages(); // открытая страница помнит прежний поворот
@@ -1387,7 +1421,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   const { id, method, args } = e.data;
   try {
     await ready;
-    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || (o.t === 'restyle' && o.family) || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
+    if ((method === 'edit' || method === 'replay') && (args[0] as Op[]).some((o) => o.t === 'text' || o.t === 'addtext' || o.t === 'field' || o.t === 'ocr' || (o.t === 'restyle' && o.family) || (o.t === 'shape' && o.shape.kind === 'callout'))) await loadFontFiles();
     const result = (api[method] as (...a: unknown[]) => unknown)(...args);
     const move = result instanceof ArrayBuffer ? [result] : result instanceof Uint8Array ? [result.buffer] : (result as { pixels?: Uint8Array })?.pixels ? [(result as { pixels: Uint8Array }).pixels.buffer] : [];
     self.postMessage({ id, result }, { transfer: move as Transferable[] });

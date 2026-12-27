@@ -26,6 +26,7 @@ import { pdfLogo } from './logo';
 import { exportImages } from './export-images';
 import { NAMES } from './shape-geom';
 import { Objects } from './objects-ui';
+import { recognizeDialog } from './ocr/ocr-ui';
 import { Pen, type Tool } from './pen-ui';
 import { printDocument } from './print';
 import { Shapes } from './shapes-ui';
@@ -43,6 +44,8 @@ configureBolt({ idle: ['PDF придумали, чтобы его не прав�
 
 interface Open { name: string; bytes: Uint8Array; info: DocInfo }
 let doc: Open | null = null;
+/** Номер открытого документа: долгая работа (распознавание) не должна попасть в другой файл. */
+let docId = 0;
 let zoom: number | 'width' = 'width';
 let current = 0;
 /** Журнал действий с листами и отменённое (для повтора). Исходные байты не меняются. */
@@ -586,6 +589,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<boolean> {
       info = await call('open', bytes, password);
     }
     doc = { name, bytes, info };
+    docId++;
   } catch (e) {
     toast(`«${name}»: ${(e as Error).message}`);
     return false;
@@ -772,6 +776,19 @@ register(
   { id: 'file.save', label: desktop.isDesktop ? 'Сохранить' : 'Сохранить копию', keys: ['Ctrl+KeyS'], keywords: ['save', 'копия'], run: () => save() },
   { id: 'file.saveAs', label: 'Сохранить как', keys: ['Ctrl+Shift+KeyS'], keywords: ['другое имя'], run: () => save(true) },
   { id: 'edit.find', label: 'Найти', keys: ['Ctrl+KeyF'], keywords: ['поиск', 'find', 'текст'], run: () => { if (!doc) return; $('find').hidden = false; findInput.focus(); findInput.select(); } },
+  { id: 'ocr.run', label: 'Распознать скан', keywords: ['ocr', 'скан', 'текст с картинки', 'поиск в скане'], run: () => {
+    if (!doc) return;
+    recognizeDialog({
+      sizes: () => doc!.info.sizes,
+      current: () => current,
+      // Журнал и документ не менялись — результат ещё годится.
+      stamp: () => `${doc?.name}|${done.length}|${undone.length}|${docId}`,
+      idle: async () => { await busy; },
+      act: (op) => act(op, [current]),
+      dialog,
+      toast: (text) => toast(text),
+    });
+  } },
   { id: 'edit.undo', label: 'Отменить', keys: ['Ctrl+KeyZ'], keywords: ['undo', 'назад'], run: undo },
   { id: 'edit.redo', label: 'Повторить', keys: ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], keywords: ['redo'], run: redo },
   { id: 'obj.mode', label: 'Выделить объекты', keywords: ['переместить', 'удалить текст', 'картинку', 'правка', 'выбор'], run: () => toggleSelectMode() },
@@ -846,7 +863,7 @@ const TABS: RibbonTab[] = [
       { type: 'select', command: 'text.size', options: ['', '8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36', '48', '72'].map((v) => ({ value: v, label: v || 'Кегль' })), width: 76 },
       { type: 'select', command: 'text.color', options: [['', 'Цвет'], ['#000000', 'Чёрный'], ['#c62828', 'Красный'], ['#1f3fbf', 'Синий'], ['#2e7d32', 'Зелёный'], ['#ef6c00', 'Оранжевый'], ['#757575', 'Серый'], ['#ffffff', 'Белый']].map(([value, label]) => ({ value, label })), width: 96 },
     ] },
-    { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }] },
+    { name: 'Редактирование', items: [{ type: 'large', command: 'edit.find', icon: 'search', label: 'Найти' }, { type: 'large', command: 'ocr.run', icon: 'ocr', label: 'Распознать' }] },
   ] },
   { id: 'insert', label: 'Вставка', groups: [
     { name: 'Изображения', items: [{ type: 'large', command: 'insert.picture', icon: 'image', label: 'Рисунок' }] },

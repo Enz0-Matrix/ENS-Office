@@ -165,6 +165,10 @@ MPL-2.0 у lightningcss относится к инструменту сборк�
 | PDFium (внутри `pdfium.wasm`) | из сборки 2.15.1 | разбор, показ и правка PDF | BSD-3-Clause и Apache-2.0 (`LICENSE.pdfium` пакета) | The PDFium Authors |
 | Liberation Sans, Serif, Mono (`app/pdf/public/fonts`) | 2.x | замена шрифта при правке текста | SIL OFL 1.1 (`public/fonts/OFL.txt`) | Google Corporation, Red Hat, Inc. |
 | Carlito (`app/pdf/public/fonts`) | 1.x | то же, вместо Calibri | SIL OFL 1.1 | tyPoland Lukasz Dziedzic |
+| tesseract.js | 7.0.0 | распознавание сканов: поток и обёртка | Apache-2.0 | naptha |
+| tesseract.js-core (внутри `ocr/core.wasm.js`) | 7.0.0 | Tesseract OCR и Leptonica в WebAssembly | Apache-2.0; Leptonica — BSD-2-Clause (`public/licenses`) | The Tesseract Authors, Leptonica |
+| @tesseract.js-data/rus, /eng (`4.0.0_best_int`) | 1.0.0 | модели русского и английского языков (tessdata) | пакет — MIT, модели tessdata — Apache-2.0 | Google, naptha |
+| wasm-feature-detect, idb-keyval; bmp-js, is-url, node-fetch, regenerator-runtime, zlibjs, opencollective-postinstall | по `package-lock.json` | зависимости tesseract.js | Apache-2.0; MIT | авторы пакетов |
 
 Шрифты, значки Fluent и пакеты Tauri — те же, что у других приложений (см. выше). PDFium включает сторонние
 библиотеки (FreeType, libjpeg-turbo, OpenJPEG, Little-CMS, zlib и др.) с разрешительными лицензиями: тексты лежат в
