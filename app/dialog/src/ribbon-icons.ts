@@ -10,6 +10,7 @@ import chat_24 from '@fluentui/svg-icons/icons/chat_24_regular.svg?raw';
 import settings_24 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw';
 import signature_24 from '@fluentui/svg-icons/icons/signature_24_regular.svg?raw';
 import task_list_square_ltr_24 from '@fluentui/svg-icons/icons/task_list_square_ltr_24_regular.svg?raw';
+import book_open_24 from '@fluentui/svg-icons/icons/book_open_24_regular.svg?raw';
 import calendar_24 from '@fluentui/svg-icons/icons/calendar_ltr_24_regular.svg?raw';
 
 const ICONS: Record<string, string> = {
@@ -24,6 +25,7 @@ const ICONS: Record<string, string> = {
   'book': contact_card_24,
   'chat-open': chat_24,
   'prefs': settings_24,
+  'dict': book_open_24,
 };
 
 export function drawRibbonIcons(): void {

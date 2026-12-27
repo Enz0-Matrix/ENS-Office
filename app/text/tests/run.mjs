@@ -3484,7 +3484,7 @@ await test('словарь: фамилия Едренников во всех ф
   ok((await p.$$eval('#dialog .dict-row span', (a) => a.map((x) => x.textContent))).includes('ЕНСОфис'), 'слово добавлено из окна');
   await p.click('#dialog .dict-row:has-text("Зюзюкинцев") >> nth=0 >> button');
   await p.keyboard.press('Escape');
-  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('ens-text.dict')));
+  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('ens.proof.words')));
   ok(saved.includes('ЕНСОфис') && !saved.includes('Зюзюкинцев'), `словарь сохранён у пользователя: ${saved.length} слов`);
   ok(!(await ok1()).includes('Зюзюкинцев'), 'удалённое слово снова проверяется');
   eq(await p.evaluate(() => window.ens.view.state.doc.textContent.includes('Зюзюкинцевым')), true, 'текст документа не тронут');

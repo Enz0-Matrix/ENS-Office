@@ -10,7 +10,8 @@ import { CellSelection } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
 import { command, keyLabel, run } from '../../shared/src/commands';
 import { schema } from './schema';
-import { addWords, isKnownWord, wordAt } from './dict';
+import { addWords, isKnownWord } from '../../shared/src/proof/userdict';
+import { wordAt } from './dict';
 import { proofEnabled, skipWord, spellingAt, suggestions } from './spelling';
 
 export interface CtxHost {
@@ -124,9 +125,9 @@ function items(kinds: CtxKind[]): Entry[] {
   out.push(cmd('list.bullet', 'Маркированный список'), cmd('list.ordered', 'Нумерованный список'), '-', cmd('review.inspector', 'Рентген форматирования'));
   const word = wordAt(v.state);
   if (word && !isKnownWord(word) && !proofEnabled()) {
-    out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(v, word, true); } });
+    out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(word); } });
   }
-  if (word && !isKnownWord(word) && proofEnabled()) out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(v, word, true); } });
+  if (word && !isKnownWord(word) && proofEnabled()) out.push('-', { label: `Добавить «${word}» в словарь`, run: () => { addWords(word); } });
   if (!proofEnabled()) out.push('-', { label: 'Орфография: Shift + правый щелчок по слову', run: () => undefined, disabled: true, hint: true });
   return out;
 }
@@ -145,7 +146,7 @@ function spellItems(s: Spelling): Entry[] {
     { label: 'Подбираю варианты…', run: () => undefined, disabled: true, hint: true, suggest: true },
     '-',
     { label: 'Пропустить слово', run: () => skipWord(word) },
-    { label: `Добавить «${word}» в словарь`, run: () => { addWords(H.view(), word, true); } },
+    { label: `Добавить «${word}» в словарь`, run: () => { addWords(word); } },
   ];
 }
 

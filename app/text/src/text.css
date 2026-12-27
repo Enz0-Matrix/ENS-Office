@@ -428,11 +428,6 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
 @media print { .ProseMirror .hm-w, .ProseMirror.show-marks .hm-sp::after, .ProseMirror.show-marks .hm-nb::after, .ProseMirror.show-marks span.pm-tab::after, .ProseMirror.show-marks span.pm-tab::before { display: none !important; content: none !important; } }
 
 /* Окно «Словарь» (dict.ts). */
-.dict-list { max-height: 34vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; margin: 8px 0; min-height: 40px; }
-.dict-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2px 6px; }
-.dict-row:hover { background: rgba(0,0,0,.04); }
-.dict-forms { display: flex; gap: 6px; align-items: center; font-size: 13px; }
-.dict-empty, .dict-builtin { color: var(--muted); font-size: 13px; }
 
 /* Меню «Файл» ENS-Text (backstage-ui.ts): основа — .backstage и .bs-* из общих стилей ENS-Table. */
 .text-backstage .bs-tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }

@@ -22,6 +22,7 @@ import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
+import { openDictionary } from '../../shared/src/proof/dict-ui';
 import { signatureDialog } from './signature-ui';
 import { tasksWindow, type TasksHost } from './tasks-ui';
 import { printMail } from './print';
@@ -584,6 +585,7 @@ const book: ContactsHost = {
 };
 document.getElementById('book')!.onclick = () => contactsWindow(book);
 view.contact = (a) => contactsWindow(book, a);
+document.getElementById('dict')!.onclick = () => openDictionary();
 document.getElementById('prefs')!.onclick = () => settingsDialog(prefs, applyPrefs, {
   helper: settings.helper,
   setHelper: (on) => { settings.helper = on; boltApply(); saveSettings(); },
