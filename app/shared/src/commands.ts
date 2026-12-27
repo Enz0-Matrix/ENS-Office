@@ -20,8 +20,31 @@ export interface Command {
 
 const commands = new Map<string, Command>();
 
+/** Свои сочетания пользователя: команда → сочетания (пустой список — без клавиш). См. hotkeys.ts. */
+let overrides: Record<string, string[]> = {};
+const defaults = new Map<string, string[] | undefined>();
+let suspended = false;
+
 export function register(...list: Command[]): void {
-  for (const c of list) commands.set(c.id, c);
+  for (const c of list) {
+    commands.set(c.id, c);
+    defaults.set(c.id, c.keys);
+    if (overrides[c.id]) c.keys = overrides[c.id];
+  }
+}
+
+export function setKeyOverrides(next: Record<string, string[]>): void {
+  overrides = next;
+  for (const c of commands.values()) c.keys = next[c.id] ?? defaults.get(c.id);
+}
+
+export function defaultKeys(id: string): string[] {
+  return defaults.get(id) ?? [];
+}
+
+/** Пока открыто окно назначения клавиш, сочетания не выполняют команд. */
+export function suspendKeys(on: boolean): void {
+  suspended = on;
 }
 
 export function command(id: string): Command | undefined {
@@ -59,6 +82,7 @@ export function keyLabel(key: string): string {
 
 /** Выполняет команду, привязанную к сочетанию; true, если такая нашлась. */
 export function handleKey(e: KeyboardEvent): boolean {
+  if (suspended) return false;
   const key = keyOf(e);
   for (const c of commands.values()) {
     if (!c.nativeKeys && c.keys?.includes(key)) {

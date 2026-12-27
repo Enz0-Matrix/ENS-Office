@@ -6,6 +6,7 @@ import { ownSelectList } from './select-list';
 import { command, keyLabel, register, run } from './commands';
 import { openQatCustomize, QAT_MAX, quickAccess } from './qat';
 import { openRibbonCustomize } from './ribbon-customize';
+import { initHotkeys } from './hotkeys';
 import { applyLayout, EMPTY_LAYOUT, parseLayout, type RibbonLayout } from './ribbon-layout';
 import { ICONS } from './icons';
 import { OFFICE_FONTS } from './fonts';
@@ -701,6 +702,8 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     layout,
     save,
   });
+  const hotkeys = initHotkeys(options.app, () => redraw());
+  register({ id: 'view.hotkeys', label: 'Горячие клавиши…', keywords: ['keyboard shortcuts', 'сочетания клавиш', 'назначить клавиши', 'профиль клавиш'], run: hotkeys });
   register({ id: 'view.ribbonCustomize', label: 'Настроить ленту…', keywords: ['customize ribbon', 'лента', 'вкладки', 'группы', 'скрыть вкладку', 'порядок'], run: customize });
   register({ id: 'view.qatCustomize', label: 'Панель быстрого доступа…', keywords: ['quick access', 'быстрый доступ', 'панель', 'заголовок', 'кнопки'], run: customizeQat });
 
@@ -720,7 +723,7 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
     const own: { label: string; run: () => void }[] = [];
     if (id && target!.closest('.quick-access')) own.push({ label: 'Удалить с панели быстрого доступа', run: () => saveQat(list.filter((x) => x !== id)) });
     else if (id && qat.allowed(id) && !list.includes(id) && list.length < QAT_MAX) own.push({ label: 'Добавить на панель быстрого доступа', run: () => saveQat([...list, id]) });
-    for (const it of [...own, ...(options.menu?.() ?? []), { label: 'Панель быстрого доступа…', run: customizeQat }, { label: 'Настроить ленту…', run: customize }]) {
+    for (const it of [...own, ...(options.menu?.() ?? []), { label: 'Панель быстрого доступа…', run: customizeQat }, { label: 'Настроить ленту…', run: customize }, { label: 'Горячие клавиши…', run: hotkeys }]) {
       const m = document.createElement('button');
       m.className = 'ribbon-menu-item';
       m.setAttribute('role', 'menuitem');
