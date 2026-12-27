@@ -74,6 +74,10 @@ export interface PageShape { k: number; shape: Shape; editable: boolean }
 /** Штрих на странице (пометка Ink): номер пометки, ломаные в долях страницы, толщина в пунктах. */
 export interface InkStroke { k: number; paths: [number, number][][]; width: number }
 
+/** Распознанное слово: левый край, базовая линия, ширина и высота строки — в долях листа, как он на экране. */
+export interface OcrWord { text: string; x: number; y: number; w: number; h: number }
+export interface OcrPage { page: number; words: OcrWord[] }
+
 /** Одно действие с листами. Журнал действий и есть отмена: исходник плюс повтор журнала (ADR-042). */
 export type Op =
   | ObjectOp
@@ -81,6 +85,8 @@ export type Op =
   | { t: 'blank'; at: number; w: number; h: number }
   | { t: 'insert'; at: number; file: number }
   | { t: 'move'; pages: number[]; to: number }
+  /** Невидимый текст поверх сканов (распознавание). */
+  | { t: 'ocr'; pages: OcrPage[] }
   | { t: 'rotate'; pages: number[]; by: 1 | 3 };
 
 export interface Rect { x: number; y: number; w: number; h: number }

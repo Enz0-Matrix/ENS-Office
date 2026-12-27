@@ -88,6 +88,16 @@ await test('открыть с диска, сохранить под новым �
   ok(statSync(join(docs, 'новый.pdf')).size > size, 'повторное сохранение не записано');
 });
 
+await test('распознавание: помощник отдаёт модели и поток из своей папки', async ({ docs, start }) => {
+  const file = join(docs, 'скан.pdf');
+  copyFileSync(join(here, 'fixtures', 'skan.pdf'), file);
+  const p = await start(file);
+  await named(p, 'скан.pdf');
+  await p.click('#ribbon [data-command="ocr.run"]');
+  await p.click('.modal button:has-text("Этот лист")');
+  await p.waitForSelector('#toast:has-text("Распознано листов: 1")', { timeout: 90000 });
+});
+
 await test('меню «Файл»: последние и избранное открываются с диска', async ({ docs, start }) => {
   const file = source(docs);
   const p = await start(file);
