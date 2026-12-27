@@ -28,7 +28,7 @@ interface Side { doc: PMNode; meta: DocMeta; name: string }
 export function compareSides(older: Side, newer: Side, author: string, date = new Date()): { doc: PMNode; meta: DocMeta; name: string; inserted: number; deleted: number } {
   const res = compareDocs(older.doc, newer.doc, { author, date: date.toISOString().replace(/\.\d+Z$/, 'Z') });
   const strip = (n: string) => n.replace(/\.docx$/i, '');
-  return { doc: res.doc, meta: structuredClone(newer.meta), name: `Сравнение — ${strip(older.name)} и ${strip(newer.name)}`, inserted: res.inserted, deleted: res.deleted };
+  return { doc: res.doc, meta: { ...structuredClone(newer.meta), macros: undefined }, name: `Сравнение — ${strip(older.name)} и ${strip(newer.name)}`, inserted: res.inserted, deleted: res.deleted };
 }
 
 export function compareDialog(host: CompareHost, preset?: { olderVersion?: string }): void {

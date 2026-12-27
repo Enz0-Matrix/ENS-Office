@@ -5,10 +5,10 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import type { DocMeta } from '../docx';
 
-export type ExportFormat = 'docx' | 'odt' | 'rtf' | 'pdf';
+export type ExportFormat = 'docx' | 'docm' | 'odt' | 'rtf' | 'pdf';
 
 export interface Exporter {
-  format: Exclude<ExportFormat, 'docx' | 'pdf'>;
+  format: Exclude<ExportFormat, 'docx' | 'docm' | 'pdf'>;
   /** Собрать файл. Бросает ошибку, если собрать нельзя; документ при этом не меняется. */
   build(doc: PMNode, meta: DocMeta, name: string): Uint8Array;
   /** Что этот формат не сохраняет, по возможностям документа (список строк для окна). */
@@ -17,6 +17,7 @@ export interface Exporter {
 
 export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mime: string; hint: string }> = {
   docx: { label: 'Документ Word (.docx)', ext: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', hint: 'Рабочий формат программы: сохраняет всё.' },
+  docm: { label: 'Документ Word с макросами (.docm)', ext: 'docm', mime: 'application/vnd.ms-word.document.macroEnabled.12', hint: 'Всё, что и .docx, плюс макросы документа.' },
   odt: { label: 'Документ OpenDocument (.odt)', ext: 'odt', mime: 'application/vnd.oasis.opendocument.text', hint: 'Для LibreOffice, Р7-Офис и других программ. Документ в программе останется в .docx.' },
   rtf: { label: 'Текст с форматированием (.rtf)', ext: 'rtf', mime: 'application/rtf', hint: 'Простой обменный формат для старых программ. Документ в программе останется в .docx.' },
   pdf: { label: 'PDF (через печать)', ext: 'pdf', mime: 'application/pdf', hint: 'Откроется системная печать: выберите принтер «Сохранить как PDF» (Chromium и WebView2 это умеют). Файл пишет система, вид страниц тот же, что при печати.' },
@@ -26,7 +27,7 @@ const registry = new Map<Exporter['format'], Exporter>();
 export const registerExporter = (e: Exporter): void => { registry.set(e.format, e); };
 export const exporterFor = (f: ExportFormat): Exporter | undefined => (f === 'odt' || f === 'rtf' ? registry.get(f) : undefined);
 /** Форматы, доступные в окне: docx и pdf всегда, odt и rtf когда писатель подключён. */
-export const availableFormats = (): ExportFormat[] => ['docx', ...(registry.has('odt') ? (['odt'] as const) : []), ...(registry.has('rtf') ? (['rtf'] as const) : []), 'pdf'];
+export const availableFormats = (macros = false): ExportFormat[] => [...(macros ? (['docm'] as const) : []), 'docx', ...(registry.has('odt') ? (['odt'] as const) : []), ...(registry.has('rtf') ? (['rtf'] as const) : []), 'pdf'];
 
 /** Что есть в документе (для списка «не сохраняется»). */
 export interface Features {
@@ -61,9 +62,11 @@ export function scanFeatures(doc: PMNode, meta: DocMeta): Features {
 
 /** Общие потери формата, которого у нас нет в docx: всё, что не пишется ни одним из экспортёров. */
 export function exportLosses(format: ExportFormat, doc: PMNode, meta: DocMeta): string[] {
-  if (format === 'docx') return [];
+  if (format === 'docm') return [];
+  const macros = meta.macros ? ['макросы VBA'] : [];
+  if (format === 'docx') return macros;
   const f = scanFeatures(doc, meta);
   if (format === 'pdf') return ['PDF пишет система: редактировать его в ENS-Text нельзя; метки на полях и примечания в печать не попадают.'];
   const e = exporterFor(format);
-  return e ? e.losses(f) : [];
+  return e ? [...macros, ...e.losses(f)] : macros;
 }

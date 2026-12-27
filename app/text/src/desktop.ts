@@ -18,7 +18,9 @@ export interface Host {
   /** Пустой нетронутый документ: его можно заменить, не открывая новое окно. */
   isPristine(): boolean;
   /** Собирает docx и проверяет его чтением; бросает ошибку, если файл не читается. */
-  docxBytes(name: string): Uint8Array;
+  docxBytes(name: string, docm?: boolean): Uint8Array;
+  /** В документе есть макросы: по умолчанию сохраняем .docm. */
+  hasMacros(): boolean;
   /** Окно «Сохранить как»: формат и список того, что он не сохраняет. null — отмена. */
   /** Чего не сохранит формат (odt, rtf): список для предупреждения перед записью. */
   exportLosses(format: 'odt' | 'rtf'): string[];
@@ -39,7 +41,7 @@ export interface Host {
   /** Открывает снимок восстановления (документ остаётся несохранённым). */
   restoreJson(json: string, title: string): void;
   /** Документ сохранён под этим именем. */
-  markSaved(name: string): void;
+  markSaved(name: string, ext?: 'docx' | 'docm'): void;
 }
 
 const newId = () => `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -111,7 +113,7 @@ async function leave(): Promise<boolean> {
     const c = await askSave();
     if (c === 'cancel' || (c === 'save' && !(await save()))) return false;
     // «Не сохранять» — частая ошибка: копия остаётся в «Копиях на диске».
-    if (c === 'discard') await historyStore('discarded', `${host.name()}.docx`, host.copyBytes()).catch(() => {});
+    if (c === 'discard') await historyStore('discarded', `${host.name()}.${host.hasMacros() ? 'docm' : 'docx'}`, host.copyBytes()).catch(() => {});
   }
   await recovery.forget(file.id).catch(() => {});
   tracked = false;
@@ -199,16 +201,23 @@ export async function save(asNew = false): Promise<boolean> {
 
 async function saveAs(): Promise<boolean> {
   // Одно окно: системный выбор места и имени. Формат по расширению имени (docx по умолчанию, odt, rtf, pdf), отдельного окна с именем нет.
-  const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.docx`;
+  const name = `${host.name().replace(/ \(восстановлено\)$/, '')}.${host.hasMacros() ? 'docm' : 'docx'}`;
   const dir = file.path && !isMobile ? file.path.replace(/[\\/][^\\/]*$/, '') : '';
   const path = await pickSave(dir ? `${dir}${file.path.includes('\\') ? '\\' : '/'}${name}` : name);
   if (!path) return false;
   // Адрес content:// не содержит имени: узнаём его у системы и расширение к адресу не приписываем.
   if (isMobile) await inspectFile(path).catch(() => {});
-  const ext = /\.(docx|odt|rtf|pdf)$/i.exec(fileName(path))?.[1].toLowerCase();
+  const ext = /\.(docx|docm|odt|rtf|pdf)$/i.exec(fileName(path))?.[1].toLowerCase();
   if (ext === 'pdf') { host.print(); return false; }
   if (ext === 'odt' || ext === 'rtf') return exportAs(ext, path);
-  return writeTo(isMobile || ext === 'docx' ? path : `${path}.docx`, true);
+  const target = isMobile || ext === 'docx' || ext === 'docm' ? path : `${path}.${host.hasMacros() ? 'docm' : 'docx'}`;
+  if (host.hasMacros() && !/\.docm$/i.test(fileName(target))) {
+    const c = await choose('Макросы не сохранятся', 'В документе есть макросы, а в файле .docx их хранить нельзя. Сохраните как .docm, чтобы они остались.',
+      [{ id: 'docm', label: 'Выбрать .docm', primary: true }, { id: 'docx', label: 'Сохранить без макросов' }, { id: 'no', label: 'Отмена' }]);
+    if (c === 'docm') return saveAs();
+    if (c !== 'docx') return false;
+  }
+  return writeTo(target, true);
 }
 
 /** Экспорт в odt или rtf в уже выбранный файл; документ не привязывается к нему и остаётся .docx. Что формат не сохранит, говорим до записи. */
@@ -242,7 +251,7 @@ async function writeTo(path: string, isNew: boolean): Promise<boolean> {
   }
   let bytes: Uint8Array;
   try {
-    bytes = host.docxBytes(baseName(path));
+    bytes = host.docxBytes(baseName(path), /\.docm$/i.test(fileName(path)));
   } catch (e) {
     toast(`Не удалось подготовить файл: ${(e as Error)?.message ?? e}. Документ в программе не потерян.`);
     return false;
@@ -277,7 +286,7 @@ async function writeTo(path: string, isNew: boolean): Promise<boolean> {
   host.afterSaved(path);
   file.path = path;
   if (path !== file.lossySource) { file.lossy = []; file.lossySource = ''; }
-  host.markSaved(baseName(path));
+  host.markSaved(baseName(path), /\.docm$/i.test(fileName(path)) ? 'docm' : 'docx');
   if (file.recoveredFrom) {
     await recovery.discard(file.recoveredFrom.session, file.recoveredFrom.id).catch(() => {});
     file.recoveredFrom = undefined;
@@ -292,7 +301,7 @@ async function writeTo(path: string, isNew: boolean): Promise<boolean> {
 async function backupExisting(path: string): Promise<void> {
   try {
     if (!(await inspectFile(path)).size) return; // нет файла или он пуст — копировать нечего
-    await historyStore('backup', `${baseName(path)}.docx`, await readFile(path));
+    await historyStore('backup', `${baseName(path)}.${/\.docm$/i.test(fileName(path)) ? 'docm' : 'docx'}`, await readFile(path));
   } catch { /* копия — страховка, а не условие сохранения */ }
 }
 
@@ -443,7 +452,7 @@ async function setupClose(): Promise<void> {
       if (c === 'cancel') return;
       if (c === 'save' && !(await save())) return;
       // «Не сохранять» — частая ошибка: копия документа остаётся в «Копиях на диске» на 14 дней.
-      if (c === 'discard') await historyStore('discarded', `${host.name()}.docx`, host.copyBytes()).catch(() => {});
+      if (c === 'discard') await historyStore('discarded', `${host.name()}.${host.hasMacros() ? 'docm' : 'docx'}`, host.copyBytes()).catch(() => {});
     }
     await recovery.forget(file.id).catch(() => {});
     if ((await getAllWebviewWindows()).length <= 1) await recovery.endSession().catch(() => {});

@@ -4,6 +4,7 @@
 import { unzipSync } from 'fflate';
 import { visibleSource } from '../../../shared/src/vba/attributes';
 import { readCfb } from '../import/cfb';
+import { fromBase64, type MacroPackage } from './package';
 
 export interface VbaModule { name: string; code: string }
 
@@ -92,4 +93,11 @@ export function docxMacros(bytes: Uint8Array): { modules: VbaModule[]; error?: s
   if (tooBig) return { modules: [], error: 'проект слишком велик' };
   if (!bin) return null;
   try { return { modules: readVbaProject(bin) }; } catch (e) { return { modules: [], error: e instanceof Error ? e.message : String(e) }; }
+}
+
+/** Модули из сохранённых в документе частей; нечитаемый проект — пусто (части всё равно сохраняются). */
+export function projectModules(pkg: MacroPackage | undefined): VbaModule[] {
+  const bin = pkg?.parts.find((p) => p.name.toLowerCase() === 'vbaproject.bin');
+  if (!bin) return [];
+  try { return readVbaProject(fromBase64(bin.data)); } catch { return []; }
 }
