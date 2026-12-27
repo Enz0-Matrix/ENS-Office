@@ -5,7 +5,7 @@
 import {
   ask, closeGuardLocal, isDesktop, isTauri, openTarget, openWindow, recovery, setDialogProfile, startupFile, type RecoverableDoc,
 } from '../../shared/src/platform';
-import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
+import { canSaveInPlace, fileName, inspectFile, isMobile, nameAs, pickDocument, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { choose, dialog, el, toast } from './ui';
 import { historyStore } from '../../shared/src/platform';
 import { APP_VERSION } from './version';
@@ -102,8 +102,12 @@ export async function start(h: Host): Promise<void> {
 // --- Открытие ---
 
 export async function openDialog(): Promise<void> {
-  const path = await pickOpen(undefined, 'Открыть документ');
-  if (path) await openPath(path);
+  try {
+    const path = isMobile ? await pickDocument() : await pickOpen(undefined, 'Открыть документ');
+    if (path) await openPath(path);
+  } catch (e) {
+    toast(String((e as Error)?.message ?? e));
+  }
 }
 
 /** Телефон: окно одно. Перед заменой документа — «Сохранить?»; false — остаёмся в нём. */
@@ -158,12 +162,16 @@ export async function openPath(path: string): Promise<void> {
       return;
     }
     const lossy = r.lossy;
-    // Телефон: открытое считается копией, «Сохранить» спросит, куда записать новый файл.
-    file.path = isMobile ? '' : path;
-    file.modifiedMs = isMobile ? 0 : info.modified_ms;
+    // Телефон: без права записи открытое считается копией, «Сохранить» спросит, куда записать новый файл.
+    const ownPath = !isMobile || canSaveInPlace(path) ? path : '';
+    file.path = ownPath;
+    file.modifiedMs = ownPath ? info.modified_ms : 0;
     file.lossy = lossy;
     file.lossySource = lossy.length ? path : '';
-    if (isMobile) toast('Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
+    if (isMobile) {
+      toast(ownPath ? '«Сохранить» запишет в этот же файл, прежнее содержимое останется в «Копиях на диске».'
+        : 'Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
+    }
     if (info.readonly && !isMobile) toast('Файл только для чтения: изменения можно сохранить под другим именем.');
   } catch (e) {
     toast(`Не удалось открыть файл: ${(e as Error)?.message ?? e}`);
@@ -187,6 +195,12 @@ export function detach(): void {
 
 /** Копия с диска (предыдущее сохранение, закрытое без сохранения) открывается в новом окне. */
 export async function openCopy(path: string): Promise<void> {
+  if (isMobile) {
+    // Окно на телефоне одно; имя копии — без метки времени.
+    nameAs(path, fileName(path).replace(/^\d+__/, ''));
+    await openPath(path);
+    return;
+  }
   await openWindow(`open=${encodeURIComponent(path)}`, baseName(path));
 }
 
@@ -299,6 +313,7 @@ async function writeTo(path: string, isNew: boolean): Promise<boolean> {
 
 /** Прежнее содержимое файла — в «Копии на диске» (10 последних на файл): если перезапись оказалась ошибкой, оно не потеряно. */
 async function backupExisting(path: string): Promise<void> {
+  if (isMobile && canSaveInPlace(path)) return; // копию пишет сам телефонный слой, без неё он файл не трогает
   try {
     if (!(await inspectFile(path)).size) return; // нет файла или он пуст — копировать нечего
     await historyStore('backup', `${baseName(path)}.${/\.docm$/i.test(fileName(path)) ? 'docm' : 'docx'}`, await readFile(path));

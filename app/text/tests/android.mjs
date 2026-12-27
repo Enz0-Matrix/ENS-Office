@@ -23,9 +23,10 @@ await page.addInitScript(() => {
     async invoke(cmd, args, options) {
       calls.push(cmd);
       const header = () => decodeURIComponent(options.headers.path);
-      if (cmd === 'plugin:dialog|open') return 'content://docs/1';
+      if (cmd === 'content_open') return { uri: window.__mock.uri ?? 'content://docs/1', writable: !!window.__mock.writable };
+      if (cmd === 'history_store') { if (options.headers.kind !== 'backup') return '/history/0'; (window.__mock.backups ??= []).push({ name: decodeURIComponent(options.headers.name), bytes: new Uint8Array(args).slice() }); return '/history/1'; }
       if (cmd === 'plugin:dialog|save') return 'content://docs/2';
-      if (cmd === 'content_inspect') return { kind: 'docx', size: files.get(args.path)?.length ?? 0, modified_ms: 0, readonly: false, name: args.path.endsWith('/1') ? 'Письмо.docx' : 'Письмо (1).docx' };
+      if (cmd === 'content_inspect') return { kind: 'docx', size: files.get(args.path)?.length ?? 0, modified_ms: 0, readonly: false, name: args.path.endsWith('/1') ? 'Письмо.docx' : args.path.endsWith('/3') ? 'Приказ.docx' : 'Письмо (1).docx' };
       if (cmd === 'content_read') return files.get(args.path).slice().buffer;
       if (cmd === 'content_save') { files.set(header(), new Uint8Array(args)); return 0; }
       if (cmd === 'recovery_list') return [];
@@ -79,6 +80,31 @@ const r = await page.evaluate(async () => {
 ok(r.saved === 'Было в файле и стало', `сохранено в новый файл: ${r.saved}`);
 ok(JSON.stringify(r.original) === JSON.stringify(original), 'исходный файл не изменён');
 ok(r.title.startsWith('Письмо (1)'), `заголовок после сохранения: ${r.title}`);
+
+// Файл с правом записи: «Сохранить» пишет в него же, прежнее содержимое — в копии на диске.
+ok(await page.evaluate(() => window.__mock.backups === undefined), 'копия (без права записи) не создаёт копий на диске');
+const before = await page.evaluate(async () => {
+  const { exportDocx, newMeta } = await import('/src/docx.ts');
+  const { schema } = await import('/src/schema.ts');
+  const bytes = exportDocx(schema.node('doc', null, [schema.node('paragraph', null, [schema.text('Приказ был')])]), newMeta(), 'Приказ', '');
+  window.__mock.files.set('content://docs/3', bytes);
+  Object.assign(window.__mock, { uri: 'content://docs/3', writable: true });
+  return Array.from(bytes);
+});
+await page.keyboard.press('Control+o');
+await page.waitForFunction(() => document.title.startsWith('Приказ'), null, { timeout: 15000 });
+await page.getByText('Приказ был').tap();
+await page.keyboard.press('End');
+await page.keyboard.type(' и есть');
+await page.locator('#qa-save').tap();
+await page.waitForFunction(() => window.__mock.backups?.length, null, { timeout: 15000 }).catch(() => {});
+await page.waitForFunction(() => !document.title.includes('*'), null, { timeout: 15000 }).catch(() => {});
+const inPlace = await page.evaluate(async () => {
+  const { importDocx } = await import('/src/docx.ts');
+  return { text: importDocx(window.__mock.files.get('content://docs/3')).doc.textContent, backups: window.__mock.backups?.map((b) => [b.name, Array.from(b.bytes)]) };
+});
+ok(inPlace.text === 'Приказ был и есть', `«Сохранить» записал в тот же файл: ${inPlace.text}`);
+ok(inPlace.backups?.length === 1 && inPlace.backups[0][0] === 'Приказ.docx' && String(inPlace.backups[0][1]) === String(before), 'прежнее содержимое — в одной копии на диске');
 
 await page.setViewportSize({ width: 863, height: 360 });
 await page.waitForTimeout(500);
