@@ -28,6 +28,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fs = "=2.7.1"
+tauri-plugin-ens-doc = { path = "../../shared/android-doc" }
 
 [profile.release]
 lto = true

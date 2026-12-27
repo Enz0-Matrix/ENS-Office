@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-ens-doc"
+version = "0.1.0"
+description = "ENS-Office: выбор файла на Android с правом записи (ACTION_OPEN_DOCUMENT)"
+license = "AGPL-3.0-or-later"
+edition = "2021"
+publish = false
+links = "tauri-plugin-ens-doc"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "=2.12.1", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

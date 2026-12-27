@@ -13,7 +13,7 @@ import { bookCells, HUGE_SAVE_CELLS, skipXlsxSnapshot } from './snapshot-guard';
 import { scheduleRecalcOnOpen } from './recalc-open';
 import { xlsxInWorker } from './snapshot-xlsx';
 import { ask, closeGuardLocal, setDialogProfile, isDesktop, osUserName, isTauri, startupFile, openWindow, pickFolder, recovery, type RecoverableDoc } from '../../shared/src/platform';
-import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
+import { canSaveInPlace, fileName, inspectFile, isMobile, pickDocument, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { localeId, saveSettings, settings, updateShared } from '../../shared/src/settings';
 
 export interface Doc {
@@ -277,8 +277,12 @@ export async function openDialog(): Promise<void> {
     document.getElementById('file-input')!.click();
     return;
   }
-  const path = await pickOpen();
-  if (path) await openPath(path);
+  try {
+    const path = await pickDocument();
+    if (path) await openPath(path);
+  } catch (e) {
+    host.toast(String(e));
+  }
 }
 
 export async function openPath(path: string): Promise<void> {
@@ -309,19 +313,24 @@ export async function openPath(path: string): Promise<void> {
     const t2 = performance.now();
     if (isDesktop) await recovery.forget(doc.id).catch(() => {});
     const lost = lostOf(model);
-    host.setModel(model, { id: newId(), path: isMobile ? '' : path, title: baseName(path), modifiedMs: info.modified_ms, dirty: false, lost: lost.length ? lost : undefined });
+    // Телефон: без права записи открытое считается копией.
+    const ownPath = !isMobile || canSaveInPlace(path) ? path : '';
+    host.setModel(model, { id: newId(), path: ownPath, title: baseName(path), modifiedMs: info.modified_ms, dirty: false, lost: lost.length ? lost : undefined });
     const t3 = performance.now();
     await track();
     const t4 = performance.now();
     try { model.clearEnsChanges(); } catch { /* старый движок */ } // подготовка листа после открытия — не правка
-    onOpened(model, isMobile ? '' : path, await currentUser(), host);
+    onOpened(model, ownPath, await currentUser(), host);
     const t5 = performance.now();
     await updateLinks(true); // как Excel: значения из закрытых книг-источников — свежие
     scheduleRecalcOnOpen(model, () => host.model(), () => host.refresh?.(), (t) => host.toast(t));
     const t6 = performance.now();
     noteOpen({ bytes: bytes.length, readMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), setModelMs: Math.round(t3 - t2), trackMs: Math.round(t4 - t3), afterOpenMs: Math.round(t5 - t4), linksMs: Math.round(t6 - t5), totalMs: Math.round(t6 - t0) });
     boltSlowOpen(t6 - t0);
-    if (isMobile) host.toast('Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
+    if (isMobile) {
+      host.toast(ownPath ? '«Сохранить» запишет в этот же файл, прежнее содержимое останется в «Прежних версиях».'
+        : 'Открыта копия: «Сохранить» запишет новый файл, исходный не изменится.');
+    }
     if (info.readonly) host.toast('Файл только для чтения: изменения можно сохранить под другим именем.');
     if (lost.length) {
       host.toast(`В книге есть то, что ENS-Table пока не сохраняет: ${lost.join(', ')}. ` +
