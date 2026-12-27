@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Контакты» и подсказка адресов в полях письма.
 import { ask } from './ask';
-import { loadContacts, mergeContacts, newContact, parseVcard, saveContacts, suggest, toVcard, type Contact } from './contacts';
+import { isMobile } from '../../shared/src/mobile';
+import { carddavDialog } from './carddav-ui';
+import { loadContacts, mergeContacts, newContact, parseVcard, remoteContacts, saveContacts, suggest, toVcard, type Contact } from './contacts';
 
 export interface ContactsHost {
   /** Сохранить книгу в .vcf (сам спрашивает место). */
@@ -21,6 +23,8 @@ const button = (label: string, run: () => unknown, cls = 'dlg-btn'): HTMLButtonE
   b.onclick = () => { void run(); };
   return b;
 };
+/** Столько серверных контактов рисуется сразу. */
+const SHOWN = 200;
 const lines = (s: string): string[] => s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
 
 export function contactsWindow(host: ContactsHost, add?: { name: string; addr: string }): void {
@@ -53,11 +57,34 @@ export function contactsWindow(host: ContactsHost, add?: { name: string; addr: s
       row.append(el('span', 'dlg-folder-name', c.name), el('small', '', c.emails[0] ?? c.phones[0] ?? ''));
       return row;
     }));
-    if (!all.length) list.append(el('div', 'dlg-none', 'Пока пусто: добавьте контакт или импортируйте .vcf'));
+    const server = remoteContacts().sort((a, b) => a.name.localeCompare(b.name, 'ru')).filter((c) => !word || [c.name, c.org, ...c.emails, ...c.phones].join(' ').toLowerCase().includes(word));
+    if (server.length) list.append(el('h3', 'dlg-book-server', `С сервера: ${server.length}`), ...server.slice(0, SHOWN).map((c) => {
+      const row = button('', () => showRemote(c), 'dlg-folder dlg-remote');
+      row.append(el('span', 'dlg-folder-name', c.name), el('small', '', c.emails[0] ?? c.phones[0] ?? ''));
+      return row;
+    }));
+    if (server.length > SHOWN) list.append(el('div', 'dlg-none', 'Показаны не все: уточните поиск'));
+    if (!all.length && !server.length) list.append(el('div', 'dlg-none', 'Пока пусто: добавьте контакт или импортируйте .vcf'));
+  };
+  const readOnly = (on: boolean): void => { for (const x of form.querySelectorAll<HTMLInputElement>('input, textarea')) x.readOnly = on; };
+  /** Контакт с сервера: только посмотреть, написать или скопировать к себе. */
+  const showRemote = (c: Contact): void => {
+    show(c);
+    current = null;
+    readOnly(true);
+    q('.dlg-book-actions').replaceChildren(
+      el('span', 'dlg-hint', 'С сервера: только чтение.'),
+      ...(c.emails[0] ? [button('Написать', () => { back.remove(); host.write(c.emails[0]); })] : []),
+      button('Копировать в свои', () => {
+        const r = mergeContacts(loadContacts(), [{ ...c, id: crypto.randomUUID() }]);
+        if (store(r.list)) { status.textContent = r.added ? 'Контакт скопирован в свои' : r.updated ? 'Свой контакт дополнен' : 'Такой контакт у вас уже есть'; draw(); }
+      }));
+    draw();
   };
   const show = (c: Contact): void => {
     current = c;
     form.hidden = false;
+    readOnly(false);
     field('name').value = c.name; field('emails').value = c.emails.join(', '); field('phones').value = c.phones.join(', '); field('org').value = c.org; field('note').value = c.note;
     const acts = q('.dlg-book-actions');
     const save = el('button', 'dlg-btn primary', 'Сохранить');
@@ -73,6 +100,8 @@ export function contactsWindow(host: ContactsHost, add?: { name: string; addr: s
   };
   form.onsubmit = (e) => {
     e.preventDefault();
+    // Enter в поле контакта с сервера ничего не сохраняет.
+    if (!current) return;
     const c: Contact = { id: current!.id, name: field('name').value.trim(), emails: lines(field('emails').value), phones: lines(field('phones').value), org: field('org').value.trim(), note: field('note').value };
     const all = loadContacts().filter((x) => x.id !== c.id);
     if (store([...all, c])) { status.textContent = 'Сохранено'; show(c); }
@@ -95,6 +124,7 @@ export function contactsWindow(host: ContactsHost, add?: { name: string; addr: s
   head.append(
     button('Новый', () => show(newContact())),
     button('Импорт .vcf…', () => file.click()),
+    ...(isMobile ? [] : [button('CardDAV…', () => carddavDialog((text) => { status.textContent = text; current = null; form.hidden = true; draw(); }))]),
     button('Экспорт .vcf…', () => void host.export('Контакты.vcf', new TextEncoder().encode(toVcard(loadContacts()))).then((ok) => { if (ok) status.textContent = 'Контакты сохранены в файл'; }, (e) => { status.textContent = String((e as Error).message ?? e); })),
     button('Закрыть', () => back.remove()), file);
   back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.remove(); });

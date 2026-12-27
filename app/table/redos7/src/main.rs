@@ -462,6 +462,11 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             json_reply(json!(ens_dialog_mail::check_new(&account, num("validity"), num("since"))?))
         }
         #[cfg(feature = "dialog")]
+        "carddav_fetch" => {
+            let v = j();
+            json_reply(json!(ens_dialog_mail::carddav_fetch(&arg(&v, "url")?, &arg(&v, "user")?, &arg(&v, "pass")?)?))
+        }
+        #[cfg(feature = "dialog")]
         "mail_cache" => {
             let v = j();
             json_reply(ens_dialog_mail::mail_cache(&arg(&v, "account")?, &arg(&v, "op")?, &v.get("args").cloned().unwrap_or_default())?)

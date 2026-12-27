@@ -67,7 +67,10 @@
 
 ## Контакты
 
-`contacts.ts` (книга в `localStorage`, vCard), `contacts-ui.ts` (окно и подсказка адресов), «В контакты» у письма. CardDAV и LDAP не сделаны.
+`contacts.ts` (книга в `localStorage`, vCard), `contacts-ui.ts` (окно и подсказка адресов), «В контакты» у письма. LDAP и запись на сервер CardDAV не сделаны.
+
+## CardDAV (только чтение)
+`mail-core/src/carddav.rs` (из запросов только PROPFIND и REPORT; Basic по HTTPS и только на указанный сервер; свой HTTP на том же TLS), команда `carddav_fetch`, `carddav.ts`, `carddav-ui.ts` («Контакты → CardDAV…»). Книга с сервера лежит отдельно (`ens-dialog.carddav`), заменяется при загрузке, свои контакты не трогает. Пароль только в ключнице (запись `carddav:сервер`) по галочке. Проверка: `pip install radicale`, `sh mail-core/tests/radicale/start.sh /var/tmp/ens-dav`, `ENS_CARDDAV_TEST=1 cargo test --test carddav`.
 
 ## Копия писем и поиск без сети
 
