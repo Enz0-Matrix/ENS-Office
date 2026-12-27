@@ -25,6 +25,13 @@ fn startup_file(state: tauri::State<'_, StartupFile>) -> Option<String> {
     state.0.lock().ok().and_then(|mut f| f.take())
 }
 
+/// Android: выбор файла с правом записи на место (app/shared/android-doc).
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn content_open(app: tauri::AppHandle) -> Result<tauri_plugin_ens_doc::Picked, String> {
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_ens_doc::open(&app)).await.map_err(|e| e.to_string())?
+}
+
 /// Скруглённые углы окна без системного заголовка (Windows 11). В Windows 10
 /// и других системах вызов просто ничего не меняет.
 fn round_corners<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
@@ -53,7 +60,7 @@ pub fn run() {
     let builder = tauri::Builder::default();
     // Android: чтение и запись content:// (android.rs).
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_fs::init());
+    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(tauri_plugin_ens_doc::init());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -92,6 +99,8 @@ pub fn run() {
             run::run_program,
             files::read_file,
             files::save_file,
+            #[cfg(target_os = "android")]
+            content_open,
             #[cfg(target_os = "android")]
             android::content_inspect,
             #[cfg(target_os = "android")]
