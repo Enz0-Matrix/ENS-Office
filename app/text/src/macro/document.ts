@@ -5,6 +5,7 @@ import { fillMacroBar } from '../../../shared/src/macro/bar';
 import { activeSecurity, currentPolicy, initPolicy } from '../../../shared/src/macro/policy';
 import { decideMacros, setMacroProfile } from '../../../shared/src/macro/security';
 import { openMacroSecurity } from '../../../shared/src/macro/security-ui';
+import { breakpoints } from '../../../shared/src/macro/debug-ui';
 import type { VbaModule } from './vbaproject';
 
 setMacroProfile({ key: 'ens-text.macroSecurity', ofFile: 'документа', files: 'Документы' });
@@ -14,6 +15,7 @@ let state: State | null = null;
 
 /** Новый документ в окне: макросы прежнего забываются вместе с разрешением. */
 export function setDocumentMacros(modules: VbaModule[] | undefined, path?: string): void {
+  breakpoints().clear();
   state = modules?.length ? { modules, path, enabled: false, answered: false } : null;
   updateBar();
 }
