@@ -215,7 +215,8 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
       const fs = byItem.get(id);
       if (fs) rewriteJsonBlock(b, fs.sort((x, y) => x.start - y.start), alias);
     }
-    const newMeta: DocMeta = { ...meta, hf, watermark: meta.watermark ? str('w:0', meta.watermark) : meta.watermark };
+    // Тексты макросов не проверяются на личные данные: в обезличенный документ они не переходят.
+    const newMeta: DocMeta = { ...meta, macros: undefined, hf, watermark: meta.watermark ? str('w:0', meta.watermark) : meta.watermark };
 
     // Строим на транзакции отдельного состояния: документ в окне редактора не трогаем.
     const t = EditorState.create({ doc }).tr;

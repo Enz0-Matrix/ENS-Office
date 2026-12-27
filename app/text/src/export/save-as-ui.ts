@@ -15,7 +15,7 @@ export function chooseSaveFormat(doc: PMNode, meta: DocMeta, opts: { name: strin
       let done = false;
       const finish = (v: SaveChoice | null) => { if (done) return; done = true; close(); resolve(v); };
       const fmt = el('select', { ariaLabel: 'Формат файла' }) as HTMLSelectElement;
-      for (const f of availableFormats()) fmt.add(new Option(FORMAT_INFO[f].label, f));
+      for (const f of availableFormats(!!meta.macros)) fmt.add(new Option(FORMAT_INFO[f].label, f));
       const name = el('input', { type: 'text', value: opts.name, ariaLabel: 'Имя файла' }) as HTMLInputElement;
       const ext = el('span', { textContent: '.docx' });
       const hint = el('p', { class: 'hint' });

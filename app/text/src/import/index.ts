@@ -55,15 +55,18 @@ export function openAny(bytes: Uint8Array, fileName = ''): Opened {
   if (format === 'docx') {
     try {
       const r = importDocx(bytes);
-      // Файл с макросами и шаблон нельзя перезаписывать обычным .docx: открываем как новый документ.
       const macros = docxMacros(bytes);
-      const special = /\.(docm|dotm|dotx)$/i.exec(fileName)?.[1].toLowerCase();
+      const ext = /\.(docx|docm|dotm|dotx)$/i.exec(fileName)?.[1].toLowerCase();
+      // Обычным .docx в этот файл писать нельзя: шаблон, макросы под чужим расширением или слишком большой проект.
+      const converted = ext === 'dotm' || ext === 'dotx' || (!!macros && ext !== 'docm') || (ext === 'docm' && !!macros && !r.meta.macros);
       const notes: string[] = [];
-      if (macros || special) {
-        const what = macros ? 'Файл с макросами' : special === 'docm' ? 'Файл .docm' : 'Шаблон Word';
-        notes.push(`${what} открыт как новый документ: исходный файл не изменён, сохранить можно как .docx.${macros ? ' Макросы в .docx не записываются, они остаются только в исходном файле.' : ''}${macros?.error ? ` Прочитать макросы не удалось: ${macros.error}.` : ''}`);
+      if (converted) {
+        const what = macros ? 'Файл с макросами' : ext === 'docm' ? 'Файл .docm' : 'Шаблон Word';
+        const keep = !macros ? 'сохранить можно как .docx.' : r.meta.macros ? 'сохранить вместе с макросами можно как .docm.' : 'сохранить можно как .docx. Макросы слишком велики и остаются только в исходном файле.';
+        notes.push(`${what} открыт как новый документ: исходный файл не изменён, ${keep}`);
       }
-      return { doc: r.doc, meta: r.meta, history: r.history, format, converted: !!(macros || special), notes, macros: macros?.modules };
+      if (macros?.error) notes.push(`Прочитать макросы не удалось: ${macros.error}.${r.meta.macros ? ' В файле .docm они сохранятся без изменений.' : ''}`);
+      return { doc: r.doc, meta: r.meta, history: r.history, format, converted, notes, macros: macros?.modules };
     } catch (e) {
       const paras = salvageDocx(bytes);
       if (paras) return withParas(paras, format, [`Файл повреждён или нестандартный (${short(e)}). Открыт только текст: ${paras.length} абзацев; оформление, таблицы и картинки не восстановлены. Исходный файл не изменён.`]);

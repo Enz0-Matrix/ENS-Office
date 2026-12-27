@@ -4,6 +4,7 @@
 // не пропадает молча: список попадает в DocMeta.lossy, и программа не даёт сохранить поверх
 // исходного файла (ADR-005: исходный файл не портим).
 
+import { MAIN_DOCM, readMacroPackage, VBA_REL, writeMacroPackage, type MacroPackage } from './macro/package';
 import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
@@ -59,6 +60,8 @@ export interface DocMeta {
   watermark?: string | null;
   /** Шаг табуляции по умолчанию, pt (w:defaultTabStop), если не 36 (1,27 см). */
   tabStep?: number;
+  /** Макросы файла (.docm, .dotm) как есть: пишутся обратно только в .docm. */
+  macros?: MacroPackage;
   /** Режим «Исправления» включён (w:trackRevisions в settings.xml). */
   trackChanges?: boolean;
   /** Стили заголовков 1–6 из файла (Word, Р7); без них действует наше умолчание (heading-styles.ts). */
@@ -1612,6 +1615,10 @@ export function importDocx(bytes: Uint8Array): Imported {
   const headingStyles = headingStylesOf(ctx);
   const meta: DocMeta = { page, defaults: ctx.defaults, hf, lossy, ...(headingStyles ? { headingStyles } : {}) };
   if (hyphenate) meta.hyphenate = true;
+  const macros = readMacroPackage(files);
+  if (macros && macros !== 'large') meta.macros = macros;
+  // Свои кнопки ленты и сочетания клавиш макросов не переносятся: поверх такого файла не пишем.
+  if (macros && Object.keys(files).some((n) => /^customUI\/|^word\/customizations\.xml$/i.test(n))) meta.lossy.push('свои кнопки ленты и сочетания клавиш макросов');
   const tabStep = Number(/<w:defaultTabStop\b[^>]*w:val="(\d+)"/.exec(settingsXml)?.[1]) / 20;
   if (tabStep > 0 && tabStep !== 36) meta.tabStep = tabStep;
   const tr = /<w:trackRevisions\b([^>]*)\/?>/.exec(settingsXml);
@@ -2238,7 +2245,7 @@ function stylesXml(meta: DocMeta): string {
     '</w:styles>';
 }
 
-export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = ''): Uint8Array {
+export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '', /** Писать .docm: с макросами файла. */ docm = false): Uint8Array {
   const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
   doc.descendants((n, pos) => { if (n.type === schema.nodes.xref) ctx.xrefs.set(n, xrefText(doc, n, pos) ?? ''); return true; });
   exportRevId = 0;
@@ -2340,6 +2347,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     ...(ctx.nums.length ? [{ id: 'rId3', type: `${base}/numbering`, target: 'numbering.xml', external: false }] : []),
     ...(history ? [{ id: 'rId4', type: `${base}/customXml`, target: '../customXml/item1.xml', external: false }] : []),
     ...(sourcesJson ? [{ id: 'rId5', type: `${base}/customXml`, target: '../customXml/item2.xml', external: false }] : []),
+    ...(docm && meta.macros ? [{ id: 'rId6', type: VBA_REL, target: 'vbaProject.bin', external: false }] : []),
   ];
   const relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     [...fixed, ...ctx.rels].map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`).join('') + '</Relationships>';
@@ -2348,7 +2356,7 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
   const ctypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
     [...exts].map((e) => `<Default Extension="${e}" ContentType="${MIME[e] ?? 'application/octet-stream'}"/>`).join('') +
-    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    `<Override PartName="/word/document.xml" ContentType="${docm ? MAIN_DOCM : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'}"/>` +
     '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
     '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
     (history ? '<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>' : '') +
@@ -2394,5 +2402,9 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
     }
   }
   for (const m of ctx.media) files[`word/media/${m.name}`] = [m.bytes, { level: 0 }];
+  if (docm && meta.macros) {
+    const overrides = writeMacroPackage(meta.macros, files);
+    files['[Content_Types].xml'] = strToU8(ctypes.replace('</Types>', `${overrides}</Types>`));
+  }
   return zipSync(files, { level: 6 });
 }
