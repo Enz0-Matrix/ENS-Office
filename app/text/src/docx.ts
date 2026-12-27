@@ -485,6 +485,9 @@ function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
 
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml' };
 
+/** Метки, которые считаются оформлением знаков (их меняет отклонение исправления оформления). */
+export const FMT_MARKS = new Set(['strong', 'em', 'underline', 'strike', 'sup', 'sub', 'textStyle']);
+
 /** Состояние разбора одного абзаца: накопленное содержимое и ссылка. */
 interface InlineAcc { nodes: PMNode[]; chunks: { nodes: PMNode[]; breakBefore: boolean; colBefore?: boolean }[]; breakNext: boolean; /** Следующий кусок начинается с новой колонки (w:br w:type="column"). */ colNext?: boolean; /** Блоки, вынесенные из абзаца (надписи): встают перед ним. */ blocks: PMNode[] }
 
@@ -801,7 +804,22 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
   let fmt = parseRPr(rPr);
   const rs = attr(kid(rPr, 'rStyle'), 'val');
   fmt = { ...ctx.baseR, ...(rs && charFmt ? resolveStyle(ctx, rs).r : {}), ...fmt };
-  const marks = marksFor(ctx, fmt, href);
+  // Исправление оформления (w:rPrChange): прежние свойства знаков рядом с нынешними.
+  const change = kid(rPr, 'rPrChange');
+  let before: unknown[] | null = null;
+  if (change) {
+    const old = kid(change, 'rPr');
+    const oldStyle = attr(kid(old, 'rStyle'), 'val');
+    before = marksFor(ctx, { ...ctx.baseR, ...(oldStyle && charFmt ? resolveStyle(ctx, oldStyle).r : {}), ...parseRPr(old) }, undefined)
+      .filter((m) => FMT_MARKS.has(m.type.name)).map((m) => m.toJSON());
+  }
+  const withChange = (list: readonly Mark[]): readonly Mark[] => {
+    if (!change || !before) return list;
+    const author = attr(change, 'author') ?? '', date = attr(change, 'date') ?? '';
+    const prev = acc.nodes[acc.nodes.length - 1]?.marks.find((m) => m.type === schema.marks.fmtRev && m.attrs.author === author && m.attrs.date === date);
+    return schema.marks.fmtRev.create({ id: prev ? prev.attrs.id as number : ++ctx.revSeq, author, date, before }).addToSet(list);
+  };
+  const marks = withChange(marksFor(ctx, fmt, href));
   const field = ctx.fields[ctx.fields.length - 1];
   for (const c of r.children) {
     switch (c.localName) {
@@ -838,7 +856,7 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
         if (field) field.instr += c.textContent ?? '';
         break;
       case 't':
-        if (!field || (field.phase === 'result' && !field.suppress)) addText(acc, c.textContent ?? '', field?.href && !href ? marksFor(ctx, fmt, field.href) : marks);
+        if (!field || (field.phase === 'result' && !field.suppress)) addText(acc, c.textContent ?? '', field?.href && !href ? withChange(marksFor(ctx, fmt, field.href)) : marks);
         break;
       case 'delText':
         if (ctx.rev?.kind === 'del' && (!field || (field.phase === 'result' && !field.suppress))) addText(acc, c.textContent ?? '', marks);
@@ -1060,6 +1078,34 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
     if (c.nodes.some(isFloat) && c.nodes.some((n) => !isFloat(n))) c.nodes = [...c.nodes.filter(isFloat), ...c.nodes.filter((n) => !isFloat(n))];
   }
 
+  /** Свойства расположения абзаца — для нынешнего оформления и для прежнего (w:pPrChange). */
+  function layoutAttrs(f: PFmt, own: PFmt) {
+    const inlineItem = !!info && (own.first ?? 0) > 0;
+    return {
+      align: f.align && f.align !== 'left' ? f.align : null,
+      // Пункт списка с отступом первой строки (w:ind firstLine > 0, как у «Списка» Р7): номер в первой строке, остальные строки у поля.
+      indent: (!info || inlineItem) && f.left ? f.left : null,
+      first: (!info || inlineItem) && f.first ? f.first : null,
+      rindent: !info && f.right ? f.right : null,
+      before: f.before != null && f.before !== d.before ? f.before : null,
+      after: f.after != null && f.after !== d.after ? f.after : null,
+      line: f.line && f.line !== d.line ? f.line : null,
+      tabs: f.tabs ?? null,
+      borders: f.borders ?? null,
+      shade: f.shade ?? null,
+    };
+  }
+  const change = kid(pPr, 'pPrChange');
+  let fmtRev: { id: number; author: string; date: string; attrs: Record<string, unknown> } | null = null;
+  if (change) {
+    const old = parsePPr(kid(change, 'pPr'));
+    const oldStyle = old.styleId ?? ctx.defaultPara?.id;
+    const oldLevel = headingLevel(ctx, old.styleId);
+    if (oldLevel !== level || (old.numId ?? resolveStyle(ctx, oldStyle).p.numId) !== para.numId) lose(ctx, 'исправления стилей заголовков и списков (остаётся новый вид)');
+    const was = mergeP(ctx.tableP, ctx.cellP, oldLevel ? { tabs: resolveStyle(ctx, oldStyle).p.tabs } : resolveStyle(ctx, oldStyle).p, old);
+    fmtRev = { id: ++ctx.revSeq, author: attr(change, 'author') ?? '', date: attr(change, 'date') ?? '', attrs: layoutAttrs(was, old) };
+  }
+
   const entries: Entry[] = acc.blocks.map((node) => ({ node }));
   // Знак абзаца вставлен или удалён (w:pPr/w:rPr/w:ins|w:del): отмечаем на абзаце, текст помечен отдельно.
   const markRev = [...(kid(pPr, 'rPr')?.children ?? [])].find((e) => e.localName === 'ins' || e.localName === 'del');
@@ -1080,20 +1126,10 @@ function paraEntries(ctx: Ctx, p: Element): Entry[] {
       const sp = kid(pPr, 'spacing');
       if (attr(sp, 'line') === '20' && attr(sp, 'lineRule') === 'exact') return;
     }
-    const inlineItem = !!info && (direct.first ?? 0) > 0;
     const attrs = {
-      align: para.align && para.align !== 'left' ? para.align : null,
-      // Пункт списка с отступом первой строки (w:ind firstLine > 0, как у «Списка» Р7): номер в первой строке, остальные строки у поля.
-      indent: (!info || inlineItem) && para.left ? para.left : null,
-      first: (!info || inlineItem) && para.first ? para.first : null,
-      rindent: !info && para.right ? para.right : null,
-      before: para.before != null && para.before !== d.before ? para.before : null,
-      after: para.after != null && para.after !== d.after ? para.after : null,
-      line: para.line && para.line !== d.line ? para.line : null,
+      ...layoutAttrs(para, direct),
       pageBreakBefore: !!(chunk.breakBefore || (k === 0 && para.pageBreakBefore)),
-      tabs: para.tabs ?? null,
-      borders: para.borders ?? null,
-      shade: para.shade ?? null,
+      fmtRev,
       rev: blockRev(chunk.nodes),
       colBreakBefore: !!chunk.colBefore && !chunk.breakBefore && !(k === 0 && para.pageBreakBefore),
       ...(level ? { level } : {}),
@@ -1610,6 +1646,8 @@ export function importDocx(bytes: Uint8Array): Imported {
   }
   // Примечание, у которого в тексте не нашлось отмеченного куска, не переносится — предупреждаем.
   if (ctx.comments) for (const id of ctx.comments.threads.keys()) if (!ctx.comments.used.has(id)) lose(ctx, 'примечания без отмеченного текста');
+  // Исправления оформления таблиц и разделов не переносятся: об этом сказано, поверх файла не пишем.
+  if (/<w:(tblPrChange|trPrChange|tcPrChange|tblGridChange|sectPrChange|numberingChange|cellIns|cellDel)\b/.test(strFromU8(files[main]))) lose(ctx, 'исправления оформления таблиц и разделов');
   const lossy = [...ctx.lossy].map(([what, n]) => (n > 1 ? `${what}: ${n}` : what));
   const settingsXml = files['word/settings.xml'] ? strFromU8(files['word/settings.xml']) : '';
   const hy = /<w:autoHyphenation\b([^>]*)\/?>/.exec(settingsXml);
@@ -1765,6 +1803,14 @@ function relId(ctx: ExportCtx, type: string, target: string, external = false): 
 }
 
 function rPrXml(marks: readonly Mark[], link: boolean): string {
+  const x = rPrBody(marks, link);
+  const change = marks.find((m) => m.type.name === 'fmtRev');
+  if (!change) return x ? `<w:rPr>${x}</w:rPr>` : '';
+  const before = (change.attrs.before as Record<string, unknown>[]).map((j) => schema.markFromJSON(j));
+  return `<w:rPr>${x}${revOpen('rPrChange', change.attrs)}<w:rPr>${rPrBody(before, link)}</w:rPr></w:rPrChange></w:rPr>`;
+}
+
+function rPrBody(marks: readonly Mark[], link: boolean): string {
   let font: string | null = null, size: number | null = null, color: string | null = null, bg: string | null = null;
   let fx = '';
   let b = false, i = false, u = false, s = false, sup = false, sub = false;
@@ -1798,7 +1844,7 @@ function rPrXml(marks: readonly Mark[], link: boolean): string {
   if (bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${bg.replace('#', '').toUpperCase()}"/>`;
   if (sup) x += '<w:vertAlign w:val="superscript"/>';
   if (sub) x += '<w:vertAlign w:val="subscript"/>';
-  return x ? `<w:rPr>${x}</w:rPr>` : '';
+  return x;
 }
 
 function cropXml(c: number[] | null): string {
@@ -2014,6 +2060,11 @@ function pPrXml(node: PMNode, extra: { num?: { id: number; level: number }; inde
   if (a.align) x += `<w:jc w:val="${a.align === 'justify' ? 'both' : a.align}"/>`;
   const rev = a.rev as { kind: string; author: string; date: string } | null | undefined;
   if (rev) x += `<w:rPr>${revOpen(rev.kind, rev).replace(/>$/, '/>')}</w:rPr>`;
+  const change = a.fmtRev as { author: string; date: string; attrs: Record<string, unknown> } | null | undefined;
+  if (change) {
+    const old = pPrXml(node.type.create({ ...a, ...change.attrs, rev: null, fmtRev: null }), extra);
+    x += `${revOpen('pPrChange', change)}${old || '<w:pPr/>'}</w:pPrChange>`;
+  }
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
 

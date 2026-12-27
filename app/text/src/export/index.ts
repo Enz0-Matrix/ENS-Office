@@ -54,8 +54,8 @@ export function scanFeatures(doc: PMNode, meta: DocMeta): Features {
       default: break;
     }
     if (n.attrs && (n.attrs as { flag?: string }).flag) f.flags++;
-    if (n.attrs && (n.attrs as { rev?: unknown }).rev) f.revisions++;
-    for (const m of n.marks) { if (m.type.name === 'comment') f.comments++; if (m.type.name === 'ins' || m.type.name === 'del') f.revisions++; }
+    if (n.attrs && ((n.attrs as { rev?: unknown }).rev || (n.attrs as { fmtRev?: unknown }).fmtRev)) f.revisions++;
+    for (const m of n.marks) { if (m.type.name === 'comment') f.comments++; if (m.type.name === 'ins' || m.type.name === 'del' || m.type.name === 'fmtRev') f.revisions++; }
   });
   return f;
 }

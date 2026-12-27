@@ -5025,6 +5025,46 @@ await test('режим исправлений: вставка абзацев, у
   await resolveCheck(p, false, ['до', 'а', 'б', 'в', 'г', 'после'], 'отклонить удаление всего с таблицей');
 });
 
+await test('исправления форматирования из Word: читаются, переживают круг DOCX, принимаются и отклоняются', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const E = window.ens, s = E.schema, enc = new TextEncoder();
+    const files = E.unzip(E.exportDocx(s.nodes.doc.create(null, [s.nodes.paragraph.create(null, s.text('x'))]), E.getMeta(), 'x'));
+    const W = 'w:author="Пётр" w:date="2026-12-01T10:00:00Z"';
+    const body = `<w:p><w:pPr><w:jc w:val="center"/><w:pPrChange w:id="1" ${W}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange></w:pPr>` +
+      `<w:r><w:rPr><w:b/><w:sz w:val="32"/><w:rPrChange w:id="2" ${W}><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>Жирный</w:t></w:r><w:r><w:t xml:space="preserve"> обычный</w:t></w:r></w:p>`;
+    files['word/document.xml'] = enc.encode(new TextDecoder().decode(files['word/document.xml']).replace(/<w:body>.*<w:sectPr>/s, `<w:body>${body}<w:sectPr>`));
+    const look = () => {
+      const d = E.view.state.doc.firstChild;
+      return [d.attrs.align, d.firstChild.marks.map((m) => m.type.name).filter((n) => n !== 'fmtRev').sort()];
+    };
+    const open = (bytes) => { const a = E.importDocx(bytes); E.loadDoc(a.doc, a.meta, 'x'); return a; };
+    let a = open(E.zip(files));
+    const first = { lossy: a.meta.lossy, look: look(), revs: E.listRevisions().map((x) => [x.kind, x.author]) };
+    const bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    a = open(bytes);
+    const again = { look: look(), revs: E.listRevisions().map((x) => [x.kind, x.author]) };
+    E.run('rev.rejectAll');
+    const rejected = { look: look(), left: E.listRevisions().length };
+    open(bytes);
+    E.run('rev.acceptAll');
+    const accepted = { look: look(), left: E.listRevisions().length };
+    // Неподдержанное (таблицы, разделы) не пропадает молча.
+    files['word/document.xml'] = enc.encode(new TextDecoder().decode(files['word/document.xml']).replace('<w:sectPr>', '<w:sectPr><w:sectPrChange w:id="9" w:author="x"><w:sectPr/></w:sectPrChange>'));
+    const lossy = E.importDocx(E.zip(files)).meta.lossy;
+    return { first, again, rejected, accepted, lossy, xml: [/<w:rPrChange [^>]*w:author="Пётр"[^>]*><w:rPr><w:i\/><w:iCs\/><\/w:rPr><\/w:rPrChange><\/w:rPr>/.test(xml), /<w:pPrChange [^>]*><w:pPr><w:jc w:val="right"\/><\/w:pPr><\/w:pPrChange><\/w:pPr>/.test(xml)] };
+  });
+  const now = ['center', ['strong', 'textStyle']], revs = [['fmt', 'Пётр'], ['fmt', 'Пётр']];
+  eq([r.first.lossy, r.first.look, r.first.revs], [[], now, revs], 'прочитаны');
+  eq(r.xml, [true, true], 'записаны как в Word');
+  eq([r.again.look, r.again.revs], [now, revs], 'круг');
+  eq([r.rejected.look, r.rejected.left], [['right', ['em']], 0], 'отклонить — прежний вид');
+  eq([r.accepted.look, r.accepted.left], [now, 0], 'принять — новый вид');
+  ok(r.lossy.some((x) => /таблиц и разделов/.test(x)), `предупреждение: ${r.lossy}`);
+  await p.context().close();
+});
+
 await test('сравнение: окно «Сравнить» с двумя файлами DOCX открывает новый документ, текущий не меняется', async () => {
   const p = await page();
   const files = await p.evaluate(() => {
