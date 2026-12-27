@@ -45,6 +45,7 @@ import { openSymbols } from './symbols';
 import { defineFromSelection, initNames, nameFormula, openNameManager } from './names';
 import { icon, onRibbonDrawn, pickColor, renderRibbon, TABS } from '../../shared/src/ribbon';
 import { consolidateDialog } from './consolidate';
+import { addSlicer, syncSlicers } from './slicers';
 import { pivotDialog, refreshPivots, type PivotHost } from './pivot-ui';
 import { drawArrows, evaluateDialog, dependentsOf, Trace, type AuditHost } from './audit';
 import { duplicatesDialog, goalSeekDialog, seriesDialog, textToColumnsDialog, type DataHost } from './data-tools';
@@ -1022,6 +1023,7 @@ function setSheet(index: number, reset = true): void {
   renderSheetTabs();
   showRefs();
   syncFilter();
+  syncSlicers(pivotHost, $('grid'));
 }
 
 function syncFilter(): void {
@@ -3099,7 +3101,7 @@ const pivotHost: PivotHost = {
   region: (row, column, start) => currentRegion(row, column, start),
   decimal: () => (localeId().startsWith('en') ? '.' : ','),
   go: (sheet, row, column) => { if (sheet !== grid.sheet) setSheet(sheet, false); renderSheetTabs(); grid.select(row, column); },
-  refresh: () => { grid.invalidateLayout(); grid.render(); updateFormulaBar(); updateStatus(); },
+  refresh: () => { grid.invalidateLayout(); grid.render(); updateFormulaBar(); updateStatus(); syncSlicers(pivotHost, $('grid')); },
   toast: showToast,
   focus: focusGrid,
 };
@@ -4678,6 +4680,8 @@ register(
     run: () => { if (editing) commitEdit(0, 0); void refreshPivots(pivotHost); } },
   { id: 'data.series', label: 'Прогрессия…', keywords: ['series', 'fill series', 'заполнить', 'ряд', 'арифметическая', 'геометрическая', 'даты по порядку'],
     run: () => { if (editing) commitEdit(0, 0); seriesDialog(dataHost); } },
+  { id: 'data.slicer', label: 'Срез…', keywords: ['slicer', 'срезы', 'фильтр сводной', 'кнопки фильтра'],
+    run: () => { if (editing) commitEdit(0, 0); addSlicer(pivotHost, (items) => { showMenu(items, lastPointer.x, lastPointer.y + 8); }, () => syncSlicers(pivotHost, $('grid'))); } },
   { id: 'data.textToColumns', label: 'Текст по столбцам…', keywords: ['text to columns', 'разделить текст', 'разбить по столбцам', 'разделитель', 'фио по столбцам'],
     run: () => { if (editing) commitEdit(0, 0); textToColumnsDialog(dataHost); } },
   { id: 'data.duplicates', label: 'Удалить дубликаты…', keywords: ['remove duplicates', 'повторы', 'одинаковые строки', 'уникальные'],
@@ -4963,6 +4967,7 @@ const tableTabs = [...TABS.map((t) => t.id === 'view' ? {
   ] }, { name: 'Сводные таблицы', items: [
     { type: 'large' as const, command: 'data.pivot', icon: 'table_search', label: 'Сводная таблица' },
     { type: 'large' as const, command: 'data.pivotRefresh', icon: 'links_sync', label: 'Обновить сводную' },
+    { type: 'large' as const, command: 'data.slicer', icon: 'table_freeze', label: 'Срез' },
   ] }, ...t.groups.slice(1)],
 } : t.id === 'review' ? {
   ...t,

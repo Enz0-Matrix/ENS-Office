@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Панели срезов сводных таблиц (slicers.ts): справа над листом, в стороне от полосы прокрутки. */
+.slicers { position: absolute; top: 28px; right: 22px; bottom: 22px; display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 8px; pointer-events: none; z-index: 5; }
+.slicer { pointer-events: auto; width: 170px; max-height: 320px; display: flex; flex-direction: column; background: #fff; color: #222; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.slicer header { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; }
+.slicer header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slicer header button { border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+.slicer header button:disabled { opacity: .3; cursor: default; }
+.slicer-items { overflow: auto; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 3px; }
+.slicer-items button { text-align: left; font: inherit; padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #888; cursor: pointer; }
+.slicer-items button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
