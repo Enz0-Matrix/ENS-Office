@@ -3,7 +3,7 @@
 
 import { setInputMenuExtra, showItemsMenu, textField, type ExtraItem } from '../input-menu';
 import { misspelledAt, replaceWord, skipWord, suggestions, type Misspelled } from './proof';
-import { addToUserDict } from './userdict';
+import { addWords } from './userdict';
 
 export async function spellChoices(m: Misspelled, replace: (s: string) => void = (s) => replaceWord(m, s)): Promise<ExtraItem[]> {
   const list = await suggestions(m).catch(() => []);
@@ -11,7 +11,7 @@ export async function spellChoices(m: Misspelled, replace: (s: string) => void =
   return [
     ...list.map((s): ExtraItem => [s, () => replace(s)]),
     ['Пропустить слово', () => skipWord(m.word)],
-    [`Добавить «${m.word}» в словарь`, () => addToUserDict(m.word)],
+    [`Добавить «${m.word}» в словарь`, () => { addWords(m.word); }],
   ];
 }
 
