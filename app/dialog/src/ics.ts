@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Приглашения и календари .ics (RFC 5545): чтение встреч и выгрузка дел. Без обращений к диску.
+import { addDays, between, DAYS, fromIso, parseRule } from './repeat';
 import { BLANK, changes, day, fold, type Change, type Fields, type MailRef, type Task } from './tasks';
 
 export interface Invite {
@@ -12,6 +13,12 @@ export interface Invite {
   end: Date | null;
   allDay: boolean;
   recurring: boolean;
+  /** Правило повтора, которое программа понимает, или пусто. */
+  repeat: string;
+  /** Дни, выпадающие из ряда (EXDATE и отдельно изменённые разы). */
+  except: string[];
+  /** Изменён только этот день ряда (RECURRENCE-ID). */
+  instance: string;
   cancelled: boolean;
   /** Часовой пояс пересчитан приблизительно: время стоит проверить. */
   approx: boolean;
@@ -56,10 +63,27 @@ function when(p: Prop, zones: Zones): { date: Date; allDay: boolean; approx: boo
   return { date: new Date(wall - off * 60000), allDay: false, approx: z!.daylight !== undefined && z!.daylight !== off };
 }
 
+/** Правило в местных днях. Если при переводе пояса встреча переехала на соседний день, дни недели сдвигаются тоже.
+ *  Непонятное правило не угадываем: пусто, в календаре будет только первая встреча. */
+function localRule(rule: string, dtstart: string, start: Date): string {
+  const local = day(start.getTime());
+  const wall = `${dtstart.slice(0, 4)}-${dtstart.slice(4, 6)}-${dtstart.slice(6, 8)}`;
+  const shift = Math.round((fromIso(local).getTime() - fromIso(wall).getTime()) / 86400000);
+  let out = rule.toUpperCase().replace(/UNTIL=(\d{8}T\d{6}Z)/, (_, v: string) => `UNTIL=${day(Date.UTC(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8), +v.slice(9, 11), +v.slice(11, 13))).replace(/-/g, '')}`);
+  if (shift) {
+    if (/FREQ=(MONTHLY|YEARLY)/.test(out) && /BY/.test(out)) return '';
+    out = shiftDays(out, shift);
+  }
+  return parseRule(out, local) ? out : '';
+}
+
+const shiftDays = (rule: string, by: number): string => rule.replace(/BYDAY=([A-Z,]+)/, (_, list: string) => `BYDAY=${list.split(',').map((d) => DAYS[(DAYS.indexOf(d) + by + 7) % 7]).join(',')}`);
+
 export function parseIcs(src: string): Invite[] {
   const stack: string[] = [];
   const zones: Zones = new Map();
   const events: Map<string, Prop>[] = [];
+  const excluded = new Map<Map<string, Prop>, Prop[]>();
   let method = '', zone = '';
   for (const line of src.replace(/^\uFEFF/, '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
     const m = LINE.exec(line);
@@ -74,14 +98,19 @@ export function parseIcs(src: string): Invite[] {
     else if (top === 'VEVENT') {
       const params: Record<string, string> = {};
       for (const p of m[2].matchAll(/;([A-Za-z0-9-]+)=(?:"([^"]*)"|([^;:]*))/g)) params[p[1].toUpperCase()] = p[2] ?? p[3];
-      events[events.length - 1].set(name, { value, params });
+      const event = events[events.length - 1];
+      // EXDATE бывает несколькими строками и списком через запятую.
+      if (name === 'EXDATE') excluded.set(event, [...(excluded.get(event) ?? []), ...value.split(',').map((v) => ({ value: v, params }))]);
+      else event.set(name, { value, params });
     }
   }
   const out: Invite[] = [];
   for (const e of events) {
     const start = e.has('DTSTART') ? when(e.get('DTSTART')!, zones) : null;
-    // Отдельные переносы повторяющейся встречи не разворачиваются.
-    if (!start || e.has('RECURRENCE-ID')) continue;
+    if (!start) continue;
+    const dayOf = (p: Prop): string => { const w = when(p, zones); return w ? day(w.date.getTime()) : ''; };
+    const instance = e.has('RECURRENCE-ID') ? dayOf(e.get('RECURRENCE-ID')!) : '';
+    const rrule = e.get('RRULE')?.value ?? '';
     const get = (n: string) => text(e.get(n)?.value ?? '');
     const summary = get('SUMMARY') || '(без названия)';
     out.push({
@@ -94,6 +123,9 @@ export function parseIcs(src: string): Invite[] {
       end: e.has('DTEND') ? when(e.get('DTEND')!, zones)?.date ?? null : null,
       allDay: start.allDay,
       recurring: e.has('RRULE'),
+      repeat: rrule ? localRule(rrule, e.get('DTSTART')!.value, start.date) : '',
+      except: (excluded.get(e) ?? []).map(dayOf).filter(Boolean),
+      instance,
       cancelled: method === 'CANCEL' || get('STATUS').toUpperCase() === 'CANCELLED',
       approx: start.approx,
     });
@@ -113,16 +145,40 @@ export const taskId = (uid: string): string => (uid.endsWith('@ens-dialog') ? ui
 
 /** Записи, чтобы встреча появилась в календаре или обновилась; повторное добавление дела не плодит. */
 export function inviteChanges(i: Invite, log: Change[], author: string, mail?: MailRef): Change[] {
-  const id = taskId(i.uid);
-  const cur: Task | undefined = fold(log).find((t) => t.id === id);
+  const master = taskId(i.uid);
+  // Изменённый раз ряда это отдельное дело, а в самом ряду этот день пропускается.
+  const id = i.instance ? `${master}#${i.instance}` : master;
+  const tasks = fold(log);
+  const cur: Task | undefined = tasks.find((t) => t.id === id);
   const before: Fields | null = cur ?? (log.some((c) => c.task === id) ? { ...BLANK, deleted: true } : null);
   const pad = (d: Date) => `${day(d.getTime())}T${hhmm(d)}`;
   const remind = new Date(i.start.getTime() - 15 * 60000);
-  const note = [i.location && `Место: ${i.location}`, i.end && `Встреча: ${whenText(i)}`, i.recurring && 'Повторяется; в календаре только первая встреча.', i.description].filter(Boolean).join('\n');
+  const note = [i.location && `Место: ${i.location}`, i.end && `Встреча: ${whenText(i)}`, i.recurring && !i.repeat && 'Повторяется по правилу, которое программа не понимает: в календаре только первая встреча.', i.description].filter(Boolean).join('\n');
   const after: Partial<Fields> = { title: i.summary, due: day(i.start.getTime()), time: i.allDay ? '' : hhmm(i.start), note, contact: i.organizer, deleted: false };
   if (!i.allDay && remind.getTime() > Date.now()) after.remind = pad(remind);
   if (mail && !cur?.mails.some((m) => m.id === mail.id)) after.mails = [...(cur?.mails ?? []), mail];
-  return changes(id, before, after, author);
+  if (!i.instance) {
+    after.repeat = i.repeat;
+    // Дни, убранные из ряда здесь (перенесённые вручную), повторное приглашение не возвращает.
+    after.except = [...new Set([...(cur?.except ?? []), ...i.except])].sort();
+    // Прошедшие встречи не висят долгом.
+    if (i.repeat && !cur?.doneTo && after.due! < day(Date.now())) after.doneTo = addDays(day(Date.now()), -1);
+  }
+  const out = changes(id, before, after, author);
+  const series = i.instance ? tasks.find((t) => t.id === master) : undefined;
+  if (series && !series.except.includes(i.instance)) out.push(...changes(master, series, { except: [...series.except, i.instance].sort() }, author));
+  return out;
+}
+
+/** Отмена из приглашения: всего дела или одного раза ряда. Пусто: отменять нечего. */
+export function cancelChanges(i: Invite, log: Change[], author: string): Change[] {
+  const tasks = fold(log);
+  const master = taskId(i.uid);
+  const own = tasks.find((t) => t.id === (i.instance ? `${master}#${i.instance}` : master));
+  const out = own ? changes(own.id, own, { deleted: true }, author) : [];
+  const series = i.instance ? tasks.find((t) => t.id === master) : undefined;
+  if (series && !series.except.includes(i.instance)) out.push(...changes(master, series, { except: [...series.except, i.instance].sort() }, author));
+  return out;
 }
 
 const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
@@ -147,7 +203,25 @@ export function toIcs(tasks: Task[]): string {
     if (!t.due) continue;
     const start = new Date(`${t.due}T${t.time || '00:00'}`);
     const next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
-    lines.push('BEGIN:VEVENT', `UID:${t.id.startsWith('ics:') ? t.id.slice(4) : `${t.id}@ens-dialog`}`, `DTSTAMP:${stamp(new Date(t.updated))}`,
+    // Даты со временем уходят в UTC: дни недели и пропуски переводим вместе с ними.
+    const shift = t.time ? Math.round((fromIso(start.toISOString().slice(0, 10)).getTime() - fromIso(t.due).getTime()) / 86400000) : 0;
+    const rule = t.repeat && parseRule(t.repeat, t.due);
+    const repeat: string[] = [];
+    if (rule) {
+      let text = shift ? shiftDays(t.repeat, shift) : t.repeat;
+      text = text.replace(/UNTIL=(\d{4})(\d\d)(\d\d)[^;]*/, (_, y: string, m: string, d: string) => `UNTIL=${t.time ? stamp(new Date(+y, +m - 1, +d, 23, 59, 59)) : `${y}${m}${d}`}`);
+      repeat.push(`RRULE:${text}`);
+      // Отмеченные сделанными разы остаются в календаре; пропущенные дни уходят в EXDATE.
+      // Изменённый раз выгружается отдельным событием с RECURRENCE-ID: в EXDATE ему нельзя, иначе он пропадёт.
+      const skip = t.except.filter((x) => between(t.due, rule, x, x).length && !tasks.some((o) => o.id === `${t.id}#${x}`));
+      if (skip.length) repeat.push(t.time ? `EXDATE:${skip.map((x) => stamp(new Date(`${x}T${t.time}`))).join(',')}` : `EXDATE;VALUE=DATE:${skip.map((x) => x.replace(/-/g, '')).join(',')}`);
+    }
+    const uid = t.id.startsWith('ics:') ? t.id.slice(4).replace(/#\d{4}-\d\d-\d\d$/, '') : `${t.id}@ens-dialog`;
+    const moved = t.id.startsWith('ics:') ? /#(\d{4})-(\d\d)-(\d\d)$/.exec(t.id) : null;
+    // RECURRENCE-ID называет прежнее время раза, то есть время всего ряда.
+    const was = tasks.find((o) => o.id === t.id.replace(/#[^#]*$/, ''))?.time ?? t.time;
+    if (moved) repeat.push(was ? `RECURRENCE-ID:${stamp(new Date(`${moved[1]}-${moved[2]}-${moved[3]}T${was}`))}` : `RECURRENCE-ID;VALUE=DATE:${moved[1]}${moved[2]}${moved[3]}`);
+    lines.push('BEGIN:VEVENT', `UID:${uid}`, ...repeat, `DTSTAMP:${stamp(new Date(t.updated))}`,
       ...(t.time ? [`DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start.getTime() + 3600000))}`]
         : [`DTSTART;VALUE=DATE:${t.due.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${day(next.getTime()).replace(/-/g, '')}`]),
       `SUMMARY:${esc(t.title)}`, ...(t.note ? [`DESCRIPTION:${esc(t.note)}`] : []), 'END:VEVENT');

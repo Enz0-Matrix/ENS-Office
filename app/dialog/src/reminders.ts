@@ -34,7 +34,8 @@ export function startReminders(host: ReminderHost, every = 30000): () => void {
       c.append(b);
     };
     button('Открыть', () => { markShown(key); host.open(t.id); });
-    button('Через час', () => { markShown(key); void host.log(changes(t.id, t, { remind: local(new Date(Date.now() + 3600000)) }, host.me())).catch(() => visible.delete(key)); });
+    // У повторяющегося дела отложенное напоминание сдвинуло бы весь ряд.
+    if (!t.repeat) button('Через час', () => { markShown(key); void host.log(changes(t.id, t, { remind: local(new Date(Date.now() + 3600000)) }, host.me())).catch(() => visible.delete(key)); });
     button('Понятно', () => markShown(key));
     box.append(c);
     if (!box.isConnected) document.body.append(box);

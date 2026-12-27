@@ -1048,6 +1048,37 @@ await test('поля форм: текст по-русски, многостро�
   ok(!(await field('fio').isVisible()), 'поля мешают перу');
 });
 
+await test('распознавание: текст на скане находится и после открытия, вид не меняется, повёрнутый лист; отмена', async () => {
+  const p = await page();
+  await open(p, 'skan.pdf');
+  await drawn(p);
+  ok(!await finds(p, 'поставки'), 'в скане уже есть текст');
+  const shot = () => p.$eval('#pages .sheet:first-child canvas', (c) => c.toDataURL());
+  const before = await shot();
+  await p.click('#ribbon [data-command="ocr.run"]');
+  await p.click('.modal button:has-text("Все листы")');
+  await p.waitForSelector('#toast:has-text("Распознано листов: 2")', { timeout: 90000 });
+  ok((await p.textContent('#toast')).includes('текст уже есть: 1'), 'лист с текстом не пропущен');
+  await p.waitForTimeout(800);
+  ok(await shot() === before, 'вид листа изменился');
+  ok(await finds(p, 'Договор поставки') && await finds(p, 'обязуется') && await finds(p, 'насосов'), 'распознанное не находится');
+  const { bytes } = await save(p);
+  await p.click('#qa-undo');
+  await p.waitForTimeout(800);
+  ok(!await finds(p, 'поставки'), 'отмена не убрала текст');
+  await p.setInputFiles('#file-input', { name: 'снова.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await p.click('.modal button:has-text("без сохранения")');
+  await named(p, 'снова.pdf');
+  await drawn(p);
+  ok(await finds(p, 'спецификация насосов'), 'после открытия не находится');
+  // Остановка не меняет документ.
+  await p.click('.tab:has-text("Главная")');
+  await p.click('#ribbon [data-command="ocr.run"]');
+  await p.click('.modal button:has-text("Этот лист")');
+  await p.click('.modal button:has-text("Остановить")');
+  await p.waitForSelector('#toast:has-text("остановлено")');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');

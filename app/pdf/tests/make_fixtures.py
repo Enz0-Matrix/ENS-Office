@@ -113,3 +113,32 @@ f.choice(name='city', value='Moskva', options=['Moskva', 'Kazan', 'Perm'], x=72,
 f.listbox(name='lst', value='a', options=['a', 'b', 'c'], x=72, y=390, width=120, height=60)
 c.showPage()
 c.save()
+
+# Скан для распознавания: два листа-картинки (второй положен боком и повёрнут обратно /Rotate) и лист с текстом.
+from PIL import Image, ImageDraw, ImageFont
+from reportlab.lib.utils import ImageReader
+
+def scan_image(lines):
+    img = Image.new('L', (1654, 2339), 255)
+    d = ImageDraw.Draw(img)
+    font = ImageFont.truetype('../public/fonts/LiberationSerif-Regular.ttf', 44)
+    for i, t in enumerate(lines):
+        d.text((150, 180 + i * 90), t, font=font, fill=0)
+    return img
+
+first = scan_image(['Договор поставки оборудования', 'Поставщик обязуется передать товар.'])
+second = scan_image(['Приложение: спецификация насосов']).transpose(Image.Transpose.ROTATE_90)
+c = canvas.Canvas('fixtures/skan.pdf', invariant=1)
+c.setPageSize((595, 842))
+c.drawImage(ImageReader(first), 0, 0, 595, 842)
+c.showPage()
+c.setPageSize((842, 595))
+c.setPageRotation(90)
+c.drawImage(ImageReader(second), 0, 0, 842, 595)
+c.showPage()
+c.setPageSize((595, 842))
+c.setPageRotation(0)
+c.setFont('Helvetica', 14)
+c.drawString(72, 760, 'This page already has a real text layer, nothing to recognize here.')
+c.showPage()
+c.save()
