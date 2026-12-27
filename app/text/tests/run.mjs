@@ -2565,6 +2565,41 @@ await test('слияние: независимые правки, вставки,
   await p.context().close();
 });
 
+await test('слияние по фрагментам: разные слова одного абзаца объединяются, спорное слово — отдельный конфликт', async () => {
+  const p = await page();
+  const r = await p.evaluate(async () => {
+    const { planMerge, resolveMerge } = await import('/src/merge.ts');
+    const s = window.ens.schema;
+    const P = (t, attrs) => s.nodes.paragraph.create(attrs, t ? s.text(t) : null);
+    const D = (...a) => s.nodes.doc.create(null, a);
+    const run = (b, m, t, choice = 'theirs') => {
+      const plan = planMerge(D(b), D(m), D(t));
+      const doc = resolveMerge(plan, new Map(Array.from({ length: plan.conflicts }, (_, i) => [i, choice])));
+      return [plan.conflicts, doc.textContent, doc.firstChild.attrs.align];
+    };
+    const base = 'Мама мыла раму вечером.';
+    const bold = s.nodes.paragraph.create(null, [s.text('Мама', [s.marks.strong.create()]), s.text(' мыла раму вечером.')]);
+    const both = resolveMerge(planMerge(D(P(base)), D(bold), D(P('Мама мыла окно вечером.'))), new Map());
+    return {
+      apart: run(P(base), P('Папа мыла раму вечером.'), P('Мама мыла раму утром.')),
+      attrs: run(P(base), P(base, { align: 'center' }), P('Мама мыла окно вечером.')),
+      word: [run(P(base), P('Папа мыла окно вечером.'), P('Мама мыла дверь утром.'), 'mine'), run(P(base), P('Папа мыла окно вечером.'), P('Мама мыла дверь утром.'))],
+      rewrite: run(P('Срок поставки десять дней.'), P('Оплата в течение пяти суток.'), P('Срок поставки двадцать дней.')),
+      align: run(P(base, null), P('Папа мыла раму вечером.', { align: 'center' }), P('Мама мыла раму утром.', { align: 'right' })),
+      format: [both.textContent, both.firstChild.firstChild.marks.map((m) => m.type.name)],
+      two: run(P('Один два три.'), P('Ноль два три.'), P('Один два пять.')),
+    };
+  });
+  eq(r.apart, [0, 'Папа мыла раму утром.', null], 'разные слова — без конфликтов');
+  eq(r.attrs, [0, 'Мама мыла окно вечером.', 'center'], 'выравнивание одной копии и слово другой');
+  eq(r.word, [[1, 'Папа мыла окно вечером.', null], [1, 'Папа мыла дверь утром.', null]], 'спорный фрагмент — только «раму вечером», «Папа» объединено');
+  eq([r.rewrite[0] > 0, r.rewrite[1].startsWith('Срок поставки двадцать') || r.rewrite[1].includes('двадцать')], [true, true], `переписанная фраза против правки слова — конфликт: ${r.rewrite}`);
+  eq(r.align[0], 1, 'разные выравнивания — конфликт на весь абзац');
+  eq(r.format, ['Мама мыла окно вечером.', ['strong']], 'оформление и слово объединяются');
+  eq(r.two, [0, 'Ноль два пять.', null], 'два слова по краям');
+  await p.context().close();
+});
+
 await test('слияние: локальные DOCX, выбор конфликтов, отмена и сохранение результата', async () => {
   const p = await page();
   const files = await p.evaluate(() => {

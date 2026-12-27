@@ -9,7 +9,7 @@
 
 import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
 import type { EditorState, Transaction } from 'prosemirror-state';
-import { mergeKey } from './merge';
+import { mergeKey, TOKEN } from './merge';
 import type { Revision } from './schema';
 import { diffBlocks } from './versions';
 import { NO_TRACK } from './track';
@@ -33,8 +33,6 @@ function stripRevisionsJSON(j: Record<string, unknown>): Record<string, unknown>
   return out;
 }
 
-/** Слова, пробелы и знаки по отдельности: «было/стало» показывается по словам, а не по буквам. */
-const TOKEN = /[\p{L}\p{N}_’'-]+|\s+|[^\p{L}\p{N}_\s]/gu;
 interface Token { key: string; node: PMNode }
 function tokens(block: PMNode): Token[] {
   const out: Token[] = [];
