@@ -1559,12 +1559,14 @@ export function importDocx(bytes: Uint8Array): Imported {
     blocks = blocks.map((b) => {
       if (b.type !== schema.nodes.section_break) return b;
       const k = breaks.indexOf(b);
-      return schema.nodes.section_break.create({ page: pages[k + 1] ?? pages[pages.length - 1] ?? page });
+      // Как начинается раздел, сказано в его собственном w:sectPr (следующем за разрывом).
+      const cont = attr(kid(allSects[k + 1], 'type'), 'val') === 'continuous';
+      return schema.nodes.section_break.create({ page: pages[k + 1] ?? pages[pages.length - 1] ?? page, cont });
     });
     // Разрыв раздела в самом конце документа не нужен: после него должен быть абзац.
     while (blocks.length && blocks[blocks.length - 1].type === schema.nodes.section_break) blocks.pop();
     if (!blocks.length) blocks = [schema.nodes.paragraph.create()];
-    if (allSects.slice(1).some((x) => ['continuous', 'evenPage', 'oddPage'].includes(attr(kid(x, 'type'), 'val') ?? 'nextPage'))) lose(ctx, 'разделы «на той же странице» или «с чётной/нечётной» (все начинаются с новой страницы)');
+    if (allSects.slice(1).some((x) => ['nextColumn', 'evenPage', 'oddPage'].includes(attr(kid(x, 'type'), 'val') ?? 'nextPage'))) lose(ctx, 'разделы «с чётной», «с нечётной» или «со следующей колонки» (начинаются с новой страницы)');
   }
   // Колонтитулы берём у первого раздела, где они заданы (у остальных Word наследует их).
   const sect = allSects.find((x) => kids(x, 'headerReference').length || kids(x, 'footerReference').length) ?? finalSect;
@@ -2245,8 +2247,9 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
   // Разделы: куски документа между узлами section_break; каждый (кроме последнего) закрывается абзацем с w:sectPr.
   const chunks: PMNode[][] = [[]];
   const pagesOf: PageSetup[] = [meta.page];
+  const contOf = [false];
   doc.forEach((node) => {
-    if (node.type === schema.nodes.section_break) { chunks.push([]); pagesOf.push((node.attrs.page as PageSetup | null) ?? pagesOf[pagesOf.length - 1]); } else chunks[chunks.length - 1].push(node);
+    if (node.type === schema.nodes.section_break) { chunks.push([]); contOf.push(!!node.attrs.cont); pagesOf.push((node.attrs.page as PageSetup | null) ?? pagesOf[pagesOf.length - 1]); } else chunks[chunks.length - 1].push(node);
   });
   const chunkXml = chunks.map((blocks) => {
     const inner = blocksXml(ctx, schema.nodes.doc.create(null, blocks.length ? blocks : [schema.nodes.paragraph.create()]));
@@ -2284,13 +2287,13 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '')
   };
   const refs = hfRef(hf.header, 'header', 'default') + hfRef(hf.footer, 'footer', 'default') +
     (hf.differentFirst ? hfRef(hf.firstHeader, 'header', 'first') + hfRef(hf.firstFooter, 'footer', 'first') : '');
-  const sectOf = (p: PageSetup, first: boolean): string => `<w:sectPr>${first ? refs : ''}<w:type w:val="nextPage"/><w:pgSz w:w="${tw(p.w)}" w:h="${tw(p.h)}"${p.w > p.h ? ' w:orient="landscape"' : ''}/>` +
+  const sectOf = (p: PageSetup, first: boolean, cont = false): string => `<w:sectPr>${first ? refs : ''}<w:type w:val="${cont ? 'continuous' : 'nextPage'}"/><w:pgSz w:w="${tw(p.w)}" w:h="${tw(p.h)}"${p.w > p.h ? ' w:orient="landscape"' : ''}/>` +
     `<w:pgMar w:top="${tw(p.top)}" w:right="${tw(p.right)}" w:bottom="${tw(p.bottom)}" w:left="${tw(p.left)}" w:header="${tw(hf.headerDist)}" w:footer="${tw(hf.footerDist)}" w:gutter="0"/>` +
     colsXml(p) +
     `${first && hf.differentFirst ? '<w:titlePg/>' : ''}</w:sectPr>`;
   // Колонтитулы описаны в первом разделе, остальные их наследуют (так делает и Word).
-  const body = chunkXml.map((x, i) => (i < lastChunk ? `${x}<w:p><w:pPr>${sectOf(pagesOf[i], i === 0)}</w:pPr></w:p>` : x)).join('');
-  const sect = sectOf(pagesOf[lastChunk], lastChunk === 0);
+  const body = chunkXml.map((x, i) => (i < lastChunk ? `${x}<w:p><w:pPr>${sectOf(pagesOf[i], i === 0, contOf[i])}</w:pPr></w:p>` : x)).join('');
+  const sect = sectOf(pagesOf[lastChunk], lastChunk === 0, contOf[lastChunk]);
   const docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +

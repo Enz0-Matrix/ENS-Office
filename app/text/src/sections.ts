@@ -11,15 +11,17 @@ export interface Section {
   /** Позиция узла-разрыва перед разделом (у первого нет). */
   breakPos?: number;
   page: PageSetup;
+  /** Начинается на той же странице, где кончился предыдущий. */
+  cont: boolean;
 }
 
 export function sectionsOf(doc: PMNode, base: PageSetup): Section[] {
-  const out: Section[] = [{ index: 0, from: 0, page: base }];
+  const out: Section[] = [{ index: 0, from: 0, page: base, cont: false }];
   let cur = base;
   doc.forEach((node, off) => {
     if (node.type.name !== 'section_break') return;
     cur = (node.attrs.page as PageSetup | null) ?? cur;
-    out.push({ index: out.length, from: off + node.nodeSize, breakPos: off, page: cur });
+    out.push({ index: out.length, from: off + node.nodeSize, breakPos: off, page: cur, cont: !!node.attrs.cont });
   });
   return out;
 }
@@ -32,4 +34,4 @@ export function sectionAt(secs: Section[], pos: number): Section {
 }
 
 /** Строка-подпись для сравнения наборов разделов (меняется, когда меняется число или параметры). */
-export const sectionsSig = (secs: Section[]): string => secs.map((s) => `${s.page.w}x${s.page.h}:${s.page.top},${s.page.bottom},${s.page.left},${s.page.right}`).join('|');
+export const sectionsSig = (secs: Section[]): string => secs.map((s) => `${s.cont ? '=' : ''}${s.page.w}x${s.page.h}:${s.page.top},${s.page.bottom},${s.page.left},${s.page.right}`).join('|');

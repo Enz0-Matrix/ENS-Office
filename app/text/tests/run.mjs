@@ -844,6 +844,98 @@ await test('колонки: раздел с колонками между раз
 });
 
 
+await test('разрыв раздела на текущей странице: колонки с середины листа выровнены, текст после них — под ними; DOCX туда и обратно', async () => {
+  const p = await longPage((s, P) => {
+    const F = 'Съешь ещё этих мягких французских булок, да выпей же чаю. ';
+    const A4 = { w: 595.3, h: 841.9, top: 56.7, bottom: 56.7, left: 85, right: 42.5 };
+    return [
+      ...Array.from({ length: 3 }, (_, i) => P(`Вступление ${i + 1}. ` + F.repeat(2))),
+      s.nodes.section_break.create({ page: { ...A4, cols: 2, colSpace: 35.4, colSep: true }, cont: true }),
+      ...Array.from({ length: 8 }, (_, i) => P(`Колонки ${i + 1}. ` + F.repeat(2))),
+      s.nodes.section_break.create({ page: { ...A4 }, cont: true }),
+      P('Заключение. ' + F),
+    ];
+  });
+  await p.waitForTimeout(500);
+  const measure = () => p.evaluate(() => {
+    const E = window.ens, v = E.view;
+    const rects = [];
+    v.state.doc.forEach((n, off) => { const el = v.nodeDOM(off); if (el && n.isTextblock) { const r = [...el.getClientRects()]; const rg = document.createRange(); rg.selectNodeContents(el); const lines = [...rg.getClientRects()]; rects.push({ t: n.textContent.slice(0, 12), left: Math.round(Math.min(...lines.map((q) => q.left))), top: Math.min(...lines.map((q) => q.top)), bottom: Math.max(...lines.map((q) => q.bottom)), n: r.length }); } });
+    return { rects, pages: document.querySelectorAll('.paper').length, stuck: E.pagStats.stuck, sep: document.querySelectorAll('.col-sep, .colsep').length };
+  });
+  const r = await measure();
+  eq([r.pages, r.stuck], [1, false], 'всё на одном листе');
+  const intro = r.rects.filter((x) => x.t.startsWith('Вступление')), cols = r.rects.filter((x) => x.t.startsWith('Колонки')), end = r.rects.find((x) => x.t.startsWith('Заключение'));
+  const xs = [...new Set(cols.map((x) => x.left))].sort((a, b) => a - b);
+  eq(xs.length, 2, `две колонки: ${xs}`);
+  const col = xs.map((x) => cols.filter((c) => c.left === x));
+  const introBottom = Math.max(...intro.map((x) => x.bottom));
+  for (const c of col) ok(Math.abs(Math.min(...c.map((x) => x.top)) - introBottom) < 6, `колонка начинается под вступлением: ${Math.min(...c.map((x) => x.top)) - introBottom}`);
+  const bottoms = col.map((c) => Math.max(...c.map((x) => x.bottom)));
+  ok(Math.abs(bottoms[0] - bottoms[1]) < 60, `колонки выровнены: ${bottoms}`);
+  ok(end.top >= Math.max(...bottoms) - 1 && end.top - Math.max(...bottoms) < 30, `заключение под колонками: ${end.top - Math.max(...bottoms)}`);
+  const rt = await p.evaluate(() => {
+    const E = window.ens, bytes = E.exportDocx(E.view.state.doc, E.getMeta(), 'x');
+    const xml = new TextDecoder().decode(E.unzip(bytes)['word/document.xml']);
+    const back = E.importDocx(bytes), breaks = [];
+    back.doc.forEach((n) => { if (n.type.name === 'section_break') breaks.push([n.attrs.cont, n.attrs.page.cols ?? 1]); });
+    return { types: [...xml.matchAll(/<w:type w:val="(\w+)"\/>/g)].map((m) => m[1]), breaks, lossy: back.meta.lossy };
+  });
+  eq(rt, { types: ['nextPage', 'continuous', 'continuous'], breaks: [[true, 2], [true, 1]], lossy: [] }, 'круг DOCX');
+  await p.context().close();
+});
+
+await test('разрыв раздела на текущей странице: длинные колонки идут на следующие листы; команда вставки', async () => {
+  const p = await longPage((s, P) => {
+    const F = 'Съешь ещё этих мягких французских булок, да выпей же чаю. ';
+    const A4 = { w: 595.3, h: 841.9, top: 56.7, bottom: 56.7, left: 85, right: 42.5 };
+    return [
+      ...Array.from({ length: 4 }, (_, i) => P(`Вступление ${i + 1}. ` + F.repeat(2))),
+      s.nodes.section_break.create({ page: { ...A4, cols: 2, colSpace: 35.4 }, cont: true }),
+      ...Array.from({ length: 45 }, (_, i) => P(`Колонки ${i + 1}. ` + F.repeat(1 + (i % 4)))),
+      s.nodes.section_break.create({ page: { ...A4 }, cont: true }),
+      ...Array.from({ length: 3 }, (_, i) => P(`Заключение ${i + 1}. ` + F.repeat(2))),
+    ];
+  });
+  await p.waitForTimeout(600);
+  // Каждая строка колонок — в одной из двух колонок и внутри полей своего листа.
+  const r = await p.evaluate(() => {
+    const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+    const bad = [], used = new Set();
+    v.state.doc.forEach((n, off) => {
+      if (!n.isTextblock) return;
+      const rg = document.createRange(); rg.selectNodeContents(v.nodeDOM(off));
+      for (const q of rg.getClientRects()) {
+        if (q.width < 2) continue;
+        const i = papers.findIndex((el) => { const pr = el.getBoundingClientRect(); return q.top >= pr.top && q.bottom <= pr.bottom; });
+        const b = boxes[i], pr = papers[i]?.getBoundingClientRect();
+        const mid = (q.top + q.bottom) / 2;
+        if (!b || mid < pr.top + b.eff.top * E.PX || mid > pr.bottom - b.eff.bottom * E.PX) { bad.push(['поле', n.textContent.slice(0, 10)]); continue; }
+        if (!n.textContent.startsWith('Колонки')) continue;
+        const x = q.left - pr.left - b.page.left * E.PX, half = (b.page.w - b.page.left - b.page.right) * E.PX / 2;
+        const k = x < half ? 0 : 1;
+        if (q.width > half || (k === 0 && x + q.width > half + 2)) bad.push(['колонка', n.textContent.slice(0, 10)]);
+        used.add(i + ':' + k);
+      }
+    });
+    return { bad: bad.slice(0, 5), used: [...used].sort() };
+  });
+  eq(r.bad, [], 'строки вне колонок и полей');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся');
+  ok(r.used.includes('0:1') && r.used.includes('1:1'), `обе колонки на первом и втором листе: ${r.used}`);
+  const overlap = await p.evaluate(() => {
+    const v = window.ens.view, all = [];
+    v.state.doc.forEach((n, off) => { if (!n.isTextblock) return; const rg = document.createRange(); rg.selectNodeContents(v.nodeDOM(off)); for (const q of rg.getClientRects()) if (q.width > 1) all.push({ t: n.textContent.slice(0, 11), left: q.left, right: q.right, top: q.top, bottom: q.bottom }); });
+    const bad = [];
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], b = all[j]; if (a.t !== b.t && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 4 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) bad.push([a.t, b.t, Math.round(a.top), Math.round(b.top), Math.round(a.left), Math.round(b.left)]); }
+    return bad.slice(0, 4);
+  });
+  eq(overlap, [], 'строки не наезжают друг на друга');
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.schema.nodes.doc.create(null, [E.schema.nodes.paragraph.create(null, E.schema.text('Один'))]), E.getMeta(), 'x'); E.run('insert.sectionContinuous'); });
+  eq(await p.evaluate(() => { const out = []; window.ens.view.state.doc.forEach((n) => out.push([n.type.name, n.attrs.cont ?? null])); return out; }), [['paragraph', null], ['section_break', true], ['paragraph', null]], 'вставка');
+  await p.context().close();
+});
+
 await test('колонки: плавающий рисунок в абзаце второй колонки стоит по координатам листа', async () => {
   const p = await colPage(2);
   const r = await p.evaluate(async () => {
