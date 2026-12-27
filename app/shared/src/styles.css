@@ -614,6 +614,13 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .macro-sec-policy { background: #fff4ce; color: #3b2f00; border: 1px solid #e0c875; border-radius: 4px; padding: 6px 10px; }
 .macro-security .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
+/* Окно «Горячие клавиши» (hotkeys.ts). */
+.hotkeys-overlay input[type="search"] { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.hk-list { max-height: 50vh; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.hk-row { display: flex; gap: 6px; align-items: center; padding: 3px 8px; }
+.hk-row span { flex: 1; min-width: 0; }
+.hk-row kbd { min-width: 9em; text-align: right; font: inherit; color: var(--muted); }
+
 /* Alt-подсказки ленты (keytips.ts). Цвет постоянный: должен читаться на любой теме. */
 .keytip { position: fixed; transform: translateX(-50%); z-index: 1000; pointer-events: none; min-width: 16px; padding: 0 3px;
   text-align: center; font: 600 11px/16px system-ui, sans-serif; color: #fff; background: #222; border: 1px solid #fff; border-radius: 3px; }

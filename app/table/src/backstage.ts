@@ -321,6 +321,8 @@ function render(section: Section): void {
         <select data-set="defaultFont">${FONTS.map((f) => `<option>${f.label}</option>`).join('')}</select>
         <input type="number" min="6" max="72" data-set="defaultFontSize" style="width:64px"></label>
       <label class="bs-row"><input type="checkbox" data-set="expandEditor"> Расширять поле ввода вправо по мере набора</label>
+      <h2>Клавиатура</h2>
+      <p><button data-act="hotkeys">Горячие клавиши…</button></p>
       <h2>Журнал изменений</h2>
       <label class="bs-row">Ваше имя (журнал изменений книги и подпись примечаний)
         <input data-set="userName" placeholder="как в системе" style="width:220px"></label>
@@ -332,6 +334,7 @@ function render(section: Section): void {
         <button data-act="recfolder">Изменить…</button></div>
       <p class="bs-muted">Можно выбрать папку рядом с документами или сетевую папку. Если сетевая папка
       недоступна, временные файлы пишутся в профиль пользователя, чтобы ничего не потерять.</p>` : ''}`;
+    body.querySelector('[data-act="hotkeys"]')!.addEventListener('click', () => { hideBackstage(); run('view.hotkeys'); });
     const dec = body.querySelector<HTMLSelectElement>('[data-set="decimal"]')!;
     dec.value = settings.decimal;
     const un = body.querySelector<HTMLInputElement>('[data-set="userName"]')!;
