@@ -34,6 +34,7 @@ import { GEOMS, shapePath } from './geometry';
 import { EMU_PER_PX, contentSlide, newPres, newSlideId, nextObjId, para, presFonts, snapshot, titleSlide, type Obj, type Pres, type Slide } from './model';
 import { exportPptx } from './pptx-write';
 import { importPptx } from './pptx-read';
+import { importOdp } from './odp-read';
 import * as desktop from './desktop';
 import { bindThemeUi, initThemes, themeDialog } from './themes-ui';
 import * as ap from './animpanel';
@@ -55,7 +56,7 @@ if (new URLSearchParams(location.search).has('presenter')) {
 }
 
 configureEggs({ name: 'ENS-Slides', version: APP_VERSION });
-platform.setDialogProfile({ app: 'ENS-Slides', open: 'Открыть презентацию', filters: [{ name: 'Презентации PowerPoint', extensions: ['pptx'] }, { name: 'Все файлы', extensions: ['*'] }] });
+platform.setDialogProfile({ app: 'ENS-Slides', open: 'Открыть презентацию', filters: [{ name: 'Презентации PowerPoint', extensions: ['pptx'] }, { name: 'Презентации OpenDocument', extensions: ['odp'] }, { name: 'Все файлы', extensions: ['*'] }] });
 
 // ---------- состояние ----------
 
@@ -67,6 +68,8 @@ let redoStack: { slides: string; cur: number }[] = [];
 let dirty = false;
 let docId = `d${Date.now().toString(36)}`;
 /** Путь файла на диске (настольная версия) и его время изменения при открытии. */
+/** Имя без расширения презентации. */
+const baseName = (name: string) => name.replace(/\.(pptx|odp)$/i, '');
 let file: { path?: string; modified?: number; name: string } = { name: 'Презентация1.pptx' };
 let zoom: number | 'fit' = 'fit';
 let editing: { id: number; session: TextSession; slide: number } | null = null;
@@ -240,7 +243,7 @@ function renderStatus(): void {
   const n = sel.size;
   $('status-sel').textContent = n ? `Выделено объектов: ${n}` : '';
   const mark = dirty ? ' *' : '';
-  const title = file.name.replace(/\.pptx$/i, '');
+  const title = baseName(file.name);
   $('doc-name').textContent = `${title}${mark}`;
   document.title = `${title}${mark} — ENS-Slides`;
   refreshRibbon();
@@ -782,7 +785,10 @@ function load(next: Pres, name: string, path?: string, modified?: number): void 
   dirty = false;
   file = { name, path, modified };
   hideNotice();
-  if (pres.meta.lossy.length) {
+  if (pres.meta.source === 'odp') {
+    const lost = pres.meta.lossy.length ? ` Не переносится: ${pres.meta.lossy.join('; ')}.` : '';
+    showNotice(`Открыта презентация OpenDocument (.odp).${lost} Исходный файл не изменится: «Сохранить» запишет новый файл .pptx.`);
+  } else if (pres.meta.lossy.length) {
     showNotice(`ENS-Slides ${APP_VERSION} пока не переносит из этого файла: ${pres.meta.lossy.join('; ')}. Исходный файл не изменится: «Сохранить» запишет новый файл рядом.`);
   } else if (pres.meta.source === 'pptx') {
     showNotice('Презентация открыта. Эта версия ENS-Slides записывает файл заново, поэтому «Сохранить» создаёт новый файл, а исходный не трогает.');
@@ -793,7 +799,7 @@ function load(next: Pres, name: string, path?: string, modified?: number): void 
 
 function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: number): void {
   try {
-    const { pres: p } = importPptx(bytes, name.replace(/\.pptx$/i, ''));
+    const { pres: p } = (/\.odp$/i.test(name) || isOdp(bytes) ? importOdp : importPptx)(bytes, baseName(name));
     // Телефон: открытое считается копией, «Сохранить» спросит, куда записать новый файл.
     load(p, name, isMobile ? undefined : path, isMobile ? undefined : modified);
     if (path) rememberFile(path);
@@ -801,6 +807,9 @@ function openBytes(bytes: Uint8Array, name: string, path?: string, modified?: nu
     alertDialog('Не удалось открыть файл', `«${name}»: ${err instanceof Error ? err.message : String(err)}. Открытая презентация не изменилась.`);
   }
 }
+
+/** Первая часть архива ODF — несжатый mimetype: по нему узнаём .odp с чужим расширением. */
+const isOdp = (b: Uint8Array) => new TextDecoder().decode(b.subarray(0, 100)).includes('opendocument.presentation');
 
 async function confirmDiscard(): Promise<boolean> {
   if (!dirty) return true;
@@ -823,7 +832,7 @@ async function openFile(): Promise<void> {
     if (!path) return;
     try {
       const info = await inspectFile(path);
-      if (info.kind !== 'pptx') { alertDialog('Не удалось открыть файл', `«${info.name}» — не презентация PowerPoint (.pptx).`); return; }
+      if (info.kind !== 'pptx' && !/\.odp$/i.test(info.name)) { alertDialog('Не удалось открыть файл', `«${info.name}» — не презентация (.pptx или .odp).`); return; }
       openBytes(await readFile(path), info.name, path, info.modified_ms);
     } catch (err) { alertDialog('Не удалось открыть файл', String(err)); }
     return;
@@ -845,7 +854,7 @@ $('image-input').addEventListener('change', () => {
 });
 
 /** Имя нового файла рядом с исходным: «Отчёт (ENS-Slides).pptx» — исходный файл не перезаписывается. */
-const copyName = (name: string) => (pres.meta.source === 'pptx' ? name.replace(/(\.pptx)?$/i, ' (ENS-Slides).pptx') : name);
+const copyName = (name: string) => (pres.meta.source === 'new' ? name : name.replace(/(\.pptx|\.odp)?$/i, ' (ENS-Slides).pptx'));
 
 async function save(as = false): Promise<void> {
   finishEditing();
@@ -862,10 +871,11 @@ async function save(as = false): Promise<void> {
     alertDialog('Не удалось сохранить', `Файл не собран: ${err instanceof Error ? err.message : String(err)}. Презентация не потеряна — попробуйте ещё раз или сохраните копию.`);
     return;
   }
-  const opened = pres.meta.source === 'pptx' && !!file.path && !as;
+  const opened = pres.meta.source !== 'new' && !!file.path && !as;
   if (platform.isDesktop) {
-    const target = !as && file.path && pres.meta.source !== 'pptx' ? file.path : await pickSave(copyName(isMobile ? file.name : file.path ?? file.name));
+    const target = !as && file.path && pres.meta.source === 'new' ? file.path : await pickSave(copyName(isMobile ? file.name : file.path ?? file.name));
     if (!target) return;
+    if (/\.odp$/i.test(target)) { alertDialog('Сохранение', 'ENS-Slides пока сохраняет только в .pptx: выберите имя с расширением .pptx.'); return; }
     if (opened && target === file.path) { alertDialog('Сохранение', 'Поверх исходного файла эта версия не сохраняет: выберите другое имя.'); return; }
     try {
       if (isMobile) await inspectFile(target).catch(() => {}); // имя по адресу content://
@@ -948,7 +958,7 @@ async function offerRecovery(): Promise<void> {
   if (!list.length) return;
   const r = list[0];
   const when = new Date(r.savedAt).toLocaleString('ru-RU');
-  showNotice(`Найдена несохранённая презентация «${r.name.replace(/\.pptx$/i, '')}» (${when}). Восстановить её?`, [
+  showNotice(`Найдена несохранённая презентация «${baseName(r.name)}» (${when}). Восстановить её?`, [
     { label: 'Восстановить', run: () => { const old = r.id; load(r.pres, r.name); dirty = true; docId = old; renderStatus(); hideNotice(); } },
     { label: 'Удалить копию', run: () => { list.forEach((x) => void clearRecovery(x.id)); hideNotice(); } },
   ]);
@@ -1421,13 +1431,13 @@ search.addEventListener('keydown', (e) => {
 });
 register({ id: 'ui.search', label: 'Поиск команд', keys: ['Alt+KeyQ'], run: () => search.focus() });
 
-// Перетаскивание файла .pptx или рисунка в окно.
+// Перетаскивание презентации (.pptx, .odp) или рисунка в окно.
 document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => {
   const f = e.dataTransfer?.files?.[0];
   if (!f) return;
   e.preventDefault();
-  if (/\.pptx$/i.test(f.name)) void confirmDiscard().then(async (ok) => { if (ok) openBytes(new Uint8Array(await f.arrayBuffer()), f.name); });
+  if (/\.(pptx|odp)$/i.test(f.name)) void confirmDiscard().then(async (ok) => { if (ok) openBytes(new Uint8Array(await f.arrayBuffer()), f.name); });
   else if (f.type.startsWith('image/')) insertPictureFile(f);
 });
 
@@ -1447,7 +1457,7 @@ initContextMenu({
 });
 initSpelling(view);
 initFileMenu({
-  info: () => ({ title: file.name.replace(/\.pptx$/i, ''), path: file.path ?? '', dirty, slides: pres.slides.length }),
+  info: () => ({ title: baseName(file.name), path: file.path ?? '', dirty, slides: pres.slides.length }),
   isDesktop: platform.isDesktop,
   openPath: (path) => void openByPath(path),
 });
@@ -1458,7 +1468,7 @@ new ResizeObserver(() => { if (zoom === 'fit') renderCanvas(); }).observe(stage)
 if (!navigator.webdriver || new URLSearchParams(location.search).has('splash')) void showStartupSplash(slidesLogo, { durationMs: (slidesLogo.durationMs ?? 3000) + 600 });
 if (desktop.isLocal) {
   void desktop.start({
-    id: () => docId, name: () => file.name.replace(/\.pptx$/i, ''), path: () => file.path, modified: () => file.modified, dirty: () => dirty,
+    id: () => docId, name: () => baseName(file.name), path: () => file.path, modified: () => file.modified, dirty: () => dirty,
     bytes: () => exportPptx(pres),
     openPath: async (path) => {
       try { const info = await inspectFile(path); openBytes(await readFile(path), info.name, path, info.modified_ms); }
@@ -1478,7 +1488,7 @@ if (platform.isTauri) {
 // Для автоматических проверок (Playwright).
 if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).ens = {
-    pres: () => pres, misspelled: misspelledWords, cur: () => cur, sel: () => [...sel], importPptx, exportPptx, load, run, editing: () => editing?.id ?? null,
+    pres: () => pres, misspelled: misspelledWords, cur: () => cur, sel: () => [...sel], importPptx, importOdp, openBytes, exportPptx, load, run, editing: () => editing?.id ?? null,
     isDirty: () => dirty, undoDepth: () => undoStack.length, goSlide, renderObj,
   };
 }

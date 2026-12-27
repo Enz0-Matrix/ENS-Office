@@ -1276,6 +1276,45 @@ await test('версия: один номер в package.json, tauri.conf.json �
   eq(cargo, pkg, 'Cargo.toml');
 });
 
+// ---------- ODP ----------
+
+const odp = (n) => readFileSync(join(here, 'fixtures', `${n}.odp`)).toString('base64');
+const openOdp = (p, n) => p.evaluate(([data, n]) => window.ens.openBytes(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), `${n}.odp`), [odp(n), n]);
+const allText = (pr) => pr.slides.map((s) => { const out = []; const walk = (o) => { if (o.text) out.push(o.text.paras.map((q) => q.runs.map((r) => r.text).join('')).join('/')); o.table?.rows.forEach((r) => r.cells.forEach(walk)); o.children?.forEach(walk); }; s.objs.forEach(walk); return out.join('|'); });
+
+await test('ODP: открытие, предупреждение, заметки, таблица, диаграммы, группа; круг через .pptx без потери текста', async () => {
+  const p = await page();
+  await openOdp(p, 'ens-slides-demo');
+  const a = await pres(p);
+  eq([a.slides.length, a.meta.source, a.w, a.h], [11, 'odp', 12192120, 6858000], 'слайды и размер');
+  const kinds = (i) => a.slides[i].objs.map((o) => o.kind);
+  ok(kinds(3).includes('group') && kinds(4).filter((k) => k === 'pic').length === 3, 'группа и рисунки');
+  eq(kinds(6).filter((k) => k === 'chart').length, 3, 'диаграммы');
+  const t = a.slides[5].objs.find((o) => o.kind === 'table').table;
+  ok(t.cols.length === 5 && t.rows[0].cells[0].fill && t.rows[0].cells[0].text.paras[0].runs[0].text === 'Подразделение', 'таблица с заливкой шапки');
+  ok(a.slides[0].notes.startsWith('Слайд 1.'), 'заметки');
+  eq(a.slides[2].objs[1].text.paras.map((q) => q.level ?? 0), [0, 1, 2, 1, 0], 'уровни списка');
+  ok(a.meta.lossy.includes('анимации объектов'), `непереносимое названо: ${a.meta.lossy}`);
+  const notice = await p.textContent('body');
+  ok(notice.includes('OpenDocument') && notice.includes('анимации объектов') && notice.includes('новый файл .pptx'), 'предупреждение на экране');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.ens.run('file.save'))]);
+  eq(dl.suggestedFilename(), 'ens-slides-demo (ENS-Slides).pptx', 'сохраняется новый .pptx');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres())).pres);
+  eq(allText(back), allText(a), 'тексты после .pptx');
+});
+
+await test('ODP: линии, свободные контуры, переходы и анимации — неподдерживаемое названо; чужой файл не открывается', async () => {
+  const p = await page();
+  const read = (n) => p.evaluate(([data]) => window.ens.importOdp(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))).pres, [odp(n)]);
+  eq((await read('lines')).slides[0].objs.filter((o) => o.geom === 'line').length, 5, 'линии');
+  const c = await read('custgeom');
+  ok(c.slides[0].objs.filter((o) => o.custom).length === 3 && c.meta.lossy.some((x) => x.includes('прямоугольниками')), 'контуры и предупреждение о дуге');
+  ok((await read('transitions')).meta.lossy.some((x) => x.includes('переходы')), 'переходы');
+  ok((await read('anim')).meta.lossy.includes('анимации объектов'), 'анимации');
+  const err = await p.evaluate(() => { try { window.ens.importOdp(new Uint8Array([1, 2, 3])); return ''; } catch (e) { return e.message; } });
+  ok(err.includes('OpenDocument'), 'понятная ошибка');
+});
+
 await browser.close();
 server.kill();
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');

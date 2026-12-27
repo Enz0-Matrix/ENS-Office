@@ -7,6 +7,6 @@ Exec=ens-slides-r7 %f
 Icon=ens-slides-r7
 Terminal=false
 Categories=Office;Presentation;
-MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;
+MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;
 StartupWMClass=ENS-Slides
 Keywords=powerpoint;pptx;презентация;слайды;
