@@ -50,7 +50,7 @@ export function statusList(log: Change[]): Status[] {
 }
 
 /** Записать новый список. Вторая запись («удалено») прячет настройку от прежних версий, не знающих о ней. */
-export function statusChanges(list: Status[], author: string, at = Date.now()): Change[] {
+export function statusChanges(list: Status[], author: string, at = stamp()): Change[] {
   return [['statuses', list], ['deleted', true]].map(([field, value]) => ({ uid: crypto.randomUUID(), task: CONFIG, at, author, field: field as string, value }));
 }
 
@@ -76,8 +76,13 @@ export function fold(log: Change[]): Task[] {
   return [...map.values()].filter((t) => !t.deleted);
 }
 
+/** Время новой записи, всегда позже предыдущей: записи одной миллисекунды иначе упорядочились бы по случайному
+ *  номеру, и старое значение поля могло бы победить новое (так было при ввозе ряда с изменённым разом). */
+let lastStamp = 0;
+const stamp = (): number => (lastStamp = Math.max(Date.now(), lastStamp + 1));
+
 /** Записи только об изменившихся полях; `before` отсутствует у нового дела. */
-export function changes(id: string, before: Fields | null, after: Partial<Fields>, author: string, at = Date.now()): Change[] {
+export function changes(id: string, before: Fields | null, after: Partial<Fields>, author: string, at = stamp()): Change[] {
   const base = before ?? BLANK;
   return (Object.keys(after) as (keyof Fields)[])
     .filter((k) => k in BLANK && (JSON.stringify(after[k]) !== JSON.stringify(base[k]) || (!before && k === 'title')))

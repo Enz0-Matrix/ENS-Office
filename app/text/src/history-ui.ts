@@ -3,6 +3,7 @@
 
 import type { Node as PMNode } from 'prosemirror-model';
 import { historyList, isDesktop, type HistoryEntry } from '../../shared/src/platform';
+import { isMobile } from '../../shared/src/mobile';
 import { dialog, el, toast } from './ui';
 import {
   blockText, diffBlocks, emptyHistory, nodeFromBlock, storeBlocks, wordDiff,
@@ -48,7 +49,7 @@ export function openHistory(host: HistoryHost, tab: 'versions' | 'disk' = 'versi
     if (isDesktop) tabs.append(mk('disk', 'Копии на диске'));
     box.append(el('h2', { textContent: `История версий — ${host.docName()}` }), tabs, body,
       el('div', { class: 'dlg-actions' }, el('button', { class: 'primary', textContent: 'Закрыть', onclick: close })));
-    if (tab === 'disk') void renderDisk(host, body);
+    if (tab === 'disk') void renderDisk(host, body, close);
     else renderVersions(host, body, select, against);
   }, false);
 }
@@ -177,7 +178,7 @@ function nameDialog(host: HistoryHost, done: () => void): void {
 const KIND_DISK: Record<HistoryEntry['kind'], string> = { backup: 'Перед перезаписью файла', discarded: 'Закрыт без сохранения' };
 const fmtSize = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
 
-async function renderDisk(host: HistoryHost, body: HTMLElement): Promise<void> {
+async function renderDisk(host: HistoryHost, body: HTMLElement, close: () => void): Promise<void> {
   body.append(el('p', { class: 'hist-empty', textContent: 'Копии на диске лежат в профиле пользователя: предыдущее содержимое файла перед каждой перезаписью (10 последних на файл, 60 дней) и документы, закрытые кнопкой «Не сохранять» (20 последних, 14 дней).' }));
   let list: HistoryEntry[] = [];
   try { list = await historyList(); } catch (e) { body.append(el('p', { textContent: `Не удалось прочитать список: ${(e as Error).message ?? e}` })); return; }
@@ -187,7 +188,8 @@ async function renderDisk(host: HistoryHost, body: HTMLElement): Promise<void> {
     box.append(el('div', { class: 'rec-item' },
       el('div', { class: 'rec-title', textContent: e.name.replace(/\.docx$/i, '') }),
       el('div', { class: 'rec-meta', textContent: `${KIND_DISK[e.kind]} · ${fmtWhen(e.ms)} · ${fmtSize(e.size)}` }),
-      el('div', { class: 'rec-buttons' }, el('button', { class: 'primary', textContent: 'Открыть в новом окне', onclick: () => host.openCopy(e.path) }))));
+      el('div', { class: 'rec-buttons' }, el('button', { class: 'primary', textContent: isMobile ? 'Открыть копию' : 'Открыть в новом окне', // Окно на телефоне одно: список убираем, чтобы открытая копия была видна.
+        onclick: () => { if (isMobile) close(); host.openCopy(e.path); } }))));
   }
   body.append(box);
 }

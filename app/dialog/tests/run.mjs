@@ -895,6 +895,23 @@ try {
   ok(reps.days === '2030-01-07 2030-01-16 2030-01-21 2030-01-23' && reps.moved === 'Планёрка позже' && reps.again === 0, `приглашение с повтором: EXDATE и изменённый раз, повторно ничего не плодится (${reps.days}; ${reps.again})`);
   ok(reps.round.some((x) => x === '|FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6|2030-01-09') && reps.ids.includes('RECURRENCE-ID:20300114T070000Z') && reps.round.some((x) => x.startsWith('2030-01-14|')), `повтор выгружается в .ics и читается обратно (${reps.round.join(' ; ')})`);
   ok(reps.due === '2030-03-05', `у повторяющегося дела срок это ближайший неотмеченный раз (${reps.due})`);
+  // Часы стоят: записи одной миллисекунды всё равно складываются в порядке создания.
+  const frozen = await fm.evaluate(async () => {
+    const t = await import('/src/tasks.ts');
+    const real = Date.now;
+    Date.now = () => 1000;
+    try {
+      let bad = 0;
+      for (let n = 0; n < 50; n++) {
+        let log = t.changes('a', null, { title: 'x', except: ['1'] }, 'me');
+        log = [...log, ...t.changes('a', t.fold(log)[0], { except: ['1', '2'] }, 'me')];
+        const list = [...t.statusChanges([{ id: 'Новое', name: 'А' }], 'me'), ...t.statusChanges([{ id: 'Новое', name: 'Б' }], 'me')];
+        if (t.fold(log)[0].except.length !== 2 || t.statusList(list)[0].name !== 'Б') bad++;
+      }
+      return bad;
+    } finally { Date.now = real; }
+  });
+  ok(frozen === 0, `записи одной миллисекунды не меняются местами (сбоев: ${frozen} из 50)`);
   await fm.click('#calendar');
   await fm.waitForSelector('.dlg-cal-day');
   await fm.click('.dlg-cal-day.today .dlg-cal-num');
