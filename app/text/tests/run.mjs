@@ -3298,24 +3298,70 @@ await test('демо-документ Word: диаграммы c:chart (стол
   eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
   ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
   eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
-  eq(r.lossy.filter((x) => /диаграмм/.test(x)), ['диаграммы Word (при сохранении станут картинками, в Word их данные не поправить): 3'], 'предупреждение: поверх исходного файла не пишем');
+  eq(r.lossy.filter((x) => /диаграмм/.test(x)), [], 'диаграммы Word переносятся целиком: предупреждать не о чем');
 });
 
-await test('настольная версия: DOCX с диаграммой Word не перезаписывается — «Сохранить» предлагает копию', async () => {
-  const bytes = Buffer.from(fixture('demo-msoffice.docx'));
-  const saved = [];
-  const { p } = await localApp('&open=/home/u/d.docx', (cmd, body) => {
-    if (cmd === 'inspect_file') return { kind: 'docx', size: bytes.length, modified_ms: 5, readonly: false, name: 'd.docx' };
-    if (cmd === 'read_file') return bytes;
-    if (cmd === 'save_file') { saved.push(body); return 6; }
-    if (cmd === 'recovery_list') return [];
-    return null;
-  });
-  await p.waitForFunction(() => window.ens.view.state.doc.textContent.length > 100);
-  ok((await p.textContent('#notice')).includes('диаграммы Word'), 'предупреждение при открытии');
-  await p.keyboard.press('Control+KeyS');
-  await p.waitForSelector('#dialog:has-text("Поверх этого файла сохранять нельзя")');
-  eq(saved.length, 0, 'без согласия ничего не записано');
+await test('диаграммы Word: круг открыть-сохранить-открыть — те же части байт в байт; после правки строится новая', async () => {
+  const p = await page();
+  const r = await p.evaluate((arr) => {
+    const E = window.ens, dec = new TextDecoder();
+    const src = E.unzip(new Uint8Array(arr));
+    const xmls = (f) => Object.keys(f).filter((n) => /^word\/charts\/chart\d+\.xml$/.test(n)).sort().map((n) => dec.decode(f[n]));
+    const books = (f) => Object.keys(f).filter((n) => /^word\/embeddings\//.test(n)).sort().map((n) => f[n].join());
+    let bytes = new Uint8Array(arr);
+    const rounds = [];
+    for (let i = 0; i < 2; i++) {
+      const a = E.importDocx(bytes);
+      bytes = E.exportDocx(a.doc, a.meta, 'x');
+      const out = E.unzip(bytes);
+      rounds.push({ xml: JSON.stringify(xmls(out)) === JSON.stringify(xmls(src)), books: JSON.stringify(books(out)) === JSON.stringify(books(src)), n: xmls(out).length, pics: Object.keys(out).filter((n) => /^word\/media\/.*\.svg$/.test(n)).length });
+    }
+    // Правка данных первой диаграммы: старые части не годятся, строится новая с книгой.
+    const a = E.importDocx(bytes);
+    E.loadDoc(a.doc, a.meta, 'x');
+    let done = false;
+    E.view.state.doc.descendants((n, pos) => {
+      if (done || n.type.name !== 'image' || !n.attrs.diagram) return true;
+      done = true;
+      E.view.dispatch(E.view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, diagram: { type: 'chart', kind: 'bar', title: 'Новая', text: '; Ряд & <1>\nА; 5\nБ; 7,5' } }));
+      return false;
+    });
+    const out = E.unzip(E.exportDocx(E.view.state.doc, E.getMeta(), 'x'));
+    const first = dec.decode(out['word/charts/chart1.xml']);
+    const rels = dec.decode(out['word/charts/_rels/chart1.xml.rels']);
+    const book = E.unzip(out[`word/charts/${/Target="([^"]+)"/.exec(rels)[1]}`.replace('word/charts/../', 'word/')]);
+    const back = E.importDocx(E.zip(out));
+    const specs = [];
+    back.doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) specs.push(n.attrs.diagram); });
+    return {
+      rounds, lossy: back.meta.lossy,
+      edited: [first.includes('<c:barChart>'), first.includes('Ряд &amp; &lt;1&gt;'), dec.decode(book['xl/worksheets/sheet1.xml']).includes('<v>7.5</v>')],
+      spec: [specs[0].title, specs[0].text, !!specs[0].orig, !!specs[1].orig],
+      wellFormed: Object.entries(out).filter(([n]) => n.endsWith('.xml') || n.endsWith('.rels')).every(([, b]) => !new DOMParser().parseFromString(dec.decode(b), 'application/xml').querySelector('parsererror')),
+    };
+  }, fixture('demo-msoffice.docx'));
+  for (const x of r.rounds) eq([x.xml, x.books, x.n, x.pics], [true, true, 3, 0], 'части диаграмм как в исходном файле');
+  eq(r.edited, [true, true, true], 'новая диаграмма и книга с данными');
+  eq(r.spec, ['Новая', '; Ряд & <1>\nА; 5\nБ; 7.5', false, true], 'читается обратно; нетронутые — с исходными частями');
+  eq([r.lossy.filter((x) => /диаграмм/.test(x)), r.wellFormed], [[], true], 'без потерь, XML правильный');
+  await p.context().close();
+});
+
+await test('диаграмма Word: в окне правки есть предупреждение об оформлении; повёрнутая сохраняется картинкой', async () => {
+  const p = await page();
+  const r = await p.evaluate((arr) => {
+    const E = window.ens, a = E.importDocx(new Uint8Array(arr));
+    E.loadDoc(a.doc, a.meta, 'x');
+    let at = 0;
+    E.view.state.doc.descendants((n, pos) => { if (!at && n.type.name === 'image' && n.attrs.diagram) at = pos; });
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at)));
+    E.run('diagram.edit');
+    const node = E.view.state.doc.nodeAt(at);
+    const rotated = E.view.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, rot: 90 }).doc;
+    return { charts: Object.keys(E.unzip(E.exportDocx(rotated, E.getMeta(), 'x'))).filter((n) => /^word\/charts\/chart\d+\.xml$/.test(n)).length };
+  }, fixture('demo-msoffice.docx'));
+  ok((await p.textContent('.graphics-dialog')).includes('оформление'), 'предупреждение в окне');
+  eq(r.charts, 2, 'повёрнутая диаграмма — картинкой, остальные диаграммами');
   await p.context().close();
 });
 

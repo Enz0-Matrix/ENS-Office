@@ -80,8 +80,8 @@ function sheet(i: number, cls: string): HTMLElement {
   return frame;
 }
 
-const view = new Pages(pagesEl, (w) => cssWidth(w, scale()), (i) => { const f = sheet(i, 'sheet'); return { el: f, frame: f }; }, (i, frame) => void forms.decorate(i, frame).catch(() => { /* документ уже сменили */ }));
-const thumbs = new Pages(thumbsEl, () => 120, (i) => {
+const view = new Pages(pagesEl, () => { const k = scale(); return (w) => cssWidth(w, k); }, (i) => { const f = sheet(i, 'sheet'); return { el: f, frame: f }; }, (i, frame) => void forms.decorate(i, frame).catch(() => { /* документ уже сменили */ }));
+const thumbs = new Pages(thumbsEl, () => () => 120, (i) => {
   const el = document.createElement('button');
   el.className = 'thumb';
   const frame = sheet(i, 'sheet');
@@ -746,12 +746,13 @@ async function find(dir: 1 | -1): Promise<void> {
   else {
     const from = same ? found!.page : current;
     let next: typeof found = null;
-    for (let step = same ? 1 : 0; step <= n && !next; step++) {
-      const page = (((from + dir * step) % n) + n) % n;
-      $('find-count').textContent = `Ищу… стр. ${page + 1}`;
-      const hits = await call('find', page, query);
+    // Листы без совпадения движок пропускает сам, пачками: так не гоняется сообщение на каждый лист.
+    for (let step = same ? 1 : 0; step <= n && !next; step += 100) {
+      const start = (((from + dir * step) % n) + n) % n;
+      $('find-count').textContent = `Ищу… стр. ${start + 1}`;
+      const got = await call('findFrom', start, dir, Math.min(100, n - step + 1), query);
       if (ticket !== finding) return;
-      if (hits.length) next = { query, page, hits, k: dir > 0 ? 0 : hits.length - 1 };
+      if (got) next = { query, page: got.page, hits: got.hits, k: dir > 0 ? 0 : got.hits.length - 1 };
     }
     found = next;
   }
@@ -1057,6 +1058,7 @@ if (platform.isTauri && !isMobile) void setupWindowButtons();
 void desktop.start({
   name: () => doc?.name ?? '',
   dirty,
+  signed: () => !!doc?.info.signatures,
   bytes: currentBytes,
   openBytes,
   saved: markSaved,

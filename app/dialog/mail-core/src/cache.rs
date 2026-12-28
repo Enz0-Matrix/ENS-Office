@@ -401,6 +401,7 @@ fn run(db: &mut Connection, op: &str, args: &Value) -> Result<Value, String> {
 /// Единая команда для оболочек: `op` это put, load, search, remove или forget.
 pub fn mail_cache(account: &str, op: &str, args: &Value) -> Result<Value, String> {
     if op == "forget" {
+        crate::known::forget(account);
         let path = file(account)?;
         let mut all = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         all.get_or_insert_with(HashMap::new).remove(&path);
@@ -412,6 +413,29 @@ pub fn mail_cache(account: &str, op: &str, args: &Value) -> Result<Value, String
         return Ok(Value::Null);
     }
     with(account, |db| run(db, op, args))
+}
+
+/// Письма копии с этими номерами и Message-ID. Копии нет (выключена, нет ключницы): пусто, она и не создаётся.
+pub(crate) fn known(account: &str, folder: &str, wanted: &[(u32, String)]) -> HashMap<u32, Mail> {
+    if !file(account).is_ok_and(|p| p.exists()) {
+        return HashMap::new();
+    }
+    with(account, |db| {
+        let mut out = HashMap::new();
+        for (uid, id) in wanted {
+            let Some(rowid) = row_of(db, folder, id).map_err(fail)? else { continue };
+            let Some(v) = mail_at(db, rowid).map_err(fail)? else { continue };
+            // Запись прежнего вида, которая не читается, просто скачается заново.
+            match serde_json::from_value::<Mail>(v) {
+                Ok(m) if m.uid == *uid => {
+                    out.insert(*uid, m);
+                }
+                _ => {}
+            }
+        }
+        Ok(out)
+    })
+    .unwrap_or_default()
 }
 
 /// Выполнить с открытой базой учётной записи (соединение открывается один раз).

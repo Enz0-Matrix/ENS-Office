@@ -5,6 +5,7 @@
 // LibreOffice и Р7, а в docx нет ничего, кроме обычного рисунка. Данные диаграммы и текст схемы пишутся в
 // замещающий текст рисунка — их видно программам чтения с экрана и в свойствах рисунка в Word.
 
+import type { ChartOrig } from './chart-docx';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { FLOAT_FRONT, type Float } from './floats';
@@ -45,6 +46,8 @@ export interface DiagramSpec {
   title: string;
   /** Данные текстом: у диаграммы таблица с «;» (первая строка названия рядов), у схемы пункты с отступами. */
   text: string;
+  /** Части диаграммы из файла Word (chart-docx.ts): есть, пока данные не меняли. */
+  orig?: ChartOrig;
 }
 
 
@@ -368,6 +371,7 @@ export function chartDialog(view: EditorView, edit?: { pos: number; node: import
     box.append(el('h2', { textContent: edit ? 'Изменить диаграмму' : 'Диаграмма' }),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Вид' }), kind),
       el('div', { class: 'dlg-row' }, el('label', { textContent: 'Название' }), title), source, data, preview,
+      ...(edit?.spec.orig ? [el('p', { class: 'hint chart-word-note', textContent: 'Это диаграмма Word: после «Применить» её оформление (цвета, подписи, оси) станет стандартным.' })] : []),
       el('div', { class: 'dlg-actions' }, el('button', { textContent: 'Отмена', onclick: close }), el('button', { class: 'primary', textContent: edit ? 'Применить' : 'Вставить', onclick: () => {
         const d = current();
         if (!d) { toast('Нет чисел для диаграммы.'); return; }

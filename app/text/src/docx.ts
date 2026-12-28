@@ -4,6 +4,7 @@
 // не пропадает молча: список попадает в DocMeta.lossy, и программа не даёт сохранить поверх
 // исходного файла (ADR-005: исходный файл не портим).
 
+import { buildChart, captureChart, chartDataOf, CHART_NS, CHART_REL, OWN_MARK, writeChart, type ChartOrig } from './chart-docx';
 import { MAIN_DOCM, readMacroPackage, VBA_REL, writeMacroPackage, type MacroPackage } from './macro/package';
 import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
@@ -692,8 +693,6 @@ function parseChart(ctx: Ctx, el: Element, ref: Element, acc: InlineAcc, marks: 
   const name = ct?.localName.replace(/^(.*)Chart$/, '$1') ?? '';
   const kind = /^(bar|bar3D)$/.test(name) ? 'bar' : /^(line|line3D|area|area3D)$/.test(name) ? 'line' : /^(pie|pie3D|doughnut|ofPie)$/.test(name) ? 'pie' : null;
   if (!ct || !kind) { lose(ctx, `диаграммы типа «${name || 'неизвестный'}», не показаны`); return; }
-  if (/^area/.test(name)) lose(ctx, 'диаграммы-области показаны графиком');
-  if (types.length > 1) lose(ctx, 'комбинированные диаграммы показаны первым типом');
   const vals = (e: Element | undefined): string[] => {
     if (!e) return [];
     const out: string[] = [];
@@ -715,15 +714,23 @@ function parseChart(ctx: Ctx, el: Element, ref: Element, acc: InlineAcc, marks: 
   const extent = descendants(el, 'extent')[0];
   const W = Math.max(120, Math.round((num(extent?.getAttribute('cx') ?? null) ?? 4800000) / 9525));
   const H = Math.max(90, Math.round((num(extent?.getAttribute('cy') ?? null) ?? 2700000) / 9525));
-  // Обратно диаграмма пишется картинкой с нашими данными: в Word её уже не поправить. Поверх такого файла не пишем.
-  lose(ctx, 'диаграммы Word (при сохранении станут картинками, в Word их данные не поправить)');
+  // Пока данные не меняют, диаграмма пишется обратно теми же частями. Свою (с меткой) строим заново.
+  const source = new TextDecoder().decode(bytes);
+  let orig: ChartOrig | null = null;
+  if (!source.includes(OWN_MARK)) {
+    const slash = rel!.target.lastIndexOf('/') + 1;
+    const relsBytes = ctx.files[`${rel!.target.slice(0, slash)}_rels/${rel!.target.slice(slash)}.rels`];
+    const raw = relsBytes ? descendants(parseXml(strFromU8(relsBytes)).documentElement, 'Relationship').map((r) => ({ id: r.getAttribute('Id') ?? '', type: r.getAttribute('Type') ?? '', target: r.getAttribute('Target') ?? '', external: r.getAttribute('TargetMode') === 'External' })) : [];
+    orig = captureChart(ctx.files, rel!.target, raw, new Map([...readRels(ctx.files, rel!.target)].map(([id, r]) => [id, r.target])));
+    if (!orig) lose(ctx, 'оформление сложных диаграмм Word (при сохранении они будут построены заново)');
+  }
   const svg = chartSvg(kind, data, title, W, H);
   const anchor = descendants(el, 'anchor')[0];
   const float = anchor ? parseAnchor(anchor) : null;
   acc.nodes.push(schema.nodes.image.create({
     src: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`,
     alt: chartAlt(kind, title, data), width: W, height: H, float,
-    diagram: { type: 'chart', kind, title, text: chartToText(data) },
+    diagram: { type: 'chart', kind, title, text: chartToText(data), ...(orig ? { orig } : {}) },
   }, null, marks));
 }
 
@@ -1726,6 +1733,8 @@ interface ExportCtx {
   meta: DocMeta;
   rels: { id: string; type: string; target: string; external: boolean }[];
   media: { name: string; bytes: Uint8Array; ext: string }[];
+  /** Диаграммы Word по порядку (общие для текста и колонтитулов). */
+  charts: ChartOrig[];
   nums: { abstract: string; num: string }[];
   nextRel: number;
   /** Номера рисунков в документе: общие для основного текста и колонтитулов. */
@@ -1892,7 +1901,26 @@ function frameXml(ctx: ExportCtx, node: PMNode): string {
   return `<w:p>${ppr}<w:r><mc:AlternateContent><mc:Choice Requires="wps">${drawing}</mc:Choice></mc:AlternateContent></w:r></w:p>`;
 }
 
+/** Диаграмма настоящей диаграммой Word; '' — это не диаграмма или к ней применено оформление рисунка. */
+function chartXml(ctx: ExportCtx, node: PMNode): string {
+  const a = node.attrs, dg = a.diagram as { type: string; kind: string; title: string; text: string; orig?: ChartOrig } | null;
+  if (dg?.type !== 'chart' || a.crop || a.radius || a.rot || a.flipH || a.flipV || a.fx) return '';
+  const data = dg.orig ? null : chartDataOf(dg.text);
+  const chart = dg.orig ?? (data ? buildChart(dg.kind, dg.title, data) : null);
+  if (!chart) return '';
+  ctx.charts.push(chart);
+  const id = relId(ctx, CHART_REL, `charts/chart${ctx.charts.length}.xml`);
+  const cx = Math.round((a.width || 520) * 9525), cy = Math.round((a.height || 300) * 9525);
+  const n = ctx.docIds.n++;
+  const fl = a.float as Float | null;
+  const open = fl ? anchorOpen(fl, cx, cy) : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/>`;
+  return `<w:r><w:drawing>${open}<wp:docPr id="${n}" name="Диаграмма ${n}" descr="${esc(a.alt || '')}"/><wp:cNvGraphicFramePr/>` +
+    `<a:graphic><a:graphicData uri="${CHART_NS}"><c:chart xmlns:c="${CHART_NS}" r:id="${id}"/></a:graphicData></a:graphic></${fl ? 'wp:anchor' : 'wp:inline'}></w:drawing></w:r>`;
+}
+
 function imageXml(ctx: ExportCtx, node: PMNode): string {
+  const chart = chartXml(ctx, node);
+  if (chart) return chart;
   const m = /^data:([^;,]+);base64,(.*)$/s.exec(node.attrs.src as string);
   if (!m) return '';
   const ext = Object.entries(MIME).find(([, v]) => v === m[1])?.[0] ?? 'png';
@@ -2301,7 +2329,7 @@ function stylesXml(meta: DocMeta): string {
 }
 
 export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '', /** Писать .docm: с макросами файла. */ docm = false): Uint8Array {
-  const ctx: ExportCtx = { meta, rels: [], media: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
+  const ctx: ExportCtx = { meta, rels: [], media: [], charts: [], nums: [], nextRel: 10, docIds: { n: 1 }, linkIds: new Map(), biblio: numbering(doc), seq: new Map(), bookmarkId: { n: 0 }, root: doc, notes: { foot: [], end: [] }, cmt: collectComments(doc), xrefs: new Map() };
   doc.descendants((n, pos) => { if (n.type === schema.nodes.xref) ctx.xrefs.set(n, xrefText(doc, n, pos) ?? ''); return true; });
   exportRevId = 0;
   // Разделы: куски документа между узлами section_break; каждый (кроме последнего) закрывается абзацем с w:sectPr.
@@ -2458,9 +2486,8 @@ export function exportDocx(doc: PMNode, meta: DocMeta, title = '', history = '',
     }
   }
   for (const m of ctx.media) files[`word/media/${m.name}`] = [m.bytes, { level: 0 }];
-  if (docm && meta.macros) {
-    const overrides = writeMacroPackage(meta.macros, files);
-    files['[Content_Types].xml'] = strToU8(ctypes.replace('</Types>', `${overrides}</Types>`));
-  }
+  let overrides = ctx.charts.map((c, i) => writeChart(c, i + 1, files)).join('');
+  if (docm && meta.macros) overrides += writeMacroPackage(meta.macros, files);
+  if (overrides) files['[Content_Types].xml'] = strToU8(ctypes.replace('</Types>', `${overrides}</Types>`));
   return zipSync(files, { level: 6 });
 }

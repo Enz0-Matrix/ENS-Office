@@ -1477,6 +1477,28 @@ const api: Api = {
   },
 
   /** Все вхождения строки на странице: прямоугольники в долях страницы (0…1), без учёта регистра. */
+  findFrom(from, dir, count, query) {
+    const n = P.FPDF_GetPageCount(doc!.handle);
+    const what = malloc((query.length + 1) * 2);
+    M().stringToUTF16(query, what, (query.length + 1) * 2);
+    try {
+      for (let step = 0; step < count; step++) {
+        const i = (((from + dir * step) % n) + n) % n;
+        // Только проверка: лист открывается без форм и сразу закрывается, в кэш листов не попадает.
+        const p = P.FPDF_LoadPage(doc!.handle, i);
+        if (!p) continue;
+        const text = P.FPDFText_LoadPage(p);
+        const find = P.FPDFText_FindStart(text, what, 0, 0);
+        const found = !!P.FPDFText_FindNext(find);
+        P.FPDFText_FindClose(find);
+        P.FPDFText_ClosePage(text);
+        P.FPDF_ClosePage(p);
+        if (found) return { page: i, hits: api.find(i, query) };
+      }
+      return null;
+    } finally { free(what); }
+  },
+
   find(i, query) {
     const p = page(i);
     const text = P.FPDFText_LoadPage(p);
