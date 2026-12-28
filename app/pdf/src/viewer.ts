@@ -20,7 +20,8 @@ export class Pages {
   private generation = 0;
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(private host: HTMLElement, private width: (pageWidthPt: number) => number, private make: (i: number) => { el: HTMLElement; frame: HTMLElement }, private drawn?: (i: number, frame: HTMLElement) => void) {
+  /** `widths` — мерка на одну раскладку: ширину окна читаем один раз, а не для каждого из тысяч листов. */
+  constructor(private host: HTMLElement, private widths: () => (pageWidthPt: number) => number, private make: (i: number) => { el: HTMLElement; frame: HTMLElement }, private drawn?: (i: number, frame: HTMLElement) => void) {
     this.watch = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const s = this.sheets[Number((e.target as HTMLElement).dataset.sheet)];
@@ -49,9 +50,10 @@ export class Pages {
 
   /** Новый масштаб: размеры листов меняются сразу, картинки перерисовываются. */
   layout(): void {
+    const width = this.widths();
     for (const s of this.sheets) {
       const size = this.sizes[s.i];
-      const w = this.width(size.w);
+      const w = width(size.w);
       s.el.style.width = `${w}px`;
       s.el.style.height = `${(w * size.h) / size.w}px`;
     }
@@ -70,7 +72,7 @@ export class Pages {
 
   private draw(s: Sheet): void {
     const size = this.sizes[s.i];
-    let w = Math.round(this.width(size.w) * (window.devicePixelRatio || 1));
+    let w = Math.round(this.widths()(size.w) * (window.devicePixelRatio || 1));
     const k = Math.min(1, MAX_SIDE / Math.max(w, (w * size.h) / size.w));
     w = Math.max(1, Math.round(w * k));
     if (s.drawn === w) return;

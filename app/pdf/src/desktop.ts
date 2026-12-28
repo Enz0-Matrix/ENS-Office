@@ -6,13 +6,15 @@
 // содержимого; «Сохранить» по умолчанию предлагает новое имя «… (изменён).pdf».
 
 import * as platform from '../../shared/src/platform';
-import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
+import { canSaveInPlace, fileName, inspectFile, isMobile, pickDocument, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 
 export const isDesktop = platform.isDesktop;
 
 export interface DesktopHost {
   name(): string;
   dirty(): boolean;
+  /** В открытом файле есть электронная подпись. */
+  signed(): boolean;
   /** Текущее состояние документа в байтах PDF. */
   bytes(): Promise<Uint8Array>;
   openBytes(bytes: Uint8Array, name: string): Promise<boolean>;
@@ -53,8 +55,12 @@ export async function openPath(path: string): Promise<void> {
 export const path = (): string => target || source;
 
 export async function open(): Promise<void> {
-  const path = await pickOpen(undefined, 'Открыть PDF');
-  if (path) await openPath(path);
+  try {
+    const path = isMobile ? await pickDocument() : await pickOpen(undefined, 'Открыть PDF');
+    if (path) await openPath(path);
+  } catch (e) {
+    host.toast(String((e as Error).message ?? e));
+  }
 }
 
 /** Документ открыт не с диска (перетащили в окно): пути нет, «Сохранить» спросит имя. */
@@ -63,8 +69,17 @@ export function forgetPath(): void {
   modified = 0;
 }
 
+/** Телефон: открытый с правом записи файл можно записать на место. Подписанный — нет: подпись стала бы недействительной. */
+const inPlace = (path: string): boolean => isMobile && canSaveInPlace(path);
+
 export async function save(): Promise<boolean> {
-  return target ? write(target) : saveAs();
+  if (target) return write(target);
+  if (source && inPlace(source) && !host.signed()) {
+    // Правило ENS-PDF: поверх исходного файла только после отдельного вопроса.
+    const over = await platform.ask(`Записать поверх «${baseName(source)}»? Прежнее содержимое останется в «Прежних версиях».`, 'Записать поверх', 'В новый файл');
+    if (over) return write(source);
+  }
+  return saveAs();
 }
 
 export async function saveAs(): Promise<boolean> {
@@ -85,10 +100,11 @@ async function write(path: string): Promise<boolean> {
     const bytes = await host.bytes();
     const own = samePath(path, target);
     // Перед первой записью поверх исходного — копия прежнего содержимого.
-    if (source && samePath(path, source) && !own) await platform.historyStore('backup', baseName(path), await readFile(path));
+    // На телефоне копию пишет общий слой (без неё он файл не трогает) и сам замечает чужую правку.
+    if (source && samePath(path, source) && !own && !inPlace(path)) await platform.historyStore('backup', baseName(path), await readFile(path));
     // Свой файл проверяем по времени изменения: если его поменяли снаружи, молча не затираем.
     const expected = own || (source && samePath(path, source)) ? modified : 0;
-    modified = await saveFile(path, bytes, expected, expected === 0);
+    modified = await saveFile(path, bytes, expected, expected === 0 && !inPlace(path));
     target = path;
     host.saved(baseName(path));
     host.remember(path);

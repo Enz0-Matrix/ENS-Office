@@ -630,7 +630,7 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
     const snaps = !ev.altKey && !o.rot && /^[nsew]{1,2}$/.test(h) && o.kind !== 'group' && !(ev.shiftKey || o.kind === 'pic');
     const guides = snaps ? snapResize(o, h, slide().objs.filter((x) => x.id !== o.id), slideBox(), snapTolerance()) : [];
     if (o.table) {
-      fitTable(o);
+      fitTable(pres, o);
       // Тянут верхнюю сторону, а ниже высоты текста таблица не сжимается: на месте остаётся нижний край.
       if (h.includes('n') && !o.rot) o.y = base.y + base.h - o.h;
     }
