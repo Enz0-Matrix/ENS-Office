@@ -6,6 +6,7 @@ import '../../shared/src/styles.css';
 import './dialog.css';
 import { busyOverlay, showStartupSplash } from '../../shared/src/splash';
 import { installProblemReport } from '../../shared/src/problem-report';
+import { installZoom } from '../../shared/src/zoom';
 import { dialogLogo } from './logo';
 import { APP_VERSION } from './version';
 import { FIXTURES } from './fixtures';
@@ -15,7 +16,7 @@ import { accountDialog } from './accounts-ui';
 import { isMobile, setupMobile } from '../../shared/src/mobile';
 import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, loadSaved, keyring, keyringAvailable, saveAttachment, sendMail, pickAttachment, type Account, type Folder, isHelper } from './backend';
 import type { Attachment, Mail } from './mail';
-import { loadPrefs, savePrefs, type Prefs } from './prefs';
+import { loadPrefs, savePrefs, type Prefs, CHOICES } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
@@ -527,6 +528,15 @@ function applyPrefs(next: Prefs): void {
   if (reload && box) void connectAccount(box.a).catch((e) => toast(`Не удалось обновить: ${(e as Error).message ?? e}`, true));
 }
 applyLook();
+// Ctrl+колесо и Ctrl+плюс/минус/0 — масштаб списка бесед и переписки (тот же, что в настройках), а не всего окна.
+function setLookZoom(zoom: number): void {
+  if (zoom === prefs.zoom) return;
+  prefs = { ...prefs, zoom };
+  savePrefs(prefs);
+  applyLook();
+}
+const ZOOMS = CHOICES.zoom.map(([v]) => v);
+installZoom({ step: (d) => setLookZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(prefs.zoom) + d))]), reset: () => setLookZoom(100) });
 const chatBtn = document.getElementById('chat-open')!;
 chatBtn.onclick = chatWindow;
 void chatInstalled().then((yes) => { chatBtn.hidden = !yes; });

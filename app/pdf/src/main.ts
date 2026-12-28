@@ -13,6 +13,7 @@ import { configureEggs, showCredits } from '../../shared/src/eggs';
 import { loadFonts } from '../../shared/src/fonts';
 import * as platform from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installZoom } from '../../shared/src/zoom';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
@@ -1032,6 +1033,7 @@ if (desktop.isDesktop) addEventListener('keydown', (e) => {
   if (e.code === 'F5' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyR' || e.code === 'KeyU'))) e.preventDefault();
 }, true);
 installInputMenu();
+installZoom({ step: (d) => setZoom(scale() * (d > 0 ? 1.2 : 1 / 1.2)), reset: () => setZoom('width') });
 initContextMenu({
   open: () => !!doc,
   pickPage: (i) => { if (!selected.has(i)) pick(i); },

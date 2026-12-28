@@ -24,6 +24,7 @@ import { initShapePanel, renderShapePane, shapePaneOpen, toggleShapePane } from 
 import * as platform from '../../shared/src/platform';
 import { fileName, inspectFile, isMobile, pickOpen, pickSave, readFile, saveFile, setupMobile } from '../../shared/src/mobile';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installZoom } from '../../shared/src/zoom';
 import { openCheck } from '../../shared/src/proof/check-ui';
 import { dictContent } from '../../shared/src/proof/dict-ui';
 import { initSpelling, misspelledWords, proofEnabled, spellMenu, toggleSpelling } from './spelling';
@@ -1164,7 +1165,7 @@ register(
   { id: 'format.flipV', label: 'Отразить сверху вниз', run: () => flip('flipV') },
   { id: 'format.strike', label: 'Зачёркнутый', keywords: ['зачеркнуть'], run: () => flagCmd('strike'), checked: () => !!view() && flagActive(view()!, 'strike') },
   { id: 'format.superscript', label: 'Надстрочный', keys: ['Ctrl+Shift+Equal'], run: () => flagCmd('sup'), checked: () => !!view() && flagActive(view()!, 'sup') },
-  { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => flagCmd('sub'), checked: () => !!view() && flagActive(view()!, 'sub') },
+  { id: 'format.subscript', label: 'Подстрочный', keys: ['Ctrl+Equal'], run: () => (view() || sel.size ? flagCmd('sub') : run('view.zoomIn')), checked: () => !!view() && flagActive(view()!, 'sub') },
   { id: 'format.highlight', label: 'Цвет выделения', keywords: ['маркер'], run: (c) => fontCmd((v) => setStyle(v, { hl: c || null }), (o) => runsOf(o).forEach((r) => { if (c) r.hl = c; else delete r.hl; })) },
   { id: 'format.clear', label: 'Очистить форматирование', keys: ['Ctrl+Space'], run: () => fontCmd(clearText, clearRuns) },
   { id: 'format.sizeUp', label: 'Увеличить размер шрифта', keys: ['Ctrl+Shift+Period'], run: () => sizeCmd(1) },
@@ -1463,6 +1464,8 @@ await loadFonts();
 // Шрифт догрузился — высоты строк таблиц считаются заново.
 document.fonts.addEventListener('loadingdone', () => renderAll());
 installInputMenu();
+// В показе слайдов масштаб не меняется, но и окно браузера не масштабируется.
+installZoom({ step: (d) => { if (!show) run(d > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, reset: () => { if (!show) { zoom = 'fit'; renderCanvas(); } } });
 initContextMenu({
   pickObject: (id) => { if (editing) finishEditing(); if (!sel.has(id)) { sel.clear(); sel.add(id); drawSelection(); renderStatus(); } },
   pickSlide: (i) => { if (i !== cur) goSlide(i); },

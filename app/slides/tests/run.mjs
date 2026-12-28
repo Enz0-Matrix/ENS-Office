@@ -1367,11 +1367,23 @@ await test('SmartArt: готовый рисунок показывается и 
   const el = p.locator(`.canvas .slide > .obj[data-id="${o.id}"]`);
   ok((await el.textContent()).includes('План') && !(await el.textContent()).includes('SmartArt'), 'рисунок вместо рамки');
   const inner = el.locator('.preview svg.shape').first();
-  const before = await inner.boundingBox();
+  // Холст перерисовывается после открытия (плашка предупреждения меняет размер, догружаются шрифты): на медленной машине
+  // замер попадает на снятый со страницы узел (null). Ждём, пока два замера подряд совпадут.
+  const settled = async () => {
+    let last = '';
+    for (let i = 0; i < 100; i++) {
+      const b = await inner.boundingBox();
+      if (b && JSON.stringify(b) === last) return b;
+      last = JSON.stringify(b);
+      await p.waitForTimeout(100);
+    }
+    throw new Error('фигура на холсте не появилась');
+  };
+  const before = await settled();
   await p.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
   eq(await p.evaluate(() => window.ens.sel()), [o.id], 'щелчок выбирает всю схему');
   await p.evaluate((id) => { window.ens.pres().slides[0].objs.find((x) => x.id === id).w *= 1.5; window.ens.goSlide(0); }, o.id);
-  ok(Math.abs((await inner.boundingBox()).width / before.width - 1.5) < 0.05, 'растягивается вместе с рамкой');
+  ok(Math.abs((await settled()).width / before.width - 1.5) < 0.05, 'растягивается вместе с рамкой');
   const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs.find((x) => x.preview));
   eq([back.w, back.preview.objs.length], [(await get()).w, o.preview.objs.length], 'после записи и чтения');
 });

@@ -60,6 +60,7 @@ import { APP_VERSION } from './version';
 import { initWhatsNew, showWhatsNew, type WhatsNewConfig } from '../../shared/src/whats-new';
 import { noteOpen, perfRecording, recordPerfReport } from './perfreport';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installZoom } from '../../shared/src/zoom';
 import { installProblemReport } from '../../shared/src/problem-report';
 import { logoMarkup, showStartupSplash } from '../../shared/src/splash';
 import { tableLogo } from './logo';
@@ -961,9 +962,9 @@ grid.onZoom = (z) => { zoomVal.textContent = `${Math.round(z * 100)}%`; placeEdi
 $('zoom-in').addEventListener('click', () => grid.setZoom(grid.zoom * 1.1));
 $('zoom-out').addEventListener('click', () => grid.setZoom(grid.zoom / 1.1));
 zoomVal.addEventListener('click', () => grid.setZoom(1));
-// Браузер (Chrome, «Муром») масштабирует всю страницу по Ctrl + колесо и Ctrl +/−: запрещаем,
-// колесо над листом меняет только масштаб листа (grid.ts).
-document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+// Браузер (Chrome, «Муром») масштабирует всю страницу по Ctrl + колесо и Ctrl +/−: вместо этого меняется масштаб листа
+// (над самим листом колесо разбирает grid.ts).
+installZoom({ step: (d) => grid.setZoom(grid.zoom * (d > 0 ? 1.1 : 1 / 1.1)), reset: () => grid.setZoom(1) });
 // Лента шире окна: колесо мыши листает её вправо-влево (как в Office), вертикально лента не прокручивается.
 {
   const rb = document.getElementById('ribbon');
@@ -972,14 +973,6 @@ document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }
     rb.scrollLeft += e.deltaY; e.preventDefault();
   }, { passive: false });
 }
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code) && !e.altKey) {
-    // Ctrl+0 и прочие браузерные сочетания масштаба страницы не нужны; остальное обрабатывает приложение.
-    if (e.code === 'Digit0' || e.code === 'Numpad0') return;
-    e.preventDefault();
-  }
-}, true);
-
 grid.onEditRequest = (initial) => startEdit(initial);
 
 // --- Клавиатура сетки ---
