@@ -38,7 +38,7 @@ import { showThemeHelp } from '../../shared/src/themes-help';
 import { migrateRemovedTheme, THEMES, isBuiltinTheme, allThemes, applyTheme, setHiddenThemes, themeHasOptions, openThemeSettings, readThemeFiles, setCustomThemes, systemReducesMotion, themeTemplate } from '../../shared/src/themes';
 import { addFilter, filterAt, filtersOf, initFilter, openFilterPopup, removeFilter, resetFilters, type SheetFilter } from './filter';
 import { hideBackstage, initBackstage, showBackstage } from './backstage';
-import { ask, copyText, openTarget, pickOpen, readFile, readText } from '../../shared/src/platform';
+import { ask, CLIPBOARD_READ_TIMEOUT_MS, copyText, openTarget, pickOpen, readFile, readText, withTimeout } from '../../shared/src/platform';
 import { Grid, type OutlineGroup } from './grid';
 import { FUNCTION_CATEGORIES } from './funclib';
 import { openSymbols } from './symbols';
@@ -1529,7 +1529,7 @@ function cellMenu(x: number, y: number, header: 'row' | 'column' | 'corner' | nu
     { label: 'Вырезать', keys: keysOf('clipboard.cut'), run: () => run('clipboard.cut') },
     { label: 'Копировать', keys: keysOf('clipboard.copy'), run: () => run('clipboard.copy') },
     { label: 'Вставить', keys: keysOf('clipboard.paste'), run: () => run('clipboard.paste') },
-    { label: 'Специальная вставка', keys: 'Ctrl+Alt+V', run: () => {}, sub: pasteSpecialItems() },
+    { label: 'Специальная вставка', keys: 'Ctrl+Alt+V', run: () => {}, sub: pasteSpecialSubmenu() },
   ];
   // Вырезанные целые строки (столбцы) — вставить между другими, как в Excel «Вставить вырезанные ячейки».
   const cut = clip?.cut && clip.sheet === grid.sheet ? clip.lines : undefined;
@@ -3285,25 +3285,97 @@ initFind({
 });
 
 /** Специальная вставка (Ctrl+Alt+V): значения, форматы, транспонировать. */
-function pasteSpecialMenu(x: number, y: number): void {
-  const items = pasteSpecialItems();
-  if (items) showMenu(items, x, y);
+/** Откуда берёт вставка. Решается так же, как у обычной (Ctrl+V): по тому, что сейчас в системном буфере. */
+type PasteSource =
+  | { kind: 'own'; clip: Clip }
+  | { kind: 'other'; clip: SharedClip }
+  | { kind: 'text'; text: string }
+  | { kind: 'none' };
+
+/** Системный буфер; null — окно его не даёт прочитать (браузер не разрешил или не ответил). */
+async function readSystem(): Promise<string | null> {
+  try {
+    return isTauri ? await readText() : await withTimeout(navigator.clipboard.readText(), CLIPBOARD_READ_TIMEOUT_MS, 'чтение буфера обмена');
+  } catch { return null; }
 }
 
-/** Пункты специальной вставки; без скопированного в ENS-Table — одна подсказка. */
-function pasteSpecialItems(): MenuItem[] {
-  const c = clip;
-  if (!c) {
-    const other = sharedClip();
-    if (other?.values && other.link?.book !== bookId) return foreignSpecialItems(other);
-    if (other?.link && other.link.book !== bookId) {
-      return [
-        { label: 'Вставить всё', keys: 'Ctrl+V', run: () => void readText().then(paste).catch(() => showToast('Буфер обмена недоступен: вставьте сочетанием Ctrl+V.')) },
-        { label: `Вставить связь с «${other.link.title}»`, run: () => void pasteLink(other.range, other.link!) },
-      ];
-    }
-    return [{ label: 'Сначала скопируйте ячейки (Ctrl+C)', disabled: true, run: () => {} }];
+/** Другое окно скопировало то же самое позже: своё скопированное устарело. */
+function newerElsewhere(text: string): boolean {
+  const o = sharedClip();
+  return !!o?.link && o.link.book !== bookId && sameText(o.text, text);
+}
+
+function pasteSource(text: string | null): PasteSource {
+  const other = sharedClip();
+  if (text === null) {
+    // Буфер не читается: каждое копирование в любом окне переписывает общее хранилище, по нему видно, кто скопировал последним.
+    if (other && other.link?.book !== bookId) return { kind: 'other', clip: other };
+    return clip ? { kind: 'own', clip } : other ? { kind: 'other', clip: other } : { kind: 'none' };
   }
+  if (clip && sameText(text, clip.text) && !newerElsewhere(text)) return { kind: 'own', clip };
+  if (other && sameText(text, other.text)) return { kind: 'other', clip: other };
+  return text ? { kind: 'text', text } : { kind: 'none' };
+}
+
+async function pasteSpecialMenu(x: number, y: number): Promise<void> {
+  const text = await readSystem();
+  const source = pasteSource(text);
+  // Своё скопированное устарело — как при обычной вставке, рамка гаснет.
+  if (clip && source.kind !== 'own') dropClip();
+  if (text === null && source.kind !== 'none') showToast('Системный буфер обмена не читается: берётся скопированное в ENS-Table.');
+  showMenu(pasteSpecialItems(source), x, y);
+}
+
+/** Пункты для подменю: список строится сразу, а источник уточняется по буферу в момент выбора. */
+function pasteSpecialSubmenu(): MenuItem[] {
+  return pasteSpecialItems(pasteSource(null)).map((item) => ({
+    ...item,
+    run: () => void readSystem().then((text) => {
+      const source = pasteSource(text);
+      if (clip && source.kind !== 'own') dropClip();
+      const same = (label: string) => label === item.label || (label.startsWith('Вставить связь') && item.label.startsWith('Вставить связь'));
+      const found = pasteSpecialItems(source).find((i) => same(i.label));
+      if (found && !found.disabled) found.run();
+      else showToast(source.kind === 'text' ? `«${item.label}»: в буфере обмена только текст.` : `«${item.label}»: в буфере обмена этого нет.`);
+    }),
+  }));
+}
+
+/** В буфере текст из другой программы (или слишком большой диапазон из другого окна): только значения. */
+function textSpecialItems(text: string): MenuItem[] {
+  const put = (turn: boolean) => () => {
+    const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
+    const w = Math.max(...rows.map((r) => r.length));
+    const full = rows.map((r) => Array.from({ length: w }, (_, i) => r[i] ?? ''));
+    const at = { r: grid.sel.r1, c: grid.sel.c1 };
+    try {
+      model.setSelectedCell(at.r, at.c);
+      model.pasteValueTexts(full, turn);
+      grid.selectRange(at.r, at.c, at.r + (turn ? w : full.length) - 1, at.c + (turn ? full.length : w) - 1);
+    } catch (e) { showToast(`Не удалось вставить: ${e}`); }
+    grid.render(); updateFormulaBar(); updateStatus(); focusGrid();
+  };
+  return [
+    { label: 'Вставить всё', keys: 'Ctrl+V', run: () => paste(text) },
+    { label: 'Значения', run: put(false) },
+    { label: 'Транспонировать (значения)', run: put(true) },
+    { label: 'Форматов и формул нет: в буфере только текст', separator: true, disabled: true, run: () => {} },
+  ];
+}
+
+/** Пункты специальной вставки для источника. */
+function pasteSpecialItems(source: PasteSource): MenuItem[] {
+  if (source.kind === 'none') return [{ label: 'Сначала скопируйте ячейки (Ctrl+C)', disabled: true, run: () => {} }];
+  if (source.kind === 'text') return textSpecialItems(source.text);
+  if (source.kind === 'other') {
+    const other = source.clip;
+    if (other.values) return foreignSpecialItems(other);
+    return [
+      { label: 'Вставить всё', keys: 'Ctrl+V', run: () => paste(other.text) },
+      ...(other.link ? [{ label: `Вставить связь с «${other.link.title}»`, run: () => void pasteLink(other.range, other.link!) }] : []),
+    ];
+  }
+  const c = source.clip;
   const [r1, c1, r2, c2] = c.range;
   const at = () => { model.setSelectedCell(grid.sel.r1, grid.sel.c1); };
   const done = (h: number, w: number) => {
@@ -3408,7 +3480,7 @@ function foreignSpecialItems(o: SharedClip): MenuItem[] {
     model.onPasteStyles(kept);
   };
   return [
-    { label: 'Вставить всё', keys: 'Ctrl+V', run: () => void readText().then(paste).catch(() => showToast('Буфер обмена недоступен: вставьте сочетанием Ctrl+V.')) },
+    { label: 'Вставить всё', keys: 'Ctrl+V', run: () => paste(o.text) },
     { label: 'Формулы', run: () => { run2(formulasKeepFormats, h, w); showToast('Формулы из другой книги: ссылки без имени книги считаются от нового места, проверьте их.'); } },
     { label: 'Текст формулы', run: () => run2(() => {
       for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) {
@@ -3847,7 +3919,7 @@ window.addEventListener('mouseup', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && painter) { setPainter(null); e.stopPropagation(); } }, true);
 
 function pasteHere(text: string): void {
-  if (clip && sameText(text, clip.text)) {
+  if (clip && sameText(text, clip.text) && !newerElsewhere(text)) {
     const c = clip;
     const [r1, c1, r2, c2] = c.range;
     const h = r2 - r1 + 1, w = c2 - c1 + 1;
@@ -4699,10 +4771,10 @@ register(
     checked: () => !!filterAt(grid.sheet, grid.sel.row, grid.sel.column), run: toggleFilter },
   { id: 'clipboard.paste:menu', label: 'Вставить: параметры вставки', run: (v) => {
     const [x, y] = String(v ?? '').split(',').map(Number);
-    pasteSpecialMenu(x || lastPointer.x, y || lastPointer.y);
+    void pasteSpecialMenu(x || lastPointer.x, y || lastPointer.y);
   } },
   { id: 'clipboard.pasteSpecial', label: 'Специальная вставка', keywords: ['paste special', 'вставить значения', 'транспонировать'],
-    keys: ['Ctrl+Alt+KeyV'], run: () => pasteSpecialMenu(lastPointer.x, lastPointer.y) },
+    keys: ['Ctrl+Alt+KeyV'], run: () => void pasteSpecialMenu(lastPointer.x, lastPointer.y) },
   { id: 'view.freeze', label: 'Закрепить области', keywords: ['freeze panes', 'закрепить', 'заморозить', 'шапка', 'фиксировать'],
     run: () => freezeMenu(lastPointer.x, lastPointer.y + 8) },
   { id: 'view.split', label: 'Разделить окно', keywords: ['split', 'разделение', 'две части листа', 'прокрутка отдельно'],
