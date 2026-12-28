@@ -8,7 +8,7 @@ const PORTS: Record<Security, number> = { tls: 993, starttls: 143, none: 143 };
 const SMTP_PORTS: Record<Security, number> = { tls: 465, starttls: 587, none: 25 };
 
 /** `error`: почему не вышло подключиться самим при запуске. */
-export function accountDialog(connect: (a: Account) => Promise<void>, opts: { error?: string } = {}): void {
+export function accountDialog(connect: (a: Account) => Promise<void>, opts: { error?: string; sample?: () => void } = {}): void {
   let saved: SavedAccount | null = loadSaved();
   const box = document.createElement('div');
   box.className = 'dlg-modal';
@@ -102,6 +102,17 @@ export function accountDialog(connect: (a: Account) => Promise<void>, opts: { er
       else close();
     } catch (ex) { err.hidden = false; err.textContent = String((ex as Error).message ?? ex); btn.disabled = false; }
   };
+  // Первый запуск: тестовые письма только если их выберут сами.
+  if (opts.sample) {
+    form.querySelector('h2')!.textContent = 'Добавьте свой почтовый ящик';
+    const s = document.createElement('button');
+    s.type = 'button';
+    s.className = 'dlg-btn';
+    s.dataset.f = 'sample';
+    s.textContent = 'Посмотреть тестовые письма';
+    s.onclick = () => { close(); opts.sample!(); };
+    form.querySelector('.dlg-actions')!.prepend(s);
+  }
   document.body.append(box);
   if (opts.error) { err.hidden = false; err.textContent = opts.error; }
   // Ящик уже заполнен: не хватает только пароля.
