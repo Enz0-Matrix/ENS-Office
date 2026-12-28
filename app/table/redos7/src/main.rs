@@ -534,6 +534,14 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
+#[cfg(feature = "dialog")]
+fn wait_mail(body: &[u8]) -> Reply {
+    let v: Value = serde_json::from_slice(body).map_err(|e| format!("неверный запрос: {e}"))?;
+    let account: ens_dialog_mail::Account = serde_json::from_value(v.get("account").cloned().unwrap_or_default()).map_err(|e| format!("неверные настройки учётной записи: {e}"))?;
+    let num = |k: &str| v.get(k).and_then(Value::as_u64).map(|n| n as u32);
+    json_reply(json!(ens_dialog_mail::wait_new(&account, num("validity"), num("since"), v.get("wait").and_then(Value::as_u64).unwrap_or(0))?))
+}
+
 fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
     let ui = ui_dir();
     let host_ok = format!("127.0.0.1:{}", app.port);
@@ -555,6 +563,20 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
         }
         let url = req.url().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        // ENS-Dialog: ожидание новых писем длится минуты, а остальные команды идут по одной. Отдельный поток.
+        #[cfg(feature = "dialog")]
+        if path == "/api/mail_wait" && *req.method() == Method::Post && get("x-ens-token") == Some(app.token.as_str()) {
+            let mut body = Vec::new();
+            let _ = req.as_reader().read_to_end(&mut body);
+            std::thread::spawn(move || {
+                let (status, r) = match wait_mail(&body) {
+                    Ok(r) => ("200 OK", r),
+                    Err(e) => ("400 Bad Request", Response::from_data(e.into_bytes())),
+                };
+                let _ = respond_close(req, status, r);
+            });
+            continue;
+        }
         let reply: Reply = if let Some(cmd) = path.strip_prefix("/api/") {
             let token_q = query.split('&').find_map(|kv| kv.strip_prefix("t=")).unwrap_or("");
             if get("x-ens-token") != Some(app.token.as_str()) && token_q != app.token {

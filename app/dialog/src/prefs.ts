@@ -12,13 +12,13 @@ export interface Prefs {
   zoom: number;
   /** 1: хранить копию писем на этом компьютере (чтение и поиск без сети). */
   cache: number;
-  /** Как часто проверять новую почту, минуты; 0: не проверять. */
+  /** Запасная проверка новой почты, минуты (сервер с IDLE сообщает сразу); 0: не проверять. */
   check: number;
   /** 1: в уведомлении отправитель и тема; 0: только число писем. */
   preview: number;
 }
 
-export const DEFAULT_PREFS: Prefs = { days: 14, cap: 300, cards: 3, zoom: 100, cache: 1, check: 5, preview: 1 };
+export const DEFAULT_PREFS: Prefs = { days: 14, cap: 300, cards: 3, zoom: 100, cache: 1, check: 1, preview: 1 };
 
 export const CHOICES: { [K in keyof Prefs]: [number, string][] } = {
   days: [[14, '2 недели'], [30, 'месяц'], [90, '3 месяца'], [365, 'год'], [0, 'все письма']],

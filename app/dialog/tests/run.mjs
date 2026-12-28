@@ -201,7 +201,7 @@ try {
   }
   if (!real) {
     const asked = [];
-    await conn.route('**/api/mail_new', (route) => {
+    await conn.route('**/api/mail_wait', (route) => {
       const q = JSON.parse(route.request().postData());
       asked.push(q);
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ validity: 7, next: 10 + asked.length, mails: [{ from: 'Анна', subject: 'Смета' }] }) });
@@ -218,6 +218,24 @@ try {
     });
     for (let i = 0; i < 100 && asked.length < 3; i++) await conn.waitForTimeout(50);
     ok(asked.length >= 3 && asked[2].validity === 7 && asked[2].since === 12, `проверка продолжается с запомненного номера (${asked[2]?.since})`);
+    // Сервер с IDLE: следующее ожидание начинается сразу, письмо само появляется в списке, карточка остаётся.
+    await conn.evaluate(async () => { (await import('/src/notify.ts')).watchMail(null, 0, true, { show: () => {} }); });
+    await conn.unroute('**/api/mail_wait');
+    const waits = [];
+    await conn.route('**/api/mail_wait', (route) => {
+      const q = JSON.parse(route.request().postData());
+      waits.push(q);
+      if (waits.length > 2) return; // дальше «ждём»: ответа нет
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ validity: 7, next: 20 + waits.length, idle: true, mails: waits.length === 2 ? [{ from: 'Анна', subject: 'Смета' }] : [] }) });
+    });
+    await conn.locator('.dlg-asmail').first().click();
+    const loads = reqs;
+    await conn.locator('#prefs').dispatchEvent('click');
+    await conn.click('.dlg-settings [type="submit"]');
+    for (let i = 0; i < 100 && (waits.length < 3 || reqs === loads); i++) await conn.waitForTimeout(50);
+    ok(waits.length === 3 && waits[1].since === 21 && waits[0].wait === 240, `с IDLE ожидание идёт без пауз на опрос (запросов: ${waits.length})`);
+    ok(reqs === loads + 1 && await conn.locator('.dlg-card').count() === 1, 'новое письмо дочитано в список, открытая карточка не закрылась');
+    await conn.locator('.dlg-card .dlg-x[aria-label="Закрыть"]').click();
     await conn.evaluate(async () => { (await import('/src/notify.ts')).watchMail(null, 0, true, { show: () => {} }); document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()); });
   }
   const syncReqs = reqs;

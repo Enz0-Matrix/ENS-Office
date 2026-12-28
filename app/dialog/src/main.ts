@@ -125,12 +125,12 @@ const refreshBtn = document.getElementById('refresh')!;
 const titleOf = (path: string): string => { const f = box?.folders.find((x) => x.path === path); return f ? folderTitle(f) : path; };
 const tag = (mails: Mail[], path: string): Mail[] => mails.map((m) => ({ ...m, folder: path }));
 
-function render(): void {
+function render(quiet = false): void {
   if (!box) return;
   view.found = false;
   const all = [...box.loaded.values()].flat();
   const list = buildConversations(all);
-  view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
+  view.setConversations(list, box.a.me, { folder: box.current, title: titleOf }, quiet);
   renderFolders(foldersEl, box.folders, box.current, (f) => { void selectFolder(f); });
   foldersEl.append(syncButton(box));
   (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
@@ -148,7 +148,7 @@ function syncButton(b: Box): HTMLButtonElement {
     saveSync(id, paths);
     // Снятые папки убираются из бесед (на сервере ничего не меняется), новые дочитываются.
     for (const p of [...b.loaded.keys()]) if (p !== b.current && !paths.includes(p) && !b.folders.some((f) => f.path === p && always(f))) b.loaded.delete(p);
-    void loadExtra(b, b.a, false).then(render);
+    void loadExtra(b, b.a, false).then(() => render());
   });
   return btn;
 }
@@ -468,10 +468,26 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     busy.close();
   }
 }
+/** Пришла почта: дочитать «Входящие» и показать в списке, не закрывая карточки и не сбивая чтение. */
+async function arrived(a: Account): Promise<void> {
+  const b = box;
+  if (!b || offline || b.a !== a) return;
+  const inbox = b.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX';
+  const got = await load(a, inbox, prefs.cap, { ...period(), status: true });
+  if (box !== b) return;
+  b.folders = got.folders;
+  b.loaded.set(inbox, tag(got.mails, inbox));
+  // Открыты результаты поиска по копии: их не подменяем, письма появятся после возврата к списку.
+  if (!view.found) render(true);
+}
+
 /** Наблюдение за «Входящими» открытого ящика; без аргумента выключается (архив, тестовые письма). */
 function watch(a: Account | null): void {
   watchMail(a, prefs.check, prefs.preview === 1, {
-    show: (text) => actionToast(text, 'Показать', () => refresh()),
+    show: (text) => {
+      void arrived(a!).catch(() => { /* не дочиталось: есть кнопка «Показать» */ });
+      actionToast(text, 'Показать', () => refresh());
+    },
   });
 }
 

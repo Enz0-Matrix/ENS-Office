@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Проверка на настоящем IMAP-сервере (Dovecot): `sh tests/dovecot/start.sh /tmp/ens-dovecot`, затем
 // `ENS_IMAP_TEST=1 cargo test --test imap`. Без переменной проверки пропускаются.
-use ens_dialog_mail::{check_new, connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, set_flag, Account, Security};
+use ens_dialog_mail::{check_new, wait_new, connect, fetch_attachment, fetch_folder, fetch_folder_since, move_message, save_attachment_to, set_flag, Account, Security};
 
 fn acc(pass: &str) -> Account {
     Account { host: "127.0.0.1".into(), port: 10143, security: Security::None, user: "me@ens.test".into(), pass: pass.into(), me: "me@ens.test".into(), smtp: None }
@@ -151,4 +151,31 @@ fn new_mail_is_counted_from_the_remembered_number() {
     assert!(all.mails.iter().any(|m| m.from == "Борис Лебедев" && m.subject == "Re: Отчёт за ноябрь"), "{:?}", all.mails);
     assert_eq!(check_new(&a, Some(start.validity), Some(1)).unwrap().mails.len(), 4);
     assert!(check_new(&a, Some(start.validity + 1), Some(1)).unwrap().mails.is_empty(), "другой UIDVALIDITY: счёт заново");
+}
+
+#[test]
+fn idle_reports_a_new_letter_at_once() {
+    if !on() { return; }
+    // Свой ящик, чтобы новое письмо не мешало счёту писем в других проверках.
+    let mut a = acc("testpass");
+    a.user = "idle@ens.test".into();
+    let start = check_new(&a, None, None).unwrap();
+    assert!(start.idle, "Dovecot умеет IDLE");
+    // Без новых писем ожидание заканчивается по сроку, а не ошибкой.
+    let t = std::time::Instant::now();
+    assert!(wait_new(&a, Some(start.validity), Some(start.next), 2).unwrap().mails.is_empty());
+    assert!((2..10).contains(&t.elapsed().as_secs()), "{:?}", t.elapsed());
+    let sender = std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let script = "import imaplib; M = imaplib.IMAP4('127.0.0.1', 10143); M.login('idle@ens.test', 'testpass'); M.append('INBOX', '', None, b'From: a@ens.test\\r\\nSubject: idle\\r\\n\\r\\ntext\\r\\n'); M.logout()";
+        assert!(std::process::Command::new("python3").args(["-c", script]).status().unwrap().success());
+    });
+    let t = std::time::Instant::now();
+    let got = wait_new(&a, Some(start.validity), Some(start.next), 30).unwrap();
+    sender.join().unwrap();
+    assert!(t.elapsed().as_secs() < 15, "IDLE не ждал весь срок: {:?}", t.elapsed());
+    assert_eq!(got.mails.len(), 1);
+    assert_eq!(got.mails[0].subject, "idle");
+    // Письмо осталось непрочитанным: ожидание ничего не меняет.
+    assert_eq!(wait_new(&a, Some(start.validity), Some(start.next), 0).unwrap().mails.len(), 1);
 }
