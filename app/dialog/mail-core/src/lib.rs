@@ -196,6 +196,8 @@ struct Line {
 pub struct Imap {
     r: BufReader<Box<dyn Stream>>,
     tag: u32,
+    /// То же соединение: чтобы менять срок ожидания (IDLE).
+    sock: Option<TcpStream>,
 }
 
 pub(crate) fn tls(tcp: TcpStream, host: &str) -> Result<impl Stream, String> {
@@ -237,6 +239,7 @@ pub fn connect(acc: &Account) -> Result<Imap, String> {
     let tcp = TcpStream::connect((acc.host.as_str(), acc.port)).map_err(|e| format!("нет соединения с {}:{}: {e}", acc.host, acc.port))?;
     tcp.set_read_timeout(Some(Duration::from_secs(60))).ok();
     tcp.set_write_timeout(Some(Duration::from_secs(60))).ok();
+    let sock = tcp.try_clone().ok();
     let mut im = match acc.security {
         Security::Tls => {
             let mut im = Imap::new(Box::new(tls(tcp, &acc.host)?));
@@ -255,13 +258,14 @@ pub fn connect(acc: &Account) -> Result<Imap, String> {
             Imap::new(Box::new(tls(tcp, &acc.host)?))
         }
     };
+    im.sock = sock;
     im.login(&acc.user, &acc.pass)?;
     Ok(im)
 }
 
 impl Imap {
     fn new(s: Box<dyn Stream>) -> Imap {
-        Imap { r: BufReader::new(s), tag: 0 }
+        Imap { r: BufReader::new(s), tag: 0, sock: None }
     }
 
     fn greeting(&mut self) -> Result<(), String> {
@@ -768,36 +772,99 @@ pub struct News {
     pub validity: u32,
     pub next: u32,
     pub mails: Vec<Fresh>,
+    /// Сервер умеет IDLE: следующее ожидание можно начинать сразу, письмо придёт без опроса.
+    pub idle: bool,
+}
+
+impl Imap {
+    /// Открыть «Входящие» только на чтение и посмотреть, есть ли новые непрочитанные с номера `since`.
+    fn news(&mut self, me: &str, validity: Option<u32>, since: Option<u32>) -> Result<News, String> {
+        let sel = self.command("EXAMINE INBOX")?;
+        let code = |name: &str| sel.iter().find_map(|l| l.head.split(name).nth(1).and_then(|r| r.split(']').next()?.trim().parse::<u32>().ok()));
+        let now = code("[UIDVALIDITY ").ok_or("сервер не сообщил UIDVALIDITY")?;
+        let mut next = code("[UIDNEXT ").ok_or("сервер не сообщил UIDNEXT")?;
+        let mut mails = Vec::new();
+        if let (Some(v), Some(since)) = (validity, since) {
+            if v == now && next > since {
+                // Не больше 50 самых новых: после долгого перерыва нужен счёт, а не все письма.
+                let from = since.max(next.saturating_sub(50));
+                for l in self.command(&format!("UID FETCH {from}:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])"))? {
+                    let Some(raw) = &l.literal else { continue };
+                    let meta = format!("{} {}", l.head, l.tail);
+                    let uid: u32 = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
+                    // «N:*» отдаёт последнее письмо, даже если его номер меньше N.
+                    if uid < since || meta.contains("\\Seen") { continue; }
+                    next = next.max(uid + 1);
+                    let m = parse_mail(raw, "new", false, me, true, uid);
+                    let from = if m.from.name.is_empty() { m.from.addr } else { m.from.name };
+                    mails.push(Fresh { from, subject: m.subject });
+                }
+            }
+        }
+        Ok(News { validity: now, next, mails, idle: false })
+    }
+
+    fn can_idle(&mut self) -> Result<bool, String> {
+        Ok(self.command("CAPABILITY")?.iter().any(|l| l.head.to_ascii_uppercase().split_whitespace().any(|w| w == "IDLE")))
+    }
+
+    /// IDLE (RFC 2177): ждать, пока сервер не сообщит о новом письме, но не дольше `wait`. true: сообщил.
+    /// После ожидания соединение годится только на выход: прочитанная наполовину строка теряется.
+    fn idle(&mut self, wait: Duration) -> Result<bool, String> {
+        let tag = self.next_tag();
+        self.write(&format!("{tag} IDLE\r\n"))?;
+        let until = std::time::Instant::now() + wait;
+        let mut accepted = false;
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            if let Some(s) = &self.sock {
+                s.set_read_timeout(Some(left)).ok();
+            }
+            match self.read_line() {
+                Ok(l) if l.head.starts_with('+') => accepted = true,
+                Ok(l) if l.head.starts_with(&format!("{tag} ")) => return Err(format!("сервер прервал ожидание: {}", l.head)),
+                Ok(l) if l.head.starts_with("* BYE") => return Err("сервер закрыл соединение".into()),
+                Ok(l) if l.head.ends_with(" EXISTS") => return Ok(true),
+                Ok(_) => {}
+                // Срок вышел: это обычный конец ожидания, а не сбой.
+                Err(_) if accepted && std::time::Instant::now() + Duration::from_millis(100) >= until => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
+    }
 }
 
 /// Есть ли во «Входящих» новые непрочитанные письма с номера `since`. Только чтение (EXAMINE, BODY.PEEK заголовков).
 /// Без `since` или после смены UIDVALIDITY только запоминается, откуда считать: старые письма новыми не объявляются.
 pub fn check_new(acc: &Account, validity: Option<u32>, since: Option<u32>) -> Result<News, String> {
+    wait_new(acc, validity, since, 0)
+}
+
+/// Как `check_new`, но если нового нет, а сервер умеет IDLE, ждёт письмо до `wait_secs` секунд. Только чтение.
+pub fn wait_new(acc: &Account, validity: Option<u32>, since: Option<u32>, wait_secs: u64) -> Result<News, String> {
     let mut im = connect(acc)?;
-    let sel = im.command("EXAMINE INBOX")?;
-    let code = |name: &str| sel.iter().find_map(|l| l.head.split(name).nth(1).and_then(|r| r.split(']').next()?.trim().parse::<u32>().ok()));
-    let now = code("[UIDVALIDITY ").ok_or("сервер не сообщил UIDVALIDITY")?;
-    let mut next = code("[UIDNEXT ").ok_or("сервер не сообщил UIDNEXT")?;
-    let mut mails = Vec::new();
-    if let (Some(v), Some(since)) = (validity, since) {
-        if v == now && next > since {
-            // Не больше 50 самых новых: после долгого перерыва нужен счёт, а не все письма.
-            let from = since.max(next.saturating_sub(50));
-            for l in im.command(&format!("UID FETCH {from}:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])"))? {
-                let Some(raw) = &l.literal else { continue };
-                let meta = format!("{} {}", l.head, l.tail);
-                let uid: u32 = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
-                // «N:*» отдаёт последнее письмо, даже если его номер меньше N.
-                if uid < since || meta.contains("\\Seen") { continue; }
-                next = next.max(uid + 1);
-                let m = parse_mail(raw, "new", false, &acc.me, true, uid);
-                let from = if m.from.name.is_empty() { m.from.addr } else { m.from.name };
-                mails.push(Fresh { from, subject: m.subject });
-            }
-        }
+    let idle = im.can_idle()?;
+    let mut news = im.news(&acc.me, validity, since)?;
+    news.idle = idle;
+    let waiting = wait_secs > 0 && idle && since.is_some() && validity == Some(news.validity) && news.mails.is_empty();
+    if !waiting {
+        im.logout();
+        return Ok(news);
     }
+    // Не дольше 25 минут: дольше серверы и маршрутизаторы соединение не держат.
+    if !im.idle(Duration::from_secs(wait_secs.min(1500)))? {
+        return Ok(news);
+    }
+    // Письмо пришло: читаем новым соединением, прежнее в режиме ожидания закрывается.
+    drop(im);
+    let mut im = connect(acc)?;
+    let mut got = im.news(&acc.me, validity, since)?;
+    got.idle = idle;
     im.logout();
-    Ok(News { validity: now, next, mails })
+    Ok(got)
 }
 
 /// Копия отправленного письма в папку «Отправленные» (роль `\Sent`). Возвращает имя папки.

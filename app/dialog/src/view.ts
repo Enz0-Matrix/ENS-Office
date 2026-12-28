@@ -130,21 +130,30 @@ export class DialogView {
     this.setConversations(convs, this.me);
   }
 
-  /** Новый набор бесед (после подключения к почте). Открытые карточки закрываются. `me` — свой адрес. */
-  setConversations(convs: Conversation[], me: string, ctx: { folder: string; title: (path: string) => string } | null = null): void {
+  /** Новый набор бесед (после подключения к почте). Открытые карточки закрываются. `me` — свой адрес.
+   *  `quiet` (пришла новая почта): карточки и место прокрутки не трогаются. */
+  setConversations(convs: Conversation[], me: string, ctx: { folder: string; title: (path: string) => string } | null = null, quiet = false): void {
+    const feed = quiet ? this.chat.querySelector<HTMLElement>('.dlg-feed') : null;
+    // Читающего середину переписки не уводим; кто был внизу, увидит новое письмо.
+    const top = feed && feed.scrollTop + feed.clientHeight < feed.scrollHeight - 20 ? feed.scrollTop : null;
+    const openId = this.cur?.id;
     this.ctx = ctx;
     const was = new Set(this.cur?.mails.map((m) => m.id) ?? []);
     this.convs = convs;
     this.me = me.toLowerCase();
-    for (const c of this.cards) { c.card.remove(); c.chip.remove(); }
-    this.cards = [];
-    this.dock.hidden = true;
+    if (!quiet) {
+      for (const c of this.cards) { c.card.remove(); c.chip.remove(); }
+      this.cards = [];
+      this.dock.hidden = true;
+    }
     this.drawList();
     this.chat.replaceChildren();
     const shown = ctx ? convs.filter((c) => c.mails.some((m) => m.folder === ctx.folder)) : convs;
     const keep = shown.find((c) => c.mails.some((m) => was.has(m.id)));
     if (keep || shown[0]) this.open(keep ?? shown[0]);
     else this.chat.append(el('div', 'dlg-none', 'Писем нет'));
+    const now = this.chat.querySelector<HTMLElement>('.dlg-feed');
+    if (top !== null && now && this.cur?.id === openId) now.scrollTop = top;
   }
 
   private drawList(): void {
