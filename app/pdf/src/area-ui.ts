@@ -78,6 +78,24 @@ export class Area {
     this.drag = { pointer: e.pointerId, x, y, start: { ...this.rect! }, move: inside };
     try { this.host.root.setPointerCapture(e.pointerId); } catch { /* уже отпущен */ }
     this.draw();
+    if (!inside) void this.grab(page, x, y, this.drag);
+  }
+
+  /** Нажали на вставленный раньше кусок: берём его целиком, а не начинаем новую рамку. */
+  private async grab(page: number, x: number, y: number, drag: NonNullable<Area['drag']>): Promise<void> {
+    const hit = (await call('floats', page)).reverse().find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    if (!hit || this.page !== page) return;
+    if (this.drag === drag) {
+      drag.move = true;
+      drag.start = { ...hit };
+      // Пока ждали ответа, указатель мог уйти: догоняем.
+      const moved = this.rect!;
+      const dx = moved.w || moved.h ? (moved.x === x ? moved.x + moved.w : moved.x) - x : 0;
+      const dy = moved.w || moved.h ? (moved.y === y ? moved.y + moved.h : moved.y) - y : 0;
+      this.rect = { ...hit, x: hit.x + dx, y: hit.y + dy };
+    } else if (!this.drag) this.rect = { ...hit }; // щелчок: просто выделить
+    else return;
+    this.draw();
   }
 
   private move(e: PointerEvent): void {

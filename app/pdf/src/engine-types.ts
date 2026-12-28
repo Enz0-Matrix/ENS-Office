@@ -104,6 +104,8 @@ export interface Api {
   textParagraph(page: number, objs: number[]): string;
   /** Картинка области листа (вместе с пометками). */
   snap(page: number, rect: Rect, dpi: number): { pixels: Uint8Array; w: number; h: number };
+  /** Вставленные и перенесённые куски («плавают» поверх листа), снизу вверх. */
+  floats(page: number): Rect[];
   inks(page: number): InkStroke[];
   /** Поля формы на странице, которые можно заполнить. */
   fields(page: number): FormField[];

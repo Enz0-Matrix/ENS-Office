@@ -734,12 +734,12 @@ function lift(p: number, out: Uint8Array, width: number, height: number): void {
 
 // ---------- область ----------
 
-/** Картинка куска листа: лист рисуется целиком и обрезается. */
+/** Картинка куска листа: лист рисуется целиком и обрезается. Где на листе ничего нет — прозрачно. */
 function cut(p: number, rect: Rect, dpi: number, flags: number): { pixels: Uint8Array; w: number; h: number } {
   const full = { w: Math.round((P.FPDF_GetPageWidthF(p) * dpi) / 72), h: Math.round((P.FPDF_GetPageHeightF(p) * dpi) / 72) };
   const bitmap = P.FPDFBitmap_Create(full.w, full.h, 1);
   if (!bitmap) throw new Error('область слишком велика');
-  P.FPDFBitmap_FillRect(bitmap, 0, 0, full.w, full.h, 0xffffffff);
+  P.FPDFBitmap_FillRect(bitmap, 0, 0, full.w, full.h, 0x00ffffff);
   P.FPDF_RenderPageBitmap(bitmap, p, 0, 0, full.w, full.h, 0, flags);
   const x = Math.max(0, Math.round(rect.x * full.w)), y = Math.max(0, Math.round(rect.y * full.h));
   const w = Math.max(1, Math.min(full.w - x, Math.round(rect.w * full.w))), h = Math.max(1, Math.min(full.h - y, Math.round(rect.h * full.h)));
@@ -820,8 +820,42 @@ function wipe(p: number, rects: Rect[], stroke: Extract<ObjectOp, { t: 'wipe' }>
   free(q);
 }
 
+// Вставленный или перенесённый кусок помечен в самом файле: он «плавает» — двигается и удаляется один, не задевая
+// того, что под ним.
+const FLOAT = 'ENSFloat';
+
+function isFloat(o: number): boolean {
+  if (P.FPDFPageObj_GetType(o) !== 3) return false;
+  const len = malloc(4);
+  let found = false;
+  for (let i = 0, n = P.FPDFPageObj_CountMarks(o); i < n && !found; i++) {
+    const mark = P.FPDFPageObj_GetMark(o, i);
+    found = readString((b, size) => { P.FPDFPageObjMark_GetName(mark, b, size, len); return M().HEAP32[len >> 2]; }) === FLOAT;
+  }
+  free(len);
+  return found;
+}
+
+/** Место объекта на экране в долях листа. */
+function onScreen(p: number, o: number): Rect {
+  const b = bounds(o);
+  const [x1, y1] = toScreen(p, b.left, b.top), [x2, y2] = toScreen(p, b.right, b.bottom);
+  return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+}
+
+/** Плавающий кусок ровно в этой рамке (верхний из них), иначе 0. */
+function floating(p: number, rect: Rect): number {
+  const size = Math.max(P.FPDF_GetPageWidthF(p), P.FPDF_GetPageHeightF(p));
+  const slack = 1.5 / size;
+  return pageObjects(p).reverse().find((o) => {
+    if (!isFloat(o)) return false;
+    const r = onScreen(p, o);
+    return Math.abs(r.x - rect.x) < slack && Math.abs(r.y - rect.y) < slack && Math.abs(r.w - rect.w) < slack && Math.abs(r.h - rect.h) < slack;
+  }) ?? 0;
+}
+
 /** Картинка в прямоугольник листа, прямо на экране и на повёрнутом листе. */
-function placeImage(p: number, r: Rect, pixels: Uint8Array, pw: number, ph: number): void {
+function placeImage(p: number, r: Rect, pixels: Uint8Array, pw: number, ph: number, float = true): void {
   const bitmap = P.FPDFBitmap_Create(pw, ph, 1);
   if (!bitmap) throw new Error('картинка слишком велика');
   const at = P.FPDFBitmap_GetBuffer(bitmap), stride = P.FPDFBitmap_GetStride(bitmap);
@@ -843,6 +877,7 @@ function placeImage(p: number, r: Rect, pixels: Uint8Array, pw: number, ph: numb
   M().HEAPF32.set([rx - ex, ry - ey, tx - ex, ty - ey, ex, ey], m >> 2);
   P.FPDFPageObj_SetMatrix(image, m);
   free(m);
+  if (float) P.FPDFPageObj_AddMark(image, FLOAT);
   P.FPDFPage_InsertObject(p, image);
 }
 
@@ -1208,7 +1243,7 @@ function flatten(i: number, rects: Rect[]): void {
   wipeFields(new Set([i]));
   closePages();
   const fresh = P.FPDFPage_New(doc!.handle, i, pw, ph);
-  placeImage(fresh, { x: 0, y: 0, w: 1, h: 1 }, pixels, w, h);
+  placeImage(fresh, { x: 0, y: 0, w: 1, h: 1 }, pixels, w, h, false);
   P.FPDFPage_GenerateContent(fresh);
   P.FPDF_ClosePage(fresh);
   P.FPDFPage_Delete(doc!.handle, i + 1);
@@ -1257,6 +1292,21 @@ function change(op: ObjectOp): void {
   }
   if (op.t === 'field') { fillField(op); closePages(); return; }
   if (op.t === 'unink') { for (const k of [...op.annots].sort((a, b) => b - a)) P.FPDFPage_RemoveAnnot(p, k); closePages(); return; }
+  // Рамка стоит ровно на плавающем куске: переносим или удаляем только его.
+  if (op.t === 'areamove' || (op.t === 'wipe' && !op.stroke && op.rects.length === 1)) {
+    const piece = floating(p, op.t === 'areamove' ? op.rect : op.rects[0]);
+    if (piece) {
+      if (op.t === 'areamove') {
+        const [x, y] = toPage(p, op.dx, op.dy);
+        P.FPDFPage_RemoveObject(p, piece);
+        move(piece, x, y);
+        P.FPDFPage_InsertObject(p, piece); // взятое в руки ложится поверх остального
+      } else remove(p, piece);
+      if (!P.FPDFPage_GenerateContent(p)) throw new Error('не удалось записать страницу');
+      closePages();
+      return;
+    }
+  }
   if (op.t === 'image') placeImage(p, op.rect, op.pixels, op.pw, op.ph);
   else if (op.t !== 'addtext') {
     const boxes = op.t === 'wipe' || op.t === 'redact' ? op.rects.map((r) => userRect(p, r)) : op.t === 'areamove' ? [userRect(p, op.rect)] : null;
@@ -1502,7 +1552,18 @@ const api: Api = {
   },
 
   snap(i, rect, dpi) {
-    return cut(page(i), rect, dpi, 0x11);
+    const p = page(i);
+    const piece = floating(p, rect);
+    if (!piece) return cut(p, rect, dpi, 0x11);
+    // Копия плавающего куска — только он сам, без того, что под ним.
+    const others = pageObjects(p).filter((o) => o !== piece);
+    others.forEach((o) => P.FPDFPageObj_SetIsActive(o, false));
+    try { return cut(p, rect, dpi, 0x10); } finally { others.forEach((o) => P.FPDFPageObj_SetIsActive(o, true)); }
+  },
+
+  floats(i) {
+    const p = page(i);
+    return pageObjects(p).filter(isFloat).map((o) => onScreen(p, o));
   },
 
   shapes(i) {
