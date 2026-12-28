@@ -17,6 +17,7 @@ pub use carddav::{carddav_fetch, Book};
 mod chat_module;
 pub use chat_module::{chat_call, chat_installed};
 mod cache;
+mod known;
 mod import;
 mod pst;
 pub use import::{import_mail, import_mbox};
@@ -399,59 +400,78 @@ impl Imap {
     }
 
     /// Письма папки за последние `days` дней (не больше `cap` самых новых). Только чтение.
-    pub fn fetch_since(&mut self, folder: &Folder, days: u32, cap: usize, me: &str) -> Result<Vec<Mail>, String> {
+    pub fn fetch_since(&mut self, account: &str, folder: &Folder, days: u32, cap: usize, me: &str) -> Result<Vec<Mail>, String> {
         let sel = self.command(&format!("EXAMINE {}", quote(&folder.path)))?;
-        let validity = sel.iter().find_map(|l| l.head.split("[UIDVALIDITY ").nth(1).map(|r| r.split(']').next().unwrap_or("0").to_string())).unwrap_or_else(|| "0".into());
         let found = self.command(&format!("UID SEARCH SINCE {}", imap_date(days)))?;
         let mut uids: Vec<u32> = found.iter().filter_map(|l| l.head.strip_prefix("* SEARCH")).flat_map(|r| r.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<u32>>()).collect();
         uids.sort_unstable();
         if uids.len() > cap { uids = uids.split_off(uids.len() - cap); }
-        if uids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let set = uids.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
-        let lines = self.command(&format!("UID FETCH {set} (UID FLAGS BODY.PEEK[])"))?;
-        Ok(self.parse_fetch(lines, folder, &validity, me))
-    }
-
-    fn parse_fetch(&self, lines: Vec<Line>, folder: &Folder, validity: &str, me: &str) -> Vec<Mail> {
-        let mut out = Vec::new();
-        for l in lines {
-            let Some(raw) = &l.literal else { continue };
-            let meta = format!("{} {}", l.head, l.tail);
-            let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
-            let seen = meta.contains("\\Seen");
-            let mine_folder = folder.special.as_deref() == Some("sent");
-            let mut mail = parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0));
-            mail.flagged = meta.contains("\\Flagged");
-            out.push(mail);
-        }
-        out
+        self.fetch_uids(account, folder, &validity(&sel), &uids, me)
     }
 
     /// Последние `limit` писем папки (только чтение: EXAMINE и BODY.PEEK, на сервере ничего не меняется).
-    pub fn fetch_latest(&mut self, folder: &Folder, limit: usize, me: &str) -> Result<Vec<Mail>, String> {
+    pub fn fetch_latest(&mut self, account: &str, folder: &Folder, limit: usize, me: &str) -> Result<Vec<Mail>, String> {
         let sel = self.command(&format!("EXAMINE {}", quote(&folder.path)))?;
         let exists = sel.iter().find_map(|l| l.head.strip_prefix("* ").and_then(|r| r.strip_suffix(" EXISTS")).and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
-        let validity = sel.iter().find_map(|l| l.head.split("[UIDVALIDITY ").nth(1).map(|r| r.split(']').next().unwrap_or("0").to_string())).unwrap_or_else(|| "0".into());
         if exists == 0 {
             return Ok(Vec::new());
         }
         let start = exists.saturating_sub(limit.max(1)) + 1;
-        let lines = self.command(&format!("FETCH {start}:{exists} (UID FLAGS BODY.PEEK[])"))?;
-        let mut out = Vec::new();
-        for l in lines {
-            let Some(raw) = &l.literal else { continue };
-            let meta = format!("{} {}", l.head, l.tail);
-            let uid = meta.split("UID ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("0").to_string();
-            let seen = meta.contains("\\Seen");
-            let mine_folder = folder.special.as_deref() == Some("sent");
-            let mut mail = parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, !seen, uid.parse().unwrap_or(0));
-            mail.flagged = meta.contains("\\Flagged");
-            out.push(mail);
+        let uids: Vec<u32> = self.command(&format!("FETCH {start}:{exists} (UID)"))?.iter().filter_map(|l| uid_of(&l.head)).collect();
+        self.fetch_uids(account, folder, &validity(&sel), &uids, me)
+    }
+
+    /// Письма с этими номерами: сначала пометки и Message-ID, целиком качаются только ещё не скачанные.
+    fn fetch_uids(&mut self, account: &str, folder: &Folder, validity: &str, uids: &[u32], me: &str) -> Result<Vec<Mail>, String> {
+        if uids.is_empty() {
+            return Ok(Vec::new());
         }
+        let join = |list: &[u32]| list.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+        let mine_folder = folder.special.as_deref() == Some("sent");
+        let mut marks = Vec::new();
+        for l in self.command(&format!("UID FETCH {} (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])", join(uids)))? {
+            let meta = format!("{} {}", l.head, l.tail);
+            let Some(uid) = uid_of(&meta) else { continue };
+            let header = l.literal.as_deref().unwrap_or_default();
+            let id = mail_parser::MessageParser::default().parse(header).and_then(|m| m.message_id().map(String::from)).unwrap_or_else(|| format!("uid-{validity}-{uid}@local"));
+            marks.push((uid, id, !meta.contains("\\Seen"), meta.contains("\\Flagged")));
+        }
+        let wanted: Vec<(u32, String)> = marks.iter().map(|m| (m.0, m.1.clone())).collect();
+        let mut have = known::find(account, &folder.path, &wanted);
+        let missing: Vec<u32> = marks.iter().map(|m| m.0).filter(|u| !have.contains_key(u)).collect();
+        if !missing.is_empty() {
+            for l in self.command(&format!("UID FETCH {} (UID BODY.PEEK[])", join(&missing)))? {
+                let Some(raw) = &l.literal else { continue };
+                let Some(uid) = uid_of(&format!("{} {}", l.head, l.tail)) else { continue };
+                have.insert(uid, parse_mail(raw, &format!("uid-{validity}-{uid}@local"), mine_folder, me, false, uid));
+            }
+        }
+        let out: Vec<Mail> = marks
+            .into_iter()
+            .filter_map(|(uid, _, unread, flagged)| {
+                let mut m = have.remove(&uid)?;
+                m.unread = unread;
+                m.flagged = flagged;
+                m.mine = mine_folder || (!me.is_empty() && m.from.addr.eq_ignore_ascii_case(me));
+                Some(m)
+            })
+            .collect();
+        known::remember(account, &folder.path, &out);
         Ok(out)
     }
+}
+
+fn validity(sel: &[Line]) -> String {
+    sel.iter().find_map(|l| l.head.split("[UIDVALIDITY ").nth(1).map(|r| r.split(']').next().unwrap_or("0").to_string())).unwrap_or_else(|| "0".into())
+}
+
+fn uid_of(meta: &str) -> Option<u32> {
+    meta.split("UID ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// Как учётную запись называет интерфейс (`accountId`): так же названа её копия писем на диске.
+fn account_id(acc: &Account) -> String {
+    format!("{}@{}:{}", acc.user, acc.host.to_lowercase(), acc.port)
 }
 
 /// Дата для SEARCH SINCE: «5-Dec-2026» (английские сокращения месяцев, как требует IMAP), `days` дней назад по UTC.
@@ -883,7 +903,7 @@ pub fn fetch_folder_since(acc: &Account, folder_name: &str, days: u32, cap: usiz
     let mut folders = im.folders()?;
     if status { im.add_counts(&mut folders); }
     let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
-    let mails = im.fetch_since(&f, days, cap, &acc.me)?;
+    let mails = im.fetch_since(&account_id(acc), &f, days, cap, &acc.me)?;
     im.logout();
     Ok((folders, mails))
 }
@@ -893,7 +913,7 @@ pub fn fetch_folder(acc: &Account, folder_name: &str, limit: usize) -> Result<(V
     let mut im = connect(acc)?;
     let folders = im.folders()?;
     let f = folders.iter().find(|f| f.name == folder_name || f.path == folder_name).cloned().ok_or_else(|| format!("папка «{folder_name}» не найдена"))?;
-    let mails = im.fetch_latest(&f, limit, &acc.me)?;
+    let mails = im.fetch_latest(&account_id(acc), &f, limit, &acc.me)?;
     im.logout();
     Ok((folders, mails))
 }

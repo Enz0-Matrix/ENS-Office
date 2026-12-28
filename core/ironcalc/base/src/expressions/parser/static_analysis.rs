@@ -1321,8 +1321,24 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Gestep => args_signature_scalars(arg_count, 1, 1),
         Function::Subtotal => args_signature_npv(arg_count),
         // Функция и что пропускать — числа; дальше диапазоны или массив.
+        // Второй аргумент — ссылка на сводную, остальные — значения.
+        Function::Getpivotdata => (0..arg_count)
+            .map(|i| {
+                if i == 1 {
+                    Signature::Vector
+                } else {
+                    Signature::Scalar
+                }
+            })
+            .collect(),
         Function::Aggregate => (0..arg_count)
-            .map(|i| if i < 2 { Signature::Scalar } else { Signature::Vector })
+            .map(|i| {
+                if i < 2 {
+                    Signature::Scalar
+                } else {
+                    Signature::Vector
+                }
+            })
             .collect(),
         Function::Rand => args_signature_no_args(arg_count),
         Function::Randbetween => args_signature_scalars(arg_count, 2, 0),
@@ -2007,6 +2023,7 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::Gestep => not_implemented(args),
         Function::Subtotal => not_implemented(args),
         Function::Aggregate => not_implemented(args),
+        Function::Getpivotdata => not_implemented(args),
         Function::Rand => not_implemented(args),
         Function::Randbetween => scalar_arguments(args),
         Function::Eomonth => scalar_arguments(args),

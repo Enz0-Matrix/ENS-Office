@@ -25,9 +25,12 @@ await page.addInitScript(() => {
     async invoke(cmd, args, options) {
       calls.push(cmd);
       const header = () => decodeURIComponent(options.headers.path);
-      if (cmd === 'plugin:dialog|open') return 'content://docs/1';
+      if (cmd === 'content_open') return { uri: window.__mock.uri ?? 'content://docs/1', writable: !!window.__mock.writable };
+      if (cmd === 'history_store') { if (options.headers.kind === 'backup') (window.__mock.backups ??= []).push({ name: decodeURIComponent(options.headers.name), bytes: new Uint8Array(args).slice() }); return '/history/1'; }
+      if (cmd === 'history_list') return (window.__mock.backups ?? []).map((b, i) => ({ kind: 'backup', name: b.name, path: `/history/${i}`, ms: 1766000000000 + i, size: b.bytes.length }));
+      if (cmd === 'plugin:dialog|ask' || cmd === 'plugin:dialog|message') { window.__mock.asked = (window.__mock.asked ?? 0) + 1; const a = window.__mock.answer; return cmd.endsWith('ask') ? a : (a ? args.buttons?.OkCancelCustom?.[0] ?? 'Ok' : args.buttons?.OkCancelCustom?.[1] ?? 'Cancel'); }
       if (cmd === 'plugin:dialog|save') return 'content://docs/2';
-      if (cmd === 'content_inspect') return { kind: 'pdf', size: files.get(args.path)?.length ?? 0, modified_ms: 0, readonly: false, name: args.path.endsWith('/1') ? 'Акт.pdf' : 'Акт (изменён).pdf' };
+      if (cmd === 'content_inspect') return { kind: 'pdf', size: files.get(args.path)?.length ?? 0, modified_ms: 0, readonly: false, name: args.path.endsWith('/1') ? 'Акт.pdf' : args.path.endsWith('/3') ? 'Договор.pdf' : 'Акт (изменён).pdf' };
       if (cmd === 'content_read') return files.get(args.path).slice().buffer;
       if (cmd === 'content_save') { files.set(header(), new Uint8Array(args)); return 0; }
       if (cmd === 'recovery_list') return [];
@@ -65,6 +68,26 @@ const r = await page.evaluate(() => ({
 }));
 ok(JSON.stringify(r.saved) === JSON.stringify(source), 'сохранена копия: без правок байты совпадают с исходными');
 ok(JSON.stringify(r.original) === JSON.stringify(source), 'исходный файл не изменён');
+
+// Файл с правом записи: после вопроса «Сохранить» пишет в него же, прежнее содержимое — в «Прежних версиях».
+await page.evaluate((b) => {
+  window.__mock.files.set('content://docs/3', Uint8Array.from(b));
+  Object.assign(window.__mock, { uri: 'content://docs/3', writable: true, answer: true });
+}, source);
+await page.locator('#qa-open').tap();
+await page.waitForFunction(() => document.title.startsWith('Договор'), null, { timeout: 30000 });
+await page.waitForTimeout(800);
+ok(await page.evaluate(() => window.__mock.backups === undefined), 'до «Сохранить» копий нет');
+await page.locator('#qa-save').tap();
+await page.waitForFunction(() => window.__mock.backups?.length, null, { timeout: 15000 }).catch(() => {});
+await page.waitForTimeout(800);
+const inPlace = await page.evaluate(() => ({ asked: window.__mock.asked, backups: window.__mock.backups?.map((b) => [b.name, Array.from(b.bytes)]), saved: window.__mock.calls.filter((c) => c === 'content_save').length }));
+ok(inPlace.asked === 1 && inPlace.saved === 2, `спросил и записал на место: вопросов ${inPlace.asked}, записей всего ${inPlace.saved}`);
+ok(inPlace.backups?.length === 1 && inPlace.backups[0][0] === 'Договор.pdf' && String(inPlace.backups[0][1]) === String(source), 'прежнее содержимое — в одной копии');
+await page.locator('#tabs .tab.file').tap();
+await page.locator('.backstage [data-go="open"]').tap();
+ok(await page.locator('.bs-recent-item', { hasText: 'Договор.pdf' }).waitFor({ timeout: 3000 }).then(() => true, () => false), 'копия видна в «Прежних версиях»');
+await page.keyboard.press('Escape');
 
 await page.setViewportSize({ width: 863, height: 360 });
 await page.waitForTimeout(500);

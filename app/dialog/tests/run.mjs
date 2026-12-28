@@ -604,6 +604,24 @@ try {
   ok(await aw.locator('.tabs .ens-report-button').isVisible(), 'кнопка «Что-то не так» доступна в строке вкладок');
   ok(await aw.evaluate(() => { const e = new KeyboardEvent('keydown', { code: 'F5', key: 'F5', bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; }), 'F5 не перезагружает программу');
   await aw.close();
+  // Большой ящик: список рисуется частями, поиск находит и то, что ещё не нарисовано.
+  const big = await browser.newPage();
+  await big.goto(`http://127.0.0.1:${PORT}/`);
+  await big.evaluate(async () => {
+    const { buildConversations } = await import('/src/threads.ts');
+    const mails = Array.from({ length: 1000 }, (_, i) => ({ id: `b${i}@x`, references: [], from: { name: `Автор ${i}`, addr: `a${i}@x.test` }, to: [], date: 1.7e12 - i * 60000, subject: `Тема ${i}`, text: i === 990 ? 'редкое слово ёлка' : 'обычное', mine: false }));
+    window.__dialog.view.setConversations(buildConversations(mails), 'me@ens.test');
+  });
+  const bigRows = () => big.locator('.dlg-row').count();
+  ok(await bigRows() === 200, `в большом списке сразу 200 строк из 1000 (${await bigRows()})`);
+  await big.evaluate(() => { const l = document.getElementById('list'); l.scrollTop = l.scrollHeight; });
+  await big.waitForFunction(() => document.querySelectorAll('.dlg-row').length === 400);
+  ok(true, 'при прокрутке добавляются следующие');
+  await big.fill('.dlg-search', 'ЕЛКА');
+  ok(await bigRows() === 1 && /Тема 990/.test(await big.textContent('.dlg-row')), 'поиск находит письмо из ещё не нарисованной части');
+  await big.fill('.dlg-search', '');
+  ok(await bigRows() === 200, 'после очистки поиска список снова с начала');
+  await big.close();
   const sp = await browser.newPage();
   await sp.goto(`http://127.0.0.1:${PORT}/`);
   await sp.click('#prefs');
