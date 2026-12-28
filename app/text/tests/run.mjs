@@ -872,6 +872,11 @@ await test('вёрстка: руководство пользователя не
   await p.evaluate((a) => { const E = window.ens; const r = E.importDocx(new Uint8Array(a)); E.loadDoc(r.doc, r.meta, 'guide'); }, [...readFileSync(join(root, '../../docs/export/ENS-Office-User-Guide.docx'))]);
   await p.waitForTimeout(2500);
   eq(await p.evaluate(OVERFLOW), 0, '100%');
+  // Открытие при уже загруженных шрифтах (как на CI и у пользователя при повторном открытии): расчёт страниц
+  // успевает раньше, чем табуляции с точками получают ширину, и обязан повториться после них.
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.view.state.doc, E.getMeta(), 'again'); });
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, 'повторное открытие');
   for (const steps of [1, 3, -1, -4, 0]) {
     await p.evaluate((n) => { window.ens.run('view.zoomReset'); for (let i = 0; i < Math.abs(n); i++) window.ens.run(n > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, steps);
     await p.waitForTimeout(2500);
