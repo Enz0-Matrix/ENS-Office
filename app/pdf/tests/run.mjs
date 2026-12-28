@@ -1108,6 +1108,63 @@ await test('абзац: текст переносится заново, отст
   await p.press('body', 'Escape').catch(() => {});
 });
 
+await test('область: вставленная копия плавает — под ней ничего не стирается; отмена и круг открытия', async () => {
+  const p = await areaDoc();
+  const BLACKISH = () => p.$eval('#pages .sheet canvas', (c) => {
+    // Тёмные точки в полосе соседнего слова KEEPWORD.
+    const d = c.getContext('2d').getImageData(c.width * 0.54, c.height * 0.075, c.width * 0.3, c.height * 0.028).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) n++;
+    return n;
+  });
+  const word = await BLACKISH();
+  ok(word > 100, 'не видно соседнего слова');
+  const settle = () => p.waitForTimeout(900);
+  const drag = async (from, to) => {
+    const [a, b] = await at(p, 1, ...from), [c, d] = await at(p, 1, ...to);
+    await p.mouse.move(a, b);
+    await p.mouse.down();
+    await p.mouse.move(c, d, { steps: 8 });
+    await p.mouse.up();
+    await settle();
+  };
+  await frameRect(p, 60, 790, 240, 750);
+  await p.keyboard.press('Control+c');
+  await p.waitForSelector('#toast:has-text("скопирована")');
+  await p.keyboard.press('Control+v');
+  await settle();
+  // Копия легла со сдвигом: тащим её на соседнее слово, потом дальше, на синюю фигуру, и на пустое место.
+  const sheet = await p.$eval('.area-box', (e) => { const r = e.getBoundingClientRect(), s = e.parentElement.getBoundingClientRect(); return [(r.x + r.width / 2 - s.x) / s.width, (r.y + r.height / 2 - s.y) / s.height]; });
+  await drag(sheet, at842(390, 770));
+  await drag(at842(390, 770), at842(380, 550));
+  ok(Math.abs(await BLACKISH() - word) < word * 0.05, 'перемещение копии стёрло слово под промежуточным местом');
+  // Пока копия лежит на фигуре, между буквами видна фигура: фон у копии прозрачный.
+  ok(await color(p, 1, ...at842(340, 564)) === BLUE, 'копия закрывает фоном то, что под ней');
+  await drag(at842(380, 550), at842(300, 300));
+  ok(await color(p, 1, ...at842(380, 550)) === BLUE, 'перемещение копии стёрло фигуру под промежуточным местом');
+  // Рамку сняли — копию можно взять за неё саму и тащить снова.
+  await p.keyboard.press('Escape');
+  await drag(at842(300, 300), at842(390, 770));
+  await drag(at842(390, 770), at842(300, 200));
+  ok(Math.abs(await BLACKISH() - word) < word * 0.05, 'после повторного захвата слово стёрто');
+  const { bytes } = await save(p);
+  await reopen(p, bytes);
+  await drawn(p);
+  ok(await finds(p, 'KEEPWORD') && await finds(p, 'SECRETWORD'), 'текст под копией пропал из файла');
+  // Открытая заново копия по-прежнему плавает; Delete убирает только её, а не то, что под ней.
+  await p.click('.tab:has-text("Главная")');
+  if (!await p.$('#pages.area-mode')) await p.click('#ribbon [data-command="area.mode"]');
+  await drag(at842(300, 200), at842(390, 770));
+  await p.keyboard.press('Delete');
+  await settle();
+  ok(await finds(p, 'KEEPWORD'), 'Delete стёр текст под копией');
+  ok(Math.abs(await BLACKISH() - word) < word * 0.05, 'после удаления копии слово повреждено');
+  await p.click('#qa-undo');
+  await p.click('#qa-undo');
+  await settle();
+  ok(Math.abs(await BLACKISH() - word) < word * 0.05 && await finds(p, 'KEEPWORD'), 'после отмены');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');
