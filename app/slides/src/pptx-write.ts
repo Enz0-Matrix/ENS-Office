@@ -177,7 +177,8 @@ function cellXml(c: Cell, ctx: SlideCtx): string {
   const t = c.text;
   const ins = t.insets ? ` marL="${int(t.insets[0])}" marR="${int(t.insets[2])}" marT="${int(t.insets[1])}" marB="${int(t.insets[3])}"` : '';
   const anchor = t.anchor && t.anchor !== 't' ? ` anchor="${t.anchor}"` : '';
-  return `<a:tc${a ? ` ${a}` : ''}>${txBodyXml(t, ctx, 'a:txBody')}<a:tcPr${ins}${anchor}>${fillXml(c.fill, ctx)}</a:tcPr></a:tc>`;
+  const extra = Object.entries(c.tcAttrs ?? {}).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+  return `<a:tc${a ? ` ${a}` : ''}>${txBodyXml(t, ctx, 'a:txBody')}<a:tcPr${ins}${anchor}${extra}>${c.tcXml ?? ''}${fillXml(c.fill, ctx)}</a:tcPr></a:tc>`;
 }
 
 function tableXml(o: Obj, ctx: SlideCtx): string {
@@ -432,8 +433,10 @@ export function exportPptx(pres: Pres): Uint8Array {
   put('ppt/slideMasters/_rels/slideMaster1.xml.rels', relsXml([{ id: 'rId1', type: 'slideLayout', target: '../slideLayouts/slideLayout1.xml' }, { id: 'rId2', type: 'theme', target: '../theme/theme1.xml' }]));
   put('ppt/slideLayouts/slideLayout1.xml', LAYOUT);
   put('ppt/slideLayouts/_rels/slideLayout1.xml.rels', relsXml([{ id: 'rId1', type: 'slideMaster', target: '../slideMasters/slideMaster1.xml' }]));
-  put('ppt/theme/theme1.xml', THEME);
-  put('ppt/theme/theme2.xml', THEME);
+  // Акценты и ссылки — из темы открытого файла: на них опираются стили таблиц и диаграммы.
+  const theme = Object.entries(pres.themeColors ?? {}).reduce((x, [name, c]) => (/^(accent[1-6]|dk2|lt2|hlink|folHlink)$/.test(name) ? x.replace(new RegExp(`<a:${name}>.*?</a:${name}>`), `<a:${name}><a:srgbClr val="${c.slice(1, 7)}"/></a:${name}>`) : x), THEME);
+  put('ppt/theme/theme1.xml', theme);
+  put('ppt/theme/theme2.xml', theme);
   put('ppt/notesMasters/notesMaster1.xml', notesMasterXml());
   put('ppt/notesMasters/_rels/notesMaster1.xml.rels', relsXml([{ id: 'rId1', type: 'theme', target: '../theme/theme2.xml' }]));
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
