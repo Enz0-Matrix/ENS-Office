@@ -6,6 +6,7 @@
 // Узел `biblio` — сам список: строки строятся по карточкам при каждой правке. Лучше, чем в Word: оформление
 // по ГОСТ, а не по APA; источники, на которые нет ссылок в тексте, отмечены.
 
+import { applyRowGaps } from './pagination';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView, type NodeView } from 'prosemirror-view';
@@ -136,6 +137,8 @@ export const biblioPlugin: Plugin<DecorationSet> = new Plugin<DecorationSet>({
 class BiblioView implements NodeView {
   dom: HTMLElement;
   private sig = '';
+  /** Разрывы страниц между строками (pagination.ts). */
+  private gaps: readonly Decoration[] | null = null;
   constructor(private view: EditorView) {
     this.dom = document.createElement('div');
     this.dom.className = 'biblio';
@@ -157,9 +160,15 @@ class BiblioView implements NodeView {
       if (!used) p.title = 'На этот источник нет ссылок в тексте';
       return p;
     }) : [Object.assign(document.createElement('p'), { className: 'biblio-empty', textContent: 'Список пуст: добавьте источники (Ссылки → Источники) и ссылки на них в тексте.' })]));
+    applyRowGaps(this.dom, this.gaps);
     if (grew) onResize();
   }
-  update(node: PMNode): boolean { return node.type === schema.nodes.biblio; }
+  update(node: PMNode, decorations: readonly Decoration[]): boolean {
+    if (node.type !== schema.nodes.biblio) return false;
+    this.gaps = decorations;
+    applyRowGaps(this.dom, decorations);
+    return true;
+  }
   stopEvent(): boolean { return false; }
   ignoreMutation(): boolean { return true; }
   destroy(): void { live.delete(this); }

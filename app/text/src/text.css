@@ -631,6 +631,7 @@ svg.ic-l, svg.ic-m { display: none; }
 .note-dialog .note-editor .ProseMirror p { margin: 0 0 4px; }
 /* Оглавление: строки с точками до номера страницы, отступ по уровню. */
 .ProseMirror div.toc { margin: 0 0 12pt; cursor: default; user-select: none; }
+.ProseMirror div.toc, .ProseMirror div.biblio { display: flow-root; }
 .ProseMirror div.toc.ProseMirror-selectednode { outline: 2px solid var(--accent, #3868da); outline-offset: 2px; }
 .ProseMirror .toc-row { display: flex; align-items: baseline; gap: 4px; line-height: 1.5; cursor: pointer; }
 .ProseMirror .toc-row:hover .toc-text { text-decoration: underline; }

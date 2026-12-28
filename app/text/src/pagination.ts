@@ -54,9 +54,27 @@ export function geometry(p: PageSetup): Geo {
  * (блок пустой высоты перед блоком), split — строчная распорка, row — строка-распорка таблицы.
  * Смещения (поток не меняют): rel — блок на экране, seg — хвост абзаца в другой колонке; w — ширина колонки.
  */
-type Kind = 'pad' | 'padb' | 'neg' | 'split' | 'row' | 'rhead' | 'rel' | 'seg' | 'w';
-interface Spec { pg: Kind; h: number; key?: string }
-const SPACERS = new Set<Kind>(['pad', 'padb', 'neg', 'split', 'row', 'rhead']);
+type Kind = 'pad' | 'padb' | 'neg' | 'split' | 'row' | 'rhead' | 'rel' | 'seg' | 'w' | 'rows';
+/** Разрывы внутри блока из строк (оглавление, список литературы): отступ над каждой строкой и её смещение в колонку. */
+export interface RowGaps { gaps: number[]; rel: ([number, number] | null)[] }
+interface Spec { pg: Kind; h: number; key?: string; rows?: RowGaps }
+const SPACERS = new Set<Kind>(['pad', 'padb', 'neg', 'split', 'row', 'rhead', 'rows']);
+/** Блоки, которые рисует вид узла и которые делятся по страницам между своими строками. */
+const ROW_BLOCKS = new Set(['toc', 'biblio']);
+
+/** Применить разрывы к строкам блока; вызывается видом узла из update и после перерисовки. */
+export function applyRowGaps(dom: HTMLElement, decorations: readonly Decoration[] | null): void {
+  const rows = (decorations?.map((d) => (d.spec as Spec | undefined)?.rows).find(Boolean)) as RowGaps | undefined;
+  [...dom.children].forEach((child, i) => {
+    const el = child as HTMLElement, gap = rows?.gaps[i] ?? 0, rel = rows?.rel[i] ?? null;
+    // Отступ — полем внутри строки: внешние поля соседей сливались бы и сбивали расчёт.
+    el.style.paddingTop = gap > 0 ? `${gap}px` : '';
+    el.style.marginTop = gap < 0 ? `${gap}px` : '';
+    el.style.position = rel ? 'relative' : '';
+    el.style.left = rel ? `${rel[0]}px` : '';
+    el.style.top = rel ? `${rel[1]}px` : '';
+  });
+}
 
 /** Колонки раздела в px: ширины, начало каждой от левого поля, промежуток. */
 export interface ColGeo { n: number; w: number[]; x: number[]; gap: number; equal: boolean; sep: boolean }
@@ -161,15 +179,19 @@ function rowDom(h: number, cols: number): HTMLElement {
   return tr;
 }
 
-interface Item { /** Строки заголовка таблицы (индексы в items), которые повторяются над этой строкой на новой странице. */ head?: number[]; sect?: boolean; pos: number; end: number; node: PMNode; el: HTMLElement; row: boolean; cols: number; /** Узел, которому ставится верхний отступ: у первого абзаца пункта списка — сам пункт (иначе номер остался бы на прошлой странице). */ padPos: number; padEnd: number }
+interface Item { /** Строки заголовка таблицы (индексы в items), которые повторяются над этой строкой на новой странице. */ head?: number[]; sect?: boolean; pos: number; end: number; node: PMNode; el: HTMLElement; row: boolean; cols: number; /** Узел, которому ставится верхний отступ: у первого абзаца пункта списка — сам пункт (иначе номер остался бы на прошлой странице). */ padPos: number; padEnd: number; /** Номер строки внутри блока из строк. */ sub?: number }
 interface Line { pos: number; top: number; bottom: number }
-interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string; key?: string; cls?: string }
+interface Planned { kind: Kind; pos: number; end: number; h: number; cols: number; padPos: number; padEnd: number; style?: string; key?: string; cls?: string; rows?: RowGaps }
 
 /** Расчёт разрывов по текущему DOM. */
 function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number; boxes: PageBox[]; items: number } {
   const dom = view.dom as HTMLElement;
   const box = dom.getBoundingClientRect();
-  const scale = box.width / (dom.offsetWidth || 1) || 1;
+  // Масштаб берём по точной (дробной) ширине: offsetWidth округлён, и при мелком масштабе на десятках листов
+  // ошибка складывалась в десятки пикселей — строки выезжали за поля.
+  // Для печати (зазора между листами нет) расчёт прежний: там разрывы ещё раз расставляет сам Chromium.
+  const exact = layout.gap ? parseFloat(getComputedStyle(dom).width) : NaN;
+  const scale = box.width / (Math.abs(exact - dom.offsetWidth) < 1 ? exact : dom.offsetWidth || 1) || 1;
   const Y = (v: number) => (v - box.top) / scale;
 
   const found = (pagKey.getState(view.state)?.deco.find() ?? []);
@@ -214,6 +236,11 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       if (el) items.push({ sect: true, pos, end: pos + node.nodeSize, node, el, row: false, cols: 0, padPos: pos, padEnd: pos + node.nodeSize });
       return false;
     }
+    if (ROW_BLOCKS.has(node.type.name)) {
+      const el = view.nodeDOM(pos) as HTMLElement | null;
+      [...(el?.children ?? [])].forEach((child, sub) => items.push({ pos, end: pos + node.nodeSize, node, el: child as HTMLElement, row: false, cols: 0, padPos: pos, padEnd: pos + node.nodeSize, sub }));
+      return false;
+    }
     if (node.type.name === 'table') {
       const cols = TableMap.get(node).width;
       // Строки заголовка: подряд с первой строки, с флажком «Повторять как заголовок» (w:tblHeader).
@@ -255,8 +282,17 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     const own = node.type.name === 'paragraph' || node.type.name === 'heading';
     return el.offsetWidth + (own ? (((node.attrs.indent as number | null) ?? 0) + ((node.attrs.rindent as number | null) ?? 0)) * PX : 0);
   };
+  const appliedRows = new Map<number, RowGaps>();
+  for (const d of found) { const sp = d.spec as Spec; if (sp.pg === 'rows' && sp.rows) appliedRows.set(d.from, sp.rows); }
   const nat = items.map((it) => {
     const r = it.el.getBoundingClientRect();
+    if (it.sub !== undefined) {
+      // Строка блока: над ней — отступы прежних строк, в её собственной высоте — свой.
+      const rows = appliedRows.get(it.pos);
+      const own = rows?.gaps[it.sub] ?? 0;
+      const before = (rows?.gaps.slice(0, it.sub).reduce((a, b) => a + b, 0) ?? 0) + shiftBefore(it.pos) + (rows?.rel[it.sub]?.[1] ?? 0);
+      return { top: Y(r.top) - before - Math.min(0, own), bottom: Y(r.bottom) - before - own, bottomView: r.bottom };
+    }
     const rel = relOf(it);
     return { top: Y(r.top) - shiftBefore(it.pos) - rel, bottom: Y(r.bottom) - shiftEnd(it.end) - rel, bottomView: r.bottom };
   });
@@ -316,6 +352,12 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
   const placed = new Map<string, { pos: number[]; h: number }>();
 
   const out: Planned[] = [];
+  const rowGaps = new Map<number, RowGaps & { end: number }>();
+  const rowsOf = (it: Item) => {
+    let v = rowGaps.get(it.pos);
+    if (!v) { v = { end: it.end, gaps: [], rel: [] }; rowGaps.set(it.pos, v); }
+    return v;
+  };
   let acc = 0;
   // Текущий раздел: y0 — где начинается текст на его первой странице; «виртуальные страницы» (страницы или,
   // в разделе с колонками, колонки) идут с шагом vP, страницы на экране — с шагом g.P.
@@ -418,9 +460,10 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
   /** Колонки перед разрывом «на текущей странице» выравниваются по высоте: расчёт раздела повторяется с меньшей высотой. */
   let undo = null as ((h: number) => number) | null;
   const snapshot = (i: number) => {
-    const s = { acc, out: out.length, rel: [...relStack], placed: new Map([...placed].map(([k, v]) => [k, { pos: [...v.pos], h: v.h }])), sepH: [...sepH], lastBottom, prevText, startOfSection, seg: { ...seg } };
+    const s = { acc, out: out.length, rel: [...relStack], placed: new Map([...placed].map(([k, v]) => [k, { pos: [...v.pos], h: v.h }])), sepH: [...sepH], rows: new Map([...rowGaps].map(([k, v]) => [k, { end: v.end, gaps: [...v.gaps], rel: [...v.rel] }])), lastBottom, prevText, startOfSection, seg: { ...seg } };
     return () => {
       acc = s.acc; out.length = s.out; relStack.length = 0; relStack.push(...s.rel); sepH = [...s.sepH]; lastBottom = s.lastBottom; prevText = s.prevText; startOfSection = s.startOfSection;
+      rowGaps.clear(); for (const [k, v] of s.rows) rowGaps.set(k, { end: v.end, gaps: [...v.gaps], rel: [...v.rel] });
       placed.clear(); for (const [k, v] of s.placed) placed.set(k, { pos: [...v.pos], h: v.h });
       seg = { ...s.seg };
       return i - 1;
@@ -532,7 +575,7 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
         break;
       }
       // Не помещается.
-      if (it.row) {
+      if (it.row || it.sub !== undefined) {
         if (a - R.start > 1 || shortTop) { pad += R.next - a; continue; }
         break; // строка выше страницы — не рвём
       }
@@ -597,7 +640,8 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       for (const [v, list] of bySeg) place(v, list);
     }
     const padR = r1(pad);
-    if (pad < -0.5) out.push({ kind: 'neg', pos: it.padPos, end: it.padPos, h: padR, cols: 0, padPos: it.padPos, padEnd: it.padPos });
+    if (it.sub !== undefined) rowsOf(it).gaps[it.sub] = Math.abs(pad) > 0.5 ? padR : 0;
+    else if (pad < -0.5) out.push({ kind: 'neg', pos: it.padPos, end: it.padPos, h: padR, cols: 0, padPos: it.padPos, padEnd: it.padPos });
     else if (pad > 0.5) {
       // В колонках пустое место внизу колонки отдаём абзацу над ним (отступ снизу): отступ сверху у блока
       // в следующей колонке лежал бы на экране поверх чужого текста и перехватывал щелчки.
@@ -620,7 +664,11 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
     acc += (Math.abs(pad) > 0.5 ? padR : 0) + splits.reduce((s, x) => s + r1(x.h), 0);
     lastBottom = nBottom + acc;
 
-    if (cols || grid) {
+    if ((cols || grid) && it.sub !== undefined) {
+      const v = vIdx(nTop + accBefore + (Math.abs(pad) > 0.5 ? padR : 0));
+      rowsOf(it).rel[it.sub] = [r1(dxOf(v)), r1(dyOf(v))];
+      if (cols) markSep(vIdx(lastBottom - 1), lastBottom - vStart(vIdx(lastBottom - 1)));
+    } else if (cols || grid) {
       // Смещение на экран: блок — по виртуальной странице начала текста, хвосты — по своим.
       const v0 = vIdx(nTop + accBefore + (Math.abs(pad) > 0.5 ? padR : 0));
       const dy0 = dyOf(v0), dx0 = dxOf(v0);
@@ -653,7 +701,12 @@ function plan(view: EditorView, secs: SecGeo[]): { out: Planned[]; pages: number
       const vLast = vIdx(lastBottom - 1);
       if (cols) markSep(vLast, lastBottom - vStart(vLast));
     }
-    prevText = it.row ? null : it;
+    prevText = it.row || it.sub !== undefined ? null : it;
+  }
+  for (const [pos, v] of rowGaps) {
+    const gaps = Array.from(v.gaps, (g) => g ?? 0), rel = Array.from(v.rel, (x) => x ?? null);
+    if (!gaps.some((g) => g) && !rel.length) continue;
+    out.push({ kind: 'rows', pos, end: v.end, h: r1(gaps.reduce((a, b) => a + b, 0)), cols: 0, padPos: pos, padEnd: v.end, rows: { gaps, rel }, key: `${gaps.join()}|${rel.join()}` });
   }
   const vEnd = vIdx(lastBottom - 1);
   // Поток после колонок (и при листах рядами) длиннее, чем листы на экране: лишнее снимаем в конце документа.
@@ -674,6 +727,7 @@ function widthCss(node: PMNode, w: number): string {
 
 function toDecos(out: Planned[]): Decoration[] {
   return out.map((p) => {
+    if (p.kind === 'rows') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-rows' }, { pg: 'rows', h: p.h, key: p.key, rows: p.rows });
     if (p.kind === 'pad') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-pad', style: `padding-top:${p.h}px` }, { pg: 'pad', h: p.h });
     if (p.kind === 'padb') return Decoration.node(p.padPos, p.padEnd, { class: 'pg-padb', style: `padding-bottom:${p.h}px` }, { pg: 'padb', h: p.h });
     if (p.kind === 'neg') return Decoration.widget(p.pos, () => negDom(p.h), { side: -1, key: `neg${p.h}`, pg: 'neg', h: p.h });
@@ -690,7 +744,7 @@ const boxKey = (b: PageBox) => `${Math.round(b.left ?? 0)}:${Math.round(b.top)}:
 type Mark = { from: number; to: number; spec: Spec };
 const close = (a: Mark[], b: Mark[]): boolean => a.length === b.length && a.every((x, i) => {
   const y = b[i];
-  return x.from === y.from && x.to === y.to && x.spec.pg === y.spec.pg && Math.abs(x.spec.h - y.spec.h) <= 0.3 && (x.spec.pg !== 'w' || x.spec.key === y.spec.key);
+  return x.from === y.from && x.to === y.to && x.spec.pg === y.spec.pg && Math.abs(x.spec.h - y.spec.h) <= 0.3 && ((x.spec.pg !== 'w' && x.spec.pg !== 'rows') || x.spec.key === y.spec.key);
 });
 const sig = (list: { from: number; to: number; spec: Spec }[]) => list.map((d) => `${d.spec.pg}:${d.from}:${d.to}:${d.spec.h}:${d.spec.key ?? ''}`).join('|');
 

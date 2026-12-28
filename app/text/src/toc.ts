@@ -6,6 +6,8 @@
 // даёт вёрстка (main.ts передаёт функцию через setPageResolver). В docx оглавление пишется полем TOC
 // с готовым результатом (строки, точки, номера), поэтому Word показывает его сразу.
 
+import { applyRowGaps } from './pagination';
+import type { Decoration } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView, NodeView } from 'prosemirror-view';
@@ -46,6 +48,8 @@ class TocView implements NodeView {
   dom: HTMLElement;
   private sig = '';
   private rows = -1;
+  /** Разрывы страниц между строками (pagination.ts). */
+  private gaps: readonly Decoration[] | null = null;
   constructor(private node: PMNode, private view: EditorView, private getPos: () => number | undefined) {
     this.dom = document.createElement('div');
     this.dom.className = 'toc';
@@ -65,6 +69,7 @@ class TocView implements NodeView {
     });
     live.add(this);
     this.render();
+    applyRowGaps(this.dom, this.gaps);
   }
   render(): void {
     const entries = tocEntries(this.view.state.doc, this.node.attrs.levels as number, this.node.attrs.caption as string | null).map((e) => ({ ...e, page: resolvePage(e.pos) }));
@@ -83,14 +88,17 @@ class TocView implements NodeView {
       return row;
     }) : [Object.assign(document.createElement('div'), { className: 'toc-empty', textContent: this.node.attrs.caption ? `Список пуст: вставьте подписи «${this.node.attrs.caption}» (Ссылки → Название).` : 'Оглавление пусто: оформите названия разделов стилями «Заголовок 1–3» (вкладка «Главная» → «Стили»).' })]));
     // Число строк изменилось — изменилась высота: страницы нужно перестроить.
+    applyRowGaps(this.dom, this.gaps);
     if (entries.length !== this.rows) { const first = this.rows < 0; this.rows = entries.length; if (!first) onResize(); }
   }
-  update(node: PMNode): boolean {
+  update(node: PMNode, decorations: readonly Decoration[]): boolean {
     if (node.type !== this.node.type) return false;
+    this.gaps = decorations;
     if (node.attrs.levels !== this.node.attrs.levels) this.sig = '';
     this.node = node;
     this.dom.dataset.levels = String(node.attrs.levels);
     this.render();
+    applyRowGaps(this.dom, this.gaps);
     return true;
   }
   stopEvent(): boolean { return true; }
