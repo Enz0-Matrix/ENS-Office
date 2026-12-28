@@ -44,7 +44,7 @@ import * as ap from './animpanel';
 import { drawPathEditor } from './pathedit';
 import { clearRecovery, listRecovery, saveRecovery } from './recovery';
 import { slidesLogo } from './logo';
-import { renderObj, renderSlide } from './render';
+import { renderObj, renderSlide, fitTable } from './render';
 import { presenterView, startShow, type Show } from './show';
 import { currentStyle, markActive, marks, paragraphAttr, pmRedo, pmUndo, setParagraph, setStyle, startEditing, toggle, type TextSession } from './textedit';
 import { APP_VERSION } from './version';
@@ -619,6 +619,8 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
   track(e, (p, ev) => {
     before ??= snapshot(pres);
     if (cropId === o.id && o.kind === 'pic') { dragCrop(o, base, h, p.x - start.x, p.y - start.y); renderCanvas(); return; }
+    // Каждый шаг перетаскивания считается от исходной таблицы: иначе растянутые строки накапливались бы.
+    if (base.table) o.table = structuredClone(base.table);
     dragHandle(o, base, h, start, p, ev.shiftKey);
     if (o.kind === 'group' && base.children && h !== 'rot') {
       const sx = base.w ? o.w / base.w : 1, sy = base.h ? o.h / base.h : 1;
@@ -627,6 +629,11 @@ function dragResize(e: PointerEvent, h: string, start: { x: number; y: number })
     if (o.text?.autofit === 'norm') delete o.text.fontScale;
     const snaps = !ev.altKey && !o.rot && /^[nsew]{1,2}$/.test(h) && o.kind !== 'group' && !(ev.shiftKey || o.kind === 'pic');
     const guides = snaps ? snapResize(o, h, slide().objs.filter((x) => x.id !== o.id), slideBox(), snapTolerance()) : [];
+    if (o.table) {
+      fitTable(o);
+      // Тянут верхнюю сторону, а ниже высоты текста таблица не сжимается: на месте остаётся нижний край.
+      if (h.includes('n') && !o.rot) o.y = base.y + base.h - o.h;
+    }
     renderCanvas();
     drawGuides(canvas, guides, scale / EMU_PER_PX);
   }, (moved) => {
@@ -1454,6 +1461,8 @@ installProblemReport({ app: 'ENS-Slides', version: APP_VERSION, extra: () => ({ 
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
+// Шрифт догрузился — высоты строк таблиц считаются заново.
+document.fonts.addEventListener('loadingdone', () => renderAll());
 installInputMenu();
 // В показе слайдов масштаб не меняется, но и окно браузера не масштабируется.
 installZoom({ step: (d) => { if (!show) run(d > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, reset: () => { if (!show) { zoom = 'fit'; renderCanvas(); } } });
