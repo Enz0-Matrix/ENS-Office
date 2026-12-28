@@ -7,6 +7,7 @@ import { VIEWABLE } from './viewer-ui';
 import { matches } from './search';
 import { renderTree } from './tree-ui';
 import { printMail } from './print';
+import { frameMenu } from './appwindow';
 import { anonDialog, headersDialog } from './headers-ui';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -313,8 +314,10 @@ export class DialogView {
     hd.append(prn, min, cls);
     const info = el('div', 'dlg-card-info');
     const frame = el('iframe', 'dlg-frame');
-    // Пустой sandbox: без скриптов, без своего источника, без форм и окон; CSP внутри документа запрещает сеть.
-    frame.setAttribute('sandbox', '');
+    // Без скриптов, форм и окон; CSP внутри документа запрещает сеть. Свой источник нужен только программе,
+    // чтобы показать своё меню по правой кнопке вместо браузерного.
+    frame.setAttribute('sandbox', 'allow-same-origin');
+    frameMenu(frame);
     frame.title = 'Текст письма';
     if (m.html) {
       const safe = sanitizeHtml(m.html);

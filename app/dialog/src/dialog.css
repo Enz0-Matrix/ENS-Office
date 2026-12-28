@@ -268,6 +268,11 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .dlg-cal-day.over { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
 .dlg-moved { align-items: center; }
 .dlg-draft-list { max-height: 50vh; overflow: auto; }
+/* Окно РЕД ОС 7: заголовок уже есть у самого окна, вторая шапка не нужна. */
+.dlg-appwindow header.titlebar { display: none; }
+.dlg-appwindow .tabs .ens-report-button { align-self: center; margin-right: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--face); color: var(--text); font: 12px sans-serif; white-space: nowrap; cursor: pointer; }
+.dlg-appwindow .tabs .ens-report-button.recording { background: #a4262c; border-color: #a4262c; color: #fff; }
+.dlg-appwindow .tabs .dlg-src { margin-left: auto; align-self: center; padding-right: 10px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dlg-book-server { margin: 8px 4px 2px; font-size: 12px; color: var(--muted); }
 .dlg-cal-title { margin-left: 8px; }
 .dlg-cal-title::first-letter { text-transform: uppercase; }
