@@ -1058,6 +1058,7 @@ if (platform.isTauri && !isMobile) void setupWindowButtons();
 void desktop.start({
   name: () => doc?.name ?? '',
   dirty,
+  signed: () => !!doc?.info.signatures,
   bytes: currentBytes,
   openBytes,
   saved: markSaved,
