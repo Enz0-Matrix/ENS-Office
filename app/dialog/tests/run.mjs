@@ -590,6 +590,8 @@ try {
   // Окно как у программы: без браузерного меню и второй шапки.
   const aw = await browser.newPage();
   await aw.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  // Первый запуск установленной программы пуст: для меню письма берём тестовые.
+  await aw.click('.dlg-form [data-f="sample"]');
   const fire = (sel) => aw.evaluate((s) => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; }, sel);
   ok(await fire('body') && await fire('#chat') && await fire('.ribbon'), 'браузерное меню по правой кнопке не появляется');
   await fire('.dlg-msg');
