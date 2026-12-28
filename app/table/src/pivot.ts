@@ -9,7 +9,10 @@ export interface Source { headers: string[]; rows: Value[][]; dates: boolean[] }
 export interface Spec {
   rows: number[];
   cols: number[];
+  /** field < 0 — вычисляемое поле `calculated[-1 - field]`. */
   values: { field: number; func: Func }[];
+  /** Вычисляемые поля: арифметика над суммами других полей, как в Excel. */
+  calculated?: Calculated[];
   /** Поле фильтра отчёта; item — ключ выбранного значения (null — все). */
   filters: { field: number; item: string | null }[];
   /** Снятые галочки значений (из чужих файлов): сохраняются при обновлении. */
@@ -30,6 +33,77 @@ export interface Built {
 }
 
 export const BLANK = '(пусто)';
+/** Так в ячейке сводной показано деление на ноль. */
+export const DIV0 = '#ДЕЛ/0!';
+
+// --- Вычисляемые поля ---
+
+export interface Calculated { name: string; formula: string }
+export interface Formula {
+  /** Поля источника, на суммах которых считается формула. */
+  refs: number[];
+  /** Запись для файла: без пробелов, дробная часть через точку. */
+  text: string;
+  value(sum: (field: number) => number): number;
+}
+const BARE = /^[\p{L}_][\p{L}\p{N}_.]*$/u;
+
+/** Разбирает «'Цена за штуку'*Количество-100»; строка — что не так. */
+export function parseFormula(formula: string, headers: string[]): Formula | string {
+  const tokens = formula.trim().replace(/^=/, '').match(/'(?:[^']|'')*'|\d+(?:[.,]\d+)?|[\p{L}_][\p{L}\p{N}_.]*|\S/gu) ?? [];
+  const refs = new Set<number>(), text: string[] = [];
+  let at = 0;
+  type Node = (sum: (field: number) => number) => number;
+  const fail = (why: string): never => { throw new Error(why); };
+  const take = (...want: string[]) => (want.includes(tokens[at]) ? (text.push(tokens[at]), tokens[at++]) : null);
+  const atom = (): Node => {
+    if (take('(')) { const inner = sumOf(); if (!take(')')) fail('не закрыта скобка'); return inner; }
+    const t = tokens[at++] ?? fail('формула оборвана');
+    if (/^\d/.test(t)) { const n = Number(t.replace(',', '.')); text.push(String(n)); return () => n; }
+    if (!t.startsWith("'") && !BARE.test(t)) fail(`знак «${t}» здесь не подходит: можно числа, названия полей, + − * / ^ и скобки`);
+    const name = t.startsWith("'") ? t.slice(1, -1).replace(/''/g, "'") : t;
+    const field = headers.findIndex((h) => h.toLowerCase() === name.toLowerCase());
+    if (field < 0) fail(`нет поля «${name}» (название из нескольких слов пишется в апострофах)`);
+    refs.add(field);
+    text.push(BARE.test(headers[field]) ? headers[field] : `'${headers[field].replace(/'/g, "''")}'`);
+    return (sum) => sum(field);
+  };
+  const unary = (): Node => {
+    const sign = take('-', '+');
+    if (!sign) return atom();
+    const inner = unary();
+    return sign === '-' ? (s) => -inner(s) : inner;
+  };
+  const level = (ops: string[], next: () => Node) => (): Node => {
+    let left = next();
+    for (let op = take(...ops); op; op = take(...ops)) {
+      const a = left, b = next(), o = op;
+      left = (s) => (o === '+' ? a(s) + b(s) : o === '-' ? a(s) - b(s) : o === '*' ? a(s) * b(s) : o === '/' ? a(s) / b(s) : a(s) ** b(s));
+    }
+    return left;
+  };
+  const power = level(['^'], unary);
+  const product = level(['*', '/'], power);
+  const sumOf: () => Node = level(['+', '-'], product);
+  try {
+    const value = sumOf();
+    if (at < tokens.length) fail(`лишнее в конце: «${tokens[at]}»`);
+    return { refs: [...refs], text: text.join(''), value };
+  } catch (e) { return (e as Error).message; }
+}
+
+/** Формулы всех вычисляемых полей; ошибка — с названием поля. */
+function formulas(headers: string[], list: Calculated[] = []): Formula[] {
+  const used = new Set(headers.map((h) => h.toLowerCase()));
+  return list.map(({ name, formula }) => {
+    if (!name.trim()) throw new Error('У вычисляемого поля нет названия.');
+    if (used.has(name.toLowerCase())) throw new Error(`Поле «${name}» уже есть: дайте вычисляемому полю другое название.`);
+    used.add(name.toLowerCase());
+    const f = parseFormula(formula, headers);
+    if (typeof f === 'string') throw new Error(`Формула поля «${name}»: ${f}.`);
+    return f;
+  });
+}
 
 // --- Группировка дат ---
 
@@ -131,7 +205,7 @@ export const funcName = (f: Func) => FUNCS.find((x) => x[0] === f)![1];
 export function dataNames(source: Source, spec: Spec): string[] {
   const used = new Set(source.headers.map((h) => h.toLowerCase()));
   return spec.values.map((v) => {
-    const base = `${funcName(v.func)} по полю ${source.headers[v.field]}`;
+    const base = `${funcName(v.func)} по полю ${v.field < 0 ? spec.calculated![-1 - v.field].name : source.headers[v.field]}`;
     let name = base;
     for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} ${i}`;
     used.add(name.toLowerCase());
@@ -145,6 +219,15 @@ export function build(original: Source, chosen: Spec): Built {
   const { source, spec } = expand(original, chosen);
   const { rows: R, cols: C, values: V } = spec;
   const hidden = Object.entries(spec.hidden).map(([f, keys]) => [Number(f), new Set(keys)] as const);
+  const calc = formulas(original.headers, spec.calculated);
+  // Что накапливать: поля значений и поля, на которые ссылаются формулы.
+  const slots = [...new Set(V.flatMap((v) => (v.field < 0 ? calc[-1 - v.field].refs : [v.field])))];
+  const valueOf = (a: Acc[] | undefined, v: Spec['values'][number]): number | string | null => {
+    if (v.field >= 0) return result(a?.[slots.indexOf(v.field)], v.func);
+    if (!a) return null;
+    const x = calc[-1 - v.field].value((f) => a[slots.indexOf(f)].sum);
+    return Number.isFinite(x) ? x : DIV0;
+  };
   const data = source.rows.filter((row) => spec.filters.every((f) => f.item === null || keyOf(row[f.field]) === f.item)
     && hidden.every(([f, keys]) => !keys.has(keyOf(row[f]))));
 
@@ -161,7 +244,7 @@ export function build(original: Source, chosen: Spec): Built {
   const cellsAcc = new Map<string, Acc[]>();
   const accs = (key: string) => {
     let a = cellsAcc.get(key);
-    if (!a) cellsAcc.set(key, a = V.map(empty));
+    if (!a) cellsAcc.set(key, a = slots.map(empty));
     return a;
   };
   for (const row of data) {
@@ -171,7 +254,7 @@ export function build(original: Source, chosen: Spec): Built {
     colKeys.set(ck, c);
     for (const key of [`${rk}|${ck}`, `${rk}|*`, `*|${ck}`, '*|*']) {
       const a = accs(key);
-      V.forEach((v, i) => add(a[i], row[v.field]));
+      slots.forEach((f, i) => add(a[i], row[f]));
     }
   }
   const lex = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
@@ -211,8 +294,8 @@ export function build(original: Source, chosen: Spec): Built {
     if (V.length > 1) names.forEach((n, i) => { grid[headerRows - 1][at + i] = `Итог: ${n}`; });
   }
   const fill = (line: (number | string | null)[], rk: string) => {
-    colList.forEach(([ck], k) => V.forEach((v, i) => { line[labelColumns + k * perKey + i] = result(cellsAcc.get(`${rk}|${C.length ? ck : '*'}`)?.[i], v.func); }));
-    if (C.length) V.forEach((v, i) => { line[labelColumns + colList.length * perKey + i] = result(cellsAcc.get(`${rk}|*`)?.[i], v.func); });
+    colList.forEach(([ck], k) => V.forEach((v, i) => { line[labelColumns + k * perKey + i] = valueOf(cellsAcc.get(`${rk}|${C.length ? ck : '*'}`), v); }));
+    if (C.length) V.forEach((v, i) => { line[labelColumns + colList.length * perKey + i] = valueOf(cellsAcc.get(`${rk}|*`), v); });
   };
   previous = [];
   rowList.forEach(([rk, tupleR], n) => {
@@ -271,6 +354,9 @@ export function cacheXml(source: Source, ref: string, sheetName: string, spec?: 
     const index = source.headers.length + i;
     return `<cacheField name="${esc(grouped!.source.headers[index])}" numFmtId="0" databaseField="0">${fieldGroup(index)}</cacheField>`;
   }).join('');
+  // Вычисляемые поля идут последними и в записях кэша не участвуют.
+  const calc = formulas(source.headers, spec?.calculated);
+  const computed = calc.map((f, i) => `<cacheField name="${esc(spec!.calculated![i].name)}" numFmtId="0" formula="${esc(f.text)}" databaseField="0"/>`).join('');
   const all = source.headers.map((_, f) => itemsOf(source, f));
   const index = all.map((list) => new Map(list.map((v, i) => [keyOf(v), i])));
   const fields = source.headers.map((name, f) => {
@@ -298,7 +384,7 @@ export function cacheXml(source: Source, ref: string, sheetName: string, spec?: 
   }).join('');
   const definition = `${HEAD}<pivotCacheDefinition xmlns="${NS}" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="${source.rows.length}">`
     + `<cacheSource type="worksheet"><worksheetSource ref="${ref}" sheet="${esc(sheetName)}"/></cacheSource>`
-    + `<cacheFields count="${source.headers.length + added}">${fields}${derived}</cacheFields></pivotCacheDefinition>`;
+    + `<cacheFields count="${source.headers.length + added + calc.length}">${fields}${derived}${computed}</cacheFields></pivotCacheDefinition>`;
   const records = `${HEAD}<pivotCacheRecords xmlns="${NS}" count="${source.rows.length}">`
     + source.rows.map((row) => `<r>${row.map((v, f) => `<x v="${index[f].get(keyOf(v))}"/>`).join('')}</r>`).join('')
     + '</pivotCacheRecords>';
@@ -323,7 +409,7 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
     const items = list.map((v, i) => `<item${off.has(keyOf(v)) ? ' h="1"' : ''} x="${i}"/>`).join('');
     const several = axis === 'axisPage' && off.size ? ' multipleItemSelectionAllowed="1"' : '';
     return `<pivotField${axis ? ` axis="${axis}"` : ''}${flag}${several} ${flat}><items count="${list.length}">${items}</items></pivotField>`;
-  }).join('');
+  }).join('') + (spec.calculated ?? []).map((_, k) => `<pivotField${data.has(-1 - k) ? ' dataField="1"' : ''} dragToRow="0" dragToCol="0" dragToPage="0" ${flat}/>`).join('');
   const group = (tag: string, list: string[]) => (list.length ? `<${tag}s count="${list.length}">${list.join('')}</${tag}s>` : '');
   const cols = spec.cols.map((f) => `<field x="${f}"/>`);
   if (spec.values.length > 1) cols.push('<field x="-2"/>');
@@ -338,11 +424,11 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
     + (spec.slicers?.length ? `<!--ens-slicers:${spec.slicers.join(',')}-->` : '')
     + `<location ref="${ref}" firstHeaderRow="1" firstDataRow="${built.headerRows}" firstDataCol="${built.labelColumns}"`
     + `${pages.length ? ` rowPageCount="${pages.length}" colPageCount="1"` : ''}/>`
-    + `<pivotFields count="${source.headers.length}">${fields}</pivotFields>`
+    + `<pivotFields count="${source.headers.length + (spec.calculated?.length ?? 0)}">${fields}</pivotFields>`
     + group('rowField', spec.rows.map((f) => `<field x="${f}"/>`))
     + group('colField', cols)
     + group('pageField', pages)
-    + group('dataField', spec.values.map((v, i) => `<dataField name="${esc(names[i])}" fld="${v.field}"${v.func === 'sum' ? '' : ` subtotal="${v.func}"`} baseField="0" baseItem="0"/>`))
+    + group('dataField', spec.values.map((v, i) => `<dataField name="${esc(names[i])}" fld="${v.field < 0 ? source.headers.length - 1 - v.field : v.field}"${v.func === 'sum' ? '' : ` subtotal="${v.func}"`} baseField="0" baseItem="0"/>`))
     + '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'
     + '</pivotTableDefinition>';
 }
@@ -374,7 +460,12 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
     if (!DATE_UNITS.includes(unit)) return 'в ней есть группировка, кроме годов, кварталов и месяцев';
     grouped.set(i, { base: Number(group.getAttribute('base') ?? i), unit, count: all(group, 'groupItems')[0]?.children.length ?? 0 });
   }
-  if (cacheFields.some((f) => f.hasAttribute('formula'))) return 'в ней есть вычисляемые поля';
+  if (all(cache, 'calculatedItem').length) return 'в ней есть вычисляемые элементы';
+  // Вычисляемые поля: только арифметика над полями источника.
+  const computed = cacheFields.map((f, i) => i).filter((i) => cacheFields[i].hasAttribute('formula'));
+  const plain = cacheFields.map((f) => (f.hasAttribute('formula') || f.getAttribute('databaseField') === '0' ? '' : f.getAttribute('name') ?? ''));
+  const calculated = computed.map((i) => ({ name: cacheFields[i].getAttribute('name') ?? '', formula: cacheFields[i].getAttribute('formula')! }));
+  if (calculated.some((c) => typeof parseFormula(c.formula, plain) === 'string')) return 'в ней есть вычисляемые поля с функциями или ссылками на другие вычисляемые поля';
   if (all(table, 'dataField').some((f) => (f.getAttribute('showDataAs') ?? 'normal') !== 'normal')) return 'значения показаны как доли или разности';
   if (all(table, 'filter').length) return 'в ней есть фильтры по подписям или значениям';
   const items = cacheFields.map((f, i) => (grouped.has(i) ? Array.from({ length: grouped.get(i)!.count }, (_, n) => `n:${n}`) : Array.from(all(f, 'sharedItems')[0]?.children ?? [], (e): string => {
@@ -393,7 +484,10 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
   const spec: Spec = {
     rows: list('rowFields', 'field').map((f) => Number(f.getAttribute('x'))).filter((x) => x >= 0),
     cols: list('colFields', 'field').map((f) => Number(f.getAttribute('x'))).filter((x) => x >= 0),
-    values: list('dataFields', 'dataField').map((f) => ({ field: Number(f.getAttribute('fld')), func: (f.getAttribute('subtotal') ?? 'sum') as Func })),
+    values: list('dataFields', 'dataField').map((f) => {
+      const fld = Number(f.getAttribute('fld')), k = computed.indexOf(fld);
+      return { field: k < 0 ? fld : -1 - k, func: (f.getAttribute('subtotal') ?? 'sum') as Func };
+    }),
     filters: list('pageFields', 'pageField').map((f) => {
       const field = Number(f.getAttribute('fld'));
       const at = f.getAttribute('item');
@@ -404,6 +498,7 @@ export function parsePivot(xml: string, definition: string): Parsed | string {
   };
   const slicers = /<!--ens-slicers:([\d,]+)-->/.exec(xml)?.[1].split(',').map(Number).filter((f) => f < cacheFields.length);
   if (slicers?.length) spec.slicers = slicers;
+  if (calculated.length) spec.calculated = calculated;
   if (grouped.size) {
     if ([...grouped.keys()].some((i) => hidden[i])) return 'в группах дат сняты галочки';
     const groups: Record<number, DateUnit[]> = {};
@@ -436,11 +531,17 @@ export function remap(spec: Spec, fields: string[], headers: string[]): Spec | s
   const out: Spec = {
     rows: spec.rows.map(to),
     cols: spec.cols.map(to),
-    values: spec.values.map((v) => ({ ...v, field: to(v.field) })),
+    values: spec.values.map((v) => ({ ...v, field: v.field < 0 ? v.field : to(v.field) })),
+    calculated: spec.calculated,
     filters: spec.filters.map((v) => ({ ...v, field: to(v.field) })),
     hidden: Object.fromEntries(Object.entries(spec.hidden).map(([f, keys]) => [to(Number(f)), keys])),
     groups: Object.fromEntries(Object.entries(spec.groups ?? {}).map(([f, units]) => [to(Number(f)), units])),
     slicers: spec.slicers?.map(to),
   };
+  // Поля, на которые ссылаются формулы, тоже должны остаться в источнике.
+  for (const c of spec.calculated ?? []) {
+    const f = parseFormula(c.formula, fields);
+    if (typeof f !== 'string') f.refs.forEach(to);
+  }
   return missing ? `в источнике нет столбца «${missing}»` : out;
 }

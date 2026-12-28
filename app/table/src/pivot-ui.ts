@@ -4,7 +4,7 @@
 import { ask } from '../../shared/src/platform';
 import { columnName, columnNumber, nextSheetName, realSheetCount, type Model } from './engine';
 import { modal, overlay } from './data-tools';
-import { build, cacheXml, expand, groupError, FUNCS, itemsOf, keyOf, parsePivot, remap, tableXml, BLANK, type DateUnit, type Func, type Parsed, type Source, type Spec, type Value } from './pivot';
+import { build, cacheXml, expand, groupError, FUNCS, itemsOf, keyOf, parsePivot, remap, tableXml, BLANK, type DateUnit, type Func, type Calculated, DIV0, type Parsed, type Source, type Spec, type Value } from './pivot';
 
 export interface Rect { r1: number; c1: number; r2: number; c2: number }
 export interface PivotHost {
@@ -82,6 +82,7 @@ function put(host: PivotHost, sheet: number, row: number, column: number, value:
   const model = host.model();
   if (typeof value === 'number') { model.setUserInput(sheet, row, column, String(value).replace('.', host.decimal())); return; }
   model.setUserInput(sheet, row, column, value);
+  if (value === DIV0 && model.getCellType(sheet, row, column) === 16) return;
   // Текст «01», «=x» или «1.5» должен остаться текстом.
   if (model.getCellType(sheet, row, column) !== 2 || model.getCellContent(sheet, row, column) !== value) model.setUserInput(sheet, row, column, `'${value}`);
 }
@@ -130,7 +131,7 @@ export async function apply(host: PivotHost, req: Request): Promise<string | nul
 
   // Числовой формат значений берётся из первого числа столбца-источника.
   const formats = req.spec.values.map((v) => {
-    if (v.func === 'count') return 'general';
+    if (v.func === 'count' || v.field < 0) return 'general';
     const at = source.rows.findIndex((r) => r[v.field].t === 'n');
     return at < 0 ? 'general' : model.getCellStyle(req.source.sheet, req.source.area.r1 + 1 + at, req.source.area.c1 + v.field).style.num_fmt;
   });
@@ -278,6 +279,8 @@ export function pivotDialog(host: PivotHost): void {
   const m = modal(`<h2>Сводная таблица</h2>
     <p><label>Источник (с заголовками): <input type="text" data-f="range" style="width:16em"></label></p>
     <div data-f="fields" style="max-height:40vh;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:4px 8px;margin-bottom:12px"></div>
+    <div data-f="calc" style="margin-bottom:12px"></div>
+    <p><button type="button" data-act="calc">Добавить вычисляемое поле</button></p>
     <p data-f="place"><label><input type="radio" name="pv-place" value="new" checked> На новый лист</label>
       <label><input type="radio" name="pv-place" value="here"> В ячейку</label> <input type="text" data-f="cell" style="width:10em" aria-label="Ячейка для сводной"></p>
     <p data-f="note" role="alert" style="color:var(--muted)"></p>
@@ -349,17 +352,60 @@ export function pivotDialog(host: PivotHost): void {
   range.addEventListener('change', fill);
   fill();
 
+  /** Строка вычисляемого поля: название, формула, показывать ли в значениях. */
+  const calcLine = (c: Calculated, shown: boolean) => {
+    const line = document.createElement('div');
+    line.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0';
+    const input = (label: string, value: string, hint: string, css: string) => {
+      const e = document.createElement('input');
+      Object.assign(e, { type: 'text', value, placeholder: hint });
+      e.style.cssText = css;
+      e.dataset.calc = label === 'Название вычисляемого поля' ? 'name' : 'formula';
+      e.setAttribute('aria-label', label);
+      return e;
+    };
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = shown;
+    const label = document.createElement('label');
+    label.append(check, ' в значениях');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.title = 'Удалить вычисляемое поле';
+    remove.setAttribute('aria-label', remove.title);
+    remove.addEventListener('click', () => line.remove());
+    line.append(input('Название вычисляемого поля', c.name, 'Название', 'width:10em'),
+      input('Формула вычисляемого поля', c.formula, "Сумма*0,2 или 'Цена за штуку'*2", 'flex:1'), label, remove);
+    field('calc').append(line);
+  };
+  spec.calculated?.forEach((c, k) => calcLine(c, spec.values.some((v) => v.field === -1 - k)));
+  m.querySelector('[data-act="calc"]')!.addEventListener('click', () => calcLine({ name: '', formula: '' }, true));
+
   /** Выбор из списков; порядок уже выбранных полей сохраняется. */
   const collect = (): Spec => {
     const chosen = Array.from(list.querySelectorAll<HTMLSelectElement>('select[data-field]'), (e) => ({ f: Number(e.dataset.field), where: e.value }));
     const inOrder = (now: number[], before: number[]) => [...before.filter((f) => now.includes(f)), ...now.filter((f) => !before.includes(f))];
     const at = (w: string) => chosen.filter((c) => c.where === w).map((c) => c.f);
     const values = chosen.filter((c) => c.where.startsWith('v:'));
+    const lines = Array.from(field('calc').children, (line) => ({
+      name: line.querySelector<HTMLInputElement>('[data-calc="name"]')!.value.trim(),
+      formula: line.querySelector<HTMLInputElement>('[data-calc="formula"]')!.value.trim(),
+      shown: line.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked,
+    })).filter((c) => c.name || c.formula);
+    // Порядок значений сохраняется: вычисляемые узнаются по названию.
+    const key = (f: number) => (f < 0 ? `c:${spec.calculated![-1 - f].name}` : `f:${f}`);
+    const picked = new Map<string, Spec['values'][number]>([
+      ...values.map((c) => [`f:${c.f}`, { field: c.f, func: c.where.slice(2) as Func }] as const),
+      ...lines.flatMap((c, k) => (c.shown ? [[`c:${c.name}`, { field: -1 - k, func: 'sum' as Func }] as const] : [])),
+    ]);
+    const before = spec.values.map((v) => key(v.field)).filter((k) => picked.has(k));
     return {
+      calculated: lines.length ? lines.map(({ name, formula }) => ({ name, formula })) : undefined,
       rows: inOrder(at('row'), spec.rows),
       cols: inOrder(at('col'), spec.cols),
       filters: inOrder(at('page'), spec.filters.map((x) => x.field)).map((f) => ({ field: f, item: list.querySelector<HTMLSelectElement>(`select[data-filter="${f}"]`)!.value || null })),
-      values: inOrder(values.map((c) => c.f), spec.values.map((v) => v.field)).map((f) => ({ field: f, func: values.find((c) => c.f === f)!.where.slice(2) as Func })),
+      values: [...before, ...[...picked.keys()].filter((k) => !before.includes(k))].map((k) => picked.get(k)!),
       // Явный выбор значения фильтра в окне отменяет галочки среза.
       hidden: Object.fromEntries(Object.entries(spec.hidden).filter(([f]) => !list.querySelector<HTMLSelectElement>(`select[data-filter="${f}"]`)?.value)),
       slicers: spec.slicers,
