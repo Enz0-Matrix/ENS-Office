@@ -8,6 +8,8 @@ import { run } from '../../shared/src/commands';
 import { showCredits } from '../../shared/src/eggs';
 import { icon } from '../../shared/src/ribbon';
 import { saveSettings, settings } from '../../shared/src/settings';
+import { isMobile } from '../../shared/src/mobile';
+import { showBackups } from '../../shared/src/mobile-backups';
 import logoUrl from '../../shared/src/assets/logo-128.png?inline';
 import { APP_VERSION } from './version';
 
@@ -146,6 +148,8 @@ function render(section: Section): void {
     add('h1', 'Открыть');
     actions(wide('folder_open', 'Обзор…', 'file.open'));
     if (!host.isDesktop) { add('p', 'В браузере список последних файлов не ведётся: у страницы нет доступа к путям на диске.', 'bs-muted'); return; }
+    // Телефон: «Последние» не переживают перезапуск, зато здесь прежнее содержимое перезаписанных файлов.
+    if (isMobile) { void showBackups(body, (path) => { hideFileMenu(); host.openPath(path); }); return; }
     const pinned = load(PINNED), recent = load(RECENT);
     const small = (text: string, title: string, act: () => void) => {
       const b = document.createElement('button');
