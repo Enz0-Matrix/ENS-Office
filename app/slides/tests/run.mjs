@@ -1376,6 +1376,39 @@ await test('SmartArt: готовый рисунок показывается и 
   eq([back.w, back.preview.objs.length], [(await get()).w, o.preview.objs.length], 'после записи и чтения');
 });
 
+await test('таблица: рамка по фактической высоте; маркеры меняют саму таблицу; высоты уходят в .pptx', async () => {
+  const p = await page();
+  await p.evaluate(() => {
+    const cell = (text) => ({ text: { paras: [{ runs: text ? [{ text }] : [] }], defSize: 18 } });
+    const long = 'Длинный текст ячейки, который не помещается в одну строку и переносится';
+    window.ens.pres().slides[0].objs = [{ id: 81, kind: 'table', x: 900000, y: 900000, w: 4000000, h: 1110000, table: { cols: [2000000, 2000000], rows: [{ h: 370000, cells: [cell('Шапка'), cell('')] }, { h: 370000, cells: [cell(long), cell('1')] }, { h: 370000, cells: [cell('Итого'), cell('2')] }] } }];
+    window.ens.goSlide(0);
+  });
+  const obj = () => p.evaluate(() => window.ens.pres().slides[0].objs[0]);
+  const same = async (what) => {
+    const o = await obj();
+    eq(o.h, o.table.rows.reduce((a, r) => a + r.h, 0), `${what}: рамка = сумма строк`);
+    eq(o.w, o.table.cols.reduce((a, w) => a + w, 0), `${what}: рамка = сумма столбцов`);
+    const frame = await p.locator('.canvas .sel-box').boundingBox(), tbl = await p.locator('.canvas .slide > .obj[data-id="81"] table').boundingBox();
+    ok(Math.abs(frame.height - tbl.height) <= 2 && Math.abs(frame.width - tbl.width) <= 2, `${what}: рамка ${Math.round(frame.width)}×${Math.round(frame.height)}, таблица ${Math.round(tbl.width)}×${Math.round(tbl.height)}`);
+  };
+  await p.click('.canvas .slide > .obj[data-id="81"]', { position: { x: 10, y: 10 } });
+  await same('после открытия');
+  const first = await obj();
+  ok(first.table.rows[1].h > 370000 && first.table.rows[0].h === 370000, 'выросла только строка с длинным текстом');
+  const drag = async (h, dx, dy) => { const b = await p.locator(`.canvas .handle[data-h="${h}"]`).boundingBox(); const x = b.x + b.width / 2, y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + dy, { steps: 8 }); await p.mouse.up(); };
+  await drag('se', 200, 150);
+  await same('растянули');
+  const big = await obj();
+  ok(big.w > first.w && big.h > first.h && big.table.rows[0].h > 370000 && big.table.cols[0] > 2000000, 'строки и столбцы растянуты');
+  await drag('s', 0, -600);
+  await same('сжали до текста');
+  ok((await obj()).h < big.h, 'стала ниже');
+  const back = await p.evaluate(() => window.ens.importPptx(window.ens.exportPptx(window.ens.pres()), 'x').pres.slides[0].objs[0]);
+  const now = await obj();
+  eq([back.h, back.table.rows.map((r) => r.h), back.table.cols], [now.h, now.table.rows.map((r) => r.h), now.table.cols], 'после записи и чтения');
+});
+
 await browser.close();
 server.kill();
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');

@@ -109,7 +109,11 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
     el.append(picture(pres, o));
     if (o.line) el.append(shapeSvg({ ...o, kind: 'shape', fill: null }));
   }
-  if (o.kind === 'table' && o.table) el.append(table(o));
+  if (o.kind === 'table' && o.table) {
+    fitTable(o);
+    Object.assign(s, { width: `${px(o.w)}px`, height: `${px(o.h)}px` });
+    el.append(table(o));
+  }
   if (o.kind === 'chart' && o.chart) el.append(drawChart(o.chart, px(o.w), px(o.h)));
   if (o.kind === 'other' && o.preview) {
     el.classList.add('obj-preview');
@@ -198,7 +202,56 @@ function picture(pres: Pres, o: Obj): HTMLElement {
   return box;
 }
 
-function table(o: Obj): HTMLElement {
+/**
+ * Приводит рамку таблицы в соответствие с самой таблицей. Размер объекта поменяли (ручки, «Размер», «одинаковая
+ * высота») — растягиваем столбцы и строки; затем строки растут до высоты своего текста, как в PowerPoint.
+ * Заданная высота строки запоминается (min), поэтому после удаления текста строка возвращается к ней.
+ */
+export function fitTable(o: Obj): void {
+  const t = o.table;
+  if (!t?.rows.length || !t.cols.length) return;
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  // Только что прочитанная таблица: размер задают её строки и столбцы, а не рамка из файла.
+  if (t.rows[0].min !== undefined) {
+    const width = sum(t.cols), height = sum(t.rows.map((r) => r.h));
+    if (width && Math.abs(o.w - width) > t.cols.length) t.cols = t.cols.map((w) => Math.round((w * o.w) / width));
+    if (height && Math.abs(o.h - height) > t.rows.length) for (const r of t.rows) r.min = r.h = Math.round((r.h * o.h) / height);
+  }
+  for (const r of t.rows) r.min ??= r.h;
+  o.w = sum(t.cols);
+
+  const host = document.createElement('div');
+  host.className = 'slide';
+  host.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden;overflow:visible';
+  const box = document.createElement('div');
+  box.className = 'obj';
+  box.style.cssText = `position:static;width:${px(o.w)}px`;
+  const el = table(o);
+  // Без заданной высоты строк: меряем только то, что нужно тексту.
+  for (const tr of el.querySelectorAll('tr')) tr.style.height = '';
+  box.append(el);
+  host.append(box);
+  document.body.append(host);
+  const need = t.rows.map((r) => r.min!);
+  const rows = [...el.querySelectorAll('tr')];
+  const cells = rows.flatMap((tr, ri) => [...tr.children].map((td) => ({ td: td as HTMLTableCellElement, ri })));
+  // Сначала ячейки в одну строку таблицы, потом объединённые по высоте: недостающее достаётся последней строке.
+  cells.sort((a, b) => a.td.rowSpan - b.td.rowSpan);
+  for (const { td, ri } of cells) {
+    const s = getComputedStyle(td);
+    const content = (td.firstElementChild as HTMLElement).offsetHeight + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+    const last = Math.min(ri + td.rowSpan, t.rows.length) - 1;
+    const have = sum(need.slice(ri, last + 1));
+    const want = Math.ceil(content * EMU_PER_PX);
+    // Полпикселя запаса: округление не должно растить строки из файла.
+    if (want > have + EMU_PER_PX / 2) need[last] += want - have;
+  }
+  host.remove();
+  t.rows.forEach((r, i) => { r.h = need[i]; });
+  o.h = sum(need);
+}
+
+export function table(o: Obj): HTMLElement {
   const t = o.table!;
   const el = document.createElement('table');
   el.className = 'tbl';
@@ -217,6 +270,8 @@ function table(o: Obj): HTMLElement {
       td.style.background = cell.fill !== undefined ? cssFill(cell.fill) : head ? '#4472C4' : t.bandRow && ri % 2 === 1 ? '#CFD5EA' : '#E9EBF5';
       td.style.verticalAlign = cell.text.anchor === 'ctr' ? 'middle' : cell.text.anchor === 'b' ? 'bottom' : 'top';
       const body = { ...cell.text, defColor: cell.text.defColor ?? (head ? '#FFFFFF' : undefined), defBold: cell.text.defBold ?? head };
+      const [l, tp, r, b] = cell.text.insets ?? DEFAULT_INSETS;
+      td.style.padding = `${px(tp)}px ${px(r)}px ${px(b)}px ${px(l)}px`;
       td.append(paragraphs(body));
       tr.append(td);
     });
