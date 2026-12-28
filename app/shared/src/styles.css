@@ -123,6 +123,7 @@ body { display: flex; flex-direction: column; }
 .formula-mirror { position: absolute; left: 0; top: 0; right: 0; padding: 3px 8px; white-space: pre-wrap; overflow-wrap: anywhere;
   font: 14px/18px Consolas, "Liberation Mono", monospace; color: #000; pointer-events: none; }
 .formula-mirror[hidden] { display: none; }
+.formula-mirror span { color: var(--ref, inherit); }
 
 .grid { flex: 1; min-height: 0; margin: 0 8px; background: #fff; border: 1px solid var(--border); position: relative; }
 .grid-scroller { position: absolute; inset: 0; overflow: auto; outline: none; }
@@ -241,6 +242,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .cell-editor.editing { opacity: 1; pointer-events: auto; caret-color: auto; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 /* Поле ввода осталось на экране, а ячейка ушла из вида (прокрутка, другой лист): тень, обводка и метка. */
 .cell-editor.floating { box-shadow: 0 10px 28px rgba(0,0,0,.45), 0 0 0 4px rgba(43,122,107,.3); }
+/* Поле ввода — часть листа: цвета листа, а не окна. :not(#_) делает правило сильнее правил тем для всех textarea
+   (в тёмных темах они перекрашивали фон, а буквы оставались чёрными: набираемое было не видно). */
+.cell-editor:not(#_) { background: var(--sheet-bg, #fff); color: var(--sheet-text, #000); -webkit-text-fill-color: var(--sheet-text, #000); }
 .editor-tag { position: fixed; z-index: 11; padding: 2px 8px; border-radius: 4px 4px 0 0; background: var(--accent); color: var(--on-accent); font-size: 11px; letter-spacing: .03em; pointer-events: none; white-space: nowrap; }
 
 .bs-donate { display: block; margin: 8px 12px; padding: 8px 12px; border-radius: 6px; background: rgba(255,255,255,.14); color: var(--on-brand); text-decoration: none; text-align: center; }

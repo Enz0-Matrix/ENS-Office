@@ -303,6 +303,9 @@ export function applyTheme(id: string, grid: { theme: GridTheme; render: () => v
   root.toggleAttribute('data-theme-light', t.tone === 'light');
   root.toggleAttribute('data-theme-dark', t.tone === 'dark');
   grid.theme = { ...CLASSIC_GRID, ...t.grid };
+  // Цвета листа — для полей ввода, лежащих на нём (cell-editor): не цвета окна.
+  root.style.setProperty('--sheet-bg', grid.theme.sheetBg);
+  root.style.setProperty('--sheet-text', grid.theme.textColor ?? '#000');
   grid.render();
   const moving = motion && (forced || !systemReducesMotion());
   injectFileThemes();
