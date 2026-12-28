@@ -7,7 +7,8 @@ import { accountId, forgetAccount, keyring, keyringAvailable, loadAccounts, mail
 const PORTS: Record<Security, number> = { tls: 993, starttls: 143, none: 143 };
 const SMTP_PORTS: Record<Security, number> = { tls: 465, starttls: 587, none: 25 };
 
-export function accountDialog(connect: (a: Account) => Promise<void>): void {
+/** `error`: почему не вышло подключиться самим при запуске. */
+export function accountDialog(connect: (a: Account) => Promise<void>, opts: { error?: string } = {}): void {
   let saved: SavedAccount | null = loadSaved();
   const box = document.createElement('div');
   box.className = 'dlg-modal';
@@ -34,7 +35,7 @@ export function accountDialog(connect: (a: Account) => Promise<void>): void {
   const fill = (s: SavedAccount | null): void => {
     saved = s;
     f('host').value = s?.host ?? ''; f('security').value = s?.security ?? 'tls'; f('port').value = String(s?.port ?? 993);
-    f('user').value = s?.user ?? ''; f('me').value = s?.me ?? ''; f('pass').value = ''; f('remember').checked = false;
+    f('user').value = s?.user ?? ''; f('me').value = s?.me ?? ''; f('pass').value = ''; f('remember').checked = !s;
     if (s?.smtp) { f('shost').value = s.smtp.host; f('ssec').value = s.smtp.security; f('sport').value = String(s.smtp.port); }
     else { f('shost').value = ''; f('ssec').value = f('security').value; f('sport').value = String(SMTP_PORTS[f('ssec').value as Security]); }
     if (s?.remember && keyringAvailable()) {
@@ -102,5 +103,7 @@ export function accountDialog(connect: (a: Account) => Promise<void>): void {
     } catch (ex) { err.hidden = false; err.textContent = String((ex as Error).message ?? ex); btn.disabled = false; }
   };
   document.body.append(box);
-  f('host').focus();
+  if (opts.error) { err.hidden = false; err.textContent = opts.error; }
+  // Ящик уже заполнен: не хватает только пароля.
+  f(saved ? 'pass' : 'host').focus();
 }
