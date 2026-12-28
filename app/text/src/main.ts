@@ -38,6 +38,7 @@ import { askNamedVersion, fmtWhen, openHistory, type HistoryHost } from './histo
 import { saveSettings, settings } from '../../shared/src/settings';
 import { osUserName } from '../../shared/src/platform';
 import { installInputMenu } from '../../shared/src/input-menu';
+import { installZoom } from '../../shared/src/zoom';
 import { openCheck } from '../../shared/src/proof/check-ui';
 import { initSpelling, misspelledWords, proofEnabled, proofView, spellAttributes, toggleSpelling } from './spelling';
 import { installProblemReport } from '../../shared/src/problem-report';
@@ -2861,7 +2862,7 @@ $('desk').addEventListener('wheel', (e) => {
   e.preventDefault();
   setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1));
 }, { passive: false });
-window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+installZoom({ step: (d) => setZoom(zoom + d * 0.1), reset: () => setZoom(1) });
 
 // Выпадающие списки ленты должны отдавать фокус обратно в текст.
 $('ribbon').addEventListener('change', () => setTimeout(() => view.focus(), 0));
