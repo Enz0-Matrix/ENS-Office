@@ -4,6 +4,7 @@
 // Каждый символ табуляции оборачивается декорацией; после отрисовки замеряем, где он кончается, и доводим конец до
 // стопа Word отступом справа (margin-right может быть и отрицательным). Документ не меняется: это только вид.
 
+import { pagKey } from './pagination';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
@@ -179,7 +180,9 @@ export const tabsPlugin = new Plugin<TabState>({
       raf = 0;
       const next = measure(view);
       if (!next || ++passes > 12) return; // защита от зацикливания при переносах строк
-      view.dispatch(view.state.tr.setMeta(key, next).setMeta('addToHistory', false));
+      // Ширины табуляций изменились — строки переносятся иначе: страницы пересчитываются (иначе оглавление с точками
+      // оставалось разбитым по старым, узким табуляциям и шло по колонтитулу и между листами).
+      view.dispatch(view.state.tr.setMeta(key, next).setMeta(pagKey, { replan: true }).setMeta('addToHistory', false));
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(run); };
     schedule();
