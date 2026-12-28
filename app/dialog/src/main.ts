@@ -46,9 +46,10 @@ void showStartupSplash(dialogLogo);
 installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ zoom: document.documentElement.style.getPropertyValue('--dlg-zoom') }) });
 
 const convs = buildConversations(FIXTURES);
-// Есть сохранённый ящик: вместо тестовых писем ждём его.
-const awaiting = mailAvailable() ? loadSaved() : null;
-const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, awaiting ? [] : convs);
+// В установленной программе тестовые письма сами не показываются: ждём сохранённый ящик или просим добавить.
+const installed = mailAvailable();
+const awaiting = installed ? loadSaved() : null;
+const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, installed ? [] : convs);
 initSpelling();
 (window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation, misspelled: misspelledWords };
 
@@ -70,7 +71,8 @@ const demoBtn = document.getElementById('demo')!;
 const accBtn = document.getElementById('acc')!;
 const writeBtn = document.getElementById('write')!;
 writeBtn.onclick = () => compose();
-srcEl.textContent = awaiting ? `${awaiting.user} · ${awaiting.host}: не подключён` : 'Тестовые письма';
+srcEl.textContent = !installed ? 'Тестовые письма' : awaiting ? `${awaiting.user} · ${awaiting.host}: не подключён` : 'Почтовый ящик не подключён';
+if (installed) demoBtn.hidden = false;
 
 let current: Account | null = null;
 const whenText = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
@@ -651,7 +653,11 @@ async function openEml(path: string, name = path.split(/[\\/]/).pop()!): Promise
  *  Android, ключница заперта): окно ящика с заполненными полями. `quiet`: запустили файлом письма, окном не мешаем. */
 async function restoreAccount(quiet: boolean): Promise<void> {
   const s = awaiting;
-  if (!s) return;
+  if (!s) {
+    // Самый первый запуск: сразу окно добавления ящика.
+    if (installed && !quiet && !document.querySelector('.dlg-modal')) accountDialog(connectAccount, { sample: () => demoBtn.click() });
+    return;
+  }
   let pass = '', why = '';
   if (s.remember && keyringAvailable()) {
     try { pass = (await keyring({ ...s, pass: '' }, 'get')) ?? ''; }

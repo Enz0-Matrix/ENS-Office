@@ -132,6 +132,7 @@ try {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(canned[body.folder] ?? canned.INBOX) });
   });
   await conn.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await conn.click('.dlg-form [data-f="cancel"]');
   await conn.click('#acc');
   await conn.waitForSelector('.dlg-form');
   await conn.fill('[name=host]', real ? '127.0.0.1' : 'imap.example.test');
@@ -395,6 +396,19 @@ try {
   // Пароль в ключнице: только по галочке, подставляется при следующем открытии, снятая галочка забывает.
   const vault = new Map();
   const ops = [];
+  // Самый первый запуск: окно ящика, тестовые письма только по явному выбору.
+  const first = await browser.newPage();
+  await first.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await first.waitForSelector('.dlg-form');
+  ok(/Добавьте свой почтовый ящик/.test(await first.textContent('.dlg-form h2')) && await first.locator('.dlg-row').count() === 0, 'первый запуск: окно добавления ящика, тестовых писем нет');
+  await first.click('.dlg-form [data-f="cancel"]');
+  ok(await first.locator('.dlg-row').count() === 0 && await first.locator('#demo').isVisible(), '«Отмена» оставляет пустое окно, тестовый набор доступен кнопкой');
+  await first.click('#demo');
+  ok(await first.locator('.dlg-row').count() === 4, 'тестовые письма по явному выбору');
+  await first.reload();
+  await first.click('.dlg-form [data-f="sample"]');
+  ok(await first.locator('.dlg-row').count() === 4, '«Посмотреть тестовые письма» из окна первого запуска');
+  await first.close();
   const kp = await browser.newPage();
   await kp.route('**/api/mail_fetch', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ folders: [], mails: [] }) }));
   await kp.route('**/api/mail_secret', (route) => {
@@ -405,6 +419,7 @@ try {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(op === 'get' ? vault.get(key) ?? null : null) });
   });
   await kp.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await kp.click('.dlg-form [data-f="cancel"]');
   const login = async (remember) => {
     await kp.click('#acc');
     await kp.fill('[name=host]', 'imap.example.test');
@@ -529,6 +544,7 @@ try {
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(op === 'get' ? davVault.get(key) ?? null : null) });
   });
   await dv.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await dv.click('.dlg-form [data-f="cancel"]');
   await dv.click('#book');
   await dv.click('.dlg-book button:has-text("CardDAV")');
   await dv.fill('.dlg-dav [name=url]', 'https://dav.example.test/');
@@ -572,6 +588,7 @@ try {
   // Чат: кнопка только при установленном модуле; вход, комнаты, сообщения (модуль подменён).
   const noChat = await browser.newPage();
   await noChat.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await noChat.click('.dlg-form [data-f="cancel"]');
   ok(await noChat.locator('#chat-open').isHidden(), 'без модуля кнопки «Чат» нет');
   await noChat.close();
   const cp2 = await browser.newPage();
@@ -588,6 +605,7 @@ try {
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result }) });
   });
   await cp2.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await cp2.click('.dlg-form [data-f="cancel"]');
   await cp2.click('#chat-open');
   await cp2.fill('.dlg-chat-login [name=url]', 'http://chat.test');
   await cp2.fill('.dlg-chat-login [name=user]', 'proba');
@@ -724,6 +742,7 @@ try {
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   await kc.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await kc.click('.dlg-form [data-f="cancel"]');
   const enter = async () => {
     await kc.click('#acc');
     await kc.fill('[name=host]', 'imap.example.test');
@@ -775,6 +794,7 @@ try {
   await ar.route('**/api/pick_save', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }));
   await ar.route('**/api/file_write', (route) => { writes2.push(JSON.parse(route.request().postData())); return route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.pdf"' }); });
   await ar.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await ar.click('.dlg-form [data-f="cancel"]');
   await ar.click('#archive');
   await ar.click('.dlg-arch [data-f="mbox"]');
   await ar.waitForSelector('.dlg-toast');
@@ -801,6 +821,7 @@ try {
   await fm.route('**/api/mail_send', (route) => { sentMail.push(JSON.parse(route.request().postData()).outgoing); return route.fulfill({ contentType: 'application/json', body: '{"message_id":"x@ens","copy":null,"copy_error":null}' }); });
   await fm.route('**/api/file_write', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-test/a.eml"' }));
   await fm.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await fm.click('.dlg-form [data-f="cancel"]');
   await fm.click('#file');
   ok(await fm.locator('.backstage .bs-logo').isVisible() && /ENS-Dialog/.test(await fm.textContent('.bs-about')) && /не подключён/.test(await fm.textContent('.bs-body')), 'меню «Файл»: логотип, о программе, сведения');
   ok(await fm.evaluate(async () => { const l = document.querySelector('link[rel=icon]'); const r = await fetch(l.href); return l.type === 'image/png' && r.ok && r.headers.get('content-type') === 'image/png'; }), 'значок окна: PNG (для панели задач РЕД ОС)');

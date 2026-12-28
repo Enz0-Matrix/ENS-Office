@@ -41,6 +41,8 @@ await page.addInitScript(() => {
   };
 });
 await page.goto(URL);
+// Первый запуск: окно добавления ящика; тестовые письма по выбору.
+await page.locator('.dlg-form [data-f=sample]').tap();
 await page.waitForSelector('.dlg-row');
 await page.waitForTimeout(500);
 ok(await page.evaluate(() => document.documentElement.classList.contains('android')), 'режим телефона включён');
