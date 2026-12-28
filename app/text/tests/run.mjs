@@ -632,6 +632,71 @@ await test('печать: страницы вплотную, колонтиту�
   await p.context().close();
 });
 
+/** PDF текущего документа: слова каждого листа не выходят за поля (колонтитул не считается). */
+async function printedInside(p, footer) {
+  await p.evaluate(() => window.ens.printPrepare());
+  await p.emulateMedia({ media: 'print' });
+  const pdf = join(mkdtempSync(join(tmpdir(), 'ens-pdf-')), 'out.pdf');
+  await p.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true });
+  const pages = execSync(`pdftotext -bbox "${pdf}" -`).toString().split('<page ').slice(1);
+  const sheets = await p.evaluate(() => window.ens.pageCount());
+  eq(pages.length, sheets, 'листов в PDF');
+  const bad = [], firsts = [], foot = [];
+  pages.forEach((page, i) => {
+    let words = [...page.matchAll(/yMin="([\d.]+)"[^>]*yMax="([\d.]+)">([^<]*)</g)].map((m) => ({ top: +m[1], bottom: +m[2], t: m[3] }));
+    if (footer) {
+      const at = words.find((w) => w.t === 'Стр.' && w.top > 785);
+      if (at) { foot.push(Math.round(at.top)); words = words.filter((w) => Math.abs(w.top - at.top) > 2); }
+      else bad.push([i + 1, 'нет колонтитула внизу']);
+    }
+    if (!words.length) return;
+    firsts.push(Math.round(Math.min(...words.map((w) => w.top))));
+    for (const w of words) if (w.top < 54 || w.bottom > 788) bad.push([i + 1, w.t, Math.round(w.top), Math.round(w.bottom)]);
+  });
+  eq(bad.slice(0, 5), [], 'слова за полями листов в PDF');
+  await p.emulateMedia({ media: null });
+  await p.evaluate(() => window.ens.printRestore());
+  return { sheets, firsts, foot };
+}
+const printDoc = (p) => p.evaluate(() => {
+  const E = window.ens, s = E.schema, m = E.getMeta();
+  const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+  const F = 'Съешь ещё этих мягких французских булок, да выпей же чаю. ';
+  const cell = (t) => s.nodes.table_cell.create(null, P(t));
+  m.hf.footer = s.nodes.doc.create(null, [s.nodes.paragraph.create({ align: 'center' }, [s.text('Стр. '), s.nodes.field.create({ kind: 'page' })])]).toJSON();
+  E.loadDoc(s.nodes.doc.create(null, [
+    s.nodes.toc.create({ levels: 1 }),
+    ...Array.from({ length: 60 }, (_, i) => s.nodes.heading.create({ level: 1 }, s.text(`Раздел ${i + 1}`))),
+    ...Array.from({ length: 25 }, (_, i) => P(`Абзац ${i + 1}. ` + F.repeat(3 + (i % 4)))),
+    s.nodes.table.create({ borders: true }, Array.from({ length: 90 }, (_, r) => s.nodes.table_row.create(null, [cell(`Ячейка ${r}`), cell('текст')]))),
+    P(F.repeat(120)),
+    s.nodes.section_break.create({ page: { ...m.page } }),
+    ...Array.from({ length: 30 }, (_, i) => P(`После разрыва ${i + 1}. ` + F.repeat(3))),
+  ]), m, 'print');
+});
+
+await test('печать: на всех листах PDF текст в пределах полей (абзацы, таблица, оглавление, разрыв раздела)', async () => {
+  const p = await page();
+  await printDoc(p);
+  await p.waitForTimeout(3000);
+  const r = await printedInside(p, true);
+  ok(r.sheets >= 8, `листов: ${r.sheets}`);
+  // Колонтитул на первом и последнем листе на одной высоте: сдвиг не копится.
+  ok(Math.max(...r.foot) - Math.min(...r.foot) <= 1, `колонтитулы по листам: ${r.foot}`);
+  // Первая строка на каждом листе у верхнего поля (у заголовка — с его интервалом сверху).
+  ok(Math.max(...r.firsts) - Math.min(...r.firsts) <= 14, `верх текста по листам: ${r.firsts}`);
+  await p.context().close();
+});
+
+await test('печать в версии для РЕД ОС 7 (помощник): тот же PDF без выхода за поля', async () => {
+  const { p } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await printDoc(p);
+  await p.waitForTimeout(3000);
+  const r = await printedInside(p, true);
+  ok(r.sheets >= 8, `листов: ${r.sheets}`);
+  await p.context().close();
+});
+
 // ---- Колонки ----
 const COLS_JS = `
   // Знаки вне своих колонок: каждый знак должен лежать внутри прямоугольника одной из колонок своего листа.

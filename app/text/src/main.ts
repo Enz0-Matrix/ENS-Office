@@ -401,7 +401,7 @@ function applyPage(): void {
   // Печать идёт по нашей вёрстке: поля уже внутри страницы, поэтому у листа бумаги полей нет.
   let st = document.getElementById('print-page') as HTMLStyleElement | null;
   if (!st) { st = document.createElement('style'); st.id = 'print-page'; document.head.append(st); }
-  st.textContent = `@page { size: ${p.w}pt ${p.h}pt; margin: 0; }`;
+  st.textContent = `@page { size: ${p.w}pt ${Math.round(p.h * PX)}px; margin: 0; }`;
 }
 
 /** Листы-подложки: по одному на страницу; положение, ширина и высота — как у расчёта разрывов (у разделов они разные). */
