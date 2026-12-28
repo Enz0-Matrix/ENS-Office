@@ -111,6 +111,7 @@ try {
   const saves = [];
   let saveFails = false;
   const conn = await browser.newPage();
+  await conn.route('**/api/mail_secret', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }));
   await conn.route('**/api/pick_save', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('/tmp/ens-test/Акт сверки №5.bin') }));
   await conn.route('**/api/mail_save_attachment', (route) => {
     saves.push(JSON.parse(route.request().postData()));
@@ -199,7 +200,7 @@ try {
   }
   if (!real) {
     const asked = [];
-    await conn.route('**/api/mail_new', (route) => {
+    await conn.route('**/api/mail_wait', (route) => {
       const q = JSON.parse(route.request().postData());
       asked.push(q);
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ validity: 7, next: 10 + asked.length, mails: [{ from: 'Анна', subject: 'Смета' }] }) });
@@ -216,6 +217,24 @@ try {
     });
     for (let i = 0; i < 100 && asked.length < 3; i++) await conn.waitForTimeout(50);
     ok(asked.length >= 3 && asked[2].validity === 7 && asked[2].since === 12, `проверка продолжается с запомненного номера (${asked[2]?.since})`);
+    // Сервер с IDLE: следующее ожидание начинается сразу, письмо само появляется в списке, карточка остаётся.
+    await conn.evaluate(async () => { (await import('/src/notify.ts')).watchMail(null, 0, true, { show: () => {} }); });
+    await conn.unroute('**/api/mail_wait');
+    const waits = [];
+    await conn.route('**/api/mail_wait', (route) => {
+      const q = JSON.parse(route.request().postData());
+      waits.push(q);
+      if (waits.length > 2) return; // дальше «ждём»: ответа нет
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ validity: 7, next: 20 + waits.length, idle: true, mails: waits.length === 2 ? [{ from: 'Анна', subject: 'Смета' }] : [] }) });
+    });
+    await conn.locator('.dlg-asmail').first().click();
+    const loads = reqs;
+    await conn.locator('#prefs').dispatchEvent('click');
+    await conn.click('.dlg-settings [type="submit"]');
+    for (let i = 0; i < 100 && (waits.length < 3 || reqs === loads); i++) await conn.waitForTimeout(50);
+    ok(waits.length === 3 && waits[1].since === 21 && waits[0].wait === 240, `с IDLE ожидание идёт без пауз на опрос (запросов: ${waits.length})`);
+    ok(reqs === loads + 1 && await conn.locator('.dlg-card').count() === 1, 'новое письмо дочитано в список, открытая карточка не закрылась');
+    await conn.locator('.dlg-card .dlg-x[aria-label="Закрыть"]').click();
     await conn.evaluate(async () => { (await import('/src/notify.ts')).watchMail(null, 0, true, { show: () => {} }); document.querySelectorAll('.dlg-toast').forEach((t) => t.remove()); });
   }
   const syncReqs = reqs;
@@ -413,10 +432,21 @@ try {
     await kp.click('.dlg-form button[type=submit]');
     await kp.waitForSelector('.dlg-form', { state: 'detached' });
   };
-  await login(null);
-  ok(vault.size === 0 && ops.length === 0, 'без галочки пароль в ключницу не пишется');
+  await kp.click('#acc');
+  ok(await kp.isChecked('[name=remember]'), 'у нового ящика «Запомнить пароль» отмечено');
+  await kp.click('.dlg-form [data-f="cancel"]');
+  await login(false);
+  ok(vault.size === 0 && !ops.includes('set'), 'без галочки пароль в ключницу не пишется');
+  // Перезапуск без сохранённого пароля: не тестовые письма, а окно с заполненными полями.
+  await kp.reload();
+  await kp.waitForSelector('.dlg-form');
+  ok(await kp.inputValue('[name=host]') === 'imap.example.test' && await kp.inputValue('[name=user]') === 'me@ens.test' && await kp.inputValue('[name=pass]') === '', 'после перезапуска ящик на месте, спрашивается только пароль');
+  ok(await kp.locator('.dlg-row').count() === 0 && !/Тестовые/.test(await kp.textContent('#src')), 'тестовые письма вместо своего ящика не показываются');
+  await kp.click('.dlg-form [data-f="cancel"]');
   await login(true);
   await kp.reload();
+  await kp.waitForFunction(() => /писем/.test(document.getElementById('src').textContent));
+  ok(/me@ens\.test/.test(await kp.textContent('#src')) && await kp.locator('.dlg-form').count() === 0 && await kp.locator('#write').isVisible(), 'с сохранённым паролем ящик подключается сам');
   await kp.click('#acc');
   await kp.waitForFunction(() => document.querySelector('[name=pass]').value === 'testpass');
   ok(await kp.isChecked('[name=remember]'), 'сохранённый пароль подставлен из ключницы, галочка стоит');
@@ -714,6 +744,7 @@ try {
   await bk.close();
   // Копия писем: пополняется при загрузке, открывается без сети, по ней идёт поиск.
   const kc = await browser.newPage();
+  await kc.route('**/api/mail_secret', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }));
   const calls = [];
   let online = true;
   const msg = (id, subject) => ({ id, references: [], from: { name: 'Анна', addr: 'a@x.test' }, to: [{ name: '', addr: 'me@ens.test' }], date: 1000, subject, text: subject, mine: false, uid: 1, folder: 'INBOX' });
@@ -792,6 +823,7 @@ try {
   await ar.close();
   // Меню «Файл», как в остальных редакторах: разделы, сведения, сохранение письма.
   const fm = await browser.newPage();
+  await fm.route('**/api/mail_secret', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }));
   const raws = [];
   const saved3 = [];
   await fm.route('**/api/mail_fetch', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ folders: [{ name: 'INBOX', path: 'INBOX', special: 'inbox', delim: '/' }], mails: [{ id: 'z@x', references: [], from: { name: 'Анна', addr: 'a@x.test' }, to: [], date: 1000, subject: 'Акт: №1', text: 't', mine: false, uid: 5 }] }) }));
@@ -903,10 +935,12 @@ try {
   await fm.click('.dlg-tasks [data-view=week]');
   await fm.click('.dlg-tasks [data-f=close]');
   await fm.reload();
+  await fm.click('.dlg-form [data-f="cancel"]');
   await fm.waitForSelector('.dlg-remind-card');
   ok(/Позвонить Вере/.test(await fm.textContent('.dlg-remind')), 'напоминание показано, когда время настало');
   await fm.click('.dlg-remind-card button:has-text("Понятно")');
   await fm.reload();
+  await fm.click('.dlg-form [data-f="cancel"]');
   await fm.waitForSelector('#tasks');
   await fm.waitForTimeout(500);
   ok(await fm.locator('.dlg-remind-card').count() === 0, 'прочитанное напоминание не повторяется');

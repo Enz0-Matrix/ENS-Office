@@ -120,7 +120,7 @@ export function moveMail(account: Account, from: string, to: string, uid: number
 export function setMailFlag(account: Account, folder: string, uid: number, messageId: string, flag: 'seen' | 'flagged', on: boolean): Promise<void> {
   return command<void>('mail_flag', { account, folder, uid, messageId, flag, on });
 }
-export interface News { validity: number; next: number; mails: { from: string; subject: string }[] }
+export interface News { validity: number; next: number; idle?: boolean; mails: { from: string; subject: string }[] }
 /** Новые непрочитанные во «Входящих» с номера `since` (только чтение). */
 export function checkNew(account: Account, validity: number | null, since: number | null): Promise<News> {
   return command<News>('mail_new', { account, validity, since });
@@ -130,6 +130,10 @@ export interface DavBook { name: string; vcards: string[] }
 export function carddavFetch(url: string, user: string, pass: string): Promise<DavBook[]> {
   if (!isTauri && !token) return Promise.reject(new Error('CardDAV работает только в установленной программе.'));
   return command<DavBook[]>('carddav_fetch', { url, user, pass });
+}
+/** Ждать новое письмо до `wait` секунд (IMAP IDLE); без IDLE на сервере отвечает сразу. Только чтение. */
+export function waitNew(account: Account, validity: number | null, since: number | null, wait: number): Promise<News> {
+  return command<News>('mail_wait', { account, validity, since, wait });
 }
 /** Копия писем на этом компьютере (только в установленной программе). */
 export function mailCache<T = null>(account: Account | SavedAccount, op: 'put' | 'load' | 'search' | 'remove' | 'forget' | 'attachment', args: Record<string, unknown> = {}): Promise<T> {

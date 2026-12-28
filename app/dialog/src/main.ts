@@ -13,7 +13,7 @@ import { buildConversations } from './threads';
 import { DialogView, isInvite } from './view';
 import { accountDialog } from './accounts-ui';
 import { isMobile, setupMobile } from '../../shared/src/mobile';
-import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, isHelper, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, loadSaved, keyring, keyringAvailable, saveAttachment, sendMail, pickAttachment, type Account, type Folder, isHelper } from './backend';
 import type { Attachment, Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -47,7 +47,9 @@ void showStartupSplash(dialogLogo);
 installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ zoom: document.documentElement.style.getPropertyValue('--dlg-zoom') }) });
 
 const convs = buildConversations(FIXTURES);
-const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
+// Есть сохранённый ящик: вместо тестовых писем ждём его.
+const awaiting = mailAvailable() ? loadSaved() : null;
+const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, awaiting ? [] : convs);
 initSpelling();
 initAppWindow(mailAvailable(), isHelper());
 (window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation, misspelled: misspelledWords };
@@ -70,7 +72,7 @@ const demoBtn = document.getElementById('demo')!;
 const accBtn = document.getElementById('acc')!;
 const writeBtn = document.getElementById('write')!;
 writeBtn.onclick = () => compose();
-srcEl.textContent = 'Тестовые письма';
+srcEl.textContent = awaiting ? `${awaiting.user} · ${awaiting.host}: не подключён` : 'Тестовые письма';
 
 let current: Account | null = null;
 const whenText = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
@@ -123,12 +125,12 @@ const refreshBtn = document.getElementById('refresh')!;
 const titleOf = (path: string): string => { const f = box?.folders.find((x) => x.path === path); return f ? folderTitle(f) : path; };
 const tag = (mails: Mail[], path: string): Mail[] => mails.map((m) => ({ ...m, folder: path }));
 
-function render(): void {
+function render(quiet = false): void {
   if (!box) return;
   view.found = false;
   const all = [...box.loaded.values()].flat();
   const list = buildConversations(all);
-  view.setConversations(list, box.a.me, { folder: box.current, title: titleOf });
+  view.setConversations(list, box.a.me, { folder: box.current, title: titleOf }, quiet);
   renderFolders(foldersEl, box.folders, box.current, (f) => { void selectFolder(f); });
   foldersEl.append(syncButton(box));
   (window as unknown as { __dialog: { convs: unknown } }).__dialog.convs = list;
@@ -146,7 +148,7 @@ function syncButton(b: Box): HTMLButtonElement {
     saveSync(id, paths);
     // Снятые папки убираются из бесед (на сервере ничего не меняется), новые дочитываются.
     for (const p of [...b.loaded.keys()]) if (p !== b.current && !paths.includes(p) && !b.folders.some((f) => f.path === p && always(f))) b.loaded.delete(p);
-    void loadExtra(b, b.a, false).then(render);
+    void loadExtra(b, b.a, false).then(() => render());
   });
   return btn;
 }
@@ -466,10 +468,26 @@ async function connectAccount(a: Account, quiet = false): Promise<void> {
     busy.close();
   }
 }
+/** Пришла почта: дочитать «Входящие» и показать в списке, не закрывая карточки и не сбивая чтение. */
+async function arrived(a: Account): Promise<void> {
+  const b = box;
+  if (!b || offline || b.a !== a) return;
+  const inbox = b.folders.find((f) => f.special === 'inbox')?.path ?? 'INBOX';
+  const got = await load(a, inbox, prefs.cap, { ...period(), status: true });
+  if (box !== b) return;
+  b.folders = got.folders;
+  b.loaded.set(inbox, tag(got.mails, inbox));
+  // Открыты результаты поиска по копии: их не подменяем, письма появятся после возврата к списку.
+  if (!view.found) render(true);
+}
+
 /** Наблюдение за «Входящими» открытого ящика; без аргумента выключается (архив, тестовые письма). */
 function watch(a: Account | null): void {
   watchMail(a, prefs.check, prefs.preview === 1, {
-    show: (text) => actionToast(text, 'Показать', () => refresh()),
+    show: (text) => {
+      void arrived(a!).catch(() => { /* не дочиталось: есть кнопка «Показать» */ });
+      actionToast(text, 'Показать', () => refresh());
+    },
   });
 }
 
@@ -647,7 +665,29 @@ async function openEml(path: string, name = path.split(/[\\/]/).pop()!): Promise
   srcEl.textContent = `Файл: ${name}`;
   demoBtn.hidden = false;
 }
-void startupEml().then((path) => (path ? openEml(path) : undefined)).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true));
+/** Подключить ящик, открытый в прошлый раз. Пароль берётся только из системной ключницы; нет его (не запоминали,
+ *  Android, ключница заперта): окно ящика с заполненными полями. `quiet`: запустили файлом письма, окном не мешаем. */
+async function restoreAccount(quiet: boolean): Promise<void> {
+  const s = awaiting;
+  if (!s) return;
+  let pass = '', why = '';
+  if (s.remember && keyringAvailable()) {
+    try { pass = (await keyring({ ...s, pass: '' }, 'get')) ?? ''; }
+    catch (e) { why = `Пароль не получен из ключницы: ${(e as Error).message ?? e}`; }
+  }
+  // Пока отвечала ключница, человек мог начать подключаться сам.
+  if (box || document.querySelector('.dlg-modal')) return;
+  if (pass) {
+    try { await connectAccount({ ...s, pass }); return; }
+    catch (e) { why = String((e as Error).message ?? e); }
+  }
+  if (!quiet) accountDialog(connectAccount, { error: why });
+  else if (why) toast(why, true);
+}
+void startupEml().catch((e) => { toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true); return null; }).then(async (path) => {
+  await restoreAccount(!!path);
+  if (path) await openEml(path).catch((e) => toast(`Не удалось открыть письмо: ${(e as Error).message ?? e}`, true));
+});
 
 demoBtn.onclick = () => {
   view.deepSearch = undefined;
