@@ -100,3 +100,6 @@ textarea.dlg-field { resize: vertical; }
 @media (max-width: 600px) { .android .thumbs { display: none; } }
 .android .pages { padding: 6px; }
 .android .statusbar { white-space: nowrap; overflow: hidden; }
+
+/* Поля правки на самой странице — цвета листа бумаги, а не темы окна (:not(#_) сильнее правил тёмных тем). */
+.line-edit:not(#_), .field-edit:not(#_) { background: #fff; color: #111; -webkit-text-fill-color: #111; }

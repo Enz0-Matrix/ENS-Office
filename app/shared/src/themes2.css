@@ -50,6 +50,11 @@
 [data-theme-dark] .formula-bar { background: var(--bg); }
 [data-theme-dark] .name-box, [data-theme-dark] .formula-wrap { background: var(--input-bg); color: var(--hi); border-color: var(--border); }
 [data-theme-dark] .formula, [data-theme-dark] .fx { color: var(--hi); }
+/* Цветные ссылки: буквы рисует копия под прозрачным полем — ей и курсору нужен цвет темы, а поле остаётся прозрачным. */
+[data-theme-dark] .formula.colored { color: transparent; caret-color: var(--hi); }
+[data-theme-dark] .formula-mirror { color: var(--hi); }
+/* Цвета ссылок подобраны для белого: на тёмном поле их наполовину осветляем. */
+[data-theme-dark] .formula-mirror span { color: color-mix(in srgb, var(--ref) 45%, #fff); }
 [data-theme-dark] .sheet-tabs { background: var(--bg); }
 [data-theme-dark] .sheet-tab { color: var(--muted); }
 [data-theme-dark] .sheet-tab.active { background: var(--sheet); color: var(--accent-dark); border-color: var(--border); border-top-color: var(--sheet); box-shadow: inset 0 -3px var(--accent2, var(--accent)); }

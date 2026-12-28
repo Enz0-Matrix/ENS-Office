@@ -750,7 +750,7 @@ function showRefs(): void {
   if (!show) return;
   let html = '', at = 0;
   for (const r of colored) {
-    html += escapeHtml(value.slice(at, r.start)) + `<span style="color:${r.color}">${escapeHtml(value.slice(r.start, r.end))}</span>`;
+    html += escapeHtml(value.slice(at, r.start)) + `<span style="--ref:${r.color}">${escapeHtml(value.slice(r.start, r.end))}</span>`;
     at = r.end;
   }
   mirror.innerHTML = html + escapeHtml(value.slice(at));

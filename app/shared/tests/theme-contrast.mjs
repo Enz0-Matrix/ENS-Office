@@ -38,6 +38,8 @@ function collect() {
     if (cs.visibility !== 'visible' || cs.display === 'none' || op < 0.05) return;
     for (const dx of [Math.min(b.width / 2, 6), b.width / 2, b.width - Math.min(b.width / 2, 3)]) { // начало, середина, конец
       const top = document.elementFromPoint(Math.min(innerWidth - 1, b.left + dx), Math.min(innerHeight - 1, b.top + b.height / 2));
+      // Копия строки формул с цветными ссылками лежит под прозрачным полем: оно ей не помеха.
+      if (top?.id === 'formula' && el.closest('.formula-mirror')) continue;
       if (top && top !== el && !el.contains(top) && !(cs.pointerEvents === 'none' && top.contains(el))) return; // закрыто меню или окном, обрезано прокруткой
     }
     out.push({ txt: txt.slice(0, 30), color, op, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 700, x: b.left, y: b.top, w: b.width, h: b.height, cls: (el.getAttribute('class') || el.tagName).slice(0, 40) });
@@ -55,10 +57,13 @@ function collect() {
     const txt = value || el.placeholder || '';
     if (!txt.trim()) continue;
     const cs = getComputedStyle(el), ph = value ? null : getComputedStyle(el, '::placeholder');
+    // Буквы рисуются цветом -webkit-text-fill-color (он может не совпадать с color); прозрачное поле строки формул — не в счёт.
+    const ink = cs.webkitTextFillColor || cs.color;
+    if (value && ink === 'rgba(0, 0, 0, 0)') continue;
     pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     const b = el.getBoundingClientRect(), left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
     const width = Math.min(pen.measureText(txt).width, b.right - left - 4), height = Math.min(b.height - 6, parseFloat(cs.fontSize));
-    add(el, (value ? '' : 'подсказка: ') + txt, new DOMRect(left, b.top + (b.height - height) / 2, width, height), (ph ?? cs).color, ph ? +ph.opacity : 1);
+    add(el, (value ? '' : 'подсказка: ') + txt, new DOMRect(left, b.top + (b.height - height) / 2, width, height), ph ? ph.color : ink, ph ? +ph.opacity : 1);
   }
   return out;
 }
@@ -107,6 +112,20 @@ async function measure(page, found, scene) {
   }
 }
 
+/** ENS-Table: набор в ячейке и в строке формул (с цветными ссылками) читается в любой теме. */
+async function typing(page, found) {
+  await closeAll(page);
+  await page.locator('#cell-editor').focus();
+  await page.keyboard.type('Проверка ввода 123');
+  await measure(page, found, 'ввод в ячейке');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowDown');
+  await page.locator('#formula').click();
+  await page.keyboard.type('=СУММ(B2:B4)+C3*D5+E6 & "текст"');
+  await measure(page, found, 'строка формул и ячейка');
+  await page.keyboard.press('Escape');
+}
+
 const popup = () => !!document.querySelector('.context-menu, .cf-menu, .palette, .modal, .overlay:not([hidden]), dialog[open]');
 async function closeAll(page) {
   for (let i = 0; i < 3 && await page.evaluate(popup); i++) {
@@ -130,6 +149,14 @@ async function open(url, theme) {
 // Разобранные случаи, не считающиеся ошибкой: мгновенная подсветка группы и лепесток рисунка темы на краю надписи.
 const KNOWN = [['text', 'spring', 'Стиль применяется'], ['text', 'teacher', 'Отмена']];
 let bad = 0;
+function report(app, id, found) {
+  for (const [a, t, text] of KNOWN) if (a === app && t === id) for (const [key, r] of found) if (r.txt.startsWith(text) && r.ratio >= 4) found.delete(key);
+  console.log(`${found.size ? 'FAIL' : 'OK  '} ${app}, тема «${id}»: пар хуже порога ${found.size}`);
+  for (const r of [...found.values()].sort((a, b) => a.ratio - b.ratio).slice(0, Number(process.env.ENS_TOP ?? 12))) {
+    console.log(`      ${r.ratio.toFixed(2)}  «${r.txt}» ${r.color} на ${r.bg}  [${r.cls}] (${r.scene})`);
+  }
+  bad += found.size;
+}
 for (const app of apps) {
   const url = `http://localhost:${PORTS[app]}/`;
   if (!ids.length) {
@@ -140,6 +167,14 @@ for (const app of apps) {
   for (const id of ids) {
     const { ctx, page } = await open(url, id);
     const found = new Map();
+    // ENS_ONLY=typing — только поля ввода (быстро, по всем темам).
+    if (process.env.ENS_ONLY === 'typing') {
+      if (app === 'table') await typing(page, found);
+      report(app, id, found);
+      await ctx.close();
+      continue;
+    }
+    if (app === 'table') await typing(page, found);
     await measure(page, found, 'окно');
     const tabs = page.locator('.tabs .tab:not(.file)');
     for (let t = 0, n = await tabs.count(); t < n; t++) {
@@ -172,12 +207,7 @@ for (const app of apps) {
         if (!(await page.locator('.bs-nav:visible').count())) await file.click({ timeout: 800 }).catch(() => {});
       }
     }
-    for (const [a, t, text] of KNOWN) if (a === app && t === id) for (const [key, r] of found) if (r.txt.startsWith(text) && r.ratio >= 4) found.delete(key);
-    console.log(`${found.size ? 'FAIL' : 'OK  '} ${app}, тема «${id}»: пар хуже порога ${found.size}`);
-    for (const r of [...found.values()].sort((a, b) => a.ratio - b.ratio).slice(0, Number(process.env.ENS_TOP ?? 12))) {
-      console.log(`      ${r.ratio.toFixed(2)}  «${r.txt}» ${r.color} на ${r.bg}  [${r.cls}] (${r.scene})`);
-    }
-    bad += found.size;
+    report(app, id, found);
     await ctx.close();
   }
 }
