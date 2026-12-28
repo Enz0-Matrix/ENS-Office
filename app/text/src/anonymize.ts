@@ -269,6 +269,12 @@ export function collect(doc: PMNode, meta: DocMeta): Collected {
       return !node.isTextblock;
     });
 
+    // Диаграмма из Word несёт вложенную книгу с любыми скрытыми данными: в копию она не идёт, диаграмма строится заново.
+    doc.descendants((node, pos) => {
+      const dg = node.type === schema.nodes.image ? node.attrs.diagram as { orig?: unknown } | null : null;
+      if (dg?.orig) t.setNodeMarkup(t.mapping.map(pos), undefined, { ...node.attrs, diagram: { ...dg, orig: undefined } });
+      return true;
+    });
     // Авторы исправлений оформления абзацев.
     doc.descendants((node, pos) => {
       if (!node.isTextblock) return true;
