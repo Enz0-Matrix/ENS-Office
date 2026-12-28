@@ -115,7 +115,7 @@ export function dragHandle(o: Obj, base: Obj, h: string, start: { x: number; y: 
       o.table.cols = cols.map(Math.round);
     } else {
       const d = Math.max(MIN * 10 - base.table.rows[i].h, dy);
-      o.table.rows = base.table.rows.map((r, j) => (j === i ? { ...r, h: Math.round(r.h + d) } : r));
+      o.table.rows = base.table.rows.map((r, j) => (j === i ? { ...r, h: Math.round(r.h + d), min: Math.round(r.h + d) } : r));
       o.h = Math.round(base.h + d);
     }
     return;

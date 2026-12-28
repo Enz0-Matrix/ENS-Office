@@ -596,6 +596,8 @@ function readTable(ctx: SlideCtx, tbl: Element): Obj['table'] {
     cells: kids(tr, 'tc').map((tc): Cell => {
       const tcPr = kid(tc, 'tcPr');
       const text = readBody(ctx, kid(tc, 'txBody'), [{ size: 18 }], [], ctx.rels) ?? { paras: [{ runs: [] }] };
+      // Шрифт темы, как у надписей: без него ячейки показывались бы шрифтом страницы и переносились иначе.
+      text.defFont ??= ctx.theme.minor;
       const an = tcPr?.getAttribute('anchor');
       if (an) text.anchor = an as TextBody['anchor'];
       const ins = ['marL', 'marT', 'marR', 'marB'].map((k) => tcPr?.getAttribute(k));

@@ -78,7 +78,7 @@ export interface Keep { id: string; type: string; part?: string; url?: string }
 export interface Shadow { color: string; blur: number; dist: number; dir: number }
 
 export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
-export interface Table { cols: number[]; rows: { h: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string }
+export interface Table { cols: number[]; rows: { h: number; /** Заданная высота строки: выше неё строка растёт только из-за текста. */ min?: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string }
 
 export interface Series { name: string; values: number[]; color?: string; /** Цвета отдельных точек (секторов), по индексу. */ points?: (string | undefined)[] }
 export interface Chart {
