@@ -103,10 +103,10 @@ await test('установленная программа: F5 и Ctrl+R не п�
   await named(p, 'лист.pdf');
   await addBlank(p);
   await named(p, 'лист.pdf *');
-  await p.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'F5' || e.code === 'KeyR' || e.code === 'KeyU') (window.__keys ??= []).push(e.defaultPrevented); }));
+  await p.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'F5' || e.code === 'KeyR' || e.code === 'KeyU') (window.__keys ??= []).push([e.code, e.defaultPrevented]); }, true));
   for (const key of ['F5', 'Control+r', 'Control+Shift+R', 'Control+u']) await p.keyboard.press(key);
   const keys = await p.evaluate(() => window.__keys);
-  ok(keys?.length === 4 && keys.every(Boolean), `действие браузера не отменено: ${keys}`);
+  ok(keys?.length === 4 && keys.every(([, blocked]) => blocked), `действие браузера не отменено: ${keys}`);
   await named(p, 'лист.pdf *');
 });
 
