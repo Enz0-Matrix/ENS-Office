@@ -445,14 +445,14 @@ await test('версия для РЕД ОС 7 (помощник): копия н�
   await p3.goto(`http://127.0.0.1:${PORT}/?t=tok&open=${encodeURIComponent('/x/Док.pptx')}`);
   await p3.waitForFunction(() => window.ens && window.ens.pres().slides.length === 11, null, { timeout: 5000 });
   ok(true, 'файл по адресу open открыт');
-  // «Файл → Открыть»: открытый файл в «Последних», звёздочка добавляет в избранное, правый щелчок — меню программы
+  // «Файл → Открыть»: открытый файл в «Последних», звёздочка закрепляет, правый щелчок — меню программы
   await p3.evaluate(() => window.ens.run('file.backstage'));
   await p3.click('.bs-nav [data-go="open"]');
   eq(await p3.$$eval('.bs-recent-item b', (b) => b.map((x) => x.textContent)), ['Док'], 'последние');
   await p3.click('.bs-pin');
-  eq(await p3.$$eval('.bs-recent-item', (b) => b.length), 2, 'в избранном и в последних');
+  eq(await p3.$$eval('.bs-recent-item', (b) => b.length), 2, 'в закреплённых и в последних');
   await p3.click('.bs-recent-item >> nth=0', { button: 'right' });
-  ok((await p3.textContent('.list-menu')).includes('Убрать из избранного'), 'меню программы на файле');
+  ok((await p3.textContent('.list-menu')).includes('Открепить'), 'меню программы на файле');
   await p3.click('.list-menu button:has-text("Убрать из списка")');
   eq(await p3.$$eval('.bs-recent-item', (b) => b.length), 0, 'убран из списка');
   await ctx.close();

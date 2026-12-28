@@ -232,12 +232,8 @@ body.painter-on .canvas, body.painter-on .canvas * { cursor: copy !important; }
 .list-menu { min-width: 200px; z-index: 75; }
 
 /* Меню «Файл»: плитки «Создать» и строки действий (как в ENS-Text). */
-.slides-backstage .bs-tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .slides-backstage .bs-tile { width: 150px; font-size: 13px; text-align: center; }
 .slides-backstage .bs-page { width: 128px; height: 72px; background: #fff; border: 1px solid #d0d0d0; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-.slides-backstage .bs-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0 12px; }
-.slides-backstage .bs-row { display: flex; }
-.bs-whatsnew { cursor: pointer; text-decoration: underline; }
 .list-menu hr { border: 0; border-top: 1px solid var(--border); margin: 3px 6px; }
 .list-menu button:disabled { opacity: .45; }
 /* «Анимация» и «Переходы»: списки стоят столбиком, а не в одну длинную строку. */

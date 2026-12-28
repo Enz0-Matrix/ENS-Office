@@ -110,15 +110,15 @@ await test('установленная программа: F5 и Ctrl+R не п�
   await named(p, 'лист.pdf *');
 });
 
-await test('меню «Файл»: последние и избранное открываются с диска', async ({ docs, start }) => {
+await test('меню «Файл»: последние и закреплённые открываются с диска', async ({ docs, start }) => {
   const file = source(docs);
   const p = await start(file);
   await named(p, 'лист.pdf');
   await p.click('.tab.file');
   ok((await p.textContent('.pdf-backstage .bs-body')).includes(file), 'нет пути в сведениях');
   await p.click('.pdf-backstage [data-go="open"]');
-  await p.click('.pdf-backstage .bs-recent-row [aria-label="В избранное"]');
-  ok(await p.locator('.pdf-backstage .bs-recent-row').count() === 2, 'нет в избранном и последних');
+  await p.click('.pdf-backstage .bs-recent-row [aria-label="Закрепить"]');
+  ok(await p.locator('.pdf-backstage .bs-recent-row').count() === 2, 'нет в закреплённых и последних');
   await p.click('.pdf-backstage .bs-recent-item >> nth=0');
   await p.waitForFunction(() => document.querySelector('.pdf-backstage').hidden);
   await named(p, 'лист.pdf');
