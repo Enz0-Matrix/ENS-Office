@@ -426,7 +426,10 @@ await test('вёрстка: текст всех страниц лежит вну
 await test('вёрстка: расчёт устойчив, отмена и «грязный» документ не затронуты', async () => {
   const p = await longPage((s, P) => Array.from({ length: 70 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(3))));
   const sig = await p.evaluate(() => window.__sig());
+  // При другом масштабе строки переносятся иначе и разрывы пересчитываются; при возврате к 100% они прежние.
   for (let i = 0; i < 3; i++) { await p.evaluate(() => window.ens.run('view.zoomIn')); await p.waitForTimeout(80); }
+  await p.evaluate(() => window.ens.run('view.zoomReset'));
+  await p.waitForTimeout(800);
   eq(await p.evaluate(() => window.__sig()), sig, 'распорки после повторных расчётов');
   eq(await p.evaluate(() => window.ens.isDirty()), false, 'документ не «грязный» от вёрстки');
   await p.click('.ProseMirror p >> nth=0');
@@ -629,6 +632,71 @@ await test('печать: страницы вплотную, колонтиту�
   await p.context().close();
 });
 
+/** PDF текущего документа: слова каждого листа не выходят за поля (колонтитул не считается). */
+async function printedInside(p, footer) {
+  await p.evaluate(() => window.ens.printPrepare());
+  await p.emulateMedia({ media: 'print' });
+  const pdf = join(mkdtempSync(join(tmpdir(), 'ens-pdf-')), 'out.pdf');
+  await p.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true });
+  const pages = execSync(`pdftotext -bbox "${pdf}" -`).toString().split('<page ').slice(1);
+  const sheets = await p.evaluate(() => window.ens.pageCount());
+  eq(pages.length, sheets, 'листов в PDF');
+  const bad = [], firsts = [], foot = [];
+  pages.forEach((page, i) => {
+    let words = [...page.matchAll(/yMin="([\d.]+)"[^>]*yMax="([\d.]+)">([^<]*)</g)].map((m) => ({ top: +m[1], bottom: +m[2], t: m[3] }));
+    if (footer) {
+      const at = words.find((w) => w.t === 'Стр.' && w.top > 785);
+      if (at) { foot.push(Math.round(at.top)); words = words.filter((w) => Math.abs(w.top - at.top) > 2); }
+      else bad.push([i + 1, 'нет колонтитула внизу']);
+    }
+    if (!words.length) return;
+    firsts.push(Math.round(Math.min(...words.map((w) => w.top))));
+    for (const w of words) if (w.top < 54 || w.bottom > 788) bad.push([i + 1, w.t, Math.round(w.top), Math.round(w.bottom)]);
+  });
+  eq(bad.slice(0, 5), [], 'слова за полями листов в PDF');
+  await p.emulateMedia({ media: null });
+  await p.evaluate(() => window.ens.printRestore());
+  return { sheets, firsts, foot };
+}
+const printDoc = (p) => p.evaluate(() => {
+  const E = window.ens, s = E.schema, m = E.getMeta();
+  const P = (t) => s.nodes.paragraph.create(null, s.text(t));
+  const F = 'Съешь ещё этих мягких французских булок, да выпей же чаю. ';
+  const cell = (t) => s.nodes.table_cell.create(null, P(t));
+  m.hf.footer = s.nodes.doc.create(null, [s.nodes.paragraph.create({ align: 'center' }, [s.text('Стр. '), s.nodes.field.create({ kind: 'page' })])]).toJSON();
+  E.loadDoc(s.nodes.doc.create(null, [
+    s.nodes.toc.create({ levels: 1 }),
+    ...Array.from({ length: 60 }, (_, i) => s.nodes.heading.create({ level: 1 }, s.text(`Раздел ${i + 1}`))),
+    ...Array.from({ length: 25 }, (_, i) => P(`Абзац ${i + 1}. ` + F.repeat(3 + (i % 4)))),
+    s.nodes.table.create({ borders: true }, Array.from({ length: 90 }, (_, r) => s.nodes.table_row.create(null, [cell(`Ячейка ${r}`), cell('текст')]))),
+    P(F.repeat(120)),
+    s.nodes.section_break.create({ page: { ...m.page } }),
+    ...Array.from({ length: 30 }, (_, i) => P(`После разрыва ${i + 1}. ` + F.repeat(3))),
+  ]), m, 'print');
+});
+
+await test('печать: на всех листах PDF текст в пределах полей (абзацы, таблица, оглавление, разрыв раздела)', async () => {
+  const p = await page();
+  await printDoc(p);
+  await p.waitForTimeout(3000);
+  const r = await printedInside(p, true);
+  ok(r.sheets >= 8, `листов: ${r.sheets}`);
+  // Колонтитул на первом и последнем листе на одной высоте: сдвиг не копится.
+  ok(Math.max(...r.foot) - Math.min(...r.foot) <= 1, `колонтитулы по листам: ${r.foot}`);
+  // Первая строка на каждом листе у верхнего поля (у заголовка — с его интервалом сверху).
+  ok(Math.max(...r.firsts) - Math.min(...r.firsts) <= 14, `верх текста по листам: ${r.firsts}`);
+  await p.context().close();
+});
+
+await test('печать в версии для РЕД ОС 7 (помощник): тот же PDF без выхода за поля', async () => {
+  const { p } = await localApp('', (cmd) => (cmd === 'recovery_list' ? [] : null));
+  await printDoc(p);
+  await p.waitForTimeout(3000);
+  const r = await printedInside(p, true);
+  ok(r.sheets >= 8, `листов: ${r.sheets}`);
+  await p.context().close();
+});
+
 // ---- Колонки ----
 const COLS_JS = `
   // Знаки вне своих колонок: каждый знак должен лежать внутри прямоугольника одной из колонок своего листа.
@@ -708,8 +776,11 @@ await test('колонки: текст перетекает из колонки 
     const tail = await p.evaluate(() => { const b = window.ens.pageBoxes().at(-1); return Math.round(window.ens.view.dom.offsetHeight - (b.top + b.H)); });
     ok(tail <= 2, `лишняя высота после последнего листа: ${tail}`);
     const sig = await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|'));
+    // При другом масштабе разрывы пересчитываются, при возврате к 100% они прежние.
     await p.evaluate(() => window.ens.run('view.zoomIn'));
     await p.waitForTimeout(150);
+    await p.evaluate(() => window.ens.run('view.zoomReset'));
+    await p.waitForTimeout(800);
     eq(await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|')), sig, `расчёт устойчив (${n})`);
     eq(await p.evaluate(() => window.ens.isDirty()), false, 'документ не «грязный» от вёрстки');
     await p.context().close();
@@ -843,6 +914,67 @@ await test('колонки: раздел с колонками между раз
   await p.context().close();
 });
 
+
+/** Строки текста, вышедшие за поля своего листа (с учётом масштаба). */
+const OVERFLOW = () => {
+  const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+  const z = parseFloat(document.getElementById('zoom-val').textContent) / 100;
+  let n = 0;
+  const walker = document.createTreeWalker(v.dom, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!t.textContent.trim() || t.parentElement.closest('.fn-area, .pg-rhead')) continue;
+    const rg = document.createRange(); rg.selectNodeContents(t);
+    for (const q of rg.getClientRects()) {
+      const mid = (q.top + q.bottom) / 2;
+      if (!papers.some((el, i) => { const pr = el.getBoundingClientRect(), b = boxes[i]; return mid >= pr.top + b.eff.top * E.PX * z - 2 && mid <= pr.bottom - b.eff.bottom * E.PX * z + 2; })) n++;
+    }
+  }
+  return n;
+};
+
+await test('вёрстка: руководство пользователя не выходит за поля листов при любом масштабе', async () => {
+  const p = await page();
+  await p.evaluate((a) => { const E = window.ens; const r = E.importDocx(new Uint8Array(a)); E.loadDoc(r.doc, r.meta, 'guide'); }, [...readFileSync(join(root, '../../docs/export/ENS-Office-User-Guide.docx'))]);
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, '100%');
+  // Открытие при уже загруженных шрифтах (как на CI и у пользователя при повторном открытии): расчёт страниц
+  // успевает раньше, чем табуляции с точками получают ширину, и обязан повториться после них.
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.view.state.doc, E.getMeta(), 'again'); });
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, 'повторное открытие');
+  for (const steps of [1, 3, -1, -4, 0]) {
+    await p.evaluate((n) => { window.ens.run('view.zoomReset'); for (let i = 0; i < Math.abs(n); i++) window.ens.run(n > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, steps);
+    await p.waitForTimeout(2500);
+    eq(await p.evaluate(OVERFLOW), 0, `шагов масштаба: ${steps}`);
+  }
+  await p.context().close();
+});
+
+await test('вёрстка: длинные оглавление и список литературы делятся по страницам между строками', async () => {
+  const p = await longPage((s, P) => [
+    s.nodes.toc.create({ levels: 1 }),
+    ...Array.from({ length: 130 }, (_, i) => s.nodes.heading.create({ level: 1 }, s.text(`Раздел номер ${i + 1}`))),
+    s.nodes.biblio.create(),
+    P('Конец.'),
+  ]);
+  await p.evaluate(() => {
+    const E = window.ens, d = E.view.state.doc;
+    E.view.dispatch(E.view.state.tr.setDocAttribute('sources', Array.from({ length: 90 }, (_, i) => ({ id: i + 1, kind: 'book', authors: [`Автор ${i + 1}`], title: `Книга с довольно длинным названием номер ${i + 1}`, year: '2020' }))));
+  });
+  await p.waitForTimeout(2500);
+  const r = await p.evaluate(() => ({ toc: document.querySelectorAll('.ProseMirror .toc-row').length, bib: document.querySelectorAll('.ProseMirror .biblio-row').length, stuck: window.ens.pagStats.stuck, pages: document.querySelectorAll('.paper').length }));
+  eq([r.toc, r.bib, r.stuck], [130, 90, false], 'строки на месте, расчёт сошёлся');
+  ok(r.pages >= 8, `листов: ${r.pages}`);
+  eq(await p.evaluate(OVERFLOW), 0, 'ничего не выходит за поля');
+  await p.evaluate(() => window.ens.run('view.pagesMulti'));
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, '«Несколько страниц»');
+  await p.evaluate(() => { const E = window.ens; E.run('view.pagesOne'); E.run('view.zoomReset'); const m = E.getMeta(); m.page = { ...m.page, cols: 2, colSpace: 35.4 }; E.loadDoc(E.view.state.doc, m, 'cols'); });
+  await p.waitForTimeout(3000);
+  eq(await p.evaluate(OVERFLOW), 0, 'две колонки');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся в колонках');
+  await p.context().close();
+});
 
 await test('разрыв раздела на текущей странице: колонки с середины листа выровнены, текст после них — под ними; DOCX туда и обратно', async () => {
   const p = await longPage((s, P) => {
@@ -3231,24 +3363,70 @@ await test('демо-документ Word: диаграммы c:chart (стол
   eq(r.first.map((x) => [x.kind, x.title]), [['bar', 'Столбчатая: план и факт'], ['line', 'Линейная: два региона'], ['pie', 'Круговая: доли']], 'три диаграммы с названиями');
   ok(r.first[0].rows === 5 && r.first.every((x) => x.svg), `данные: ${r.first[0].rows} строк (заголовок и 4 месяца)`);
   eq(r.again.map((x) => x.kind), ['bar', 'line', 'pie'], 'после круга docx диаграммы на месте и редактируются');
-  eq(r.lossy.filter((x) => /диаграмм/.test(x)), ['диаграммы Word (при сохранении станут картинками, в Word их данные не поправить): 3'], 'предупреждение: поверх исходного файла не пишем');
+  eq(r.lossy.filter((x) => /диаграмм/.test(x)), [], 'диаграммы Word переносятся целиком: предупреждать не о чем');
 });
 
-await test('настольная версия: DOCX с диаграммой Word не перезаписывается — «Сохранить» предлагает копию', async () => {
-  const bytes = Buffer.from(fixture('demo-msoffice.docx'));
-  const saved = [];
-  const { p } = await localApp('&open=/home/u/d.docx', (cmd, body) => {
-    if (cmd === 'inspect_file') return { kind: 'docx', size: bytes.length, modified_ms: 5, readonly: false, name: 'd.docx' };
-    if (cmd === 'read_file') return bytes;
-    if (cmd === 'save_file') { saved.push(body); return 6; }
-    if (cmd === 'recovery_list') return [];
-    return null;
-  });
-  await p.waitForFunction(() => window.ens.view.state.doc.textContent.length > 100);
-  ok((await p.textContent('#notice')).includes('диаграммы Word'), 'предупреждение при открытии');
-  await p.keyboard.press('Control+KeyS');
-  await p.waitForSelector('#dialog:has-text("Поверх этого файла сохранять нельзя")');
-  eq(saved.length, 0, 'без согласия ничего не записано');
+await test('диаграммы Word: круг открыть-сохранить-открыть — те же части байт в байт; после правки строится новая', async () => {
+  const p = await page();
+  const r = await p.evaluate((arr) => {
+    const E = window.ens, dec = new TextDecoder();
+    const src = E.unzip(new Uint8Array(arr));
+    const xmls = (f) => Object.keys(f).filter((n) => /^word\/charts\/chart\d+\.xml$/.test(n)).sort().map((n) => dec.decode(f[n]));
+    const books = (f) => Object.keys(f).filter((n) => /^word\/embeddings\//.test(n)).sort().map((n) => f[n].join());
+    let bytes = new Uint8Array(arr);
+    const rounds = [];
+    for (let i = 0; i < 2; i++) {
+      const a = E.importDocx(bytes);
+      bytes = E.exportDocx(a.doc, a.meta, 'x');
+      const out = E.unzip(bytes);
+      rounds.push({ xml: JSON.stringify(xmls(out)) === JSON.stringify(xmls(src)), books: JSON.stringify(books(out)) === JSON.stringify(books(src)), n: xmls(out).length, pics: Object.keys(out).filter((n) => /^word\/media\/.*\.svg$/.test(n)).length });
+    }
+    // Правка данных первой диаграммы: старые части не годятся, строится новая с книгой.
+    const a = E.importDocx(bytes);
+    E.loadDoc(a.doc, a.meta, 'x');
+    let done = false;
+    E.view.state.doc.descendants((n, pos) => {
+      if (done || n.type.name !== 'image' || !n.attrs.diagram) return true;
+      done = true;
+      E.view.dispatch(E.view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, diagram: { type: 'chart', kind: 'bar', title: 'Новая', text: '; Ряд & <1>\nА; 5\nБ; 7,5' } }));
+      return false;
+    });
+    const out = E.unzip(E.exportDocx(E.view.state.doc, E.getMeta(), 'x'));
+    const first = dec.decode(out['word/charts/chart1.xml']);
+    const rels = dec.decode(out['word/charts/_rels/chart1.xml.rels']);
+    const book = E.unzip(out[`word/charts/${/Target="([^"]+)"/.exec(rels)[1]}`.replace('word/charts/../', 'word/')]);
+    const back = E.importDocx(E.zip(out));
+    const specs = [];
+    back.doc.descendants((n) => { if (n.type.name === 'image' && n.attrs.diagram) specs.push(n.attrs.diagram); });
+    return {
+      rounds, lossy: back.meta.lossy,
+      edited: [first.includes('<c:barChart>'), first.includes('Ряд &amp; &lt;1&gt;'), dec.decode(book['xl/worksheets/sheet1.xml']).includes('<v>7.5</v>')],
+      spec: [specs[0].title, specs[0].text, !!specs[0].orig, !!specs[1].orig],
+      wellFormed: Object.entries(out).filter(([n]) => n.endsWith('.xml') || n.endsWith('.rels')).every(([, b]) => !new DOMParser().parseFromString(dec.decode(b), 'application/xml').querySelector('parsererror')),
+    };
+  }, fixture('demo-msoffice.docx'));
+  for (const x of r.rounds) eq([x.xml, x.books, x.n, x.pics], [true, true, 3, 0], 'части диаграмм как в исходном файле');
+  eq(r.edited, [true, true, true], 'новая диаграмма и книга с данными');
+  eq(r.spec, ['Новая', '; Ряд & <1>\nА; 5\nБ; 7.5', false, true], 'читается обратно; нетронутые — с исходными частями');
+  eq([r.lossy.filter((x) => /диаграмм/.test(x)), r.wellFormed], [[], true], 'без потерь, XML правильный');
+  await p.context().close();
+});
+
+await test('диаграмма Word: в окне правки есть предупреждение об оформлении; повёрнутая сохраняется картинкой', async () => {
+  const p = await page();
+  const r = await p.evaluate((arr) => {
+    const E = window.ens, a = E.importDocx(new Uint8Array(arr));
+    E.loadDoc(a.doc, a.meta, 'x');
+    let at = 0;
+    E.view.state.doc.descendants((n, pos) => { if (!at && n.type.name === 'image' && n.attrs.diagram) at = pos; });
+    E.view.dispatch(E.view.state.tr.setSelection(E.pm.NodeSelection.create(E.view.state.doc, at)));
+    E.run('diagram.edit');
+    const node = E.view.state.doc.nodeAt(at);
+    const rotated = E.view.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, rot: 90 }).doc;
+    return { charts: Object.keys(E.unzip(E.exportDocx(rotated, E.getMeta(), 'x'))).filter((n) => /^word\/charts\/chart\d+\.xml$/.test(n)).length };
+  }, fixture('demo-msoffice.docx'));
+  ok((await p.textContent('.graphics-dialog')).includes('оформление'), 'предупреждение в окне');
+  eq(r.charts, 2, 'повёрнутая диаграмма — картинкой, остальные диаграммами');
   await p.context().close();
 });
 
