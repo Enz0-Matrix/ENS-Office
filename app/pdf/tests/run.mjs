@@ -1165,6 +1165,37 @@ await test('область: вставленная копия плавает —
   ok(Math.abs(await BLACKISH() - word) < word * 0.05 && await finds(p, 'KEEPWORD'), 'после отмены');
 });
 
+await test('правый щелчок: меню программы вместо меню браузера — лист, область, миниатюры, поля', async () => {
+  const p = await areaDoc();
+  // Отменено ли меню браузера в этой точке.
+  await p.evaluate(() => addEventListener('contextmenu', (e) => setTimeout(() => { window.__blocked = e.defaultPrevented; })));
+  const menu = async (x, y, shift = false) => {
+    if (await p.$('.ctx-input:not([hidden])')) await p.evaluate(() => { document.querySelector('.ctx-input').hidden = true; });
+    await p.evaluate(() => { window.__blocked = undefined; });
+    if (shift) await p.keyboard.down('Shift');
+    await p.mouse.click(x, y, { button: 'right' });
+    if (shift) await p.keyboard.up('Shift');
+    await p.waitForFunction(() => window.__blocked !== undefined);
+    ok(await p.evaluate(() => window.__blocked), `меню браузера не подавлено в точке ${x}, ${y}`);
+    return (await p.locator('.ctx-input:not([hidden]) button').allTextContents()).join('|');
+  };
+  const center = async (sel) => { const b = await p.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  ok((await menu(...await at(p, 1, ...at842(400, 300)))).includes('Выделить объекты'), 'нет меню на листе');
+  ok((await menu(...await at(p, 1, ...at842(400, 300)), true)).length > 0, 'Shift открывает меню браузера');
+  await frameRect(p, 60, 790, 240, 750);
+  const over = await at(p, 1, ...at842(150, 770));
+  ok((await menu(...over)).startsWith('Вырезать|Копировать|Удалить|Вымарать'), 'нет меню области');
+  await p.click('.ctx-input button:has-text("Копировать")');
+  await p.waitForSelector('#toast:has-text("скопирована")');
+  ok((await menu(...await at(p, 1, ...at842(400, 300)))).includes('Вставить'), 'нет «Вставить» после копирования');
+  ok((await menu(...await center('#thumbs .thumb'))).includes('Повернуть вправо'), 'нет меню миниатюры');
+  await p.click('.ctx-input button:has-text("Пустой лист")');
+  await p.waitForFunction(() => document.querySelectorAll('#thumbs .thumb').length === 2);
+  await menu(...await center('.statusbar'));
+  await menu(...await center('#tabs'));
+  ok((await menu(...await center('#search'))).includes('Вставить'), 'в поле ввода нет общего меню');
+});
+
 await test('темы, «Что-то не так», команды', async () => {
   const p = await page();
   ok(await p.isVisible('.ens-report-button'), 'нет кнопки «Что-то не так»');
