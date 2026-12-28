@@ -286,6 +286,7 @@ pub struct Functions {
     pub gestep: String,
     pub subtotal: String,
     pub aggregate: String,
+    pub getpivotdata: String,
     pub exp: String,
     pub fact: String,
     pub factdouble: String,

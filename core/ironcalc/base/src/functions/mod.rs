@@ -13,6 +13,7 @@ mod database;
 pub(crate) mod date_and_time;
 mod engineering;
 mod financial;
+mod getpivotdata;
 mod information;
 mod logical;
 mod lookup_and_reference;
@@ -544,6 +545,7 @@ pub enum Function {
     Gestep,
     Subtotal,
     Aggregate,
+    Getpivotdata,
 
     // Database
     Daverage,
@@ -1072,6 +1074,7 @@ impl_function_lookup! {
     gestep   => Gestep,
     subtotal => Subtotal,
     aggregate => Aggregate,
+    getpivotdata => Getpivotdata,
 
     // Database
     daverage => Daverage,
@@ -1580,6 +1583,7 @@ impl Function {
             Function::Gestep => functions.gestep.clone(),
             Function::Subtotal => functions.subtotal.clone(),
             Function::Aggregate => functions.aggregate.clone(),
+            Function::Getpivotdata => functions.getpivotdata.clone(),
             Function::Daverage => functions.daverage.clone(),
             Function::Dcount => functions.dcount.clone(),
             Function::Dget => functions.dget.clone(),
@@ -1623,7 +1627,7 @@ impl Function {
         }
     }
 
-    pub fn into_iter() -> IntoIter<Function, 498> {
+    pub fn into_iter() -> IntoIter<Function, 499> {
         [
             Function::And,
             Function::False,
@@ -1961,6 +1965,7 @@ impl Function {
             Function::Gestep,
             Function::Subtotal,
             Function::Aggregate,
+            Function::Getpivotdata,
             Function::Roman,
             Function::Arabic,
             Function::Combin,
@@ -2639,6 +2644,7 @@ impl<'a> Model<'a> {
             Function::Gestep => self.fn_gestep(args, cell),
             Function::Subtotal => self.fn_subtotal(args, cell),
             Function::Aggregate => self.fn_aggregate(args, cell),
+            Function::Getpivotdata => self.fn_getpivotdata(args, cell),
             Function::Acot => self.fn_acot(args, cell),
             Function::Acoth => self.fn_acoth(args, cell),
             Function::Cot => self.fn_cot(args, cell),
