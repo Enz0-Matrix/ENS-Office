@@ -19,7 +19,7 @@ fn mail(i: u64) -> Value {
     let subject = format!("{} {} №{i}", next(), next());
     let rare = if i % 10_000 == 7 { " секретныйшифр" } else { "" };
     let html = format!("<html><body>{}</body></html>", format!("<p style=\"margin:0;font-family:Calibri\">{text}</p>").repeat(3));
-    json!({ "id": format!("m{i}@x.test"), "inReplyTo": null, "references": [format!("m{}@x.test", i / 3)], "from": { "name": "Анна Соколова", "addr": "anna@x.test" }, "to": [{ "name": "", "addr": "me@ens.test" }],
+    json!({ "id": format!("m{i}@x.test"), "inReplyTo": null, "references": [format!("m{}@x.test", i / 3)], "from": { "name": "Анна Соколова", "addr": "anna@x.test" }, "to": [{ "name": "", "addr": "me@ens.test" }], "cc": [],
         "date": 1_700_000_000_000u64 + i * 600_000, "subject": subject, "text": format!("{text}{rare}"), "html": html, "mine": false, "unread": false, "uid": i, "attachments": [], "headers": [{ "name": "Message-ID", "value": format!("<m{i}@x.test>"), "decoded": null }] })
 }
 

@@ -190,6 +190,7 @@ export async function apply(host: PivotHost, req: Request): Promise<string | nul
       sourceArea: [req.source.area.r1, req.source.area.c1, req.source.area.r2, req.source.area.c2],
     };
     model.setPivot(sheet, req.replace ?? -1, info);
+    model.evaluate(); // ПОЛУЧИТЬ.ДАННЫЕ.СВОДНОЙ.ТАБЛИЦЫ читает новое описание
   } finally {
     model.mergeUndoSince(mark);
   }

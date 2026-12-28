@@ -73,6 +73,9 @@
 ## CardDAV (только чтение)
 `mail-core/src/carddav.rs` (из запросов только PROPFIND и REPORT; Basic по HTTPS и только на указанный сервер; свой HTTP на том же TLS), команда `carddav_fetch`, `carddav.ts`, `carddav-ui.ts` («Контакты → CardDAV…»). Книга с сервера лежит отдельно (`ens-dialog.carddav`), заменяется при загрузке, свои контакты не трогает. Пароль только в ключнице (запись `carddav:сервер`) по галочке. Проверка: `pip install radicale`, `sh mail-core/tests/radicale/start.sh /var/tmp/ens-dav`, `ENS_CARDDAV_TEST=1 cargo test --test carddav`.
 
+## Скорость на больших ящиках
+Уже скачанные письма не качаются повторно (`mail-core/src/known.rs`: номер письма и Message-ID; память, потом копия на диске): при обновлении берутся только пометки, Message-ID и новые письма. Список бесед рисуется по 200 строк, приведённый для поиска текст писем запоминается. Замеры: `node tests/perf.mjs` (интерфейс), `cargo run --release --example fetch-bench` (сервер, тестовый Dovecot), `--example cache-bench` (копия). Изменил разбор письма в `parse_mail` так, что старые копии устарели: подними `SCHEMA` в `cache.rs`.
+
 ## Копия писем и поиск без сети
 
 `mail-core/src/cache.rs`: SQLCipher с FTS5, ключ в системной ключнице (без неё копии нет), команда `mail_cache` (put, load, search, remove, forget). Сменил схему: подними `SCHEMA` (копия построится заново). Замер: `cargo run --release --example cache-bench`; проверка ключницы: `ENS_KEYRING_TEST=1 cargo test --test cache_keyring`. Вложения без сети не хранятся. Отключается в «Настройках».

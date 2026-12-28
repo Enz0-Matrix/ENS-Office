@@ -3,8 +3,9 @@
 import { run } from '../../shared/src/commands';
 import { FONTS, icon } from '../../shared/src/ribbon';
 import { settings, saveSettings } from '../../shared/src/settings';
-import { historyList, isDesktop } from '../../shared/src/platform';
-import { isMobile, nameAs } from '../../shared/src/mobile';
+import { isDesktop } from '../../shared/src/platform';
+import { isMobile } from '../../shared/src/mobile';
+import { showBackups } from '../../shared/src/mobile-backups';
 import { DONATE_URL } from './modules';
 import { colonDividesCells, setColonDividesCells } from './formulafix';
 import { setSnapshotXlsxMaxCells, snapshotXlsxMaxCells } from './snapshot-guard';
@@ -121,26 +122,6 @@ function go(target: string): void {
   }
 }
 
-/** Копии на диске: что было в файле перед каждым «Сохранить» на место (10 последних на файл, 60 дней). */
-async function showBackups(body: HTMLElement): Promise<void> {
-  body.querySelectorAll('h2, .bs-pinned, .bs-pin-actions, .bs-recent').forEach((e) => e.remove());
-  body.insertAdjacentHTML('beforeend', '<h2>Прежние версии</h2><div class="bs-recent"></div>');
-  const box = body.querySelector('.bs-recent')!;
-  const list = await historyList().then((l) => l.filter((e) => e.kind === 'backup'), () => null);
-  if (!list?.length) {
-    box.innerHTML = `<p class="bs-muted">${list ? 'Здесь появится прежнее содержимое файлов, в которые вы сохраняли.' : 'Не удалось прочитать список копий.'}</p>`;
-    return;
-  }
-  for (const e of list) {
-    const b = document.createElement('button');
-    b.className = 'bs-recent-item';
-    b.innerHTML = `${icon('document', 24)}<span><b>${esc(e.name)}</b><br><small>${esc(new Date(e.ms).toLocaleString('ru-RU'))}</small></span>`;
-    // Открывается копией: исходный файл не меняется, пока её не сохранят.
-    b.addEventListener('click', () => { hideBackstage(); nameAs(e.path, e.name); host.openPath(e.path); });
-    box.append(b);
-  }
-}
-
 function render(section: Section): void {
   root.querySelectorAll('[data-go]').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.go === section));
   const body = root.querySelector<HTMLElement>('.bs-body')!;
@@ -168,7 +149,11 @@ function render(section: Section): void {
       <div class="bs-recent"></div>`;
     body.querySelector('[data-act="browse"]')!.addEventListener('click', () => { hideBackstage(); host.open(); });
     // Телефон: «Последние» и закреплённое не переживают перезапуск, зато здесь лежит прежнее содержимое перезаписанных файлов.
-    if (isMobile) { void showBackups(body); return; }
+    if (isMobile) {
+      body.querySelectorAll('h2, .bs-pinned, .bs-pin-actions, .bs-recent').forEach((e) => e.remove());
+      void showBackups(body, (path) => { hideBackstage(); host.openPath(path); });
+      return;
+    }
     const redraw = () => showBackstage('open');
     body.querySelector('[data-act="pinFile"]')!.addEventListener('click', () => void host.pinFile().then(redraw));
     body.querySelector('[data-act="pinFolder"]')!.addEventListener('click', () => void host.pinFolder().then(redraw));

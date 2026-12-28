@@ -77,8 +77,10 @@ export interface Keep { id: string; type: string; part?: string; url?: string }
 /** Внешняя тень: цвет с прозрачностью, размытие и смещение в EMU, направление в градусах. */
 export interface Shadow { color: string; blur: number; dist: number; dir: number }
 
-export interface Cell { text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
-export interface Table { cols: number[]; rows: { h: number; /** Заданная высота строки: выше неё строка растёт только из-за текста. */ min?: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string }
+/** Граница ячейки: цвет, толщина в EMU, двойная линия. */
+export interface Border { c: string; w: number; double?: boolean }
+export interface Cell { /** Свои границы ячейки для показа; null — без линии. */ borders?: { l?: Border | null; r?: Border | null; t?: Border | null; b?: Border | null }; /** Свои границы, объём и прочие свойства a:tcPr как в файле: пишутся обратно. */ tcXml?: string; tcAttrs?: Record<string, string>; text: TextBody; fill?: Fill; gridSpan?: number; rowSpan?: number; hMerge?: boolean; vMerge?: boolean }
+export interface Table { cols: number[]; rows: { h: number; /** Заданная высота строки: выше неё строка растёт только из-за текста. */ min?: number; cells: Cell[] }[]; firstRow?: boolean; bandRow?: boolean; lastRow?: boolean; firstCol?: boolean; lastCol?: boolean; bandCol?: boolean; /** Стиль таблицы PowerPoint (GUID). */ styleId?: string; /** Цвета темы файла для показа стиля. */ colors?: Record<string, string> }
 
 export interface Series { name: string; values: number[]; color?: string; /** Цвета отдельных точек (секторов), по индексу. */ points?: (string | undefined)[] }
 export interface Chart {
@@ -221,6 +223,8 @@ export interface Pres {
   media: Record<string, string>;
   /** Части пакета сохраняемых объектов: имя → тип, содержимое (base64), связи. Не входят в снимки отмены. */
   parts?: Record<string, { type: string; data: string; rels?: Keep[] }>;
+  /** Цвета темы открытого файла: пишутся в тему нового .pptx, чтобы стили таблиц и диаграммы не меняли цвет. */
+  themeColors?: Record<string, string>;
   /** Свои стили таблиц файла (ppt/tableStyles.xml). */
   tableStyles?: string;
   meta: { lossy: string[]; title: string; source?: 'pptx' | 'odp' | 'ppt' | 'new' };

@@ -3,6 +3,7 @@
 // Текст — настоящий DOM (выделение, IME, проверка орфографии), фигуры — SVG. Тот же код рисует миниатюры,
 // показ и печать, поэтому они не расходятся (docs/09-ens-slides-plan.md, раздел 1).
 
+import { tableLooks } from './tablestyle';
 import { DEFAULT_SHADOW } from './shadow';
 import { fontStack } from '../../shared/src/fonts';
 import { drawChart } from './charts';
@@ -110,9 +111,9 @@ export function renderObj(pres: Pres, o: Obj, opts: RenderOpts = {}): HTMLElemen
     if (o.line) el.append(shapeSvg({ ...o, kind: 'shape', fill: null }));
   }
   if (o.kind === 'table' && o.table) {
-    fitTable(o);
+    fitTable(pres, o);
     Object.assign(s, { width: `${px(o.w)}px`, height: `${px(o.h)}px` });
-    el.append(table(o));
+    el.append(table(pres, o));
   }
   if (o.kind === 'chart' && o.chart) el.append(drawChart(o.chart, px(o.w), px(o.h)));
   if (o.kind === 'other' && o.preview) {
@@ -207,7 +208,7 @@ function picture(pres: Pres, o: Obj): HTMLElement {
  * высота») — растягиваем столбцы и строки; затем строки растут до высоты своего текста, как в PowerPoint.
  * Заданная высота строки запоминается (min), поэтому после удаления текста строка возвращается к ней.
  */
-export function fitTable(o: Obj): void {
+export function fitTable(pres: Pres, o: Obj): void {
   const t = o.table;
   if (!t?.rows.length || !t.cols.length) return;
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
@@ -226,7 +227,7 @@ export function fitTable(o: Obj): void {
   const box = document.createElement('div');
   box.className = 'obj';
   box.style.cssText = `position:static;width:${px(o.w)}px`;
-  const el = table(o);
+  const el = table(pres, o);
   // Без заданной высоты строк: меряем только то, что нужно тексту.
   for (const tr of el.querySelectorAll('tr')) tr.style.height = '';
   box.append(el);
@@ -251,25 +252,39 @@ export function fitTable(o: Obj): void {
   o.h = sum(need);
 }
 
-export function table(o: Obj): HTMLElement {
+export function table(pres: Pres, o: Obj): HTMLElement {
   const t = o.table!;
   const el = document.createElement('table');
   el.className = 'tbl';
   const cg = document.createElement('colgroup');
   for (const w of t.cols) { const c = document.createElement('col'); c.style.width = `${px(w)}px`; cg.append(c); }
   el.append(cg);
+  const looks = tableLooks(t, t.colors ?? pres.themeColors, pres.tableStyles);
   t.rows.forEach((row, ri) => {
     const tr = document.createElement('tr');
     tr.style.height = `${px(row.h)}px`;
-    row.cells.forEach((cell) => {
+    row.cells.forEach((cell, ci) => {
       if (cell.hMerge || cell.vMerge) return;
       const td = document.createElement('td');
       if (cell.gridSpan && cell.gridSpan > 1) td.colSpan = cell.gridSpan;
       if (cell.rowSpan && cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
-      const head = t.firstRow && ri === 0;
-      td.style.background = cell.fill !== undefined ? cssFill(cell.fill) : head ? '#4472C4' : t.bandRow && ri % 2 === 1 ? '#CFD5EA' : '#E9EBF5';
+      const look = looks[ri][ci];
+      const background = cell.fill !== undefined ? cssFill(cell.fill) : look.fill ?? 'transparent';
+      td.style.background = background;
+      // Линии — внутренней тенью: она не добавляет строке высоты. Общую границу соседи рисуют пополам.
+      const lines: string[] = [];
+      const last = { l: ci === 0, t: ri === 0, r: ci + (cell.gridSpan ?? 1) >= t.cols.length, b: ri + (cell.rowSpan ?? 1) >= t.rows.length };
+      for (const [side, x, y] of [['l', 1, 0], ['r', -1, 0], ['t', 0, 1], ['b', 0, -1]] as const) {
+        const b = look.bdr[side];
+        if (!b) continue;
+        const w = Math.max(0.5, px(b.w) / (last[side] || b.double ? 1 : 2));
+        const shadow = (d: number, c: string) => `inset ${x * d}px ${y * d}px 0 0 ${c}`;
+        if (b.double) lines.push(shadow(w / 3, b.c), shadow((w * 2) / 3, look.fill ?? '#FFFFFF'), shadow(w, b.c));
+        else lines.push(shadow(w, b.c));
+      }
+      td.style.boxShadow = lines.join(', ');
       td.style.verticalAlign = cell.text.anchor === 'ctr' ? 'middle' : cell.text.anchor === 'b' ? 'bottom' : 'top';
-      const body = { ...cell.text, defColor: cell.text.defColor ?? (head ? '#FFFFFF' : undefined), defBold: cell.text.defBold ?? head };
+      const body = { ...cell.text, defColor: cell.text.defColor ?? look.color, defBold: cell.text.defBold ?? look.bold };
       const [l, tp, r, b] = cell.text.insets ?? DEFAULT_INSETS;
       td.style.padding = `${px(tp)}px ${px(r)}px ${px(b)}px ${px(l)}px`;
       td.append(paragraphs(body));

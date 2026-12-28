@@ -10,6 +10,7 @@ import type { Sound, AnimClass, AnimEffect, Cell, Chart, PicEffects, CustCmd, Cu
 import { isEmptyText, newSlideId, SLIDE_H, SLIDE_W } from './model';
 import { EXTRA_FX } from './anim-fx';
 import { chartSig } from './chartbook';
+import { knownStyle, NO_STYLE } from './tablestyle';
 import { shapePath } from './geometry';
 import { transitionLoss } from './transitions';
 
@@ -605,6 +606,19 @@ function readTable(ctx: SlideCtx, tbl: Element): Obj['table'] {
       const cell: Cell = { text };
       const f = fill(ctx, tcPr);
       if (f !== undefined) cell.fill = f;
+      const borders: NonNullable<Cell['borders']> = {};
+      for (const [tag, side] of [['lnL', 'l'], ['lnR', 'r'], ['lnT', 't'], ['lnB', 'b']] as const) {
+        const ln = kid(tcPr, tag);
+        if (!ln) continue;
+        const c = color(ctx, kid(ln, 'solidFill'), undefined, true);
+        if (kid(ln, 'noFill')) borders[side] = null;
+        else if (c) borders[side] = { c, w: num(ln.getAttribute('w'), 12700), ...(ln.getAttribute('cmpd') === 'dbl' ? { double: true } : {}) };
+      }
+      if (Object.keys(borders).length) cell.borders = borders;
+      const ser = new XMLSerializer();
+      const own = kids(tcPr).filter((e) => ['lnL', 'lnR', 'lnT', 'lnB', 'lnTlToBr', 'lnBlToTr', 'cell3D'].includes(e.localName));
+      if (own.length) cell.tcXml = own.map((e) => ser.serializeToString(e)).join('');
+      for (const a of ['vert', 'anchorCtr', 'horzOverflow']) { const v = tcPr?.getAttribute(a); if (v) (cell.tcAttrs ??= {})[a] = v; }
       if (tc.getAttribute('gridSpan')) cell.gridSpan = num(tc.getAttribute('gridSpan'));
       if (tc.getAttribute('rowSpan')) cell.rowSpan = num(tc.getAttribute('rowSpan'));
       if (tc.getAttribute('hMerge') === '1') cell.hMerge = true;
@@ -612,10 +626,12 @@ function readTable(ctx: SlideCtx, tbl: Element): Obj['table'] {
       return cell;
     }),
   }));
-  if (kid(pr, 'tableStyleId')) lose(ctx, 'стили таблиц (показан стиль по умолчанию; в файле сохраняются)');
   const out: NonNullable<Obj['table']> = { cols, rows, firstRow: pr?.getAttribute('firstRow') === '1', bandRow: pr?.getAttribute('bandRow') === '1' };
   const styleId = kid(pr, 'tableStyleId')?.textContent?.trim();
-  if (styleId) out.styleId = styleId;
+  // Стиль не указан — это таблица без стиля: иначе при сохранении она получила бы стиль по умолчанию.
+  out.styleId = styleId || NO_STYLE;
+  if (!knownStyle(out.styleId, readText(ctx.files, 'ppt/tableStyles.xml') ?? undefined)) lose(ctx, 'незнакомые стили таблиц (показан стиль по умолчанию; в файле сохраняются)');
+  out.colors = { ...ctx.theme.colors };
   for (const f of ['lastRow', 'firstCol', 'lastCol', 'bandCol'] as const) if (pr?.getAttribute(f) === '1') out[f] = true;
   return out;
 }
@@ -911,6 +927,8 @@ export function importPptx(bytes: Uint8Array, title = 'Презентация'):
   const source: Source = { files, parts, rels: (part) => rels(files, part) };
   const ctx: Ctx = { files, source, theme: readTheme(files, relOfType(presRels, 'theme')?.target), clrMap: {}, lossy: new Map(), media: {} };
   const pres: Pres = { w: num(sz?.getAttribute('cx'), SLIDE_W), h: num(sz?.getAttribute('cy'), SLIDE_H), slides: [], media: ctx.media, parts, meta: { lossy: [], title, source: 'pptx' } };
+  const colors = readTheme(files, relOfType(presRels, 'theme')?.target).colors;
+  if (Object.keys(colors).length) pres.themeColors = colors;
   const styles = readText(files, 'ppt/tableStyles.xml');
   if (styles?.includes('<a:tblStyle ')) pres.tableStyles = styles;
 

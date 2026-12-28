@@ -70,6 +70,12 @@ const back = await page.evaluate(async (bytes) => {
   return typeof parsed === 'string' ? parsed : [parsed.spec.calculated, parsed.spec.values.map((v) => v.field)];
 }, bytes);
 same(back, [[{ name: 'Цена', formula: "Сумма/'Число штук'" }, { name: 'НДС', formula: 'Сумма*0.2+1' }], [1, -1]], 'после открытия файла');
+same(await page.evaluate(() => {
+  const m = window.__ens.model();
+  m.setUserInput(1, 1, 8, '=ПОЛУЧИТЬ.ДАННЫЕ.СВОДНОЙ.ТАБЛИЦЫ("Сумма по полю Цена";A3;"Город";"Москва")');
+  m.evaluate();
+  return m.getFormattedCellValue(1, 1, 8);
+}), '6', 'ПОЛУЧИТЬ.ДАННЫЕ.СВОДНОЙ.ТАБЛИЦЫ по вычисляемому полю');
 same(errors, [], 'ошибок страницы нет');
 await browser.close();
 process.exit(fails ? 1 : 0);
