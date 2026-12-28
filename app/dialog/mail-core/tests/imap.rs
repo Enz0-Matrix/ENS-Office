@@ -179,3 +179,22 @@ fn idle_reports_a_new_letter_at_once() {
     // Письмо осталось непрочитанным: ожидание ничего не меняет.
     assert_eq!(wait_new(&a, Some(start.validity), Some(start.next), 0).unwrap().mails.len(), 1);
 }
+
+#[test]
+fn second_load_takes_bodies_from_memory_and_fresh_marks_from_the_server() {
+    if !on() { return; }
+    // Свой ящик: пометки здесь не мешают другим проверкам.
+    let mut a = acc("testpass");
+    a.user = "known@ens.test".into();
+    let script = "import imaplib; M = imaplib.IMAP4('127.0.0.1', 10143); M.login('known@ens.test', 'testpass'); M.select('INBOX'); n = len(M.search(None, 'ALL')[1][0].split()); n or M.append('INBOX', '', None, b'Message-ID: <k1@ens.test>\\r\\nFrom: a@ens.test\\r\\nSubject: known\\r\\n\\r\\nbody\\r\\n'); M.logout()";
+    assert!(std::process::Command::new("python3").args(["-c", script]).status().unwrap().success());
+    let get = |a: &Account| fetch_folder(a, "INBOX", 50).unwrap().1.remove(0);
+    let first = get(&a);
+    assert_eq!((first.text.trim(), first.flagged), ("body", false));
+    set_flag(&a, "INBOX", first.uid, &first.id, "flagged", true).unwrap();
+    let second = get(&a);
+    assert!(second.flagged && second.unread == first.unread, "пометки берутся с сервера");
+    assert_eq!(second.text, first.text);
+    set_flag(&a, "INBOX", first.uid, &first.id, "flagged", false).unwrap();
+    assert!(!get(&a).flagged);
+}
