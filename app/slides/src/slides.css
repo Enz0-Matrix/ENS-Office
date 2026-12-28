@@ -58,7 +58,7 @@
 .obj .pic img { position: absolute; display: block; max-width: none; }
 .obj table.tbl { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 18px; }
 /* Линии сетки тенью, а не рамкой: рамка добавляла бы высоту каждой строке, и таблица выходила бы за свой размер. */
-.obj table.tbl td { border: 0; box-shadow: inset 0 0 0 .5px #fff; padding: 0; position: relative; overflow: hidden; }
+.obj table.tbl td { border: 0; padding: 0; position: relative; overflow: hidden; }
 .obj svg.chart { position: absolute; inset: 0; }
 .obj-preview > .preview { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .obj-preview > .preview * { pointer-events: none; }

@@ -97,6 +97,8 @@ export interface Api {
   open(bytes: Uint8Array, password: string): DocInfo | { needPassword: true };
   render(page: number, width: number, height: number): ArrayBuffer;
   find(page: number, query: string): Rect[][];
+  /** Первый лист с совпадением среди `count` листов от `from` в сторону `dir` (по кругу); null — нет. */
+  findFrom(from: number, dir: 1 | -1, count: number, query: string): { page: number; hits: Rect[][] } | null;
   objects(page: number): PageObject[];
   /** Текст строки из кусков `objs` — то, что пользователь правит. */
   textLine(page: number, objs: number[]): string;

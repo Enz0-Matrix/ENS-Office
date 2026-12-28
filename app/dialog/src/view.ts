@@ -17,7 +17,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   return e;
 };
 const initials = (n: string) => n.replace(/[«»"]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-const fmtTime = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+// Один форматтер на все строки: создавать его для каждой даты заметно медленно на больших списках.
+const TIME = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+const fmtTime = (ms: number) => (Number.isFinite(ms) ? TIME.format(ms) : '');
+/** Столько строк списка рисуется сразу; остальные добавляются по мере прокрутки. */
+const PAGE = 200;
 
 /** Тело письма: цитаты («>» в начале строки) сворачиваются в «показать цитату»; текст не теряется. */
 export function renderBody(text: string): HTMLElement {
@@ -118,7 +122,7 @@ export class DialogView {
   found = false;
   private deepBtn = el('button', 'dlg-btn dlg-deep', 'Искать во всех сохранённых письмах');
   /** Поле поиска живёт в начале списка и переживает его перерисовку. */
-  private search = searchBox(() => { this.filter(); this.deepSearch?.changed(this.search.value); });
+  private search = searchBox(() => { this.list.scrollTop = 0; this.filter(PAGE); this.deepSearch?.changed(this.search.value); });
   private none = el('div', 'dlg-nofind', 'Ничего не найдено среди загруженных писем');
   /** Сколько писем открыто карточками одновременно (настройки). */
   maxCards = 3;
@@ -127,7 +131,12 @@ export class DialogView {
   private me = 'me@ens.test';
   /** Выбранная папка: в списке только беседы с письмами из неё; в беседе письма из других папок помечаются. */
   private ctx: { folder: string; title: (path: string) => string } | null = null;
+  /** Беседы списка (выбранная папка), из них подходящие под запрос и сколько строк уже нарисовано. */
+  private pool: Conversation[] = [];
+  private matched: Conversation[] = [];
+  private rendered = 0;
   constructor(private list: HTMLElement, private chat: HTMLElement, private dock: HTMLElement, private layer: HTMLElement, private convs: Conversation[]) {
+    list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 600) this.more(this.rendered + PAGE); }, { passive: true });
     this.setConversations(convs, this.me);
   }
 
@@ -158,40 +167,53 @@ export class DialogView {
   }
 
   private drawList(): void {
-    const shown = this.ctx ? this.convs.filter((c) => c.mails.some((m) => m.folder === this.ctx!.folder)) : this.convs;
-    this.list.replaceChildren(this.search, ...shown.map((c) => {
-      const row = el('button', 'dlg-row');
-      row.dataset.id = c.id;
-      const others = c.participants.filter((p) => p.addr.toLowerCase() !== this.me).map((p) => p.name).join(', ');
-      const last = c.mails[c.mails.length - 1];
-      row.append(el('span', 'dlg-ava', initials(c.participants.find((p) => p.addr.toLowerCase() !== this.me)?.name ?? 'Я')));
-      const mid = el('span', 'dlg-mid');
-      mid.append(el('b', '', c.subject), el('span', 'dlg-who', others), el('span', 'dlg-snip', `${last.mine ? 'Вы: ' : ''}${last.text.split('\n')[0].slice(0, 80)}`));
-      const right = el('span', 'dlg-meta', fmtTime(c.last));
-      const unread = this.ctx ? c.mails.filter((m) => m.unread && m.folder === this.ctx!.folder).length : c.unread;
-      if (unread) { const u = el('i', 'dlg-unread', String(unread)); right.append(u); }
-      if (c.mails.some((m) => m.flagged)) { const f = el('i', 'dlg-flag', '⚑'); f.title = 'Есть письмо с флажком'; right.append(f); }
-      if (unread) row.classList.add('new');
-      row.append(mid, right);
-      row.classList.toggle('on', c === this.cur);
-      row.onclick = () => this.open(c);
-      return row;
-    }));
+    this.pool = this.ctx ? this.convs.filter((c) => c.mails.some((m) => m.folder === this.ctx!.folder)) : this.convs;
+    // Поле поиска не переставляется: набор в нём не прерывается, когда приходит почта.
+    if (this.search.parentElement !== this.list) this.list.replaceChildren(this.search, this.none, this.deepBtn);
     this.deepBtn.onclick = () => this.deepSearch?.run(this.search.value);
-    this.list.append(this.none, this.deepBtn);
-    this.filter();
+    const top = this.list.scrollTop;
+    this.filter(Math.max(PAGE, this.rendered));
+    this.list.scrollTop = top;
   }
 
-  /** Скрыть беседы, не подходящие под запрос; переписка справа не меняется. */
-  private filter(): void {
-    let found = 0;
-    for (const row of this.list.querySelectorAll<HTMLElement>('.dlg-row')) {
-      const c = this.convs.find((x) => x.id === row.dataset.id);
-      row.hidden = !c || (!this.found && !matches(c, this.search.value));
-      if (!row.hidden) found++;
-    }
-    this.none.hidden = found > 0 || !this.search.value.trim();
-    this.deepBtn.hidden = !this.deepSearch || this.found || !this.search.value.trim();
+  private row(c: Conversation): HTMLElement {
+    const row = el('button', 'dlg-row');
+    row.dataset.id = c.id;
+    const others = c.participants.filter((p) => p.addr.toLowerCase() !== this.me).map((p) => p.name).join(', ');
+    const last = c.mails[c.mails.length - 1];
+    row.append(el('span', 'dlg-ava', initials(c.participants.find((p) => p.addr.toLowerCase() !== this.me)?.name ?? 'Я')));
+    const mid = el('span', 'dlg-mid');
+    mid.append(el('b', '', c.subject), el('span', 'dlg-who', others), el('span', 'dlg-snip', `${last.mine ? 'Вы: ' : ''}${last.text.slice(0, 200).split('\n')[0].slice(0, 80)}`));
+    const right = el('span', 'dlg-meta', fmtTime(c.last));
+    const unread = this.ctx ? c.mails.filter((m) => m.unread && m.folder === this.ctx!.folder).length : c.unread;
+    if (unread) { const u = el('i', 'dlg-unread', String(unread)); right.append(u); }
+    if (c.mails.some((m) => m.flagged)) { const f = el('i', 'dlg-flag', '⚑'); f.title = 'Есть письмо с флажком'; right.append(f); }
+    if (unread) row.classList.add('new');
+    row.append(mid, right);
+    row.classList.toggle('on', c === this.cur);
+    row.onclick = () => this.open(c);
+    return row;
+  }
+
+  /** Дорисовать строки до `want`. */
+  private more(want: number): void {
+    const next = this.matched.slice(this.rendered, want);
+    if (!next.length) return;
+    const part = document.createDocumentFragment();
+    for (const c of next) part.append(this.row(c));
+    this.list.insertBefore(part, this.none);
+    this.rendered += next.length;
+  }
+
+  /** Показать беседы, подходящие под запрос (первые `want`); переписка справа не меняется. */
+  private filter(want: number): void {
+    const q = this.search.value;
+    this.matched = this.found ? this.pool : this.pool.filter((c) => matches(c, q));
+    for (const r of this.list.querySelectorAll('.dlg-row')) r.remove();
+    this.rendered = 0;
+    this.more(want);
+    this.none.hidden = this.matched.length > 0 || !q.trim();
+    this.deepBtn.hidden = !this.deepSearch || this.found || !q.trim();
   }
 
   /** Беседа с письмом (из дела); false, если оно не загружено. */

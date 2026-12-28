@@ -27,7 +27,12 @@ export interface Built {
   headerRows: number;
   labelColumns: number;
   totalRow: boolean;
+  /** Строки и столбцы данных для `rowItems` / `colItems`: по ним Excel и ПОЛУЧИТЬ.ДАННЫЕ.СВОДНОЙ.ТАБЛИЦЫ находят значения. */
+  rowLines: Line[];
+  colLines: Line[];
 }
+/** items — номера элементов по полям оси; data — номер значения; grand — общий итог. */
+export interface Line { items: number[]; data: number; grand: boolean }
 
 export const BLANK = '(пусто)';
 
@@ -242,7 +247,16 @@ export function build(original: Source, chosen: Spec): Built {
     return line;
   });
   if (pages.length) pages.push(new Array(width).fill(null));
-  return { cells: [...pages, ...grid], pageRows: pages.length, headerRows, labelColumns, totalRow: !!R.length };
+  // Номер элемента поля сводной: у группированного — номер группы, иначе место в списке значений.
+  const { groups } = expand(original, chosen);
+  const element = (f: number, i: number) => (groups.has(f) ? items.get(f)![i].v as number : i);
+  const rowLines: Line[] = rowList.map(([, tupleR]) => ({ items: tupleR.map((i, level) => element(R[level], i)), data: 0, grand: false }));
+  if (R.length) rowLines.push({ items: [], data: 0, grand: true });
+  const colLines: Line[] = colList.flatMap(([, tupleC]) => Array.from({ length: perKey }, (_, data) => ({
+    items: [...tupleC.map((i, level) => element(C[level], i)), ...(V.length > 1 ? [data] : [])], data, grand: false,
+  })));
+  if (C.length) for (let data = 0; data < perKey; data++) colLines.push({ items: [], data, grand: true });
+  return { cells: [...pages, ...grid], pageRows: pages.length, headerRows, labelColumns, totalRow: !!R.length, rowLines, colLines };
 }
 
 // --- XML ---
@@ -327,6 +341,12 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
   const group = (tag: string, list: string[]) => (list.length ? `<${tag}s count="${list.length}">${list.join('')}</${tag}s>` : '');
   const cols = spec.cols.map((f) => `<field x="${f}"/>`);
   if (spec.values.length > 1) cols.push('<field x="-2"/>');
+  const x = (v: number) => (v ? `<x v="${v}"/>` : '<x/>');
+  const lines = (tag: string, list: Line[]) => `<${tag} count="${list.length}">${list.map((l) => {
+    const attrs = `${l.grand ? ' t="grand"' : ''}${l.data ? ` i="${l.data}"` : ''}`;
+    const body = l.grand ? '<x/>' : l.items.map(x).join('');
+    return body ? `<i${attrs}>${body}</i>` : `<i${attrs}/>`;
+  }).join('')}</${tag}>`;
   const names = dataNames(source, spec);
   const pages = spec.filters.map((f) => {
     const at = f.item === null ? -1 : itemsOf(source, f.field).findIndex((v) => keyOf(v) === f.item);
@@ -340,7 +360,9 @@ export function tableXml(original: Source, chosen: Spec, built: Built, ref: stri
     + `${pages.length ? ` rowPageCount="${pages.length}" colPageCount="1"` : ''}/>`
     + `<pivotFields count="${source.headers.length}">${fields}</pivotFields>`
     + group('rowField', spec.rows.map((f) => `<field x="${f}"/>`))
+    + lines('rowItems', built.rowLines)
     + group('colField', cols)
+    + lines('colItems', built.colLines)
     + group('pageField', pages)
     + group('dataField', spec.values.map((v, i) => `<dataField name="${esc(names[i])}" fld="${v.field}"${v.func === 'sum' ? '' : ` subtotal="${v.func}"`} baseField="0" baseItem="0"/>`))
     + '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'

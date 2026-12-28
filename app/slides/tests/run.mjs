@@ -1421,6 +1421,33 @@ await test('таблица: рамка по фактической высоте;
   eq([back.h, back.table.rows.map((r) => r.h), back.table.cols], [now.h, now.table.rows.map((r) => r.h), now.table.cols], 'после записи и чтения');
 });
 
+await test('стили таблиц: встроенный и свой стиль, цвета темы, свои границы ячеек; при записи ничего не теряется', async () => {
+  const p = await page();
+  const r = await p.evaluate(() => {
+    const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+    const cell = (t, extra = {}) => ({ text: { paras: [{ runs: [{ text: t }] }], defSize: 18 }, ...extra });
+    const table = (styleId, extra = {}) => ({ styleId, firstRow: true, bandRow: true, lastRow: true, cols: [2000000, 2000000], rows: [0, 1, 2, 3].map((i) => ({ h: 370000, cells: [cell(`a${i}`), cell(`b${i}`)] })), ...extra });
+    const own = '{11111111-2222-3333-4444-555555555555}';
+    const pr = window.ens.pres();
+    pr.themeColors = { dk1: '#000000', lt1: '#FFFFFF', accent1: '#AA0000' };
+    pr.tableStyles = `<?xml version="1.0"?><a:tblStyleLst xmlns:a="${A}" def="${own}"><a:tblStyle styleId="${own}" styleName="Свой"><a:wholeTbl><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="FFEEDD"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl><a:firstRow><a:tcTxStyle b="on"><a:srgbClr val="00FF00"/></a:tcTxStyle><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`;
+    const builtin = table('{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}');
+    builtin.rows[1].cells[0].tcXml = `<a:lnL xmlns:a="${A}" w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:lnL>`;
+    builtin.rows[1].cells[0].borders = { l: { c: '#0000FF', w: 38100 } };
+    pr.slides[0].objs = [{ id: 91, kind: 'table', x: 500000, y: 500000, w: 4000000, h: 1480000, table: builtin }, { id: 92, kind: 'table', x: 6000000, y: 500000, w: 4000000, h: 1480000, table: table(own) }];
+    const back = window.ens.importPptx(window.ens.exportPptx(pr), 'x').pres;
+    window.ens.load(back, 'x.pptx');
+    const t = back.slides[0].objs.map((o) => o.table);
+    return { lossy: back.meta.lossy, ids: t.map((x) => x.styleId), border: t[0].rows[1].cells[0].borders?.l, xml: /lnL[^>]*w="38100"/.test(t[0].rows[1].cells[0].tcXml ?? ''), accent: back.themeColors.accent1, fills: t.map((x) => x.rows.map((row) => row.cells.map((c) => c.fill ?? null))).flat(2).filter(Boolean).length };
+  });
+  eq(r, { lossy: [], ids: ['{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}', '{11111111-2222-3333-4444-555555555555}'], border: { c: '#0000FF', w: 38100 }, xml: true, accent: '#AA0000', fills: 0 }, 'стиль не превращается в свои заливки и не теряется');
+  const look = (id, row) => p.evaluate(([id, row]) => { const td = document.querySelectorAll(`.canvas .slide > .obj[data-id="${id}"] tr`)[row].children[0]; const s = getComputedStyle(td); return [s.backgroundColor, getComputedStyle(td.querySelector('span')).color, s.boxShadow.includes('rgb(0, 0, 255)')]; }, [id, row]);
+  eq(await look(91, 0), ['rgb(170, 0, 0)', 'rgb(255, 255, 255)', false], 'заголовок встроенного стиля цветом темы файла');
+  eq((await look(91, 1))[2], true, 'своя граница ячейки видна');
+  eq(await look(92, 0), ['rgb(170, 0, 0)', 'rgb(0, 255, 0)', false], 'заголовок своего стиля');
+  eq((await look(92, 1))[0], 'rgb(255, 238, 221)', 'тело своего стиля');
+});
+
 await browser.close();
 server.kill();
 console.log(failed ? `\nПровалено: ${failed}` : '\nВсе проверки пройдены');

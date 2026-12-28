@@ -6,6 +6,8 @@ import { boltApply } from '../../shared/src/bolt';
 import { run } from '../../shared/src/commands';
 import { icon } from '../../shared/src/ribbon';
 import { saveSettings, settings } from '../../shared/src/settings';
+import { isMobile } from '../../shared/src/mobile';
+import { showBackups } from '../../shared/src/mobile-backups';
 import { APP_VERSION } from './version';
 
 export interface FileMenuHost {
@@ -79,6 +81,8 @@ function openPage(page: Page): void {
   page.h1('Открыть');
   page.actions(page.command('folder_open', 'Обзор…', 'file.open'));
   if (!host.isDesktop) { page.p('В браузере список последних файлов не ведётся: у страницы нет доступа к путям на диске.'); return; }
+  // Телефон: «Последние» не переживают перезапуск, зато здесь прежнее содержимое перезаписанных файлов.
+  if (isMobile) { void showBackups(page.body, (path) => { page.close(); host.openPath(path); }); return; }
   page.lists({
     pinned: files.pinned(), recent: files.recent(), pin: files.pin, unpin: files.unpin, forget: files.forget,
     open: (f) => host.openPath(f.path),
