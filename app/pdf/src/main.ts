@@ -17,6 +17,7 @@ import { installProblemReport } from '../../shared/src/problem-report';
 import { icon, onRibbonDrawn, renderRibbon, type RibbonTab } from '../../shared/src/ribbon';
 import { showStartupSplash } from '../../shared/src/splash';
 import { Area } from './area-ui';
+import { initContextMenu } from './context-menu';
 import { Forms } from './forms-ui';
 import * as desktop from './desktop';
 import { isMobile } from '../../shared/src/mobile';
@@ -1025,7 +1026,23 @@ installProblemReport({ app: 'ENS-PDF', version: APP_VERSION, extra: () => ({ zoo
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
+// В установленной программе перезагрузка страницы теряет открытый документ, а «код страницы» ни к чему (как в ENS-Dialog).
+// Отменяется только действие браузера: сами сочетания дальше доходят до программы.
+if (desktop.isDesktop) addEventListener('keydown', (e) => {
+  if (e.code === 'F5' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyR' || e.code === 'KeyU'))) e.preventDefault();
+}, true);
 installInputMenu();
+initContextMenu({
+  open: () => !!doc,
+  pickPage: (i) => { if (!selected.has(i)) pick(i); },
+  area: () => (area.on ? area.selection : null),
+  eraseArea: () => area.erase(),
+  canPaste: () => area.canPaste,
+  objects: () => objects.on && !!objects.selection,
+  removeObjects: () => objects.erase(),
+  shape: () => shapes.selected,
+  removeShape: () => shapes.remove(),
+});
 initFileMenu({
   info: () => (doc ? { title: doc.name, path: desktop.path(), dirty: dirty(), pages: doc.info.sizes.length, signed: doc.info.signatures > 0 } : null),
   isDesktop: desktop.isDesktop,
