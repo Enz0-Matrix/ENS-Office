@@ -592,6 +592,7 @@ function scrollToPage(i: number): void {
 function setZoom(z: number, fromMode = false): void {
   // Ручная смена масштаба выключает «Одна страница» и «По ширине»; «Несколько страниц» перестраивает ряды.
   if (!fromMode && viewMode !== 'multi') viewMode = 'normal';
+  const before = zoom;
   zoom = Math.min(3, Math.max(0.1, Math.round(z * 100) / 100));
   if (!fromMode && viewMode === 'multi') setPerRow(rowFit(zoom));
   ($('sheet-wrap').style as CSSStyleDeclaration & { zoom: string }).zoom = String(zoom);
@@ -599,7 +600,13 @@ function setZoom(z: number, fromMode = false): void {
   updateOverlay();
   updateRuler();
   updateTableMove();
+  // При другом масштабе строки переносятся иначе: прежние разрывы страниц не годятся.
+  if (zoom !== before) {
+    clearTimeout(zoomTimer);
+    zoomTimer = window.setTimeout(() => replan(view), 60);
+  }
 }
+let zoomTimer = 0;
 
 // ---------------------------------------------------------------- редактор
 

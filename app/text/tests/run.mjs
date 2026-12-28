@@ -426,7 +426,10 @@ await test('вёрстка: текст всех страниц лежит вну
 await test('вёрстка: расчёт устойчив, отмена и «грязный» документ не затронуты', async () => {
   const p = await longPage((s, P) => Array.from({ length: 70 }, (_, i) => P(`Абзац ${i + 1}. ` + 'Съешь ещё этих мягких французских булок, да выпей же чаю. '.repeat(3))));
   const sig = await p.evaluate(() => window.__sig());
+  // При другом масштабе строки переносятся иначе и разрывы пересчитываются; при возврате к 100% они прежние.
   for (let i = 0; i < 3; i++) { await p.evaluate(() => window.ens.run('view.zoomIn')); await p.waitForTimeout(80); }
+  await p.evaluate(() => window.ens.run('view.zoomReset'));
+  await p.waitForTimeout(800);
   eq(await p.evaluate(() => window.__sig()), sig, 'распорки после повторных расчётов');
   eq(await p.evaluate(() => window.ens.isDirty()), false, 'документ не «грязный» от вёрстки');
   await p.click('.ProseMirror p >> nth=0');
@@ -708,8 +711,11 @@ await test('колонки: текст перетекает из колонки 
     const tail = await p.evaluate(() => { const b = window.ens.pageBoxes().at(-1); return Math.round(window.ens.view.dom.offsetHeight - (b.top + b.H)); });
     ok(tail <= 2, `лишняя высота после последнего листа: ${tail}`);
     const sig = await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|'));
+    // При другом масштабе разрывы пересчитываются, при возврате к 100% они прежние.
     await p.evaluate(() => window.ens.run('view.zoomIn'));
     await p.waitForTimeout(150);
+    await p.evaluate(() => window.ens.run('view.zoomReset'));
+    await p.waitForTimeout(800);
     eq(await p.evaluate(() => window.__sig() + [...document.querySelectorAll('.pg-col')].map((e) => e.style.cssText).join('|')), sig, `расчёт устойчив (${n})`);
     eq(await p.evaluate(() => window.ens.isDirty()), false, 'документ не «грязный» от вёрстки');
     await p.context().close();
@@ -843,6 +849,67 @@ await test('колонки: раздел с колонками между раз
   await p.context().close();
 });
 
+
+/** Строки текста, вышедшие за поля своего листа (с учётом масштаба). */
+const OVERFLOW = () => {
+  const E = window.ens, v = E.view, boxes = E.pageBoxes(), papers = [...document.querySelectorAll('.paper')];
+  const z = parseFloat(document.getElementById('zoom-val').textContent) / 100;
+  let n = 0;
+  const walker = document.createTreeWalker(v.dom, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!t.textContent.trim() || t.parentElement.closest('.fn-area, .pg-rhead')) continue;
+    const rg = document.createRange(); rg.selectNodeContents(t);
+    for (const q of rg.getClientRects()) {
+      const mid = (q.top + q.bottom) / 2;
+      if (!papers.some((el, i) => { const pr = el.getBoundingClientRect(), b = boxes[i]; return mid >= pr.top + b.eff.top * E.PX * z - 2 && mid <= pr.bottom - b.eff.bottom * E.PX * z + 2; })) n++;
+    }
+  }
+  return n;
+};
+
+await test('вёрстка: руководство пользователя не выходит за поля листов при любом масштабе', async () => {
+  const p = await page();
+  await p.evaluate((a) => { const E = window.ens; const r = E.importDocx(new Uint8Array(a)); E.loadDoc(r.doc, r.meta, 'guide'); }, [...readFileSync(join(root, '../../docs/export/ENS-Office-User-Guide.docx'))]);
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, '100%');
+  // Открытие при уже загруженных шрифтах (как на CI и у пользователя при повторном открытии): расчёт страниц
+  // успевает раньше, чем табуляции с точками получают ширину, и обязан повториться после них.
+  await p.evaluate(() => { const E = window.ens; E.loadDoc(E.view.state.doc, E.getMeta(), 'again'); });
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, 'повторное открытие');
+  for (const steps of [1, 3, -1, -4, 0]) {
+    await p.evaluate((n) => { window.ens.run('view.zoomReset'); for (let i = 0; i < Math.abs(n); i++) window.ens.run(n > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, steps);
+    await p.waitForTimeout(2500);
+    eq(await p.evaluate(OVERFLOW), 0, `шагов масштаба: ${steps}`);
+  }
+  await p.context().close();
+});
+
+await test('вёрстка: длинные оглавление и список литературы делятся по страницам между строками', async () => {
+  const p = await longPage((s, P) => [
+    s.nodes.toc.create({ levels: 1 }),
+    ...Array.from({ length: 130 }, (_, i) => s.nodes.heading.create({ level: 1 }, s.text(`Раздел номер ${i + 1}`))),
+    s.nodes.biblio.create(),
+    P('Конец.'),
+  ]);
+  await p.evaluate(() => {
+    const E = window.ens, d = E.view.state.doc;
+    E.view.dispatch(E.view.state.tr.setDocAttribute('sources', Array.from({ length: 90 }, (_, i) => ({ id: i + 1, kind: 'book', authors: [`Автор ${i + 1}`], title: `Книга с довольно длинным названием номер ${i + 1}`, year: '2020' }))));
+  });
+  await p.waitForTimeout(2500);
+  const r = await p.evaluate(() => ({ toc: document.querySelectorAll('.ProseMirror .toc-row').length, bib: document.querySelectorAll('.ProseMirror .biblio-row').length, stuck: window.ens.pagStats.stuck, pages: document.querySelectorAll('.paper').length }));
+  eq([r.toc, r.bib, r.stuck], [130, 90, false], 'строки на месте, расчёт сошёлся');
+  ok(r.pages >= 8, `листов: ${r.pages}`);
+  eq(await p.evaluate(OVERFLOW), 0, 'ничего не выходит за поля');
+  await p.evaluate(() => window.ens.run('view.pagesMulti'));
+  await p.waitForTimeout(2500);
+  eq(await p.evaluate(OVERFLOW), 0, '«Несколько страниц»');
+  await p.evaluate(() => { const E = window.ens; E.run('view.pagesOne'); E.run('view.zoomReset'); const m = E.getMeta(); m.page = { ...m.page, cols: 2, colSpace: 35.4 }; E.loadDoc(E.view.state.doc, m, 'cols'); });
+  await p.waitForTimeout(3000);
+  eq(await p.evaluate(OVERFLOW), 0, 'две колонки');
+  eq(await p.evaluate(() => window.ens.pagStats.stuck), false, 'расчёт сошёлся в колонках');
+  await p.context().close();
+});
 
 await test('разрыв раздела на текущей странице: колонки с середины листа выровнены, текст после них — под ними; DOCX туда и обратно', async () => {
   const p = await longPage((s, P) => {
