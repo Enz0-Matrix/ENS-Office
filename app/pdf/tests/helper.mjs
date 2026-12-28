@@ -98,6 +98,18 @@ await test('распознавание: помощник отдаёт модел
   await p.waitForSelector('#toast:has-text("Распознано листов: 1")', { timeout: 90000 });
 });
 
+await test('установленная программа: F5 и Ctrl+R не перезагружают окно', async ({ docs, start }) => {
+  const p = await start(source(docs));
+  await named(p, 'лист.pdf');
+  await addBlank(p);
+  await named(p, 'лист.pdf *');
+  await p.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'F5' || e.code === 'KeyR' || e.code === 'KeyU') (window.__keys ??= []).push(e.defaultPrevented); }));
+  for (const key of ['F5', 'Control+r', 'Control+Shift+R', 'Control+u']) await p.keyboard.press(key);
+  const keys = await p.evaluate(() => window.__keys);
+  ok(keys?.length === 4 && keys.every(Boolean), `действие браузера не отменено: ${keys}`);
+  await named(p, 'лист.pdf *');
+});
+
 await test('меню «Файл»: последние и избранное открываются с диска', async ({ docs, start }) => {
   const file = source(docs);
   const p = await start(file);

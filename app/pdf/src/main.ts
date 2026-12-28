@@ -1026,6 +1026,11 @@ installProblemReport({ app: 'ENS-PDF', version: APP_VERSION, extra: () => ({ zoo
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
+// В установленной программе перезагрузка страницы теряет открытый документ, а «код страницы» ни к чему (как в ENS-Dialog).
+// Отменяется только действие браузера: сами сочетания дальше доходят до программы.
+if (desktop.isDesktop) addEventListener('keydown', (e) => {
+  if (e.code === 'F5' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyR' || e.code === 'KeyU'))) e.preventDefault();
+}, true);
 installInputMenu();
 initContextMenu({
   open: () => !!doc,
