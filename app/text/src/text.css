@@ -154,12 +154,19 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
   .titlebar, .tabs, .ribbon, .notice, .findbar, footer, .toast, .overlay, .palette, .hf-edit { display: none !important; }
   /* Всё, что программа кладёт в body поверх листа (помощник, частицы и украшения тем, меню, окна, заставка), в печать и PDF не идёт: печатается только документ. */
   body > *:not(.deskgrid) { display: none !important; }
+  /* Поле вокруг рабочей области сдвигало бы первый лист относительно следующих. */
+  .deskgrid { margin: 0 !important; }
   .desk { overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; }
   .sheet-wrap { zoom: 1 !important; display: block !important; width: auto !important; min-width: 0 !important; }
   .sheet { min-height: 0 !important; height: calc(var(--sheet-h) - 1px) !important; overflow: hidden !important; }
   .paper { box-shadow: none !important; background: #fff !important; }
   .find-hit { background: none !important; }
   .ProseMirror tr, .ProseMirror img { break-inside: avoid; }
+  /* Распорки, пересекающие край листа (pagination.ts, brkStyle): разрыв страницы и отступ от её верха. */
+  .ProseMirror .pg-pad[data-brk], .ProseMirror .pg-rows > [data-brk] { break-before: page; padding-top: var(--brk) !important; }
+  .ProseMirror .pg-split[data-brk] { display: block; break-before: page; height: var(--brk) !important; }
+  .ProseMirror tr.pg-gap[data-brk] { break-before: page; }
+  .ProseMirror tr.pg-gap[data-brk] td { height: var(--brk) !important; }
 }
 
 /* История версий */
