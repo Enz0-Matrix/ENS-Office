@@ -13,7 +13,7 @@ import { buildConversations } from './threads';
 import { DialogView, isInvite } from './view';
 import { accountDialog } from './accounts-ui';
 import { isMobile, setupMobile } from '../../shared/src/mobile';
-import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
+import { localEml, accountId, ARCHIVE, rawMail, tasksLog, archiveAttachment, importMbox, mailCache, emlAttachment, readEml, startupEml, moveMail, setMailFlag, attachmentData, saveBytes, chatInstalled, fetchMail, mailAvailable, isHelper, pickSavePath, saveAccount, saveAttachment, sendMail, pickAttachment, type Account, type Folder } from './backend';
 import type { Attachment, Mail } from './mail';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { always, loadSync, saveSync, syncDialog } from './sync';
@@ -28,6 +28,7 @@ import { tasksWindow, type TasksHost } from './tasks-ui';
 import { printMail } from './print';
 import { CHANGED, listDrafts, type Draft } from './drafts';
 import { draftsWindow } from './drafts-ui';
+import { initAppWindow } from './appwindow';
 import { startReminders } from './reminders';
 import { askNotifyPermission, watchMail } from './notify';
 import { inviteDialog } from './invite-ui';
@@ -48,6 +49,7 @@ installProblemReport({ app: 'ENS-Dialog', version: APP_VERSION, extra: () => ({ 
 const convs = buildConversations(FIXTURES);
 const view = new DialogView(document.getElementById('list')!, document.getElementById('chat')!, document.getElementById('dock')!, document.getElementById('cards')!, convs);
 initSpelling();
+initAppWindow(mailAvailable(), isHelper());
 (window as unknown as { __dialog: unknown }).__dialog = { convs, view, anon: anonymizeConversation, misspelled: misspelledWords };
 
 document.getElementById('think')!.addEventListener('click', () => {

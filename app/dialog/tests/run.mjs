@@ -77,7 +77,7 @@ try {
   await page.locator('.dlg-asmail').first().click();
   await page.waitForSelector('.dlg-card:not([hidden])');
   const fr = await page.evaluate(() => { const f = document.querySelector('.dlg-frame'); return { sb: f.getAttribute('sandbox'), doc: f.srcdoc, info: document.querySelector('.dlg-card-info').textContent }; });
-  ok(fr.sb === '', 'iframe письма с пустым sandbox (без скриптов и своего источника)');
+  ok(fr.sb === 'allow-same-origin', 'iframe письма без скриптов, форм и окон');
   ok(fr.doc.includes("default-src 'none'") && fr.doc.includes('img-src data:'), 'в документе письма CSP без сети');
   ok(!/<script|onclick|javascript:|tracker\.example/i.test(fr.doc), 'скрипт, обработчик, javascript-ссылка и внешняя картинка удалены');
   ok(/Заблокировано/.test(fr.info), `показан счётчик заблокированного (${fr.info})`);
@@ -541,6 +541,21 @@ try {
   await dv.waitForSelector('.dlg-dav', { state: 'detached' });
   ok(davVault.size === 0 && await dv.locator('.dlg-remote').count() === 0 && await dv.evaluate(() => JSON.parse(localStorage.getItem('ens-dialog.contacts')).length) === 1, '«Отключить»: книга и пароль забыты, свои контакты на месте');
   await dv.close();
+  // Окно как у программы: без браузерного меню и второй шапки.
+  const aw = await browser.newPage();
+  await aw.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  const fire = (sel) => aw.evaluate((s) => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; }, sel);
+  ok(await fire('body') && await fire('#chat') && await fire('.ribbon'), 'браузерное меню по правой кнопке не появляется');
+  await fire('.dlg-msg');
+  ok(/Как письмо/.test(await aw.locator('.context-menu').textContent()), 'у письма своё меню с действиями');
+  await aw.keyboard.press('Escape');
+  await aw.locator('.dlg-asmail').first().click();
+  await aw.waitForTimeout(300);
+  ok(await aw.evaluate(() => { const d = document.querySelector('.dlg-frame').contentDocument; const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); d.body.dispatchEvent(e); return e.defaultPrevented; }), 'и внутри письма-карточки тоже');
+  ok(await aw.locator('header.titlebar').isHidden() && await aw.locator('.tabs #src').isVisible(), 'окно РЕД ОС: одна верхняя строка, состояние в строке вкладок');
+  ok(await aw.locator('.tabs .ens-report-button').isVisible(), 'кнопка «Что-то не так» доступна в строке вкладок');
+  ok(await aw.evaluate(() => { const e = new KeyboardEvent('keydown', { code: 'F5', key: 'F5', bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; }), 'F5 не перезагружает программу');
+  await aw.close();
   const sp = await browser.newPage();
   await sp.goto(`http://127.0.0.1:${PORT}/`);
   await sp.click('#prefs');
