@@ -4899,6 +4899,31 @@ await test('подписи в docx: поле SEQ с числом туда и о�
   eq(r.caps, [['Рисунок', 1, 'один'], ['Таблица', 1, 'первая'], ['Рисунок', 2, 'два']], 'сложное поле SEQ → номер, число пересчитано');
   await p.context().close();
 });
+await test('поля без separate: номер страницы в колонтитуле читается и сохраняется, чужое поле — с предупреждением', async () => {
+  const p = await page();
+  const r = await p.evaluate((guide) => {
+    const E = window.ens, s = E.schema;
+    const kinds = (json) => { const out = []; const walk = (n) => { if (n.type === 'field') out.push(n.attrs.kind); n.content?.forEach(walk); }; if (json) walk(json); return out; };
+    const g = E.importDocx(new Uint8Array(guide));
+    const files = E.unzip(E.exportDocx(s.nodes.doc.create(null, [s.nodes.paragraph.create()]), E.getMeta(), 'x'));
+    const run = (x) => `<w:r>${x}</w:r>`, ch = (t) => run(`<w:fldChar w:fldCharType="${t}"/>`), instr = (t) => run(`<w:instrText xml:space="preserve"> ${t} </w:instrText>`);
+    const bare = (t) => ch('begin') + instr(t) + ch('end');
+    const read = (body) => {
+      files['word/document.xml'] = new TextEncoder().encode(new TextDecoder().decode(files['word/document.xml']).replace(/<w:body>[\s\S]*<w:sectPr/, `<w:body><w:p>${body}</w:p><w:sectPr`));
+      const d = E.importDocx(E.zip(files));
+      return { kinds: kinds(d.doc.toJSON()), text: d.doc.textContent, lossy: d.meta.lossy };
+    };
+    // Поле PAGE внутри инструкции другого поля на лист не выносится.
+    const nested = ch('begin') + instr('IF') + bare('PAGE') + ch('separate') + run('<w:t>итог</w:t>') + ch('end');
+    return { guide: kinds(g.meta.hf.footer), own: read(run('<w:t>стр. </w:t>') + bare('PAGE') + bare('NUMPAGES')), date: read(bare('DATE')), nested: read(nested), one: read(run('<w:fldChar w:fldCharType="begin"/><w:instrText> PAGE </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>1</w:t><w:fldChar w:fldCharType="end"/>')) };
+  }, [...readFileSync(join(root, '../../docs/export/ENS-Office-User-Guide.docx'))]);
+  eq(r.guide, ['page'], 'колонтитул руководства');
+  eq([r.own.kinds, r.own.lossy], [['page', 'pages'], []], 'оба номера');
+  eq([r.one.kinds, r.one.text], [['page'], ''], 'всё поле в одном фрагменте');
+  eq(r.date.lossy.length, 1, 'о неподдержанном поле предупреждаем');
+  eq([r.nested.kinds, r.nested.text], [[], 'итог'], 'вложенное поле не показывается');
+  await p.context().close();
+});
 // --- Закладки
 const BM_SETUP = () => {
   const E = window.ens, s = E.schema, P = (t) => s.nodes.paragraph.create(null, s.text(t));
