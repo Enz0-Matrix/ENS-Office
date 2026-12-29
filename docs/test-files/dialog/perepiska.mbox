@@ -1,0 +1,31 @@
+From - Mon Jan  7 10:00:00 2030
+Message-ID: <otchet-1@example.test>
+From: =?utf-8?b?0JDQvdC90LAg0J/RgNC40LzQtdGA0L7QstCw?= <anna@example.test>
+To: =?utf-8?q?=D0=92=D1=8B?= <me@example.test>
+Subject: =?utf-8?b?0J7RgtGH0ZHRgiDQt9CwINC00LXQutCw0LHRgNGM?=
+Date: Mon, 07 Jan 2030 10:00:00 +0300
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Здравствуйте!
+
+Прошу проверить цифры в отчёте.
+
+From - Mon Jan  7 10:00:00 2030
+Message-ID: <otchet-2@example.test>
+From: =?utf-8?b?0JHQvtGA0LjRgSDQn9GA0L7QsdC90YvQuQ==?= <boris@example.test>
+To: =?utf-8?b?0JDQvdC90LAg0J/RgNC40LzQtdGA0L7QstCw?= <anna@example.test>,
+ =?utf-8?q?=D0=92=D1=8B?= <me@example.test>
+Subject: Re: =?utf-8?b?0J7RgtGH0ZHRgiDQt9CwINC00LXQutCw0LHRgNGM?=
+Date: Mon, 07 Jan 2030 11:30:00 +0300
+In-Reply-To: <otchet-1@example.test>
+References: <otchet-1@example.test>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Проверил, есть расхождение в строке 4.
+
+> Прошу проверить цифры в отчёте.
+

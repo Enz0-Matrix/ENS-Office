@@ -1,13 +1,13 @@
 # Общий код интерфейса (`app/shared`)
 
-Документ для разработчиков. Составлен 30.11.2026 по коду `main`. Ссылки `файл:строка` — на текущий код, строки могут сместиться: ищите по имени. Что не проверялось — помечено «не проверено». Решение — ADR-016 в [`docs/02-decisions.md`](../02-decisions.md). Редакторы описаны в [text.md](text.md) и [table.md](table.md) (при слиянии `docs/tech-table-core`); движок таблиц — в [core.md](core.md).
+Документ для разработчиков. Составлен 30.11.2026, дополнен 29.12.2026 по коду `main`. Ссылки `файл:строка` — на текущий код, строки могут сместиться: ищите по имени. Что не проверялось — помечено «не проверено». Решение — ADR-016 в [`docs/02-decisions.md`](../02-decisions.md). Редакторы описаны в [text.md](text.md) и [table.md](table.md) (при слиянии `docs/tech-table-core`); движок таблиц — в [core.md](core.md).
 
 ## 1. Правила
 
-- `app/shared` — код, которым пользуются **все** редакторы (ENS-Table, ENS-Text, ENS-Slides): лента, команды, платформа, настройки, шрифты, значки, темы, стили, обезличивание.
+- `app/shared` — код, которым пользуются **все** приложения (ENS-Table, ENS-Text, ENS-Slides, ENS-PDF, ENS-Dialog): лента, команды, платформа, настройки, шрифты, значки, темы, стили, обезличивание.
 - Своих зависимостей нет (нет `package.json` и `node_modules`): Tauri, шрифты `@fontsource`, значки Fluent ставит каждый редактор у себя. Импорты «голых» пакетов из файлов `app/shared/src` разрешаются плагином `sharedDeps(appRoot)` из `app/shared/vite-shared.ts` так, как если бы их написал сам редактор (в его `node_modules`); для проверки типов у редактора в `tsconfig.json` задан `paths` для `@tauri-apps/*`.
-- Отсюда нельзя импортировать код редакторов (`app/table`, `app/text`, `app/slides`).
-- Любая правка — **отдельным PR** с проверкой всех редакторов: `npm run check` в `app/table` (без собранного `src/engine-pkg` падает на импорте движка, это не от правок), `app/text`, `app/slides`; тесты редактора, на котором работали. Тесты движка обезличивания — `node app/shared/tests/run.mjs` (нужен `npm ci` в `app/text`).
+- Отсюда нельзя импортировать код приложений (`app/table`, `app/text` и других).
+- Любая правка — **отдельным PR** с проверкой всех приложений: `npm run check` в `app/table` (без собранного `src/engine-pkg` падает на импорте движка, это не от правок), `app/text`, `app/slides`, `app/pdf`, `app/dialog`; тесты редактора, на котором работали. Тесты движка обезличивания — `node app/shared/tests/run.mjs` (нужен `npm ci` в `app/text`).
 - Заголовок файлов: `// SPDX-License-Identifier: AGPL-3.0-or-later`.
 
 ## 2. Что где лежит (`app/shared/src`)
@@ -38,6 +38,26 @@
 | `anonymize/` | движок обезличивания (см. §3) |
 | `assets/logo-128.png` | логотип |
 
+### Добавлено после 30.11.2026
+
+| Файл | Что делает |
+|---|---|
+| `backstage.ts` | общая основа меню «Файл» (ADR-047): `createBackstage`, `NAV`, списки «Закреплённые» и «Последние» (`fileStore`). Приложение задаёт разделы и страницы. Тест: `app/shared/tests/backstage.mjs` |
+| `ribbon-layout.ts`, `ribbon-customize.ts`, `ribbon-presets.ts`, `qat.ts` | настройка ленты и панели быстрого доступа (ADR-043): модель, окно, готовые виды. Хранение `ens-<app>.ribbonLayout`. Тесты: `ribbon-customize.mjs`, `qat.mjs`, `app/table/tests/ribbon-layout.mjs` |
+| `hotkeys.ts`, `keytips.ts` | свои горячие клавиши (`ens-<app>.hotkeys`) и Alt-подсказки. Тесты: `hotkeys.mjs`, `keytips.mjs` |
+| `zoom.ts` | Ctrl+колесо и Ctrl+плюс, минус, 0 меняют масштаб документа. Тест: `zoom.mjs` |
+| `problem-report.ts` | «Что-то не так» (ADR-041) |
+| `whats-new.ts` | карточка «Что нового» из заметок выпуска |
+| `proof/` | орфография, запятые, общий словарь и окно «Словарь» (ADR-046). Тест: `dictionary.mjs` |
+| `russian-cases.ts` | склонение ФИО и должностей |
+| `mobile.ts`, `mobile.css`, `mobile-backups.ts`, `compact-chrome.ts` | телефонный слой (ADR-044) |
+| `macro/`, `vba/` | безопасность макросов и интерпретатор VBA (ADR-039) |
+| `smart-guides.ts` | направляющие и примагничивание |
+| `save-text.ts`, `cfb.ts`, `cursors.ts`, `place.ts`, `select-list.ts`, `timeout.ts` | мелкие общие помощники |
+
+Общие тесты в браузере запускаются из корня репозитория (`node app/shared/tests/<имя>.mjs`), описание запуска в начале
+каждого файла.
+
 ## 3. Движок обезличивания (`anonymize/`, ADR-021, ADR-022)
 
 Чистый TypeScript без зависимостей; только то, что есть в Chromium 128 (регулярные выражения с lookbehind, Unicode-классами, флагом `d`). Редакторы дают ему обход содержимого и записывают результат обратно (ENS-Text: `app/text/src/anonymize.ts`; ENS-Table: `app/table/src/anonymize-*.ts`).
@@ -56,7 +76,7 @@
 
 Находка: `key` = `id#начало`, `itemId`, `category`, `label`, `start`/`end` (позиции в тексте элемента), `original`, `alias`, `inFormula`. Элемент с `kind: 'formula'` ищется только внутри строковых литералов. Подсказка `hint` заменяет значение целиком. Тесты — `app/shared/tests/anonymize.test.cjs` (запуск `run.mjs` собирает TypeScript через `tsc` из `app/text/node_modules`), в том числе на файлах из `app/text/tests/fixtures`; скорость — 100 тыс. ячеек ≈1–2 с (измерено в тесте на синтетике, не на реальных данных).
 
-Не сделано: чтение каталога `security-data` (словари подаются в движок редактором, но готового чтения каталога нет), обратная операция «Вернуть как было» по `.ensmap.xlsx`.
+Не сделано: чтение каталога `security-data` (словари подаются в движок редактором, но готового чтения каталога нет). Обратная замена по `.ensmap.xlsx` сделана позже (`anonymize/restore.ts`, ADR-032).
 
 ## 4. Что не проверено
 

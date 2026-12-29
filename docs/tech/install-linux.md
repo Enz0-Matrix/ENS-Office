@@ -11,7 +11,7 @@
 - Данные пользователя не затрагиваются (`~/.local/share/ens-<app>` отдельно от установки).
 - Новое приложение (Slides, Dialog): добавить `app/<app>/linux/ens-<app>.desktop` и ветку в `case` скрипта.
 
-## Патч для `.github/workflows/ci.yml`
+## Патч для `.github/workflows/ci.yml` (на 29.12.2026 применён, выпуски собираются так)
 
 Задания `desktop-text` и `desktop-table` (workflow правит владелец). Для Table в путях `text` заменить на `table`.
 

@@ -1,0 +1,24 @@
+Message-ID: <html@example.test>
+From: =?utf-8?b?0JDQvdC90LAg0J/RgNC40LzQtdGA0L7QstCw?= <anna@example.test>
+To: =?utf-8?q?=D0=92=D1=8B?= <me@example.test>
+Subject: =?utf-8?b?0KDQsNGB0YHRi9C70LrQsCDRgSDQutCw0YDRgtC40L3QutC+0Lk=?=
+Date: Tue, 08 Jan 2030 12:00:00 +0300
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="ens-html-0"
+
+--ens-html-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Текстовый вариант.
+
+--ens-html-0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PHA+PGI+0J7RhNC+0YDQvNC70LXQvdC90YvQuTwvYj4g0LLQsNGA0LjQsNC90YIuPC9wPjxpbWcg
+c3JjPSJodHRwczovL3RyYWNrZXIuZXhhbXBsZS50ZXN0L3BpeGVsLnBuZyIgYWx0PSLRgdGH0ZHR
+gtGH0LjQuiI+PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg0K
+
+--ens-html-0--

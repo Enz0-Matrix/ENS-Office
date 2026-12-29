@@ -1,17 +1,30 @@
 <p align="center"><img src="docs/assets/logo.png" alt="ENS-Office" width="160"></p>
 
 # ENS-Office
-Альтернатива офисному пакету: **ENS-Text** (текстовый редактор) и **ENS-Table** (таблицы)
-для РЕД ОС, других Linux, Windows, позже — Android и iOS.
+Альтернатива офисному пакету для РЕД ОС 7, других Linux и Windows, с пробными сборками для Android.
 
-Новости и обсуждение: [Telegram-канал ENS Office](https://t.me/ENS_Office).
+| Приложение | Для чего | Последний выпуск (29.12.2026) |
+|---|---|---|
+| **ENS-Table** | таблицы: xlsx, xlsm, xls, ods, csv | 2.7.0 |
+| **ENS-Text** | документы: docx, odt, rtf, doc | 2.5.0 |
+| **ENS-Slides** | презентации: pptx; открывает odp и ppt (пробная) | 0.8.0 |
+| **ENS-PDF** | просмотр и правка PDF (пробная) | 0.0.7 |
+| **ENS-Dialog** | почта с перепиской как в мессенджере (пробная) | 0.6.0 |
+
+[Скачать](https://github.com/Enz0-Matrix/ENS-Office/releases) · новости и обсуждение: [Telegram-канал ENS Office](https://t.me/ENS_Office).
 
 Главные принципы: стабильность и сохранность данных, скорость на больших файлах,
 привычный интерфейс в стиле Microsoft Office 2021–2024.
 
-- [Концепция и план](docs/00-concept.md)
+- [Возможности](docs/features.md)
+- [Руководство пользователя](docs/book/user/)
+- [Замеры скорости](docs/speed/README.md)
+- [Техническая документация](docs/tech/README.md)
 - [Журнал решений](docs/02-decisions.md)
+- [Концепция и план](docs/00-concept.md) (ранний документ, может расходиться с кодом)
 - [Исследования](docs/research/)
+
+Живые РЕД ОС 7 и Windows проверяются пользователями; что в версии не проверено, написано в заметках её выпуска.
 
 
 ## Лицензия
