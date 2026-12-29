@@ -592,21 +592,28 @@ function scrollToPage(i: number): void {
 function setZoom(z: number, fromMode = false): void {
   // Ручная смена масштаба выключает «Одна страница» и «По ширине»; «Несколько страниц» перестраивает ряды.
   if (!fromMode && viewMode !== 'multi') viewMode = 'normal';
-  const before = zoom;
   zoom = Math.min(3, Math.max(0.1, Math.round(z * 100) / 100));
   if (!fromMode && viewMode === 'multi') setPerRow(rowFit(zoom));
-  ($('sheet-wrap').style as CSSStyleDeclaration & { zoom: string }).zoom = String(zoom);
+  applyZoom();
   $('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
   updateOverlay();
   updateRuler();
   updateTableMove();
-  // При другом масштабе строки переносятся иначе: прежние разрывы страниц не годятся.
-  if (zoom !== before) {
-    clearTimeout(zoomTimer);
-    zoomTimer = window.setTimeout(() => replan(view), 60);
-  }
 }
-let zoomTimer = 0;
+
+/**
+ * Масштаб только для отображения: лист всегда верстается как при 100% и увеличивается через transform.
+ * CSS-свойство zoom не годится: оно пересчитывает шрифты, строки переносятся иначе и страницы разъезжаются.
+ * transform не меняет занимаемое место, поэтому разницу добавляем отступами (для прокрутки и центрирования).
+ */
+function applyZoom(): void {
+  const s = $('sheet').style;
+  const z = layout.gap ? zoom : 1; // при подготовке печати (листы вплотную) расчёт идёт строго при 100%
+  s.transform = z === 1 ? '' : `scale(${z})`;
+  s.marginRight = `${$('sheet').offsetWidth * (z - 1)}px`;
+  s.marginBottom = `${$('sheet').offsetHeight * (z - 1)}px`;
+}
+new ResizeObserver(() => applyZoom()).observe($('sheet'));
 
 // ---------------------------------------------------------------- редактор
 
@@ -2425,6 +2432,7 @@ let printPerRow = 0;
 async function printPrepare(): Promise<void> {
   closeHf();
   layout.gap = 0;
+  applyZoom();
   if (layout.perRow > 1) { printPerRow = layout.perRow; layout.perRow = 1; }
   replan(view);
   applyPage();
@@ -2434,6 +2442,7 @@ async function printPrepare(): Promise<void> {
 function printRestore(): void {
   if (layout.gap === 16) return;
   layout.gap = 16;
+  applyZoom();
   if (printPerRow) { layout.perRow = printPerRow; printPerRow = 0; }
   replan(view);
   applyPage();

@@ -950,6 +950,60 @@ await test('вёрстка: руководство пользователя не
   await p.context().close();
 });
 
+/** Разбиение на листы: для каждого листа — какие абзацы на нём и по сколько строк. */
+const LINES = () => {
+  const papers = [...document.querySelectorAll('.paper')].map((e) => e.getBoundingClientRect());
+  const out = papers.map(() => []);
+  [...window.ens.view.dom.querySelectorAll('p,h1,h2,h3,h4,h5,h6,.toc-row,.biblio-row')].forEach((el, n) => {
+    const rg = document.createRange(); rg.selectNodeContents(el);
+    const seen = [];
+    for (const q of rg.getClientRects()) {
+      if (q.width < 0.5 || seen.some((t) => Math.abs(t - q.bottom) < q.height * 0.6)) continue;
+      seen.push(q.bottom);
+      const mid = (q.top + q.bottom) / 2, i = papers.findIndex((r) => mid >= r.top && mid <= r.bottom);
+      if (i < 0) continue;
+      const last = out[i][out[i].length - 1];
+      if (last?.[0] === n) last[1]++; else out[i].push([n, 1]);
+    }
+  });
+  return out.map((x) => x.map((y) => y.join(':')).join(' '));
+};
+
+await test('вёрстка: разбиение на страницы не зависит от масштаба (50–200%), в том числе при печати', async () => {
+  const p = await page();
+  await p.setViewportSize({ width: 1920, height: 1057 });
+  await p.evaluate((a) => { const E = window.ens; const r = E.importDocx(new Uint8Array(a)); E.loadDoc(r.doc, r.meta, 'guide'); }, [...readFileSync(join(root, '../../docs/export/ENS-Office-User-Guide.docx'))]);
+  await p.waitForTimeout(3000);
+  const zoomTo = (z) => p.evaluate((n) => { window.ens.run('view.zoomReset'); for (let i = 0; i < Math.abs(n); i++) window.ens.run(n > 0 ? 'view.zoomIn' : 'view.zoomOut'); }, (z - 100) / 10);
+  const base = await p.evaluate(LINES);
+  ok(base.length > 20, `листов: ${base.length}`);
+  for (let z = 50; z <= 200; z += 10) {
+    await zoomTo(z);
+    await p.waitForTimeout(500);
+    const now = await p.evaluate(LINES);
+    eq(now.length, base.length, `${z}%: число листов`);
+    eq(now.map((x, i) => (x === base[i] ? null : i + 1)).filter(Boolean), [], `${z}%: листы с другими строками`);
+  }
+  const print = async (z) => {
+    await zoomTo(z);
+    await p.waitForTimeout(500);
+    await p.evaluate(() => window.ens.printPrepare());
+    await p.emulateMedia({ media: 'print' });
+    const pdf = join(mkdtempSync(join(tmpdir(), 'ens-pdf-')), 'out.pdf');
+    await p.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true });
+    await p.emulateMedia({ media: null });
+    await p.evaluate(() => window.ens.printRestore());
+    return execSync(`pdftotext -layout "${pdf}" -`).toString().split('\f');
+  };
+  const at100 = await print(100);
+  for (const z of [50, 110, 180]) {
+    const now = await print(z);
+    eq(now.length, at100.length, `печать при ${z}%: число листов`);
+    eq(now.map((x, i) => (x === at100[i] ? null : i + 1)).filter(Boolean), [], `печать при ${z}%: листы с другим текстом`);
+  }
+  await p.context().close();
+});
+
 await test('вёрстка: длинные оглавление и список литературы делятся по страницам между строками', async () => {
   const p = await longPage((s, P) => [
     s.nodes.toc.create({ levels: 1 }),

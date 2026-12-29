@@ -41,7 +41,7 @@
 .deskgrid.no-ruler > .rcorner, .deskgrid.no-ruler > .hruler, .deskgrid.no-ruler > .vruler { display: none; }
 .desk { overflow-anchor: none; grid-column: 2; grid-row: 2; min-height: 0; background: #d9dce1; border: 1px solid var(--border); overflow: auto; padding: 18px 0 40px; }
 .sheet-wrap { width: max-content; min-width: 100%; display: flex; justify-content: center; }
-.sheet { position: relative; flex: none; color: #000; }
+.sheet { position: relative; flex: none; color: #000; transform-origin: 0 0; }
 .papers { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .paper { position: absolute; left: 0; right: 0; background: var(--paper, #fff); box-shadow: 0 1px 6px rgba(0,0,0,.28); }
 .sheet > .ProseMirror { position: relative; z-index: 1; box-sizing: border-box; }
@@ -157,8 +157,8 @@ body.ctrl-held .ProseMirror a { cursor: pointer; }
   /* Поле вокруг рабочей области сдвигало бы первый лист относительно следующих. */
   .deskgrid { margin: 0 !important; }
   .desk { overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; }
-  .sheet-wrap { zoom: 1 !important; display: block !important; width: auto !important; min-width: 0 !important; }
-  .sheet { min-height: 0 !important; height: calc(var(--sheet-h) - 1px) !important; overflow: hidden !important; }
+  .sheet-wrap { display: block !important; width: auto !important; min-width: 0 !important; }
+  .sheet { transform: none !important; margin-right: 0 !important; margin-bottom: 0 !important; min-height: 0 !important; height: calc(var(--sheet-h) - 1px) !important; overflow: hidden !important; }
   .paper { box-shadow: none !important; background: #fff !important; }
   .find-hit { background: none !important; }
   .ProseMirror tr, .ProseMirror img { break-inside: avoid; }
