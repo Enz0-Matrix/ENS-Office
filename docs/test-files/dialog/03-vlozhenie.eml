@@ -1,0 +1,25 @@
+Message-ID: <akt@example.test>
+From: =?utf-8?b?0JDQvdC90LAg0J/RgNC40LzQtdGA0L7QstCw?= <anna@example.test>
+To: =?utf-8?q?=D0=92=D1=8B?= <me@example.test>
+Subject: =?utf-8?b?0JDQutGCINGB0LLQtdGA0LrQuA==?=
+Date: Tue, 08 Jan 2030 09:15:00 +0300
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="ens-akt-0"
+
+--ens-akt-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Акт во вложении.
+
+--ens-akt-0
+Content-Type: text/csv
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*0*=utf-8''%D0%90%D0%BA%D1%82%20%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B8;
+ filename*1*=.csv
+MIME-Version: 1.0
+
+0JTQsNGC0LA70KHRg9C80LzQsAowNy4wMS4yMDMwOzE1MDAK
+
+--ens-akt-0--

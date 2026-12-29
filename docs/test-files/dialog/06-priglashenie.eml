@@ -1,0 +1,30 @@
+Message-ID: <priglashenie@example.test>
+From: =?utf-8?b?0JDQvdC90LAg0J/RgNC40LzQtdGA0L7QstCw?= <anna@example.test>
+To: =?utf-8?q?=D0=92=D1=8B?= <me@example.test>
+Subject: =?utf-8?b?0J/RgNC40LPQu9Cw0YjQtdC90LjQtTog0YHQvtCy0LXRidCw0L3QuNC1?=
+ =?utf-8?b?INC/0L4g0L/QvtGB0YLQsNCy0LrQtQ==?=
+Date: Wed, 09 Jan 2030 14:00:00 +0300
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="ens-priglashenie-0"
+
+--ens-priglashenie-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Приглашаю на совещание.
+
+--ens-priglashenie-0
+Content-Type: text/calendar
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invite.ics"
+MIME-Version: 1.0
+
+QkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KUFJPRElEOi0vL0VOUy1PZmZpY2UvL2V4YW1w
+bGUvL1JVDQpNRVRIT0Q6UkVRVUVTVA0KQkVHSU46VkVWRU5UDQpVSUQ6dnN0cmVjaGEtMUBleGFt
+cGxlLnRlc3QNClNVTU1BUlk60KHQvtCy0LXRidCw0L3QuNC1INC/0L4g0L/QvtGB0YLQsNCy0LrQ
+tQ0KRFRTVEFSVDoyMDMwMDExMVQwNzAwMDBaDQpEVEVORDoyMDMwMDExMVQwODAwMDBaDQpMT0NB
+VElPTjrQn9C10YDQtdCz0L7QstC+0YDQvdCw0Y8gMg0KT1JHQU5JWkVSOm1haWx0bzphbm5hQGV4
+YW1wbGUudGVzdA0KREVTQ1JJUFRJT0460JLQt9GP0YLRjCDQsNC60YIg0YHQstC10YDQutC4Lg0K
+RU5EOlZFVkVOVA0KRU5EOlZDQUxFTkRBUg0K
+
+--ens-priglashenie-0--
