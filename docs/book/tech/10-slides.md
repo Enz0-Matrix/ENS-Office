@@ -29,7 +29,7 @@
 ```bash
 cd app/slides && npm ci && npm run check && node tests/run.mjs
 ```
-`ENS_CHROMIUM=<путь>` запускает тесты на своём Chromium (целевой — 128), `LANG=C.UTF-8` нужен для русских имён файлов. Общие тесты, затрагивающие Slides: `app/shared/tests/` (`zoom.mjs`, `backstage.mjs`, `hotkeys.mjs` и другие).
+`ENS_CHROMIUM=<путь>` запускает тесты на своём Chromium (целевой: 128), `LANG=C.UTF-8` нужен для русских имён файлов. Общие тесты, затрагивающие Slides: `app/shared/tests/` (`zoom.mjs`, `backstage.mjs`, `hotkeys.mjs` и другие).
 
 Образцы в `app/slides/tests/fixtures`, их собирают скрипты `tests/make_*.py`. Проверочная презентация: `python3 app/slides/tests/make_check_deck.py`.
 
