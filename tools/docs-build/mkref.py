@@ -81,9 +81,12 @@ fp.text=''; fp.alignment=WD_ALIGN_PARAGRAPH.CENTER
 r=fp.add_run('ENS-Office. Техническая документация   ·   стр. '); r.font.size=Pt(9); r.font.color.rgb=GREY
 def fld(p,code):
     r=p.add_run(); r.font.size=Pt(9); r.font.color.rgb=GREY
-    for t,txt in (('begin',None),('instr',code),('end',None)):
+    # separate и сохранённое число нужны: без них часть программ не показывает номер вовсе.
+    for t,txt in (('begin',None),('instr',code),('separate',None),('text','1'),('end',None)):
         if t=='instr':
             e=OxmlElement('w:instrText'); e.set(qn('xml:space'),'preserve'); e.text=txt
+        elif t=='text':
+            e=OxmlElement('w:t'); e.text=txt
         else:
             e=OxmlElement('w:fldChar'); e.set(qn('w:fldCharType'),t)
         r._r.append(e)

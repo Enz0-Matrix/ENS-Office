@@ -829,13 +829,16 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
     return schema.marks.fmtRev.create({ id: prev ? prev.attrs.id as number : ++ctx.revSeq, author, date, before }).addToSet(list);
   };
   const marks = withChange(marksFor(ctx, fmt, href));
-  const field = ctx.fields[ctx.fields.length - 1];
   for (const c of r.children) {
+    // Поле может начинаться и заканчиваться внутри одного фрагмента, поэтому берём его на каждом шаге.
+    const field = ctx.fields[ctx.fields.length - 1];
     switch (c.localName) {
       case 'fldChar': {
         const t = attr(c, 'fldCharType');
         if (t === 'begin') ctx.fields.push({ phase: 'instr', instr: '' });
-        else if (t === 'separate' && field) {
+        // Поле без `separate` (без сохранённого результата, так пишут некоторые генераторы) разбирается по `end`.
+        // Внутри инструкции другого поля или скрытого результата ничего не показываем.
+        else if (field && (t === 'separate' || (t === 'end' && field.phase === 'instr' && ctx.fields.slice(0, -1).every((f) => f.phase === 'result' && !f.suppress)))) {
           field.phase = 'result';
           const m = /^\s*HYPERLINK\s+"([^"]+)"/i.exec(field.instr);
           const pg = /^\s*(PAGE|NUMPAGES)\b/i.exec(field.instr);
@@ -858,6 +861,7 @@ function parseRun(ctx: Ctx, r: Element, acc: InlineAcc, href: string | undefined
             acc.nodes.push(schema.nodes.field.create({ kind: pg[1].toUpperCase() === 'PAGE' ? 'page' : 'pages' }, null, marks));
             field.suppress = true;
           } else if (!/^\s*HYPERLINK/i.test(field.instr)) lose(ctx, 'поля (оглавление, дата и т. п. стали обычным текстом)');
+          if (t === 'end') ctx.fields.pop();
         } else if (t === 'end') ctx.fields.pop();
         break;
       }
