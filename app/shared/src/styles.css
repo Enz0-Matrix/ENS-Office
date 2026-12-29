@@ -649,3 +649,15 @@ textarea.macro-editor { resize: none; outline: 2px solid var(--accent); backgrou
 .macro-debug-vars th, .macro-debug-vars td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-all; }
 .macro-debug-vars tr.global td { color: var(--muted); }
 .macro-debug-note { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+
+/* Окно РЕД ОС 7 (appwindow.ts): строка с названием уже есть у самого окна, вторая шапка не нужна. Порядок задаётся
+   order: вкладки появляются и перерисовываются после переноса, а поиск и кнопка всё равно стоят справа. */
+.ens-appwindow header.titlebar { display: none; }
+.ens-appwindow .tabs { flex-wrap: wrap; align-items: center; }
+.ens-appwindow .tabs .quick-access { order: -1; margin: 0 6px 0 0; }
+:root.ens-appwindow .tabs .qa { color: var(--text); }
+:root.ens-appwindow .tabs .qa:hover:not(:disabled), :root.ens-appwindow .tabs .qa.on { background: var(--hover, #e6e6e6); }
+:root.ens-appwindow .tabs .qa:disabled { color: var(--muted); opacity: .6; }
+.ens-appwindow .tabs .search { order: 1; flex: 0 1 320px; min-width: 120px; margin: 0 0 0 auto; height: 26px; border: 1px solid var(--border); }
+.ens-appwindow .tabs .ens-report-button { order: 2; align-self: center; flex: none; height: 24px; margin-left: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); font: 12px sans-serif; white-space: nowrap; cursor: pointer; }
+.ens-appwindow .tabs .ens-report-button.recording { background: #a4262c; border-color: #a4262c; color: #fff; }

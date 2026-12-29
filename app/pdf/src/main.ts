@@ -3,6 +3,7 @@
 // (docs/10-ens-pdf-plan.md). На диске (Tauri, РЕД ОС 7) — desktop.ts, в браузере — скачивание копии. Лента, темы,
 // помощник и «Что-то не так» — общий код (app/shared).
 
+import { initAppWindow } from '../../shared/src/appwindow';
 import '../../shared/src/styles.css';
 import './pdf.css';
 import './icons';
@@ -1025,6 +1026,7 @@ empty.append(Object.assign(document.createElement('p'), { textContent: 'Пере
 pagesEl.append(empty);
 
 installProblemReport({ app: 'ENS-PDF', version: APP_VERSION, extra: () => ({ zoom: $('zoom-val').textContent, pages: doc?.info.sizes.length }) });
+initAppWindow();
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();

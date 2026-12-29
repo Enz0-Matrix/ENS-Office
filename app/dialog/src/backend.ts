@@ -21,8 +21,6 @@ const token: string | null = (() => {
   try { if (t) sessionStorage.setItem('ens-token', t); return t ?? sessionStorage.getItem('ens-token'); } catch { return t; }
 })();
 
-/** Окно программы РЕД ОС 7 (помощник), а не оболочка Tauri. */
-export const isHelper = (): boolean => !isTauri && token !== null;
 /** Есть ли программа-помощник, которая умеет ходить на почтовый сервер. */
 export const mailAvailable = (): boolean => isTauri || token !== null;
 

@@ -1,3 +1,4 @@
+import { initAppWindow } from '../../shared/src/appwindow';
 import '../../shared/src/styles.css';
 import '../../shared/src/themes.css';
 import '../../shared/src/themes2.css';
@@ -5323,6 +5324,7 @@ setOnBoltLay((down) => {
   refreshRibbon();
   grid.render();
 });
+initAppWindow();
 grid.onSelect = () => { boltOnSelect(); offerFormulaFix(); showValidationPrompt(); updateFormulaBar(); updateStatus(); refreshRibbon(); syncNumberFormat(); if (!editing) placeEditor(); };
 grid.scroller.addEventListener('scroll', () => { if (!editing) placeEditor(); });
 grid.scroller.addEventListener('mouseup', () => { if (!editing) focusGrid(); });

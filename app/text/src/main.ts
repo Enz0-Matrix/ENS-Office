@@ -1,5 +1,6 @@
 // ENS-Text: текстовый редактор ENS-Office. Лента, команды, файлы, восстановление.
 
+import { initAppWindow } from '../../shared/src/appwindow';
 import '../../shared/src/styles.css';
 import './text.css';
 import './icons';
@@ -2909,6 +2910,7 @@ initFileMenu({
 });
 installInputMenu();
 installProblemReport({ app: 'ENS-Text', version: APP_VERSION, extra: () => ({ zoom: document.getElementById('zoom-val')?.textContent }) });
+initAppWindow();
 initContextMenu({ view: () => view, sheet: $('sheet'), openLink: openHref, copyText: (t) => { void copyText(t).then(() => toast('Адрес ссылки скопирован')); } });
 proofView(view);
 initSpelling();
