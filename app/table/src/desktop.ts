@@ -98,7 +98,9 @@ async function takeSnapshot(): Promise<void> {
   if (!isDesktop) return;
   const id = host.doc().id;
   const bytes = m.toBytes();
-  await recovery.snapshot(id, bytes);
+  const write = recovery.snapshot(id, bytes);
+  snapshotWrite = write.then(() => {}, () => {});
+  try { await write; } finally { snapshotWrite = null; }
   hasSnapshot = true;
   lastSnapshot = Date.now();
   changedSinceSnapshot = false;
@@ -131,15 +133,20 @@ export function markChanged(): void {
 /** Запись в папку восстановления идёт или последняя не удалась: снимку на диске доверять нельзя (закрытие на РЕД ОС 7). */
 let writing = 0;
 let writeFailed = false;
-/** Правки, вынутые из очереди при закрытии окна, — их допишет flushOnClose. */
-let closingDiffs: Uint8Array | null = null;
+/** Основной снимок сейчас пишется: он очищает журнал, поэтому новые правки дописываются после него. */
+let snapshotWrite: Promise<void> | null = null;
 
 async function writeJournal(diffs: Uint8Array): Promise<void> {
   writing++;
+  const id = host.doc().id;
   try {
-    // Первая правка новой книги — сразу полный снимок (в нём уже есть эта правка).
-    if (!hasSnapshot) await snapshot();
-    else await recovery.append(host.doc().id, diffs);
+    // Первая правка новой книги — сразу полный снимок (в нём уже есть эта правка). Правки, сделанные,
+    // пока снимок пишется, в него не вошли — они идут в журнал.
+    if (!hasSnapshot && !snapshotWrite) await snapshot();
+    else {
+      if (snapshotWrite) await snapshotWrite;
+      await recovery.append(id, diffs);
+    }
     writeFailed = false;
   } catch (e) {
     writeFailed = true;
@@ -149,14 +156,21 @@ async function writeJournal(diffs: Uint8Array): Promise<void> {
   }
 }
 
+/**
+ * Забрать новые правки из движка сейчас: отметить книгу изменённой и отправить их в журнал. Вызывается перед
+ * любой проверкой «есть несохранённое?»: раз в секунду (tick) — поздно, окно успевают закрыть раньше.
+ * Отметка ставится сразу, до возврата из функции; обещание — о записи в журнал.
+ */
+export function syncDirty(): Promise<void> {
+  const diffs = host.model().flushSendQueue();
+  if (diffs.length <= emptyQueue) return Promise.resolve();
+  markChanged();
+  return isDesktop ? writeJournal(diffs) : Promise.resolve();
+}
+
 /** Раз в секунду: правки — в журнал; снимок — по расписанию и после простоя. */
 async function tick(): Promise<void> {
-  const m = host.model();
-  const diffs = m.flushSendQueue();
-  if (diffs.length > emptyQueue) {
-    markChanged();
-    if (isDesktop) await writeJournal(diffs);
-  }
+  await syncDirty();
   if (!isDesktop || !changedSinceSnapshot) return;
   const now = Date.now();
   const due = now - lastSnapshot >= settings.autosaveMinutes * 60_000;
@@ -230,6 +244,13 @@ export async function start(h: Host): Promise<void> {
   }
   emptyQueue = h.model().flushSendQueue().length;
   setInterval(() => void tick(), 1000);
+  if (!isDesktop) {
+    // Вкладка браузера: восстановления нет, поэтому закрытие и перезагрузку с несохранённым переспрашивает браузер.
+    window.addEventListener('beforeunload', (e) => {
+      void syncDirty();
+      if (host.doc().dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
   if (isDesktop) {
     setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
     if (isMobile) {
@@ -272,9 +293,18 @@ const KIND_NAMES: Record<string, string> = {
   ods: 'таблица OpenDocument (.ods)', 'xls-or-doc': 'файл старого формата (.xls или .doc)', csv: 'текст с разделителями (CSV)',
 };
 
+/** Браузер: книга в окне одна и на диске её нет — перед заменой спрашиваем. `false` — остаёмся в ней. */
+export async function mayReplaceBook(): Promise<boolean> {
+  void syncDirty();
+  const doc = host.doc();
+  if (!doc.dirty) return true;
+  const choice = await askSave(doc.title);
+  return choice === 'discard' || (choice === 'save' && await save());
+}
+
 export async function openDialog(): Promise<void> {
   if (!isDesktop) {
-    document.getElementById('file-input')!.click();
+    if (await mayReplaceBook()) document.getElementById('file-input')!.click();
     return;
   }
   try {
@@ -286,6 +316,7 @@ export async function openDialog(): Promise<void> {
 }
 
 export async function openPath(path: string): Promise<void> {
+  void syncDirty(); // только что набранное не должно считаться пустой книгой
   const doc = host.doc();
   if (isMobile) {
     if ((doc.dirty || doc.path) && !(await leaveBook())) return;
@@ -638,6 +669,7 @@ async function confirmHugeSave(m: Model): Promise<boolean> {
 
 async function writeBytes(path: string, isNew: boolean): Promise<boolean> {
   const doc = host.doc();
+  void syncDirty(); // правки, вошедшие в файл, не должны потом снова пометить книгу изменённой
   const bytes = bookBytes(host.model(), fileName(path));
   const expected = isNew ? 0 : doc.modifiedMs;
   try {
@@ -711,6 +743,7 @@ export async function openFromFolder(dir: string): Promise<void> {
 }
 
 async function download(): Promise<boolean> {
+  void syncDirty(); // правки, вошедшие в копию, не должны потом снова пометить книгу изменённой
   const doc = host.doc();
   beforeSave(host.model(), await currentUser());
   afterSave(host.model(), ''); celebrate(host.model());
@@ -805,6 +838,7 @@ async function offerRecovery(): Promise<void> {
       row.addEventListener('click', async (e) => {
         const act = (e.target as HTMLElement).dataset.act;
         if (act === 'restore') {
+          void syncDirty();
           const doc = window.__ensDoc?.();
           if (doc && !doc.dirty && !doc.path) await restore(d.session, d.id, d.meta.title);
           else if (isMobile) { if (!(await leaveBook())) return; await restore(d.session, d.id, d.meta.title); }
@@ -867,17 +901,10 @@ function setupCloseLocal(): void {
   // «Сохранить изменения?» спросит помощник после закрытия окна, если все правки уже на диске
   // (снимок и журнал). Иначе — запасной путь: браузер спросит «Покинуть сайт?», а временные файлы останутся.
   closeGuardLocal(
-    () => { const d = host.doc(); return { id: d.id, title: d.title, dirty: d.dirty }; },
-    () => {
-      const diffs = host.model().flushSendQueue();
-      if (diffs.length > emptyQueue) { closingDiffs = diffs; markChanged(); }
-      return !closingDiffs && hasSnapshot && writing === 0 && !writeFailed;
-    },
-    () => {
-      const diffs = closingDiffs;
-      closingDiffs = null;
-      if (diffs) void writeJournal(diffs);
-    },
+    // Правка, сделанная только что, забирается до вопроса «изменена ли книга»: запись в журнал начинается здесь же.
+    () => { void syncDirty(); const d = host.doc(); return { id: d.id, title: d.title, dirty: d.dirty }; },
+    () => hasSnapshot && writing === 0 && !writeFailed,
+    () => {}, // дописывать нечего: запись уже идёт
   );
 }
 

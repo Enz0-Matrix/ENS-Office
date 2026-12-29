@@ -52,6 +52,8 @@ await page.evaluate(() => {
 const original = await page.evaluate(() => Array.from(window.__mock.files.get('content://docs/1')));
 await page.keyboard.press('Control+o');
 await page.locator('.bs-body').getByText('Обзор').first().click({ timeout: 3000 }).catch(() => {});
+// Книгу только что правили (исходный файл готовили в ней же): перед заменой спрашивают о сохранении, даже если опрос ещё не прошёл.
+await page.locator('#recovery').getByRole('button', { name: 'Не сохранять' }).click({ timeout: 5000 });
 await page.waitForFunction(() => document.title.startsWith('Смета'), null, { timeout: 15000 }).catch(() => {});
 ok((await page.title()).startsWith('Смета'), `файл открыт: ${await page.title()}`);
 ok(await page.evaluate(() => window.__ens.model().getFormattedCellValue(0, 1, 1)) === 'было', 'A1 прочитана');
