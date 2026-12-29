@@ -77,7 +77,7 @@ def slide(title, expect, layout='only', new=False, note=''):
         text(t, title, 30, DARK, True, PP_ALIGN.LEFT)
     else:
         label(s, 400000, 150000, 10100000, 750000, title, 30, DARK, True)
-    if new:
+    if new == 'now':
         box(s, 10700000, 260000, 1150000, 420000, 'НОВОЕ', 'C00000', size=14, name='Метка «Новое»')
     b = box(s, 400000, 6050000, 11400000, 650000, 'Что должно быть: ' + expect, 'FFF4CE', size=12, color='3B3000', name='Что должно быть')
     b.text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
@@ -235,7 +235,7 @@ def grid(s, items, cols=4, top=1150000, h=900000, fill=ORANGE):
 # 1. Титул
 s = prs.slides.add_slide(prs.slide_layouts[LAYOUT['title']])
 text(s.shapes.title, 'ENS-Slides: проверка возможностей', 40, DARK, True)
-text(s.placeholders[1], 'Откройте в ENS-Slides, PowerPoint 2016 и Р7. На каждом слайде внизу написано, что должно быть. Метка «НОВОЕ» — версии 0.2.', 18, GREY)
+text(s.placeholders[1], 'Откройте в ENS-Slides, PowerPoint 2016 и Р7. На каждом слайде внизу написано, что должно быть. Метка «НОВОЕ» — версии 0.8.', 18, GREY)
 s.notes_slide.notes_text_frame.text = 'Заметки титульного слайда: должны быть видны под слайдом и в режиме докладчика.'
 
 # 2. Макет «Заголовок и объект», оформление текста
@@ -326,6 +326,25 @@ for i, row in enumerate(rows):
     for j, v in enumerate(row):
         tbl.cell(i, j).text = v
 tbl.cell(3, 0).merge(tbl.cell(3, 1))
+
+# Стили таблиц
+s = slide('Стили таблиц', 'четыре таблицы разных стилей: заголовок и итог выделены, строки чередуются, у тёмной белый текст; в левой верхней таблице у одной ячейки толстая красная левая граница.', new='now')
+STYLES = [('Средний 2, акцент 1', '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}'), ('Светлый 1, акцент 2', '{0E3FDE45-AF77-4B5C-9715-49D594BDF05E}'),
+          ('Тёмный 1, акцент 6', '{AF606853-7671-496A-8E4F-DF71F8EC918B}'), ('Из темы 1, акцент 5', '{35758FB7-9AC5-4552-8A53-C91805E547FA}')]
+for n, (title, guid) in enumerate(STYLES):
+    x, y = 400000 + (n % 2) * 5800000, 1100000 + (n // 2) * 2450000
+    label(s, x, y, 5400000, 350000, title, 14, DARK, True)
+    frame = s.shapes.add_table(4, 3, Emu(x), Emu(y + 420000), Emu(5400000), Emu(1520000))
+    table = frame.table
+    table.first_row = table.last_row = table.first_col = table.horz_banding = True
+    frame._element.find('.//' + qn('a:tableStyleId')).text = guid
+    for i, row in enumerate([['Раздел', 'План', 'Факт'], ['Слайды', '20', '24'], ['Эффекты', '30', '41'], ['Итого', '50', '65']]):
+        for j, v in enumerate(row):
+            table.cell(i, j).text = v
+            table.cell(i, j).text_frame.paragraphs[0].runs[0].font.size = Pt(14)
+    if n == 0:
+        tcPr = table.cell(1, 0)._tc.get_or_add_tcPr()
+        tcPr.insert(0, etree.fromstring(f'<a:lnL xmlns:a="{A}" w="76200"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:lnL>'))
 
 # 7. Диаграммы
 s = slide('Диаграммы', 'гистограмма с двумя рядами, круговая и график; подписи категорий по-русски. В ENS-Slides двойной щелчок открывает данные и оформление; оформление из файла сохраняется (смена вида упростит его, будет предупреждение).')
@@ -437,13 +456,13 @@ for focus in (0, 1, 2):
 s = slide('Проверить в самой программе (не в файле)', 'каждый пункт работает; «Сохранить» предлагает новое имя и не перезаписывает этот файл.', 'content', True)
 body = s.placeholders[1]
 body.left, body.top, body.width, body.height = 400000, 1100000, 11400000, 4700000
-items = ['Фигура: поворот, жёлтые ромбы, концы линии; столбцы таблицы — мышью', 'Направляющие при перетаскивании; «Формат объекта → Выровнять»', '«Формат фигуры»: заливка, контур, стрелки, тень; боковая область не закрывает объект', 'Анимация: цветовые эффекты, звук WAV, точки пути на слайде', 'Вид: орфография и запятые (в надписи и заметках)', 'Файл: создать, открыть, сохранить под новым именем, параметры', 'F5 — показ; Alt+F5 — режим докладчика; Ctrl+P — печать и PDF', 'Отмена и повтор; закрытие с несохранёнными изменениями — вопрос']
+items = ['Фигура: поворот, жёлтые ромбы, концы линии; столбцы таблицы — мышью', 'Направляющие при перетаскивании; «Формат объекта → Выровнять»', '«Формат фигуры»: заливка, контур, стрелки, тень; боковая область не закрывает объект', 'Анимация: цветовые эффекты, звук WAV, точки пути на слайде', 'Вид: орфография и запятые (в надписи и заметках)', 'Файл: создать, открыть, сохранить под новым именем, параметры', 'F5 — показ; Alt+F5 — режим докладчика; Ctrl+P — печать и PDF', 'Отмена и повтор; закрытие с несохранёнными изменениями — вопрос', 'Растянуть таблицу: рамка совпадает с ней; Ctrl+колесо меняет только масштаб слайда']
 body.text_frame.text = items[0]
 for it in items[1:]:
     body.text_frame.add_paragraph().text = it
 for p in body.text_frame.paragraphs:
     for r in p.runs:
-        r.font.size = Pt(20)
+        r.font.size = Pt(18)
 
 prs.core_properties.author = 'ENS-Office'
 prs.core_properties.last_modified_by = 'ENS-Office'
