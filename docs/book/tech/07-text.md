@@ -36,7 +36,7 @@ ENS-Text написан на TypeScript, собирается Vite. Текст �
 | Редактирование | `editor.ts`, `marks.ts`, `textcase.ts`, `tabs.ts`, `numbering.ts`, `outline.ts`, `toc.ts`, `track.ts` | состояние, форматирование, списки, структура, оглавление |
 | Вёрстка | `pagination.ts`, `sections.ts`, `hf.ts`, `ruler.ts` | страницы, разделы, колонтитулы, линейки |
 | DOCX | `docx.ts`, `chart-docx.ts` | чтение и запись Office Open XML |
-| Чужие форматы | `import/` (`index.ts`, `sniff.ts`, `zipscan.ts`, `odt.ts`, `rtf.ts`, `doc.ts`, `text.ts`, `crude.ts`, `lists.ts`), `export/` (`index.ts`, `odt.ts`, `rtf.ts`, `save-as-ui.ts`), контейнер CFB — `app/shared/src/cfb.ts` | открытие odt, rtf, doc, txt, md, html и запись odt и rtf (ADR-036) |
+| Чужие форматы | `import/` (`index.ts`, `sniff.ts`, `zipscan.ts`, `odt.ts`, `rtf.ts`, `doc.ts`, `text.ts`, `crude.ts`, `lists.ts`), `export/` (`index.ts`, `odt.ts`, `rtf.ts`, `save-as-ui.ts`), контейнер CFB в `app/shared/src/cfb.ts` | открытие odt, rtf, doc, txt, md, html и запись odt и rtf (ADR-036) |
 | Стили | `styles-gallery.ts` | галерея стилей на «Главной» (ADR-034) |
 | Рисунки и таблицы | `images-ui.ts`, `floats.ts`, `frameview.ts`, `graphics.ts`, `app/shared/src/smart-guides.ts`, `tables-ui.ts`, `table-design.ts`, `table-formulas.ts`, `paste-special.ts` | ручки размера, плавающие объекты, фигуры, направляющие, таблицы, вставка из Excel |
 | Ссылки | `bookmarks*.ts`, `captions*.ts`, `xref.ts`, `footnotes.ts`, `biblio*.ts`, `comments.ts` | закладки, подписи, перекрёстные ссылки, сноски, литература, примечания |
@@ -112,7 +112,7 @@ ENS-Text написан на TypeScript, собирается Vite. Текст �
 
 ## Скорость
 
-Замер 29.12.2026 тестом «вёрстка: большой документ» (`ONLY='большой документ' npm test`), три прогона, облачный контейнер (4 ядра Xeon 2,1 ГГц, headless Chromium из Playwright, Linux): документ из 3000 абзацев (131 страница) загружается за 280–290 мс, расчёт страниц около 60 мс, одна правка около 25 мс. Тест падает, если правка занимает 60 мс и больше. На РЕД ОС 7, Chromium 128, слабом компьютере и реальных документах скорость не измерялась.
+Замер 29.12.2026 тестом «вёрстка: большой документ» (`ONLY='большой документ' npm test`), три прогона, облачный контейнер (4 ядра Xeon 2,1 ГГц, headless Chromium из Playwright, Linux): документ из 3000 абзацев (131 страница) загружается за от 280 до 290 мс, расчёт страниц около 60 мс, одна правка около 25 мс. Тест падает, если правка занимает 60 мс и больше. На РЕД ОС 7, Chromium 128, слабом компьютере и реальных документах скорость не измерялась.
 
 ## Рисунки и фигуры
 
