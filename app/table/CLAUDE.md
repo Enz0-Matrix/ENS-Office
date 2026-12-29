@@ -11,3 +11,9 @@
 
 ## Рабочий список
 Список пробелов до полной замены Р7 и расхождений с Excel, с состоянием по версиям: `docs/08-ens-table-gaps.md`.
+
+## Где что
+- Сводные: `src/pivot.ts` (расчёт и XML), `pivot-ui.ts`, `slicers.ts`; движок только хранит их (`core/ironcalc/base/src/ens_pivot.rs`). Функция движка читает сводную из `functions/getpivotdata.rs`.
+- Макросы: `src/macro-*.ts`, `src/vba/`, общий интерпретатор `app/shared/src/vba`.
+- Новая функция листа: `functions/mod.rs`, `static_analysis.rs`, `language/mod.rs`, `generate_language` (`languages.json`, `main.rs`, `ru_names.py`), затем пересобрать `language.bin`; в интерфейсе `funclib.ts` и `functions.ts`.
+- Тесты: `tests/*.mjs` по одному при `npx vite --port 5173`; в CI не запускаются. Проверочные книги: `docs/test-files/README.md`.
