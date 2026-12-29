@@ -113,6 +113,7 @@ await B.bringToFront();
 await B.locator('.sheet-tab', { hasText: 'Лист1' }).click();
 await B.evaluate(() => window.__ens.grid.select(5, 3));
 await B.keyboard.press('Control+Alt+v');
+await B.waitForSelector('#context-menu button'); // меню строится после чтения системного буфера
 const psLabels = await B.$$eval('#context-menu button', (b) => b.map((x) => x.textContent));
 ok(psLabels.some((l) => l.includes('Вставить связь')), `спецвставка в B: ${psLabels.join(' | ')}`);
 await menuClick(B, 'Вставить связь');

@@ -5383,8 +5383,7 @@ async function autosum(): Promise<void> {
 
 async function newBook(): Promise<void> {
   if (isDesktop) { await desk.newWindow(); return; }
-  void desk.syncDirty();
-  if (doc.dirty && !(await ask('Текущая книга не сохранена. Создать новую? Несохранённые изменения пропадут.', 'Создать', 'Отмена'))) return;
+  if (!(await desk.mayReplaceBook())) return;
   setModel(newWorkbook(localeId()), desk.newDoc());
 }
 

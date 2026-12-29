@@ -244,6 +244,13 @@ export async function start(h: Host): Promise<void> {
   }
   emptyQueue = h.model().flushSendQueue().length;
   setInterval(() => void tick(), 1000);
+  if (!isDesktop) {
+    // Вкладка браузера: восстановления нет, поэтому закрытие и перезагрузку с несохранённым переспрашивает браузер.
+    window.addEventListener('beforeunload', (e) => {
+      void syncDirty();
+      if (host.doc().dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
   if (isDesktop) {
     setInterval(() => void recovery.heartbeat().catch(() => {}), 30_000);
     if (isMobile) {
@@ -286,9 +293,18 @@ const KIND_NAMES: Record<string, string> = {
   ods: 'таблица OpenDocument (.ods)', 'xls-or-doc': 'файл старого формата (.xls или .doc)', csv: 'текст с разделителями (CSV)',
 };
 
+/** Браузер: книга в окне одна и на диске её нет — перед заменой спрашиваем. `false` — остаёмся в ней. */
+export async function mayReplaceBook(): Promise<boolean> {
+  void syncDirty();
+  const doc = host.doc();
+  if (!doc.dirty) return true;
+  const choice = await askSave(doc.title);
+  return choice === 'discard' || (choice === 'save' && await save());
+}
+
 export async function openDialog(): Promise<void> {
   if (!isDesktop) {
-    document.getElementById('file-input')!.click();
+    if (await mayReplaceBook()) document.getElementById('file-input')!.click();
     return;
   }
   try {
@@ -727,6 +743,7 @@ export async function openFromFolder(dir: string): Promise<void> {
 }
 
 async function download(): Promise<boolean> {
+  void syncDirty(); // правки, вошедшие в копию, не должны потом снова пометить книгу изменённой
   const doc = host.doc();
   beforeSave(host.model(), await currentUser());
   afterSave(host.model(), ''); celebrate(host.model());
