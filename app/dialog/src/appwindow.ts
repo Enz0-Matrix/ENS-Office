@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Чтобы окно вело себя как программа, а не как страница: своё меню по правой кнопке вместо браузерного
 // («Назад», «Обновить», «Просмотр кода»), без перезагрузки по F5, а в окне РЕД ОС 7 без второй шапки.
+import { initAppWindow as initHelperWindow } from '../../shared/src/appwindow';
 import { copyText } from '../../shared/src/platform';
 import { showItemsMenu, textField, type ExtraItem } from '../../shared/src/input-menu';
 
@@ -37,8 +38,8 @@ export function frameMenu(frame: HTMLIFrameElement): void {
   });
 }
 
-/** `installed`: установленная программа; `helper`: окно Chromium на РЕД ОС 7, у которого своя строка заголовка. */
-export function initAppWindow(installed: boolean, helper: boolean): void {
+/** `installed`: установленная программа. */
+export function initAppWindow(installed: boolean): void {
   // Ждём, пока отработают обработчики общего меню и самих элементов (всплытие до window).
   addEventListener('contextmenu', (e) => menu(e));
   if (installed) {
@@ -48,8 +49,6 @@ export function initAppWindow(installed: boolean, helper: boolean): void {
       if (k === 'F5' || ((e.ctrlKey || e.metaKey) && (k === 'KeyR' || k === 'KeyU'))) e.preventDefault();
     }, true);
   }
-  if (!helper) return;
-  // Название уже в заголовке окна: состояние ящика и кнопка «Что-то не так» переезжают в строку вкладок.
-  document.documentElement.classList.add('dlg-appwindow');
-  document.getElementById('tabs')!.append(document.getElementById('src')!, ...document.querySelectorAll('.titlebar .ens-report-button'));
+  // Окно РЕД ОС 7: одна верхняя строка (общее для пакета); состояние ящика переезжает в строку вкладок.
+  initHelperWindow(['#src']);
 }

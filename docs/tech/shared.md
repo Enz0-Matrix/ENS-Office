@@ -46,6 +46,7 @@
 | `ribbon-layout.ts`, `ribbon-customize.ts`, `ribbon-presets.ts`, `qat.ts` | настройка ленты и панели быстрого доступа (ADR-043): модель, окно, готовые виды. Хранение `ens-<app>.ribbonLayout`. Тесты: `ribbon-customize.mjs`, `qat.mjs`, `app/table/tests/ribbon-layout.mjs` |
 | `hotkeys.ts`, `keytips.ts` | свои горячие клавиши (`ens-<app>.hotkeys`) и Alt-подсказки. Тесты: `hotkeys.mjs`, `keytips.mjs` |
 | `zoom.ts` | Ctrl+колесо и Ctrl+плюс, минус, 0 меняют масштаб документа. Тест: `zoom.mjs` |
+| `appwindow.ts` | одна верхняя строка в окне РЕД ОС 7: шапка скрывается, быстрый доступ, поиск и «Что-то не так» переезжают в строку вкладок. Тест с настоящим помощником: `appwindow.mjs` |
 | `problem-report.ts` | «Что-то не так» (ADR-041) |
 | `whats-new.ts` | карточка «Что нового» из заметок выпуска |
 | `proof/` | орфография, запятые, общий словарь и окно «Словарь» (ADR-046). Тест: `dictionary.mjs` |

@@ -710,6 +710,8 @@ export function renderRibbon(tabsEl: HTMLElement, bodyEl: HTMLElement, onFile: (
 
   // Правый щелчок по ленте и строке вкладок, как в Office.
   const context = (e: MouseEvent): void => {
+    // Уже обработано (панель быстрого доступа внутри строки вкладок) или поле поиска там же: у него своё меню.
+    if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('input'))) return;
     e.preventDefault();
     closeMenu?.();
     const pop = document.createElement('div');

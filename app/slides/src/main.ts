@@ -2,6 +2,7 @@
 // ENS-Slides 0.8.0: редактор презентаций. Слева миниатюры, в центре слайд, снизу заметки; лента и команды — общий код
 // (app/shared, ADR-003, ADR-016). Модель — model.ts, вид — render.ts, текст — textedit.ts (ProseMirror), PPTX — pptx-*.ts.
 
+import { initAppWindow } from '../../shared/src/appwindow';
 import '../../shared/src/styles.css';
 import './slides.css';
 import './icons';
@@ -1458,6 +1459,7 @@ document.addEventListener('drop', (e) => {
 // ---------- запуск ----------
 
 installProblemReport({ app: 'ENS-Slides', version: APP_VERSION, extra: () => ({ zoom: document.getElementById('zoom-val')?.textContent }) });
+initAppWindow();
 bindThemeUi(dialog, (text) => toast(text));
 initThemes();
 await loadFonts();
