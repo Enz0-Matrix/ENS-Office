@@ -5383,12 +5383,13 @@ async function autosum(): Promise<void> {
 
 async function newBook(): Promise<void> {
   if (isDesktop) { await desk.newWindow(); return; }
+  void desk.syncDirty();
   if (doc.dirty && !(await ask('Текущая книга не сохранена. Создать новую? Несохранённые изменения пропадут.', 'Создать', 'Отмена'))) return;
   setModel(newWorkbook(localeId()), desk.newDoc());
 }
 
 initBackstage({
-  docInfo: () => ({ title: doc.title, path: doc.path, dirty: doc.dirty }),
+  docInfo: () => (void desk.syncDirty(), { title: doc.title, path: doc.path, dirty: doc.dirty }),
   recent: () => { refreshShared(); return settings.recent; },
   pinned: () => { refreshShared(); return settings.pinned; },
   pin: desk.pin,
