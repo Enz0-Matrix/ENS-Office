@@ -1,0 +1,21 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:Анна Примерова
+EMAIL:anna@example.test
+ORG:ООО «Пример»
+TEL:+7 900 000-00-01
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Борис Пробный
+EMAIL:boris@example.test
+ORG:Отдел закупок
+TEL:+7 900 000-00-02
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Вера Образцова
+EMAIL:vera@example.test
+ORG:Склад
+TEL:+7 900 000-00-03
+END:VCARD

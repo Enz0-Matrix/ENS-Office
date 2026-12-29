@@ -1,6 +1,7 @@
 # ENS-Dialog (0.6.0, предварительная)
 Почтовый клиент с перепиской как в мессенджере. Решения: ADR-037 (`docs/02-decisions.md`), исследование `docs/dialog-research.md`.
-Стек: TypeScript + Vite, общий код из `app/shared` (ADR-016), позже оболочка Tauri и помощник РЕД ОС 7 (по образцу Slides).
+Стек: TypeScript + Vite, общий код из `app/shared` (ADR-016), оболочка Tauri и помощник РЕД ОС 7 (по образцу Slides).
+Документы: руководство `docs/book/user/30-dialog.md` и `docs/book/tech/10-dialog.md`, замеры `docs/speed/dialog.md`, примеры `docs/test-files/dialog`. Меняешь поведение: поправь руководство.
 Модули: `mail.ts` (модель), `threads.ts` (беседы), `sanitize.ts` (безопасный HTML), `view.ts` (список, беседа, карточки), `fixtures.ts` (тестовые письма). Тесты: `npm test` (`tests/run.mjs`). Chromium 128, РЕД ОС 7: не использовать новее без запасного варианта.
 
 ## Оболочка и РЕД ОС 7
@@ -13,7 +14,7 @@
 - Сборка под РЕД ОС 7: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.17` (проверено, нужна glibc не новее 2.17).
 
 ## Подключение к почте
-- `src/backend.ts`: `fetchMail` (Tauri: команда `mail_fetch`, РЕД ОС 7: запрос `/api/mail_fetch` к помощнику с ключом окна), учётная запись в памяти окна (пароль на диск не пишется, сохраняются сервер и имя), `src/accounts-ui.ts`: окно учётной записи. Читаются «Входящие» и «Отправленные».
+- `src/backend.ts`: `fetchMail` (Tauri: команда `mail_fetch`, РЕД ОС 7: запрос `/api/mail_fetch` к помощнику с ключом окна), пароль в памяти окна и по галочке в системной ключнице (см. «Пароль»), в хранилище окна только сервер и имя, `src/accounts-ui.ts`: окно учётной записи. Читаются «Входящие» и «Отправленные».
 - `src-tauri/src/lib.rs`: своя оболочка Dialog (окно и `mail_fetch`); помощник РЕД ОС 7: команда `mail_fetch` в общем `app/table/redos7/src/main.rs` (только с возможностью `dialog`).
 - Тест `tests/run.mjs` подменяет ответ помощника; с `ENS_IMAP_TEST=1` и собранным `mail-core` (`cargo build`) идёт настоящий Dovecot через `dialog-imap`.
 
