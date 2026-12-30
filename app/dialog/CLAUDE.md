@@ -1,4 +1,4 @@
-# ENS-Dialog (0.6.0, предварительная)
+# ENS-Dialog (0.7.0, предварительная)
 Почтовый клиент с перепиской как в мессенджере. Решения: ADR-037 (`docs/02-decisions.md`), исследование `docs/dialog-research.md`.
 Стек: TypeScript + Vite, общий код из `app/shared` (ADR-016), оболочка Tauri и помощник РЕД ОС 7 (по образцу Slides).
 Документы: руководство `docs/book/user/30-dialog.md` и `docs/book/tech/10-dialog.md`, замеры `docs/speed/dialog.md`, примеры `docs/test-files/dialog`. Меняешь поведение: поправь руководство.
