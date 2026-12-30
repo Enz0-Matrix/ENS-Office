@@ -522,8 +522,6 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
             ens_dialog_mail::chat_remove()?;
             json_reply(json!(null))
         }
-        #[cfg(feature = "dialog")]
-        "chat_call" => json_reply(ens_dialog_mail::chat_call(&j().get("request").cloned().unwrap_or_default())?),
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }
@@ -544,6 +542,12 @@ fn content_type(path: &Path) -> &'static str {
         "json" => "application/json",
         _ => "application/octet-stream",
     }
+}
+
+#[cfg(feature = "dialog")]
+fn chat_request(body: &[u8]) -> Reply {
+    let v: Value = serde_json::from_slice(body).map_err(|e| format!("неверный запрос: {e}"))?;
+    json_reply(ens_dialog_mail::chat_call(v.get("request").unwrap_or(&Value::Null))?)
 }
 
 #[cfg(feature = "dialog")]
@@ -575,13 +579,15 @@ fn serve(app: Arc<App>, server: Server, browser_done: Arc<AtomicBool>) {
         }
         let url = req.url().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-        // ENS-Dialog: ожидание новых писем длится минуты, а остальные команды идут по одной. Отдельный поток.
+        // ENS-Dialog: ожидание новых писем длится минуты, а чат ждёт свой сервер; остальные команды идут по одной.
+        // Поэтому эти две в отдельных потоках.
         #[cfg(feature = "dialog")]
-        if path == "/api/mail_wait" && *req.method() == Method::Post && get("x-ens-token") == Some(app.token.as_str()) {
+        if (path == "/api/mail_wait" || path == "/api/chat_call") && *req.method() == Method::Post && get("x-ens-token") == Some(app.token.as_str()) {
+            let chat = path == "/api/chat_call";
             let mut body = Vec::new();
             let _ = req.as_reader().read_to_end(&mut body);
             std::thread::spawn(move || {
-                let (status, r) = match wait_mail(&body) {
+                let (status, r) = match if chat { chat_request(&body) } else { wait_mail(&body) } {
                     Ok(r) => ("200 OK", r),
                     Err(e) => ("400 Bad Request", Response::from_data(e.into_bytes())),
                 };

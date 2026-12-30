@@ -44,6 +44,36 @@ async fn two_users_talk() {
     a.sync().await.unwrap();
     assert_eq!(a.history(&room, 50).await.unwrap().len(), 3);
 
+    // Личная беседа: по короткому имени, повторно та же, с приглашением; незнакомцу не пишем.
+    assert!(a.direct("nobody").await.unwrap_err().contains("не найден"));
+    assert!(a.direct("proba").await.is_err());
+    let dm = a.direct("proba2").await.unwrap();
+    a.sync().await.unwrap();
+    assert_eq!(a.direct("@proba2:ens.test").await.unwrap(), dm);
+    b.sync().await.unwrap();
+    assert!(b.rooms().await.unwrap().iter().any(|r| r.id == dm && r.invited && r.direct));
+    b.join(&dm).await.unwrap();
+    b.sync().await.unwrap();
+    a.sync().await.unwrap();
+    // Непрочитанное и отметка о прочтении.
+    a.send(&dm, "лично").await.unwrap();
+    b.sync().await.unwrap();
+    let got = b.history(&dm, 10).await.unwrap();
+    let last = got.last().unwrap();
+    assert_eq!(last.text, "лично");
+    assert!(b.rooms().await.unwrap().iter().any(|r| r.id == dm && r.unread > 0), "есть непрочитанное");
+    b.read(&dm, &last.id).await.unwrap();
+    b.sync().await.unwrap();
+    assert!(b.rooms().await.unwrap().iter().any(|r| r.id == dm && r.unread == 0), "после отметки непрочитанных нет");
+    // Выход и повторное приглашение.
+    b.leave(&room).await.unwrap();
+    b.sync().await.unwrap();
+    assert!(!b.rooms().await.unwrap().iter().any(|r| r.id == room));
+    a.sync().await.unwrap();
+    a.invite(&room, "proba2").await.unwrap();
+    b.sync().await.unwrap();
+    assert!(b.rooms().await.unwrap().iter().any(|r| r.id == room && r.invited));
+
     a.logout().await.unwrap();
     b.logout().await.unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
