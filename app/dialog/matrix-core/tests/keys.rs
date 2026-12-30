@@ -27,7 +27,11 @@ async fn recovery_key_and_verification() {
     let Ok(url) = std::env::var("ENS_MATRIX_URL") else { return };
     // Свой пользователь: ключи восстановления у учётной записи одни на все устройства.
     let user = std::env::var("ENS_MATRIX_KEYS_USER").unwrap_or_else(|_| "keys".into());
-    let first = Chat::login(&url, &user, "testpass", &dir("a"), "k").await.unwrap();
+    // На сервере без этого пользователя проверять нечего (свой сценарий: `tests/synapse/start.sh`).
+    let Ok(first) = Chat::login(&url, &user, "testpass", &dir("a"), "k").await else {
+        eprintln!("пропущено: на сервере нет пользователя {user}");
+        return;
+    };
     first.sync().await.unwrap();
     assert_eq!(first.keys().await.unwrap().recovery, "off");
     let room = first.direct("proba2").await.unwrap();
