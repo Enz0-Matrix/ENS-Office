@@ -3,6 +3,7 @@
 # Запуск: sh start.sh <каталог> [<каталог venv>]
 #   http://127.0.0.1:8008 и https://localhost:8448 (свой удостоверяющий центр: <каталог>/ca.pem),
 #   пользователи proba и proba2 (пароль testpass), вход через браузер (SSO) пользователем sso-user.
+#   Третий аргумент `reg`: открыта регистрация по коду приглашения (код пишется в <каталог>/token).
 set -e
 DIR=${1:?каталог}
 VENV=${2:-/var/tmp/syn}
@@ -40,6 +41,9 @@ oidc_providers:
 sso:
   client_whitelist: ["http://127.0.0.1"]
 CONF
+if [ "$3" = reg ]; then
+  printf 'enable_registration: true\nregistration_requires_token: true\nrc_registration: { per_second: 100, burst_count: 100 }\n' >> h.yaml
+fi
 python3 - <<'PY'
 import re
 text = open("h.yaml").read()
@@ -51,4 +55,15 @@ echo $! > oidc.pid
 "$VENV/bin/synctl" start h.yaml >/dev/null
 for i in $(seq 60); do curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break; sleep 1; done
 for u in proba proba2 keys; do "$VENV/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008 >/dev/null; done
+if [ "$3" = reg ]; then
+  "$VENV/bin/register_new_matrix_user" -c h.yaml -u admin -p testpass --admin http://127.0.0.1:8008 >/dev/null
+  python3 - > token <<'PY'
+import json, urllib.request
+def post(path, body, token=None):
+    head = {"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {})}
+    return json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8008" + path, json.dumps(body).encode(), head)))
+access = post("/_matrix/client/v3/login", {"type": "m.login.password", "identifier": {"type": "m.id.user", "user": "admin"}, "password": "testpass"})["access_token"]
+print(post("/_synapse/admin/v1/registration_tokens/new", {}, access)["token"], end="")
+PY
+fi
 echo "Synapse готов: http://127.0.0.1:8008, https://localhost:8448"

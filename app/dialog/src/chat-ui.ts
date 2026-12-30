@@ -30,7 +30,13 @@ export function chatWindow(): void {
       <label>Имя<input name="user" autocomplete="username" placeholder="ivan или @ivan:example.ru"></label>
       <label>Пароль<input name="password" type="password" autocomplete="current-password"></label>
       <details class="dlg-chat-ca"><summary>Сертификат организации</summary><p class="dlg-hint">Нужен, только если у сервера свой удостоверяющий центр и его сертификат не установлен в систему.</p><div class="dlg-sig-row"><input name="ca" placeholder="файл .crt или .pem" aria-label="Файл корневого сертификата"><button type="button" class="dlg-btn" data-f="ca">Выбрать…</button></div></details>
-      <div class="dlg-sig-row"><button type="submit" class="dlg-btn primary">Войти</button><button type="button" class="dlg-btn" data-f="sso" title="Единый вход организации: пароль вводится в браузере, программа его не видит">Войти через браузер (SSO)</button></div>
+      <div class="dlg-chat-signup" hidden>
+        <label>Повторите пароль<input name="password2" type="password" autocomplete="new-password"></label>
+        <label class="dlg-chat-token" hidden>Код приглашения<input name="token" autocomplete="off"></label>
+        <div class="dlg-chat-terms" hidden></div>
+        <div class="dlg-sig-row"><button type="button" class="dlg-btn primary" data-f="register">Зарегистрироваться</button><button type="button" class="dlg-btn" data-f="signin">Назад ко входу</button></div>
+      </div>
+      <div class="dlg-sig-row dlg-chat-enter"><button type="submit" class="dlg-btn primary">Войти</button><button type="button" class="dlg-btn" data-f="signup" title="Завести новую учётную запись на этом сервере">Регистрация</button><button type="button" class="dlg-btn" data-f="sso" title="Единый вход организации: пароль вводится в браузере, программа его не видит">Войти через браузер (SSO)</button></div>
       <div class="dlg-chat-sso" role="status" hidden><p class="dlg-hint">Войдите на странице, открывшейся в браузере. Если она не открылась, скопируйте адрес:</p><input name="ssourl" readonly aria-label="Адрес страницы входа"><button type="button" class="dlg-btn" data-f="sso-cancel">Отменить вход</button></div>
     </form>
     <div class="dlg-chat-main" hidden>
@@ -154,9 +160,43 @@ export function chatWindow(): void {
   };
   const where = () => ({ url: value(login, 'url'), user: value(login, 'user'), ca: value(login, 'ca') });
   submit(login, async () => {
+    // Enter в полях регистрации не должен пытаться войти.
+    if (!signup.hidden) return register();
     const password = (login.elements.namedItem('password') as HTMLInputElement).value;
     if (!value(login, 'user') || !password) throw new Error('Введите имя и пароль или нажмите «Войти через браузер».');
     await entered(await chatCall<{ remembered: boolean }>('login', { ...where(), password }));
+  });
+  // Регистрация: сначала спрашиваем сервер, открыта ли она и что для неё нужно.
+  const signup = q('.dlg-chat-signup'), enter = q('.dlg-chat-enter'), tokenRow = q('.dlg-chat-token'), terms = q('.dlg-chat-terms'), passInput = login.elements.namedItem('password') as HTMLInputElement;
+  const mode = (on: boolean): void => { signup.hidden = !on; enter.hidden = on; passInput.autocomplete = on ? 'new-password' : 'current-password'; };
+  q('[data-f="signup"]').onclick = () => void act(async () => {
+    const info = await chatCall<{ open: boolean; reason: string; token: boolean; terms: { name: string; url: string }[] }>('signup_info', where());
+    if (!info.open) throw new Error(info.reason);
+    tokenRow.hidden = !info.token;
+    terms.hidden = !info.terms.length;
+    terms.replaceChildren(...info.terms.map((t) => el('p', 'dlg-hint', `${t.name}: ${t.url}`)));
+    if (info.terms.length) {
+      const label = el('label', 'dlg-inline'), check = el('input');
+      check.type = 'checkbox'; check.name = 'agree';
+      label.append(check, 'Я согласен с правилами сервера');
+      terms.append(label);
+    }
+    mode(true);
+  });
+  q('[data-f="signin"]').onclick = () => { err.hidden = true; mode(false); };
+  const register = async (): Promise<void> => {
+    const password = passInput.value;
+    if (!value(login, 'user') || !password) throw new Error('Введите имя и пароль.');
+    if (password !== (login.elements.namedItem('password2') as HTMLInputElement).value) throw new Error('Пароли не совпадают.');
+    const agree = login.elements.namedItem('agree') as HTMLInputElement | null;
+    if (agree && !agree.checked) throw new Error('Без согласия с правилами сервера регистрация невозможна.');
+    await entered(await chatCall<{ remembered: boolean }>('register', { ...where(), password, token: value(login, 'token') }));
+    mode(false);
+  };
+  q('[data-f="register"]').onclick = () => void act(async () => {
+    const b = q<HTMLButtonElement>('[data-f="register"]');
+    b.disabled = true;
+    try { await register(); } finally { b.disabled = false; }
   });
   const ssoBox = q('.dlg-chat-sso'), ssoBtn = q<HTMLButtonElement>('[data-f="sso"]');
   const stopSso = (): void => { clearTimeout(ssoTimer); ssoTimer = 0; ssoBox.hidden = true; ssoBtn.disabled = false; void chatCall('sso_cancel').catch(() => {}); };

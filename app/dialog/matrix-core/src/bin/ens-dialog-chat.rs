@@ -2,7 +2,7 @@
 //! Модуль чата ENS-Dialog: отдельная программа, ставится по желанию (ADR-038). Почта без неё работает как раньше.
 //! Запуск: `ens-dialog-chat <папка данных>`. Обмен строками JSON через stdin и stdout:
 //! запрос `{"id":1,"cmd":"rooms"}`, ответ `{"id":1,"ok":true,"result":…}` или `{"id":1,"ok":false,"error":"…"}`.
-//! Команды: status, login {url,user,password,ca?}, sso_start {url,user?,ca?}, sso_wait, sso_cancel, rooms, history {room,limit}, send {room,text}, sendfile {room,path},
+//! Команды: status, login {url,user,password,ca?}, sso_start {url,user?,ca?}, sso_wait, sso_cancel, signup_info {url,user?,ca?}, register {url,user,password,token?,ca?}, rooms, history {room,limit}, send {room,text}, sendfile {room,path},
 //! savefile {room,event,path},
 //! create {name,invite}, join {room}, direct {user}, invite {room,user}, leave {room}, read {room,event}, keys, key_create, key_recover {key}, verify_start, verify_poll, verify_confirm, verify_cancel, logout. Конец stdin завершает модуль.
 
@@ -212,6 +212,34 @@ impl State {
                 let done = async {
                     let entry = Entry::open(&server, ca.map(Path::new), &store, &key).await?;
                     entry.password(user, text(v, "password")?).await
+                }
+                .await;
+                match done {
+                    Ok(chat) => self.keep(chat, key, store, ca.map(String::from)),
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&store);
+                        Err(e)
+                    }
+                }
+            }
+            "signup_info" => {
+                self.must_be_out()?;
+                let server = server_of(v.get("url").and_then(Value::as_str).unwrap_or(""), v.get("user").and_then(Value::as_str).unwrap_or(""))?;
+                let ca = v.get("ca").and_then(Value::as_str).filter(|s| !s.is_empty());
+                let (key, store) = self.fresh()?;
+                let info = async { Entry::open(&server, ca.map(Path::new), &store, &key).await?.signup_info().await }.await;
+                let _ = std::fs::remove_dir_all(&store);
+                Ok(json!(info?))
+            }
+            "register" => {
+                self.must_be_out()?;
+                let user = text(v, "user")?;
+                let server = server_of(v.get("url").and_then(Value::as_str).unwrap_or(""), user)?;
+                let ca = v.get("ca").and_then(Value::as_str).filter(|s| !s.is_empty());
+                let (key, store) = self.fresh()?;
+                let done = async {
+                    let entry = Entry::open(&server, ca.map(Path::new), &store, &key).await?;
+                    entry.register(user, text(v, "password")?, v.get("token").and_then(Value::as_str).unwrap_or("").trim()).await
                 }
                 .await;
                 match done {

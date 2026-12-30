@@ -13,7 +13,9 @@ use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::encryption::verification::{SasState, SasVerification, VerificationRequest, VerificationRequestState};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::room::{MessagesOptions, Receipts};
+use matrix_sdk::ruma::api::client::account::register;
 use matrix_sdk::ruma::api::client::room::create_room;
+use matrix_sdk::ruma::api::client::uiaa::{AuthData, AuthType, Dummy, RegistrationToken, Terms as TermsAccepted, UiaaInfo};
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent};
 use matrix_sdk::ruma::{EventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
@@ -112,6 +114,12 @@ pub fn explain(what: &str, raw: &str) -> String {
         "сервер с таким именем не найден: проверьте адрес и подключение к сети"
     } else if has(&["connection refused", "connect error", "unreachable", "timed out", "timeout"]) {
         "сервер не отвечает: проверьте адрес, сеть и VPN"
+    } else if has(&["m_user_in_use"]) {
+        "это имя уже занято, выберите другое"
+    } else if has(&["m_invalid_username"]) {
+        "такое имя не подходит: только латинские буквы, цифры, точка, дефис и подчёркивание"
+    } else if has(&["m_weak_password", "m_password_"]) {
+        "пароль слишком простой для этого сервера: сделайте длиннее, добавьте цифры и знаки"
     } else if has(&["m_user_deactivated"]) {
         "учётная запись отключена администратором"
     } else if has(&["m_limit_exceeded"]) {
@@ -155,6 +163,51 @@ async fn build(server: &str, ca: Option<&Path>, store: &Path, store_key: &str, k
     builder.build().await.map_err(|e| explain("не удалось подключиться к серверу чата", &chain(&e)))
 }
 
+/// Что сервер говорит о регистрации новых пользователей.
+#[derive(Debug, Serialize)]
+pub struct SignUp {
+    pub open: bool,
+    /// Почему нельзя (по-русски), если `open` ложно.
+    pub reason: String,
+    /// Нужен код приглашения от администратора.
+    pub token: bool,
+    /// Правила сервера, с которыми надо согласиться.
+    pub terms: Vec<Term>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Term {
+    pub name: String,
+    pub url: String,
+}
+
+const CLOSED: &str = "На этом сервере регистрация закрыта: учётную запись заводит администратор.";
+const ELSEWHERE: &str = "Этот сервер требует подтверждения, которое программа выполнить не может (почта, телефон или проверка «я не робот»). Зарегистрируйтесь на сайте сервера или в Element, затем войдите здесь.";
+
+/// Шаги регистрации, которые программа умеет пройти.
+fn can(stage: &AuthType) -> bool {
+    matches!(stage, AuthType::Dummy | AuthType::Terms | AuthType::RegistrationToken)
+}
+
+/// Имя без сервера, строчными: сервер заводит только такие.
+pub fn local_name(user: &str) -> String {
+    user.trim().trim_start_matches('@').split(':').next().unwrap_or("").to_lowercase()
+}
+
+fn terms_of(info: &UiaaInfo) -> Vec<Term> {
+    let params: serde_json::Value = info.params.as_ref().and_then(|p| serde_json::from_str(p.get()).ok()).unwrap_or_default();
+    let policies = params["m.login.terms"]["policies"].as_object().cloned().unwrap_or_default();
+    policies
+        .values()
+        .filter_map(|p| {
+            let text = ["ru", "en"].iter().find_map(|l| p.get(*l)).or_else(|| p.as_object()?.values().find(|v| v.is_object()))?;
+            let url = text["url"].as_str()?;
+            // Только веб-страницы: адрес приходит с сервера.
+            (url.starts_with("https://") || url.starts_with("http://")).then(|| Term { name: text["name"].as_str().unwrap_or("Правила сервера").to_string(), url: url.to_string() })
+        })
+        .collect()
+}
+
 /// Подключение к серверу до входа.
 pub struct Entry {
     client: Client,
@@ -175,6 +228,68 @@ impl Entry {
         let done = self.client.matrix_auth().login_username(user, pass).initial_device_display_name("ENS-Dialog").send().await;
         done.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
         Ok(Chat::new(self.client))
+    }
+
+    /// Открыта ли регистрация и что для неё нужно. Пустой запрос ничего не создаёт.
+    pub async fn signup_info(&self) -> Result<SignUp> {
+        let closed = |reason: &str| Ok(SignUp { open: false, reason: reason.into(), token: false, terms: Vec::new() });
+        let Err(e) = self.client.send(register::v3::Request::new()).await else { return closed(CLOSED) };
+        if let Some(info) = e.as_uiaa_response() {
+            let Some(flow) = info.flows.iter().find(|f| f.stages.iter().all(can)) else { return closed(ELSEWHERE) };
+            let terms = if flow.stages.contains(&AuthType::Terms) { terms_of(info) } else { Vec::new() };
+            return Ok(SignUp { open: true, reason: String::new(), token: flow.stages.contains(&AuthType::RegistrationToken), terms });
+        }
+        let text = chain(&e);
+        let low = text.to_lowercase();
+        if low.contains("m_forbidden") || low.contains("registration has been disabled") || low.contains("m_unrecognized") || low.contains("404") {
+            return closed(CLOSED);
+        }
+        Err(explain("не удалось узнать о регистрации", &text))
+    }
+
+    /// Завести учётную запись и сразу войти. `token`: код приглашения, если сервер его требует.
+    pub async fn register(self, user: &str, pass: &str, token: &str) -> Result<Chat> {
+        let mut request = register::v3::Request::new();
+        request.username = Some(local_name(user));
+        request.password = Some(pass.to_string());
+        request.initial_device_display_name = Some("ENS-Dialog".into());
+        // Шагов не больше, чем умеем: чужой сервер не заставит крутиться без конца.
+        for _ in 0..6 {
+            let Err(e) = self.client.matrix_auth().register(request.clone()).await else {
+                if self.client.user_id().is_none() {
+                    return Err("учётная запись создана, но сервер не открыл сеанс: войдите по паролю".into());
+                }
+                return Ok(Chat::new(self.client));
+            };
+            let Some(info) = e.as_uiaa_response() else { return Err(explain("регистрация не выполнена", &chain(&e))) };
+            if let Some(error) = &info.auth_error {
+                return Err(format!("регистрация не выполнена: {}", if token.is_empty() { error.message.clone() } else { format!("код приглашения не принят ({})", error.message) }));
+            }
+            let flow = info.flows.iter().find(|f| f.stages.iter().all(can)).ok_or(ELSEWHERE)?;
+            let stage = flow.stages.iter().find(|s| !info.completed.contains(s)).ok_or("регистрация не выполнена: сервер не принял ответы")?;
+            let session = info.session.clone();
+            request.auth = Some(match stage {
+                AuthType::RegistrationToken => {
+                    if token.is_empty() {
+                        return Err("нужен код приглашения: его выдаёт администратор сервера".into());
+                    }
+                    let mut data = RegistrationToken::new(token.to_string());
+                    data.session = session;
+                    AuthData::RegistrationToken(data)
+                }
+                AuthType::Terms => {
+                    let mut data = TermsAccepted::new();
+                    data.session = session;
+                    AuthData::Terms(data)
+                }
+                _ => {
+                    let mut data = Dummy::new();
+                    data.session = session;
+                    AuthData::Dummy(data)
+                }
+            });
+        }
+        Err("регистрация не выполнена: сервер требует всё новые шаги".into())
     }
 
     /// Адрес страницы входа для браузера; после входа сервер вернёт браузер на `back` с одноразовым ключом.
