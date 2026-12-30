@@ -128,6 +128,23 @@ fn chat_installed() -> bool {
     ens_dialog_mail::chat_installed()
 }
 
+/// Есть ли модуль и поставлен ли он пользователем.
+#[tauri::command]
+fn chat_info() -> ens_dialog_mail::ModuleInfo {
+    ens_dialog_mail::chat_info()
+}
+
+/// Установить модуль из выбранного файла (только по действию пользователя).
+#[tauri::command]
+async fn chat_install(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ens_dialog_mail::chat_install(&path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn chat_remove() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(ens_dialog_mail::chat_remove).await.map_err(|e| e.to_string())?
+}
+
 /// Запрос модулю чата.
 #[tauri::command]
 async fn chat_call(request: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -194,7 +211,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(StartupFile(std::sync::Mutex::new(std::env::args().skip(1).find(|a| std::path::Path::new(a).is_file()))))
-        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, mail_wait, carddav_fetch, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call,
+        .invoke_handler(tauri::generate_handler![startup_file, eml_read, eml_attachment, mail_fetch, mail_save_attachment, mail_send, mail_secret, mail_move, mail_flag, mail_new, mail_wait, carddav_fetch, mail_cache, mail_raw, mail_tasks, mail_import, mail_attachment_data, file_write, chat_installed, chat_call, chat_info, chat_install, chat_remove,
             #[cfg(target_os = "android")]
             eml_local,
             #[cfg(target_os = "android")]

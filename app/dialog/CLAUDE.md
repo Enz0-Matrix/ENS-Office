@@ -57,7 +57,7 @@
 
 ## Чат
 
-Отдельный модуль `ens-dialog-chat` (`matrix-core`), запуск и обмен: `mail-core/src/chat_module.rs`, команды `chat_installed` и `chat_call`, окно `src/chat-ui.ts`. Модуль ищется рядом с программой или по `ENS_DIALOG_CHAT`.
+Отдельный модуль `ens-dialog-chat` (`matrix-core`; ищется рядом с программой, затем в `~/.local/share/ens-office/dialog-chat/module`, туда ставится из файла кнопкой «Чат»: `chat_install`), запуск и обмен: `mail-core/src/chat_module.rs`, команды `chat_installed` и `chat_call`, окно `src/chat-ui.ts`. Модуль ищется рядом с программой или по `ENS_DIALOG_CHAT`.
 
 ## Темы и помощник
 

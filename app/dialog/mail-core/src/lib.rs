@@ -15,7 +15,7 @@ use std::time::Duration;
 mod carddav;
 pub use carddav::{carddav_fetch, Book};
 mod chat_module;
-pub use chat_module::{chat_call, chat_installed};
+pub use chat_module::{chat_call, chat_info, chat_install, chat_installed, chat_remove, ModuleInfo};
 mod cache;
 mod known;
 mod import;

@@ -21,6 +21,7 @@ import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
+import { chatInstallWindow } from './chat-install-ui';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
 import { openDictionary } from '../../shared/src/proof/dict-ui';
@@ -538,8 +539,9 @@ function setLookZoom(zoom: number): void {
 const ZOOMS = CHOICES.zoom.map(([v]) => v);
 installZoom({ step: (d) => setLookZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(prefs.zoom) + d))]), reset: () => setLookZoom(100) });
 const chatBtn = document.getElementById('chat-open')!;
-chatBtn.onclick = chatWindow;
-void chatInstalled().then((yes) => { chatBtn.hidden = !yes; });
+// Кнопка есть и без модуля: по ней его ставят из файла.
+chatBtn.hidden = !mailAvailable() || isMobile;
+chatBtn.onclick = () => { void chatInstalled().then((yes) => (yes ? chatWindow() : chatInstallWindow(chatWindow))); };
 /** Окно для тем: то же оформление, что у остальных окон программы. */
 function themeWindow(build: (box: HTMLElement, close: () => void) => void): void {
   const back = document.createElement('div');

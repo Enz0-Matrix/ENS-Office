@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
 import { ask } from './ask';
+import { chatInstallWindow } from './chat-install-ui';
 import { chatCall, pickAttachment, pickSavePath } from './backend';
 
 interface Room { id: string; name: string; unread: number; invited: boolean }
@@ -21,7 +22,7 @@ export function chatWindow(): void {
   if (document.querySelector('.dlg-chatwin')) return;
   const back = el('div', 'dlg-modal');
   back.innerHTML = `<section class="dlg-form dlg-chatwin" role="dialog" aria-label="Чат">
-    <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
+    <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="module" title="Обновить или удалить модуль чата">Модуль…</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
     <p class="dlg-err" role="alert" hidden></p>
     <form class="dlg-chat-login" hidden>
       <label>Сервер чата<input name="url" required placeholder="https://chat.example.ru"></label>
@@ -154,6 +155,7 @@ export function chatWindow(): void {
     });
   };
   q('[data-f="close"]').onclick = close;
+  q('[data-f="module"]').onclick = () => { close(); chatInstallWindow(chatWindow); };
   back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   document.body.append(back);
   poll();
