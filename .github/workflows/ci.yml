@@ -888,8 +888,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Модуль чата ENS-Dialog (ADR-038): ставится по желанию. Артефакты называются ens-chat-module-*,
-  # чтобы выпуск ENS-Dialog (pattern ens-dialog-*) их не подхватывал. В режимах выпуска не запускается.
+  # Модуль чата ENS-Dialog (ADR-038): ставится по желанию. Артефакты называются ens-chat-module-*;
+  # выпуск ENS-Dialog берёт их отдельным шагом. В выпусках других программ не запускается.
   chat-module:
     name: Модуль чата ${{ matrix.name }}
     # Обычные проверки и выпуск ENS-Dialog (пакеты модуля кладутся в его файлы); в выпусках других программ не нужен.
@@ -1086,6 +1086,8 @@ jobs:
           apk=$(find apk -type f -name '*.apk' 2>/dev/null | head -1)
           if [ -n "$apk" ]; then cp "$apk" "release/ENS-Dialog_${tag#dialog-v}_android-arm64.apk"
           else echo "::warning::apk не собран: выпуск без Android"; fi
+          ls release | grep -qiE 'dialog-chat.*linux\.tar\.gz' || echo "::warning::модуль чата для Linux не собран: выпуск без него"
+          ls release | grep -qiE 'dialog-chat.*setup\.exe' || echo "::warning::модуль чата для Windows не собран: выпуск без него"
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Создать выпуск
         env:
