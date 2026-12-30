@@ -644,6 +644,27 @@ try {
   await noChat.click('.dlg-form [data-f="cancel"]');
   ok(await noChat.locator('#chat-open').isHidden(), 'без модуля кнопки «Чат» нет');
   await noChat.close();
+  // Вход в чат через браузер (SSO): программа не замирает, ждёт ответ и даёт отменить.
+  const ss = await browser.newPage();
+  const sso = [];
+  await ss.route('**/api/chat_installed', (route) => route.fulfill({ contentType: 'application/json', body: 'true' }));
+  await ss.route('**/api/chat_call', (route) => {
+    const { request: r } = JSON.parse(route.request().postData());
+    sso.push(r);
+    const waits = sso.filter((x) => x.cmd === 'sso_wait').length;
+    const result = { status: { signedIn: false }, sso_start: { url: 'https://chat.example.test/sso' }, sso_wait: waits < 2 ? { pending: true } : { remembered: true }, rooms: [] }[r.cmd] ?? null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result }) });
+  });
+  await ss.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await ss.click('.dlg-form [data-f="cancel"]');
+  await ss.click('#chat-open');
+  await ss.fill('.dlg-chat-login [name=user]', '@ivan:example.test');
+  await ss.click('[data-f="sso"]');
+  await ss.waitForSelector('.dlg-chat-sso');
+  ok(await ss.inputValue('[name=ssourl]') === 'https://chat.example.test/sso', 'SSO: адрес страницы входа показан, если браузер не открылся сам');
+  await ss.waitForSelector('.dlg-chat-main', { timeout: 10000 });
+  ok(sso.find((x) => x.cmd === 'sso_start').user === '@ivan:example.test' && sso.filter((x) => x.cmd === 'sso_wait').length === 2, 'SSO: программа дождалась входа в браузере');
+  await ss.close();
   const cp2 = await browser.newPage();
   const said = [];
   const savedFiles = [];
@@ -663,7 +684,7 @@ try {
   await cp2.fill('.dlg-chat-login [name=url]', 'http://chat.test');
   await cp2.fill('.dlg-chat-login [name=user]', 'proba');
   await cp2.fill('.dlg-chat-login [name=password]', 'testpass');
-  await cp2.click('.dlg-chat-login button');
+  await cp2.click('.dlg-chat-login [type=submit]');
   await cp2.click('.dlg-rooms .dlg-folder');
   await cp2.fill('.dlg-say [name=text]', '<b>Привет</b>');
   await cp2.click('.dlg-say button.primary');
