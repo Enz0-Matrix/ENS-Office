@@ -642,7 +642,25 @@ try {
   const noChat = await browser.newPage();
   await noChat.goto(`http://127.0.0.1:${PORT}/?t=test`);
   await noChat.click('.dlg-form [data-f="cancel"]');
-  ok(await noChat.locator('#chat-open').isHidden(), 'без модуля кнопки «Чат» нет');
+  await noChat.click('.dlg-form [data-f="cancel"]').catch(() => {});
+  const installs = [];
+  let has = false;
+  await noChat.unroute('**/api/chat_installed').catch(() => {});
+  await noChat.route('**/api/chat_installed', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(has) }));
+  await noChat.route('**/api/chat_info', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ installed: has, own: has }) }));
+  await noChat.route('**/api/pick_open', (route) => route.fulfill({ contentType: 'application/json', body: '"/tmp/ens-dialog-chat_0.0.2_linux.tar.gz"' }));
+  await noChat.route('**/api/chat_install', (route) => { installs.push(JSON.parse(route.request().postData())); has = true; return route.fulfill({ contentType: 'application/json', body: 'null' }); });
+  await noChat.route('**/api/chat_call', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result: { signedIn: false } }) }));
+  await noChat.click('#chat-open');
+  await noChat.waitForSelector('.dlg-chatmod');
+  ok(installs.length === 0, 'без модуля кнопка «Чат» открывает установку, сама ничего не ставит');
+  await noChat.click('.dlg-chatmod [data-f="file"]');
+  await noChat.click('.dlg-ask button:not(.primary)');
+  ok(installs.length === 0, 'без подтверждения модуль не ставится');
+  await noChat.click('.dlg-chatmod [data-f="file"]');
+  await noChat.click('.dlg-ask .primary');
+  await noChat.waitForSelector('.dlg-chat-login');
+  ok(installs.length === 1 && /linux\.tar\.gz$/.test(installs[0].path), 'модуль ставится из выбранного файла, сразу открывается чат');
   await noChat.close();
   // Вход в чат через браузер (SSO): программа не замирает, ждёт ответ и даёт отменить.
   const ss = await browser.newPage();
