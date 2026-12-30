@@ -57,7 +57,7 @@
 
 ## Чат
 
-Отдельный модуль `ens-dialog-chat` (`matrix-core`), запуск и обмен: `mail-core/src/chat_module.rs`, команды `chat_installed` и `chat_call`, окно `src/chat-ui.ts`. Модуль ищется рядом с программой или по `ENS_DIALOG_CHAT`.
+Отдельный модуль `ens-dialog-chat` (`matrix-core`; ищется рядом с программой, затем в `~/.local/share/ens-office/dialog-chat/module`, туда ставится из файла кнопкой «Чат»: `chat_install`), запуск и обмен: `mail-core/src/chat_module.rs`, команды `chat_installed` и `chat_call`, окно `src/chat-ui.ts`. Модуль ищется рядом с программой или по `ENS_DIALOG_CHAT`.
 
 Вход (`matrix-core`): адрес сервера, имя организации (`.well-known`) или пусто при имени `@имя:сервер`; `http://` только на этот компьютер; ошибки по-русски (`explain`); свой корневой сертификат из системы или файлом; SSO: `sso_start` открывает системный браузер и слушает `127.0.0.1` со случайным путём, `sso_wait` не блокирует (помощник выполняет команды по одной). Проверки: `sh matrix-core/tests/synapse/start.sh /var/tmp/hs`, затем `ENS_MATRIX_URL=http://127.0.0.1:8008 ENS_MATRIX_CA=/var/tmp/hs/ca.pem cargo test --test login`; `--test synapse --test module` с `SSL_CERT_FILE=/var/tmp/hs/ca.pem` (модулю нужна ключница).
 
