@@ -510,6 +510,18 @@ fn api(app: &Arc<App>, cmd: &str, headers: &[(String, String)], body: Vec<u8>) -
         }
         #[cfg(feature = "dialog")]
         "chat_installed" => json_reply(json!(ens_dialog_mail::chat_installed())),
+        #[cfg(feature = "dialog")]
+        "chat_info" => json_reply(json!(ens_dialog_mail::chat_info())),
+        #[cfg(feature = "dialog")]
+        "chat_install" => {
+            ens_dialog_mail::chat_install(&arg(&j(), "path")?)?;
+            json_reply(json!(null))
+        }
+        #[cfg(feature = "dialog")]
+        "chat_remove" => {
+            ens_dialog_mail::chat_remove()?;
+            json_reply(json!(null))
+        }
         "ping" => json_reply(json!(ident::DIR)),
         _ => Err(format!("неизвестная команда {cmd}")),
     }
