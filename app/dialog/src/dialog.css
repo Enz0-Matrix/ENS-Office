@@ -308,3 +308,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-event
 .android #think { display: none; }
 /* Состояние ящика в строке вкладок окна РЕД ОС 7 (shared/src/appwindow.ts). */
 .ens-appwindow .tabs .dlg-src { order: 1; margin-left: auto; align-self: center; padding-right: 10px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg-chat-sso input, .dlg-chat-ca input { flex: 1; min-width: 0; width: 100%; }
