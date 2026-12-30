@@ -21,6 +21,7 @@ import { always, loadSync, saveSync, syncDialog } from './sync';
 import { openViewer } from './viewer-ui';
 import { contactsWindow, type ContactsHost } from './contacts-ui';
 import { chatWindow } from './chat-ui';
+import { watchChat } from './chat-watch';
 import { initFileMenu, show as showFileMenu } from './file-menu';
 import { drawRibbonIcons } from './ribbon-icons';
 import { openDictionary } from '../../shared/src/proof/dict-ui';
@@ -540,6 +541,18 @@ installZoom({ step: (d) => setLookZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length -
 const chatBtn = document.getElementById('chat-open')!;
 chatBtn.onclick = chatWindow;
 void chatInstalled().then((yes) => { chatBtn.hidden = !yes; });
+if (mailAvailable() && !isMobile) {
+  watchChat({
+    badge: (n) => { chatBtn.querySelector('.dlg-count')!.textContent = n ? `Чат (${n})` : 'Чат'; },
+    preview: () => prefs.preview === 1,
+    notify: (text) => {
+      // Окно чата открыто и на виду: там всё уже видно.
+      if (document.hasFocus() && document.querySelector('.dlg-chatwin')) return;
+      actionToast(text, 'Открыть чат', async () => chatWindow());
+      if (!document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('ENS-Dialog', { body: text, tag: 'ens-dialog-chat' }).onclick = () => window.focus();
+    },
+  });
+}
 /** Окно для тем: то же оформление, что у остальных окон программы. */
 function themeWindow(build: (box: HTMLElement, close: () => void) => void): void {
   const back = document.createElement('div');

@@ -665,6 +665,44 @@ try {
   await ss.waitForSelector('.dlg-chat-main', { timeout: 10000 });
   ok(sso.find((x) => x.cmd === 'sso_start').user === '@ivan:example.test' && sso.filter((x) => x.cmd === 'sso_wait').length === 2, 'SSO: программа дождалась входа в браузере');
   await ss.close();
+  // Личная беседа, прочтение, выход, уведомление при закрытом окне чата.
+  const tk = await browser.newPage();
+  const asked = [];
+  let rooms = [{ id: '!r', name: 'Отдел', unread: 0, invited: false, direct: false }];
+  await tk.route('**/api/chat_installed', (route) => route.fulfill({ contentType: 'application/json', body: 'true' }));
+  await tk.route('**/api/chat_call', (route) => {
+    const { request: r } = JSON.parse(route.request().postData());
+    asked.push(r);
+    if (r.cmd === 'direct') rooms = [...rooms, { id: '!d', name: 'Анна', unread: 0, invited: false, direct: true }];
+    if (r.cmd === 'leave') rooms = rooms.filter((x) => x.id !== r.room);
+    const result = { status: { signedIn: true }, rooms, direct: '!d', history: [{ id: '$1', sender: '@anna:t', name: 'Анна', mine: false, ts: 0, text: 'привет', kind: 'text' }] }[r.cmd] ?? null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, result }) });
+  });
+  await tk.goto(`http://127.0.0.1:${PORT}/?t=test`);
+  await tk.click('.dlg-form [data-f="cancel"]');
+  await tk.click('#chat-open');
+  await tk.fill('.dlg-direct input', 'anna');
+  await tk.click('.dlg-direct button');
+  await tk.waitForSelector('.dlg-talk-head:not([hidden])');
+  await tk.waitForFunction(() => document.querySelector('.dlg-talk-feed')?.textContent.includes('привет'));
+  ok(asked.some((x) => x.cmd === 'direct' && x.user === 'anna') && await tk.locator('.dlg-talk-head [data-f="invite"]').isHidden(), 'личная беседа открывается по имени, в неё не приглашают');
+  await tk.waitForTimeout(300);
+  ok(asked.some((x) => x.cmd === 'read' && x.room === '!d' && x.event === '$1'), 'открытая беседа отмечается прочитанной');
+  await tk.click('.dlg-talk-head [data-f="leave"]');
+  await tk.click('.dlg-ask button:not(.primary)');
+  ok(!asked.some((x) => x.cmd === 'leave'), 'без подтверждения из беседы не выходим');
+  await tk.click('.dlg-chatwin [data-f="close"]');
+  rooms = rooms.map((x) => (x.id === '!r' ? { ...x, unread: 2 } : x));
+  await tk.evaluate(async () => {
+    const { watchChat } = await import('/src/chat-watch.ts');
+    window.__chat = [];
+    watchChat({ badge: (n) => window.__chat.push(n), notify: (t) => window.__chat.push(t), preview: () => true }, 200);
+  });
+  await tk.waitForFunction(() => window.__chat.length > 0);
+  rooms = rooms.map((x) => (x.id === '!r' ? { ...x, unread: 3 } : x));
+  await tk.waitForFunction(() => window.__chat.includes('Новое в чате: Отдел'), null, { timeout: 5000 });
+  ok(true, 'при закрытом окне чата приходит уведомление, о старом не напоминают');
+  await tk.close();
   const cp2 = await browser.newPage();
   const said = [];
   const savedFiles = [];

@@ -4,7 +4,7 @@
 //! запрос `{"id":1,"cmd":"rooms"}`, ответ `{"id":1,"ok":true,"result":…}` или `{"id":1,"ok":false,"error":"…"}`.
 //! Команды: status, login {url,user,password,ca?}, sso_start {url,user?,ca?}, sso_wait, sso_cancel, rooms, history {room,limit}, send {room,text}, sendfile {room,path},
 //! savefile {room,event,path},
-//! create {name,invite}, join {room}, logout. Конец stdin завершает модуль.
+//! create {name,invite}, join {room}, direct {user}, invite {room,user}, leave {room}, read {room,event}, logout. Конец stdin завершает модуль.
 
 use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
@@ -295,6 +295,19 @@ impl State {
             }
             "join" => {
                 self.chat()?.join(text(v, "room")?).await?;
+                Ok(Value::Null)
+            }
+            "direct" => Ok(json!(self.chat()?.direct(text(v, "user")?).await?)),
+            "invite" => {
+                self.chat()?.invite(text(v, "room")?, text(v, "user")?).await?;
+                Ok(Value::Null)
+            }
+            "leave" => {
+                self.chat()?.leave(text(v, "room")?).await?;
+                Ok(Value::Null)
+            }
+            "read" => {
+                self.chat()?.read(text(v, "room")?, text(v, "event")?).await?;
                 Ok(Value::Null)
             }
             "logout" => {

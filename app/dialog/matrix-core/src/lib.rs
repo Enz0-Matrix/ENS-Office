@@ -9,7 +9,7 @@ use matrix_sdk::attachment::{AttachmentConfig, AttachmentInfo, BaseFileInfo};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::config::SyncSettings;
-use matrix_sdk::room::MessagesOptions;
+use matrix_sdk::room::{MessagesOptions, Receipts};
 use matrix_sdk::ruma::api::client::room::create_room;
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent};
@@ -29,12 +29,16 @@ pub struct RoomInfo {
     pub unread: u64,
     /// Приглашение, ещё не принятое.
     pub invited: bool,
+    /// Личная беседа двоих.
+    pub direct: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Message {
     pub id: String,
     pub sender: String,
+    /// Имя отправителя, как он назвал себя в комнате; пусто, если неизвестно.
+    pub name: String,
     pub mine: bool,
     /// Миллисекунды (UTC).
     pub ts: u64,
@@ -197,7 +201,8 @@ impl Chat {
         for (list, invited) in [(self.client.joined_rooms(), false), (self.client.invited_rooms(), true)] {
             for room in list {
                 let name = room.display_name().await.map_err(say("имя комнаты"))?.to_string();
-                out.push(RoomInfo { id: room.room_id().to_string(), name, unread: room.unread_notification_counts().notification_count, invited });
+                let direct = room.is_direct().await.unwrap_or(false);
+                out.push(RoomInfo { id: room.room_id().to_string(), name, unread: room.unread_notification_counts().notification_count, invited, direct });
             }
         }
         out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -215,6 +220,8 @@ impl Chat {
         options.limit = UInt::from(limit);
         let page = self.room(room_id)?.messages(options).await.map_err(say("не удалось прочитать комнату"))?;
         let me = self.client.user_id();
+        let room = self.room(room_id)?;
+        let mut names = std::collections::HashMap::new();
         let mut out = Vec::new();
         for event in page.chunk.iter().rev() {
             let Ok(AnySyncTimelineEvent::MessageLike(ev)) = event.raw().deserialize() else { continue };
@@ -230,9 +237,15 @@ impl Chat {
                 AnySyncMessageLikeEvent::RoomEncrypted(_) => (String::new(), "locked", None),
                 _ => continue,
             };
+            let sender = ev.sender().to_owned();
+            if !names.contains_key(&sender) {
+                let member = room.get_member_no_sync(&sender).await.ok().flatten();
+                names.insert(sender.clone(), member.and_then(|m| m.display_name().map(String::from)).unwrap_or_default());
+            }
             out.push(Message {
                 id: ev.event_id().to_string(),
                 sender: ev.sender().to_string(),
+                name: names.get(&sender).cloned().unwrap_or_default(),
                 mine: me == Some(ev.sender()),
                 ts: ev.origin_server_ts().0.into(),
                 text,
@@ -294,13 +307,58 @@ impl Chat {
 
     /// Новая закрытая комната с приглашёнными (полные имена вида @имя:сервер).
     pub async fn create_room(&self, name: &str, invite: &[&str]) -> Result<String> {
-        let invite: Vec<OwnedUserId> = invite.iter().map(|u| UserId::parse(*u).map_err(say("неверное имя пользователя"))).collect::<Result<_>>()?;
+        let invite: Vec<OwnedUserId> = invite.iter().map(|u| self.user(u)).collect::<Result<_>>()?;
         let mut request = create_room::v3::Request::new();
         request.name = Some(name.to_owned());
         request.invite = invite;
         request.preset = Some(create_room::v3::RoomPreset::PrivateChat);
         let room = self.client.create_room(request).await.map_err(say("комната не создана"))?;
         Ok(room.room_id().to_string())
+    }
+
+    /// Полное имя из того, что ввели: `ivan` на своём сервере это `@ivan:сервер`.
+    fn user(&self, text: &str) -> Result<OwnedUserId> {
+        let text = text.trim();
+        let own = self.client.user_id().ok_or("сначала войдите в чат")?.server_name();
+        let full = match (text.starts_with('@'), text.contains(':')) {
+            (true, true) => text.to_string(),
+            (false, false) if !text.is_empty() => format!("@{text}:{own}"),
+            (true, false) if text.len() > 1 => format!("{text}:{own}"),
+            _ => return Err("неверное имя пользователя: напишите ivan или @ivan:сервер".into()),
+        };
+        UserId::parse(full).map_err(say("неверное имя пользователя"))
+    }
+
+    /// Личная беседа: прежняя с этим человеком или новая (зашифрованная). Несуществующему не пишем.
+    pub async fn direct(&self, user: &str) -> Result<String> {
+        let user = self.user(user)?;
+        if Some(&*user) == self.client.user_id() {
+            return Err("это ваше собственное имя".into());
+        }
+        if let Some(room) = self.client.get_dm_room(&user) {
+            return Ok(room.room_id().to_string());
+        }
+        self.client.account().fetch_user_profile_of(&user).await.map_err(|_| format!("пользователь {user} не найден"))?;
+        let room = self.client.create_dm(&user).await.map_err(say("беседа не создана"))?;
+        Ok(room.room_id().to_string())
+    }
+
+    /// Пригласить человека в комнату.
+    pub async fn invite(&self, room_id: &str, user: &str) -> Result<()> {
+        let user = self.user(user)?;
+        self.room(room_id)?.invite_user_by_id(&user).await.map_err(|e| explain("приглашение не отправлено", &chain(&e)))
+    }
+
+    /// Покинуть комнату или отклонить приглашение.
+    pub async fn leave(&self, room_id: &str) -> Result<()> {
+        self.room(room_id)?.leave().await.map_err(say("не удалось выйти из комнаты"))
+    }
+
+    /// Отметить прочитанным по это сообщение: видно собеседникам и своим другим устройствам.
+    pub async fn read(&self, room_id: &str, event_id: &str) -> Result<()> {
+        let id = EventId::parse(event_id).map_err(say("неверный идентификатор сообщения"))?;
+        let marks = Receipts::new().fully_read_marker(id.clone()).public_read_receipt(id);
+        self.room(room_id)?.send_multiple_receipts(marks).await.map_err(say("отметка о прочтении не отправлена"))
     }
 
     /// Принять приглашение.

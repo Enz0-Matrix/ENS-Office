@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
-import { ask } from './ask';
+import { ask, askText } from './ask';
 import { chatCall, pickAttachment, pickSavePath } from './backend';
 
-interface Room { id: string; name: string; unread: number; invited: boolean }
-interface Msg { id: string; sender: string; mine: boolean; ts: number; text: string; kind: 'text' | 'file' | 'other' | 'locked'; size?: number | null }
+interface Room { id: string; name: string; unread: number; invited: boolean; direct?: boolean }
+interface Msg { id: string; sender: string; name?: string; mine: boolean; ts: number; text: string; kind: 'text' | 'file' | 'other' | 'locked'; size?: number | null }
 
 /** Как часто спрашивать новое, пока окно открыто. */
 const POLL_MS = 5000;
@@ -32,13 +32,13 @@ export function chatWindow(): void {
       <div class="dlg-chat-sso" role="status" hidden><p class="dlg-hint">Войдите на странице, открывшейся в браузере. Если она не открылась, скопируйте адрес:</p><input name="ssourl" readonly aria-label="Адрес страницы входа"><button type="button" class="dlg-btn" data-f="sso-cancel">Отменить вход</button></div>
     </form>
     <div class="dlg-chat-main" hidden>
-      <nav><div class="dlg-rooms"></div><form class="dlg-newroom"><input name="name" required placeholder="Новая комната"><input name="invite" placeholder="пригласить: @имя:сервер"><button class="dlg-btn">Создать</button></form></nav>
-      <div class="dlg-talk"><div class="dlg-talk-feed"></div><form class="dlg-say" hidden><button type="button" class="dlg-btn" data-f="file" title="Отправить файл (до 70 МБ)">Файл…</button><input name="text" required autocomplete="off" placeholder="Сообщение"><button class="dlg-btn primary">Отправить</button></form></div>
+      <nav><div class="dlg-rooms"></div><form class="dlg-direct"><input name="user" required placeholder="Написать человеку: ivan или @ivan:сервер" autocomplete="off"><button class="dlg-btn">Написать</button></form><form class="dlg-newroom"><input name="name" required placeholder="Новая комната"><input name="invite" placeholder="пригласить: @имя:сервер"><button class="dlg-btn">Создать</button></form></nav>
+      <div class="dlg-talk"><div class="dlg-talk-head" hidden><b></b><button type="button" class="dlg-btn" data-f="invite">Пригласить…</button><button type="button" class="dlg-btn" data-f="leave">Покинуть</button></div><div class="dlg-talk-feed"></div><form class="dlg-say" hidden><button type="button" class="dlg-btn" data-f="file" title="Отправить файл (до 70 МБ)">Файл…</button><input name="text" required autocomplete="off" placeholder="Сообщение"><button class="dlg-btn primary">Отправить</button></form></div>
     </div>
   </section>`;
   const q = <T extends HTMLElement>(s: string): T => back.querySelector<T>(s)!;
   const err = q('.dlg-err'), login = q<HTMLFormElement>('.dlg-chat-login'), main = q('.dlg-chat-main');
-  const rooms = q('.dlg-rooms'), feed = q('.dlg-talk-feed'), say = q<HTMLFormElement>('.dlg-say'), out = q('[data-f="logout"]');
+  const talkHead = q('.dlg-talk-head'), rooms = q('.dlg-rooms'), feed = q('.dlg-talk-feed'), say = q<HTMLFormElement>('.dlg-say'), out = q('[data-f="logout"]');
   let room = '';
   let shown = '';
   let timer = 0;
@@ -58,7 +58,7 @@ export function chatWindow(): void {
     feed.replaceChildren(...list.map((m) => {
       const b = el('article', `dlg-msg${m.mine ? ' mine' : ''}`);
       const head = el('div', 'dlg-msg-head');
-      head.append(el('b', '', m.mine ? 'Вы' : shortName(m.sender)), el('span', '', new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
+      head.append(el('b', '', m.mine ? 'Вы' : m.name || shortName(m.sender)), el('span', '', new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
       const size = m.size ? `, ${m.size < 1024 * 1024 ? `${Math.ceil(m.size / 1024)} КБ` : `${(m.size / 1024 / 1024).toFixed(1)} МБ`}` : '';
       const text = m.kind === 'locked' ? 'Сообщение зашифровано, ключа на этом компьютере нет' : m.kind === 'file' ? `Файл: ${m.text}${size}` : m.text;
       b.append(head, el('div', 'dlg-body', text));
@@ -77,22 +77,34 @@ export function chatWindow(): void {
       return b;
     }));
     feed.scrollTop = feed.scrollHeight;
+    // Комнату открыли и смотрят: сообщаем серверу, что прочитано.
+    const last = list[list.length - 1];
+    if (last && document.hasFocus() && back.isConnected) void chatCall('read', { room: id, event: last.id }).catch(() => { shown = ''; });
   }
 
   async function refresh(): Promise<void> {
     const list = await chatCall<Room[]>('rooms');
+    const open = list.find((r) => r.id === room && !r.invited);
+    talkHead.hidden = !open;
+    say.hidden = !open;
+    if (open) {
+      talkHead.querySelector('b')!.textContent = open.name;
+      q('[data-f="invite"]').hidden = !!open.direct;
+    } else { feed.replaceChildren(); shown = ''; }
     rooms.replaceChildren(...list.map((r) => {
       const b = el('button', `dlg-folder${r.id === room ? ' on' : ''}`);
       b.type = 'button';
-      b.append(el('span', 'dlg-folder-name', r.invited ? `${r.name} (приглашение)` : r.name));
+      b.append(el('span', 'dlg-folder-name', r.invited ? `${r.name} (приглашение)` : r.direct ? `👤 ${r.name}` : r.name));
       if (r.unread) b.append(el('i', 'dlg-unread', String(r.unread)));
       b.onclick = () => void act(async () => {
         if (r.invited) {
-          if (!await ask(`Войти в комнату «${r.name}»?`)) return;
+          if (!await ask(`Вас приглашают: «${r.name}». Войти?`, 'Войти')) {
+            if (await ask('Отклонить это приглашение?', 'Отклонить')) { await chatCall('leave', { room: r.id }); await refresh(); }
+            return;
+          }
           await chatCall('join', { room: r.id });
         }
         room = r.id;
-        say.hidden = false;
         await refresh();
       });
       return b;
@@ -172,18 +184,37 @@ export function chatWindow(): void {
     try { await chatCall('sendfile', { room: id, path }); } finally { attach.disabled = false; }
     await history();
   });
+  const direct = q<HTMLFormElement>('.dlg-direct');
+  submit(direct, async () => {
+    room = await chatCall<string>('direct', { user: value(direct, 'user') });
+    direct.reset();
+    await refresh();
+  });
+  q('[data-f="invite"]').onclick = () => void act(async () => {
+    const id = room;
+    const user = await askText('Кого пригласить? ivan или @ivan:сервер');
+    if (!user?.trim()) return;
+    await chatCall('invite', { room: id, user: user.trim() });
+    await history();
+  });
+  q('[data-f="leave"]').onclick = () => void act(async () => {
+    const id = room;
+    if (!await ask('Покинуть эту комнату? Чтобы вернуться, понадобится новое приглашение.', 'Покинуть')) return;
+    await chatCall('leave', { room: id });
+    room = '';
+    await refresh();
+  });
   const create = q<HTMLFormElement>('.dlg-newroom');
   submit(create, async () => {
     room = await chatCall<string>('create', { name: value(create, 'name'), invite: value(create, 'invite').split(/[\s,;]+/).filter(Boolean) });
     create.reset();
-    say.hidden = false;
     await refresh();
   });
   out.onclick = () => {
     void ask('Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. Зашифрованные прежние сообщения после нового входа могут не читаться.', 'Выйти').then((yes) => {
       if (yes) void act(async () => {
         await chatCall('logout');
-        room = ''; shown = ''; say.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
+        room = ''; shown = ''; say.hidden = true; talkHead.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
         signedIn(false);
       });
     });
