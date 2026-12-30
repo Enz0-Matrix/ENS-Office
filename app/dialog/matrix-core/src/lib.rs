@@ -54,28 +54,131 @@ fn say<E: std::fmt::Display>(what: &'static str) -> impl Fn(E) -> String {
     move |e| format!("{what}: {e}")
 }
 
-async fn build(url: &str, store: &Path, store_key: &str) -> Result<Client> {
-    Client::builder()
-        .homeserver_url(url)
-        .sqlite_store(store, Some(store_key))
-        .build()
-        .await
-        .map_err(say("не удалось подключиться к серверу чата"))
+/// Все причины ошибки одной строкой: сама библиотека часто пишет только «не удалось отправить запрос».
+fn chain(e: &dyn std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut cause = e.source();
+    while let Some(c) = cause {
+        let line = c.to_string();
+        if !text.contains(&line) {
+            text.push_str(": ");
+            text.push_str(&line);
+        }
+        cause = c.source();
+    }
+    text
+}
+
+/// Понятное объяснение частых причин; исходный текст остаётся в скобках для администратора.
+pub fn explain(what: &str, raw: &str) -> String {
+    let low = raw.to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|x| low.contains(x));
+    let hint = if has(&["unknownissuer", "invalid peer certificate", "certificate verify", "notvalidforname", "expired"]) {
+        "сертификату сервера нет доверия. Если у организации свой удостоверяющий центр, установите его корневой сертификат в систему или выберите файл сертификата в окне входа"
+    } else if has(&["dns error", "failed to lookup", "name or service not known", "no such host"]) {
+        "сервер с таким именем не найден: проверьте адрес и подключение к сети"
+    } else if has(&["connection refused", "connect error", "unreachable", "timed out", "timeout"]) {
+        "сервер не отвечает: проверьте адрес, сеть и VPN"
+    } else if has(&["m_user_deactivated"]) {
+        "учётная запись отключена администратором"
+    } else if has(&["m_limit_exceeded"]) {
+        "слишком много попыток, сервер просит подождать несколько минут"
+    } else if has(&["m_forbidden", "invalid username", "invalid password"]) {
+        "неверное имя или пароль, либо вход по паролю на этом сервере запрещён"
+    } else if has(&[".well-known", "supported server name is invalid", "supplied server name is invalid", "m_unrecognized", "deserializ"]) {
+        "по этому адресу не найден сервер Matrix: укажите имя организации (example.ru) или полный адрес сервера (https://chat.example.ru)"
+    } else {
+        return format!("{what}: {raw}");
+    };
+    format!("{what}: {hint} ({raw})")
+}
+
+/// Что ввели в поле «Сервер»: пусто, тогда берётся часть после двоеточия из имени `@имя:сервер`.
+/// Пароль без шифрования по сети не уходит: `http://` только для этого компьютера.
+pub fn server_of(server: &str, user: &str) -> Result<String> {
+    let mut s = server.trim().trim_end_matches('/').to_string();
+    if s.is_empty() {
+        s = user.trim().strip_prefix('@').and_then(|u| u.split_once(':')).map(|(_, d)| d.to_string()).ok_or("укажите сервер чата или имя целиком: @имя:сервер")?;
+    }
+    if let Some(rest) = s.strip_prefix("http://") {
+        let host = rest.split(['/', ':']).next().unwrap_or("");
+        if !matches!(host, "localhost" | "127.0.0.1" | "[") {
+            return Err("без шифрования пароль по сети не отправляется: укажите адрес с https://".into());
+        }
+    }
+    Ok(s)
+}
+
+async fn build(server: &str, ca: Option<&Path>, store: &Path, store_key: &str, known: bool) -> Result<Client> {
+    let mut builder = Client::builder().sqlite_store(store, Some(store_key));
+    builder = if known { builder.homeserver_url(server) } else { builder.server_name_or_homeserver_url(server) };
+    if let Some(file) = ca {
+        let data = std::fs::read(file).map_err(say("файл сертификата не прочитан"))?;
+        let cert = if data.starts_with(b"-----") { reqwest::Certificate::from_pem(&data) } else { reqwest::Certificate::from_der(&data) };
+        builder = builder.add_root_certificates(vec![cert.map_err(say("это не файл сертификата"))?]);
+    }
+    builder.build().await.map_err(|e| explain("не удалось подключиться к серверу чата", &chain(&e)))
+}
+
+/// Подключение к серверу до входа.
+pub struct Entry {
+    client: Client,
+}
+
+impl Entry {
+    /// `server`: имя организации (ищется по `.well-known`) или адрес. `store` должна быть пустой папкой.
+    pub async fn open(server: &str, ca: Option<&Path>, store: &Path, store_key: &str) -> Result<Entry> {
+        Ok(Entry { client: build(server, ca, store, store_key, false).await? })
+    }
+
+    /// Найденный адрес сервера: по нему сеанс восстанавливается без повторного поиска.
+    pub fn url(&self) -> String {
+        self.client.homeserver().to_string()
+    }
+
+    pub async fn password(self, user: &str, pass: &str) -> Result<Chat> {
+        let done = self.client.matrix_auth().login_username(user, pass).initial_device_display_name("ENS-Dialog").send().await;
+        done.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
+        Ok(Chat { client: self.client })
+    }
+
+    /// Адрес страницы входа для браузера; после входа сервер вернёт браузер на `back` с одноразовым ключом.
+    pub async fn sso_url(&self, back: &str) -> Result<String> {
+        let kinds = self.client.matrix_auth().get_login_types().await.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
+        if !kinds.flows.iter().any(|f| f.login_type() == "m.login.sso") {
+            return Err("этот сервер не предлагает вход через браузер (SSO): войдите по паролю".into());
+        }
+        self.client.matrix_auth().get_sso_login_url(back, None).await.map_err(|e| explain("вход не выполнен", &chain(&e)))
+    }
+
+    /// Завершить вход ключом, полученным от браузера.
+    pub async fn token(&self, token: &str) -> Result<Chat> {
+        let done = self.client.matrix_auth().login_token(token).initial_device_display_name("ENS-Dialog").send().await;
+        done.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
+        Ok(Chat { client: self.client.clone() })
+    }
 }
 
 impl Chat {
     /// Первый вход по паролю. `store` должна быть пустой папкой этого пользователя.
     pub async fn login(url: &str, user: &str, pass: &str, store: &Path, store_key: &str) -> Result<Chat> {
-        let client = build(url, store, store_key).await?;
-        client.matrix_auth().login_username(user, pass).initial_device_display_name("ENS-Dialog").send().await.map_err(say("вход не выполнен"))?;
-        Ok(Chat { client })
+        Entry::open(url, None, store, store_key).await?.password(user, pass).await
     }
 
     /// Продолжить сеанс по сохранённому токену (`session`).
     pub async fn restore(url: &str, session: MatrixSession, store: &Path, store_key: &str) -> Result<Chat> {
-        let client = build(url, store, store_key).await?;
+        Chat::restore_with(url, None, session, store, store_key).await
+    }
+
+    pub async fn restore_with(url: &str, ca: Option<&Path>, session: MatrixSession, store: &Path, store_key: &str) -> Result<Chat> {
+        let client = build(url, ca, store, store_key, true).await?;
         client.restore_session(session).await.map_err(say("сеанс не восстановлен"))?;
         Ok(Chat { client })
+    }
+
+    /// Адрес сервера после входа (сервер мог назвать другой в ответе): по нему восстанавливается сеанс.
+    pub fn url(&self) -> String {
+        self.client.homeserver().to_string()
     }
 
     /// Токен и имя устройства для следующего запуска. Это секрет.
