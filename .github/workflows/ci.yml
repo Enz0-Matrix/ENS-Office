@@ -892,7 +892,8 @@ jobs:
   # чтобы выпуск ENS-Dialog (pattern ens-dialog-*) их не подхватывал. В режимах выпуска не запускается.
   chat-module:
     name: Модуль чата ${{ matrix.name }}
-    if: ${{ !inputs.attach_apk && !startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_dialog && !startsWith(github.ref, 'refs/tags/pdf-v') && !inputs.release_pdf }}
+    # Обычные проверки и выпуск ENS-Dialog (пакеты модуля кладутся в его файлы); в выпусках других программ не нужен.
+    if: ${{ !inputs.attach_apk && (startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog != '' || (!startsWith(github.ref, 'refs/tags/') && !inputs.release_table && !inputs.release_text && !inputs.release_slides && !inputs.release_pdf)) }}
     strategy:
       fail-fast: false
       matrix:
@@ -921,7 +922,7 @@ jobs:
           sed -i '/::1/d' h.yaml
           "$RUNNER_TEMP/syn/bin/synctl" start h.yaml
           for i in $(seq 60); do curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break; sleep 1; done
-          for u in proba proba2; do "$RUNNER_TEMP/syn/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008; done
+          for u in proba proba2 keys; do "$RUNNER_TEMP/syn/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008; done
           cd "$GITHUB_WORKSPACE/app/dialog/matrix-core"
           ENS_MATRIX_URL=http://127.0.0.1:8008 dbus-run-session -- sh -c 'echo -n x | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test --release'
       - name: Инструменты сборки под старую glibc (РЕД ОС 7)
@@ -1051,9 +1052,9 @@ jobs:
 
   release-dialog:
     name: Выпуск ENS-Dialog на GitHub
-    needs: [desktop-dialog, android-probe]
+    needs: [desktop-dialog, android-probe, chat-module]
     # По тегу dialog-v* или по кнопке «Run workflow» с заполненным полем release_dialog (тег создастся сам).
-    # Пробный apk не задерживает выпуск настольных сборок: при сбое Android выпуск выйдет без него, с предупреждением.
+    # Пробный apk и модуль чата не держат выпуск настольных сборок: при их сбое выпуск выйдет без них, с предупреждением.
     if: ${{ !cancelled() && needs.desktop-dialog.result == 'success' && (startsWith(github.ref, 'refs/tags/dialog-v') || inputs.release_dialog != '') }}
     runs-on: ubuntu-latest
     permissions:
@@ -1069,6 +1070,12 @@ jobs:
         with:
           name: android-probe-dialog
           path: apk
+      - name: Пакеты модуля чата (если собрались)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: ens-chat-module-*
+          path: artifacts
       - name: Собрать файлы выпуска и контрольные суммы
         env:
           RELEASE_INPUT: ${{ inputs.release_dialog }}
