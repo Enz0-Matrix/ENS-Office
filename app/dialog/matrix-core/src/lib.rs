@@ -9,6 +9,9 @@ use matrix_sdk::attachment::{AttachmentConfig, AttachmentInfo, BaseFileInfo};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::config::SyncSettings;
+use matrix_sdk::encryption::recovery::RecoveryState;
+use matrix_sdk::encryption::verification::{SasState, SasVerification, VerificationRequest, VerificationRequestState};
+use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::room::{MessagesOptions, Receipts};
 use matrix_sdk::ruma::api::client::room::create_room;
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
@@ -52,6 +55,32 @@ pub struct Message {
 
 pub struct Chat {
     client: Client,
+    /// Начатое подтверждение этого устройства с другого.
+    verify: std::sync::Mutex<Option<String>>,
+}
+
+/// Состояние шифрования на этом компьютере.
+#[derive(Debug, Serialize)]
+pub struct Keys {
+    /// "off": ключ восстановления не создан; "needed": создан, но на этом компьютере не введён; "ok"; "unknown".
+    pub recovery: &'static str,
+    /// Это устройство подтверждено его владельцем.
+    pub verified: bool,
+}
+
+/// Картинка для сравнения на двух устройствах.
+#[derive(Debug, Serialize)]
+pub struct Emoji {
+    pub symbol: String,
+    pub name: String,
+}
+
+/// Ход подтверждения: "waiting" (ждём другое устройство), "emoji" (сравните), "done", "cancelled".
+#[derive(Debug, Serialize)]
+pub struct Verify {
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub emoji: Vec<Emoji>,
 }
 
 fn say<E: std::fmt::Display>(what: &'static str) -> impl Fn(E) -> String {
@@ -114,7 +143,9 @@ pub fn server_of(server: &str, user: &str) -> Result<String> {
 }
 
 async fn build(server: &str, ca: Option<&Path>, store: &Path, store_key: &str, known: bool) -> Result<Client> {
-    let mut builder = Client::builder().sqlite_store(store, Some(store_key));
+    // Ключи переписки сразу копируются на сервер (зашифрованными), а после восстановления скачиваются все.
+    let encryption = EncryptionSettings { auto_enable_cross_signing: true, auto_enable_backups: true, backup_download_strategy: BackupDownloadStrategy::OneShot };
+    let mut builder = Client::builder().sqlite_store(store, Some(store_key)).with_encryption_settings(encryption);
     builder = if known { builder.homeserver_url(server) } else { builder.server_name_or_homeserver_url(server) };
     if let Some(file) = ca {
         let data = std::fs::read(file).map_err(say("файл сертификата не прочитан"))?;
@@ -143,7 +174,7 @@ impl Entry {
     pub async fn password(self, user: &str, pass: &str) -> Result<Chat> {
         let done = self.client.matrix_auth().login_username(user, pass).initial_device_display_name("ENS-Dialog").send().await;
         done.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
-        Ok(Chat { client: self.client })
+        Ok(Chat::new(self.client))
     }
 
     /// Адрес страницы входа для браузера; после входа сервер вернёт браузер на `back` с одноразовым ключом.
@@ -159,11 +190,127 @@ impl Entry {
     pub async fn token(&self, token: &str) -> Result<Chat> {
         let done = self.client.matrix_auth().login_token(token).initial_device_display_name("ENS-Dialog").send().await;
         done.map_err(|e| explain("вход не выполнен", &chain(&e)))?;
-        Ok(Chat { client: self.client.clone() })
+        Ok(Chat::new(self.client.clone()))
     }
 }
 
 impl Chat {
+    fn new(client: Client) -> Chat {
+        Chat { client, verify: Default::default() }
+    }
+
+    /// Номер начатого подтверждения.
+    #[doc(hidden)]
+    pub fn flow(&self) -> Option<String> {
+        self.verify.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Для проверок: другое устройство на той же библиотеке.
+    #[doc(hidden)]
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    pub async fn keys(&self) -> Result<Keys> {
+        let encryption = self.client.encryption();
+        encryption.wait_for_e2ee_initialization_tasks().await;
+        let recovery = match encryption.recovery().state() {
+            RecoveryState::Enabled => "ok",
+            RecoveryState::Disabled => "off",
+            RecoveryState::Incomplete => "needed",
+            RecoveryState::Unknown => "unknown",
+        };
+        let device = encryption.get_own_device().await.map_err(say("устройство"))?;
+        Ok(Keys { recovery, verified: device.is_some_and(|d| d.is_cross_signed_by_owner()) })
+    }
+
+    /// Создать ключ восстановления. Только когда его ещё нет: иначе прежний перестал бы действовать.
+    /// Ключ нигде не сохраняется, его показывают пользователю один раз.
+    pub async fn create_recovery_key(&self) -> Result<String> {
+        if self.keys().await?.recovery != "off" {
+            return Err("ключ восстановления уже создан: введите его или подтвердите этот компьютер с другого устройства".into());
+        }
+        self.client.encryption().recovery().enable().wait_for_backups_to_upload().await.map_err(say("ключ не создан"))
+    }
+
+    /// Ввести ключ восстановления: подтверждает устройство и открывает прежние зашифрованные сообщения.
+    pub async fn recover(&self, key: &str) -> Result<()> {
+        self.client.encryption().recovery().recover(key.trim()).await.map_err(|e| {
+            let text = chain(&e);
+            if text.to_lowercase().contains("mac") || text.to_lowercase().contains("key") { format!("ключ восстановления не подошёл ({text})") } else { explain("восстановление не удалось", &text) }
+        })
+    }
+
+    async fn request(&self) -> Result<Option<VerificationRequest>> {
+        let me = self.client.user_id().ok_or("сначала войдите в чат")?;
+        let flow = self.verify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(match flow {
+            Some(flow) => self.client.encryption().get_verification_request(me, &flow).await,
+            None => None,
+        })
+    }
+
+    /// Попросить другие свои устройства (например, Element) подтвердить это.
+    pub async fn verify_start(&self) -> Result<()> {
+        let me = self.client.user_id().ok_or("сначала войдите в чат")?;
+        self.sync().await?;
+        let identity = self.client.encryption().get_user_identity(me).await.map_err(say("подтверждение не начато"))?;
+        let identity = identity.ok_or("у учётной записи ещё нет ключей подписи: сначала создайте ключ восстановления")?;
+        let request = identity.request_verification().await.map_err(say("подтверждение не начато"))?;
+        *self.verify.lock().unwrap_or_else(|e| e.into_inner()) = Some(request.flow_id().to_string());
+        Ok(())
+    }
+
+    async fn sas(&self) -> Result<Option<SasVerification>> {
+        let Some(request) = self.request().await? else { return Ok(None) };
+        Ok(match request.state() {
+            VerificationRequestState::Transitioned { verification } => verification.sas(),
+            VerificationRequestState::Ready { .. } => request.start_sas().await.map_err(say("подтверждение прервано"))?,
+            _ => None,
+        })
+    }
+
+    pub async fn verify_poll(&self) -> Result<Verify> {
+        self.sync().await?;
+        let of = |state| Ok(Verify { state, emoji: Vec::new() });
+        let Some(request) = self.request().await? else { return of("cancelled") };
+        if request.is_cancelled() {
+            return of("cancelled");
+        }
+        let Some(sas) = self.sas().await? else { return of(if request.is_done() { "done" } else { "waiting" }) };
+        if sas.is_done() {
+            return of("done");
+        }
+        if sas.is_cancelled() {
+            return of("cancelled");
+        }
+        // Другая сторона успела начать первой: соглашаемся.
+        if matches!(sas.state(), SasState::Started { .. }) && !sas.we_started() {
+            sas.accept().await.map_err(say("подтверждение прервано"))?;
+        }
+        match sas.emoji() {
+            Some(list) => Ok(Verify { state: "emoji", emoji: list.iter().map(|e| Emoji { symbol: e.symbol.to_string(), name: e.description.to_string() }).collect() }),
+            None => of("waiting"),
+        }
+    }
+
+    /// Картинки совпали.
+    pub async fn verify_confirm(&self) -> Result<()> {
+        let sas = self.sas().await?.ok_or("подтверждение не начато")?;
+        sas.confirm().await.map_err(say("подтверждение прервано"))
+    }
+
+    /// Отменить (и когда картинки не совпали).
+    pub async fn verify_cancel(&self) -> Result<()> {
+        if let Some(sas) = self.sas().await? {
+            sas.cancel().await.map_err(say("отмена не отправлена"))?;
+        } else if let Some(request) = self.request().await? {
+            request.cancel().await.map_err(say("отмена не отправлена"))?;
+        }
+        *self.verify.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        Ok(())
+    }
+
     /// Первый вход по паролю. `store` должна быть пустой папкой этого пользователя.
     pub async fn login(url: &str, user: &str, pass: &str, store: &Path, store_key: &str) -> Result<Chat> {
         Entry::open(url, None, store, store_key).await?.password(user, pass).await
@@ -177,7 +324,7 @@ impl Chat {
     pub async fn restore_with(url: &str, ca: Option<&Path>, session: MatrixSession, store: &Path, store_key: &str) -> Result<Chat> {
         let client = build(url, ca, store, store_key, true).await?;
         client.restore_session(session).await.map_err(say("сеанс не восстановлен"))?;
-        Ok(Chat { client })
+        Ok(Chat::new(client))
     }
 
     /// Адрес сервера после входа (сервер мог назвать другой в ответе): по нему восстанавливается сеанс.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Окно «Чат» (ADR-038): вход, комнаты, переписка. Работает через отдельный модуль; без него кнопки «Чат» нет.
 import { ask, askText } from './ask';
+import { chatKeysWindow, keysAdvice, type Keys } from './chat-keys-ui';
 import { chatCall, pickAttachment, pickSavePath } from './backend';
 
 interface Room { id: string; name: string; unread: number; invited: boolean; direct?: boolean }
@@ -21,8 +22,9 @@ export function chatWindow(): void {
   if (document.querySelector('.dlg-chatwin')) return;
   const back = el('div', 'dlg-modal');
   back.innerHTML = `<section class="dlg-form dlg-chatwin" role="dialog" aria-label="Чат">
-    <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
+    <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="keys" hidden title="Ключ восстановления и подтверждение этого компьютера">Ключи и устройство</button><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
     <p class="dlg-err" role="alert" hidden></p>
+    <p class="dlg-chat-advice" role="status" hidden></p>
     <form class="dlg-chat-login" hidden>
       <label>Сервер чата<input name="url" placeholder="example.ru или https://chat.example.ru"></label>
       <label>Имя<input name="user" autocomplete="username" placeholder="ivan или @ivan:example.ru"></label>
@@ -44,7 +46,20 @@ export function chatWindow(): void {
   let timer = 0;
 
   const fail = (e: unknown): void => { err.hidden = false; err.textContent = String((e as Error).message ?? e); };
-  const signedIn = (on: boolean): void => { login.hidden = on; main.hidden = !on; out.hidden = !on; };
+  const advice = q('.dlg-chat-advice'), keysBtn = q('[data-f="keys"]');
+  let lastKeys: Keys | null = null;
+  // Состояние ключей: после входа и после окна «Ключи».
+  const checkKeys = async (): Promise<void> => {
+    lastKeys = await chatCall<Keys | null>('keys').catch(() => null);
+    const text = lastKeys ? keysAdvice(lastKeys) : '';
+    advice.textContent = text;
+    advice.hidden = !text;
+  };
+  const signedIn = (on: boolean): void => {
+    login.hidden = on; main.hidden = !on; out.hidden = !on; keysBtn.hidden = !on; advice.hidden = true;
+    if (on) void checkKeys();
+  };
+  keysBtn.onclick = () => chatKeysWindow(() => { shown = ''; void act(async () => { await checkKeys(); await refresh(); }); });
   let ssoTimer = 0;
   const close = (): void => { clearTimeout(timer); if (ssoTimer) stopSso(); back.remove(); };
 
@@ -52,7 +67,7 @@ export function chatWindow(): void {
     const id = room;
     if (!id) return;
     const list = await chatCall<Msg[]>('history', { room: id, limit: 100 });
-    const key = `${id}|${list.map((m) => m.id).join()}`;
+    const key = `${id}|${list.map((m) => `${m.id}${m.kind}`).join()}`;
     if (id !== room || key === shown) return;
     shown = key;
     feed.replaceChildren(...list.map((m) => {
@@ -211,10 +226,11 @@ export function chatWindow(): void {
     await refresh();
   });
   out.onclick = () => {
-    void ask('Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. Зашифрованные прежние сообщения после нового входа могут не читаться.', 'Выйти').then((yes) => {
+    const risk = lastKeys?.recovery === 'ok' ? 'Для чтения прежних зашифрованных сообщений после нового входа понадобится ключ восстановления.' : 'Ключ восстановления не настроен: прежние зашифрованные сообщения после нового входа могут не читаться.';
+    void ask(`Выйти из чата? Ключи и копия переписки на этом компьютере удалятся. ${risk}`, 'Выйти').then((yes) => {
       if (yes) void act(async () => {
         await chatCall('logout');
-        room = ''; shown = ''; say.hidden = true; talkHead.hidden = true; feed.replaceChildren(); rooms.replaceChildren();
+        room = ''; shown = ''; say.hidden = true; talkHead.hidden = true; lastKeys = null; feed.replaceChildren(); rooms.replaceChildren();
         signedIn(false);
       });
     });

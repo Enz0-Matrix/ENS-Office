@@ -4,7 +4,7 @@
 //! запрос `{"id":1,"cmd":"rooms"}`, ответ `{"id":1,"ok":true,"result":…}` или `{"id":1,"ok":false,"error":"…"}`.
 //! Команды: status, login {url,user,password,ca?}, sso_start {url,user?,ca?}, sso_wait, sso_cancel, rooms, history {room,limit}, send {room,text}, sendfile {room,path},
 //! savefile {room,event,path},
-//! create {name,invite}, join {room}, direct {user}, invite {room,user}, leave {room}, read {room,event}, logout. Конец stdin завершает модуль.
+//! create {name,invite}, join {room}, direct {user}, invite {room,user}, leave {room}, read {room,event}, keys, key_create, key_recover {key}, verify_start, verify_poll, verify_confirm, verify_cancel, logout. Конец stdin завершает модуль.
 
 use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
@@ -310,6 +310,25 @@ impl State {
                 self.chat()?.read(text(v, "room")?, text(v, "event")?).await?;
                 Ok(Value::Null)
             }
+            "keys" => Ok(json!(self.chat()?.keys().await?)),
+            "key_create" => Ok(json!({ "key": self.chat()?.create_recovery_key().await? })),
+            "key_recover" => {
+                self.chat()?.recover(text(v, "key")?).await?;
+                Ok(Value::Null)
+            }
+            "verify_start" => {
+                self.chat()?.verify_start().await?;
+                Ok(Value::Null)
+            }
+            "verify_poll" => Ok(json!(self.chat()?.verify_poll().await?)),
+            "verify_confirm" => {
+                self.chat()?.verify_confirm().await?;
+                Ok(Value::Null)
+            }
+            "verify_cancel" => {
+                self.chat()?.verify_cancel().await?;
+                Ok(Value::Null)
+            }
             "logout" => {
                 // Сначала сервер отзывает токен; при сбое сеанс и ключи остаются на месте.
                 self.chat()?.logout().await?;
@@ -325,7 +344,8 @@ impl State {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
+// Два потока: копирование ключей на сервер идёт, пока модуль ждёт следующий запрос.
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<(), String> {
     let dir = std::env::args().nth(1).ok_or("укажите папку данных чата")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

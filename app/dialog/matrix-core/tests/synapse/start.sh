@@ -50,5 +50,5 @@ nohup python3 "$here/oidc.py" > oidc.log 2>&1 &
 echo $! > oidc.pid
 "$VENV/bin/synctl" start h.yaml >/dev/null
 for i in $(seq 60); do curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break; sleep 1; done
-for u in proba proba2; do "$VENV/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008 >/dev/null; done
+for u in proba proba2 keys; do "$VENV/bin/register_new_matrix_user" -c h.yaml -u $u -p testpass --no-admin http://127.0.0.1:8008 >/dev/null; done
 echo "Synapse готов: http://127.0.0.1:8008, https://localhost:8448"
