@@ -80,6 +80,27 @@ fn from_tar(data: impl Read) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Запустить проверяемую программу и спросить «status». Ошибка только если система не дала запустить:
+/// программа, которая вышла, не читая запрос, это «не модуль», а не запрет.
+fn probe(program: &std::path::Path, data: &std::path::Path) -> std::io::Result<std::process::Output> {
+    let mut tries = 0;
+    let mut child = loop {
+        match Command::new(program).arg(data).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+            // Только что записанный файл на миг бывает «занят» (его унаследовал другой запускаемый процесс).
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            other => break other?,
+        }
+    };
+    if let Some(mut input) = child.stdin.take() {
+        // Обрыв канала здесь не важен: судим по ответу.
+        let _ = writeln!(input, "{{\"id\":1,\"cmd\":\"status\"}}");
+    }
+    child.wait_with_output()
+}
+
 fn stop() {
     if let Some(mut running) = MODULE.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = running.child.kill();
@@ -114,18 +135,7 @@ pub fn chat_install(source: &str) -> Result<(), String> {
         std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o700)).map_err(write)?;
     }
     // Проверяем, что это действительно модуль и что система разрешает его запускать.
-    let answer = Command::new(&part)
-        .arg(dir.join("check"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .and_then(|mut child| {
-            if let Some(mut input) = child.stdin.take() {
-                writeln!(input, "{{\"id\":1,\"cmd\":\"status\"}}")?;
-            }
-            child.wait_with_output()
-        });
+    let answer = probe(&part, &dir.join("check"));
     let _ = std::fs::remove_dir_all(dir.join("check"));
     let ours = matches!(&answer, Ok(out) if String::from_utf8_lossy(&out.stdout).contains("\"signedIn\""));
     if !ours {
@@ -234,7 +244,11 @@ mod tests {
         std::fs::write(dir.join("note.txt"), "text").unwrap();
         assert!(chat_install(dir.join("note.txt").to_str().unwrap()).unwrap_err().contains("не модуль"));
         // Настоящая программа, но не модуль.
-        assert!(chat_install("/bin/true").unwrap_err().contains("не отвечает"));
+        // Она выходит, не читая запрос: бывает раньше, чем мы его напишем.
+        for _ in 0..30 {
+            let e = chat_install("/bin/true").unwrap_err();
+            assert!(e.contains("не отвечает"), "{e}");
+        }
         assert!(!chat_info().own);
         if let Ok(real) = std::env::var("ENS_CHAT_MODULE") {
             chat_install(&real).unwrap();
