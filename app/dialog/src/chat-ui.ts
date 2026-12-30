@@ -25,10 +25,12 @@ export function chatWindow(): void {
     <header><h2>Чат</h2><button type="button" class="dlg-btn" data-f="logout" hidden>Выйти из чата</button><button type="button" class="dlg-btn" data-f="module" title="Обновить или удалить модуль чата">Модуль…</button><button type="button" class="dlg-btn" data-f="close">Закрыть</button></header>
     <p class="dlg-err" role="alert" hidden></p>
     <form class="dlg-chat-login" hidden>
-      <label>Сервер чата<input name="url" required placeholder="https://chat.example.ru"></label>
-      <label>Имя<input name="user" required autocomplete="username"></label>
-      <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
-      <button type="submit" class="dlg-btn primary">Войти</button>
+      <label>Сервер чата<input name="url" placeholder="example.ru или https://chat.example.ru"></label>
+      <label>Имя<input name="user" autocomplete="username" placeholder="ivan или @ivan:example.ru"></label>
+      <label>Пароль<input name="password" type="password" autocomplete="current-password"></label>
+      <details class="dlg-chat-ca"><summary>Сертификат организации</summary><p class="dlg-hint">Нужен, только если у сервера свой удостоверяющий центр и его сертификат не установлен в систему.</p><div class="dlg-sig-row"><input name="ca" placeholder="файл .crt или .pem" aria-label="Файл корневого сертификата"><button type="button" class="dlg-btn" data-f="ca">Выбрать…</button></div></details>
+      <div class="dlg-sig-row"><button type="submit" class="dlg-btn primary">Войти</button><button type="button" class="dlg-btn" data-f="sso" title="Единый вход организации: пароль вводится в браузере, программа его не видит">Войти через браузер (SSO)</button></div>
+      <div class="dlg-chat-sso" role="status" hidden><p class="dlg-hint">Войдите на странице, открывшейся в браузере. Если она не открылась, скопируйте адрес:</p><input name="ssourl" readonly aria-label="Адрес страницы входа"><button type="button" class="dlg-btn" data-f="sso-cancel">Отменить вход</button></div>
     </form>
     <div class="dlg-chat-main" hidden>
       <nav><div class="dlg-rooms"></div><form class="dlg-newroom"><input name="name" required placeholder="Новая комната"><input name="invite" placeholder="пригласить: @имя:сервер"><button class="dlg-btn">Создать</button></form></nav>
@@ -44,7 +46,8 @@ export function chatWindow(): void {
 
   const fail = (e: unknown): void => { err.hidden = false; err.textContent = String((e as Error).message ?? e); };
   const signedIn = (on: boolean): void => { login.hidden = on; main.hidden = !on; out.hidden = !on; };
-  const close = (): void => { clearTimeout(timer); back.remove(); };
+  let ssoTimer = 0;
+  const close = (): void => { clearTimeout(timer); if (ssoTimer) stopSso(); back.remove(); };
 
   async function history(): Promise<void> {
     const id = room;
@@ -116,13 +119,45 @@ export function chatWindow(): void {
       void act(run).finally(() => { btn.disabled = false; });
     };
   };
-  submit(login, async () => {
-    const password = (login.elements.namedItem('password') as HTMLInputElement).value;
-    const r = await chatCall<{ remembered: boolean }>('login', { url: value(login, 'url'), user: value(login, 'user'), password });
+  const entered = async (r: { remembered?: boolean }): Promise<void> => {
     login.reset();
+    ssoBox.hidden = true;
     signedIn(true);
     await refresh();
     if (!r.remembered) fail('Системной ключницы нет: при следующем запуске придётся войти снова.');
+  };
+  const where = () => ({ url: value(login, 'url'), user: value(login, 'user'), ca: value(login, 'ca') });
+  submit(login, async () => {
+    const password = (login.elements.namedItem('password') as HTMLInputElement).value;
+    if (!value(login, 'user') || !password) throw new Error('Введите имя и пароль или нажмите «Войти через браузер».');
+    await entered(await chatCall<{ remembered: boolean }>('login', { ...where(), password }));
+  });
+  const ssoBox = q('.dlg-chat-sso'), ssoBtn = q<HTMLButtonElement>('[data-f="sso"]');
+  const stopSso = (): void => { clearTimeout(ssoTimer); ssoTimer = 0; ssoBox.hidden = true; ssoBtn.disabled = false; void chatCall('sso_cancel').catch(() => {}); };
+  // Модуль не ждёт браузер сам (программа бы замерла): спрашиваем раз в секунду.
+  const waitSso = (): void => {
+    ssoTimer = window.setTimeout(() => {
+      void chatCall<{ pending?: boolean; remembered?: boolean }>('sso_wait').then(async (r) => {
+        if (!ssoTimer) return;
+        if (r.pending) { waitSso(); return; }
+        ssoTimer = 0; ssoBtn.disabled = false;
+        await entered(r);
+      }).catch((e) => { ssoTimer = 0; ssoBox.hidden = true; ssoBtn.disabled = false; fail(e); });
+    }, 1000);
+  };
+  ssoBtn.onclick = () => void act(async () => {
+    ssoBtn.disabled = true;
+    try {
+      const r = await chatCall<{ url: string }>('sso_start', where());
+      (login.elements.namedItem('ssourl') as HTMLInputElement).value = r.url;
+      ssoBox.hidden = false;
+      waitSso();
+    } catch (e) { ssoBtn.disabled = false; throw e; }
+  });
+  q('[data-f="sso-cancel"]').onclick = stopSso;
+  q('[data-f="ca"]').onclick = () => void act(async () => {
+    const path = await pickAttachment();
+    if (path) (login.elements.namedItem('ca') as HTMLInputElement).value = path;
   });
   submit(say, async () => {
     await chatCall('send', { room, text: value(say, 'text') });

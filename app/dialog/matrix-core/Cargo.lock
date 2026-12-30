@@ -999,6 +999,7 @@ dependencies = [
  "keyring",
  "matrix-sdk",
  "mime",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
