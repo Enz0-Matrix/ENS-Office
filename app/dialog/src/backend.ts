@@ -171,6 +171,9 @@ export function tasksLog(add: Change[]): Promise<Change[]> {
 }
 /** Установлен ли модуль чата (без него чата в программе нет). */
 export const chatInstalled = (): Promise<boolean> => (isTauri || token ? command<boolean>('chat_installed', {}).catch(() => false) : Promise.resolve(false));
+export const chatInfo = (): Promise<{ installed: boolean; own: boolean }> => command('chat_info', {});
+export const chatInstall = (path: string): Promise<void> => command('chat_install', { path });
+export const chatRemove = (): Promise<void> => command('chat_remove', {});
 /** Запрос модулю чата; ошибка модуля становится исключением. */
 export async function chatCall<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const reply = await command<{ ok: boolean; result: T; error?: string }>('chat_call', { request: { cmd, ...args } });
